@@ -52,7 +52,9 @@ def build_simple_release_kernel(
     charge = float(launch.get("charge", 0.0))
     adhesion_model = AdhesionModel.from_config(adhesion)
     diagnostics = adhesion_diagnostics(adhesion_model, radii, field.surface.nfaces)
-    velocity = DistributionSpec.constant(speed)
+    velocity = _scalar_distribution_from_launch(launch, prefix="speed", default=speed)
+    charge_distribution = _scalar_distribution_from_launch(launch, prefix="charge", default=charge)
+    direction = _direction_distribution_from_launch(launch)
     beach_result = _beach_diagnostics(
         beach_path,
         beach,
@@ -95,8 +97,8 @@ def build_simple_release_kernel(
         radius_edges=radius_edges,
         radius_sampling=radius_sampling,
         velocity=velocity,
-        direction=DistributionSpec(representation="surface_normal", values={}, attrs={}),
-        charge=DistributionSpec.constant(charge),
+        direction=direction,
+        charge=charge_distribution,
         diagnostics=diagnostics,
     )
     kernel.write(output_path)
@@ -209,6 +211,112 @@ def _velocity_distribution_from_samples(
         values=values,
         attrs={},
     )
+
+
+def _scalar_distribution_from_launch(
+    launch: dict[str, object],
+    *,
+    prefix: str,
+    default: float,
+) -> DistributionSpec:
+    edges_key = f"{prefix}_bin_edges"
+    pdf_key = f"{prefix}_pdf"
+    if edges_key in launch or pdf_key in launch:
+        if edges_key not in launch or pdf_key not in launch:
+            raise ValueError(f"launch {prefix} histogram requires {edges_key} and {pdf_key}")
+        return DistributionSpec(
+            representation="histogram",
+            values={
+                "bin_edges": np.asarray(launch[edges_key], dtype=np.float64),
+                "pdf": np.asarray(launch[pdf_key], dtype=np.float64),
+            },
+            attrs={},
+        )
+
+    representation = str(launch.get(f"{prefix}_distribution", "constant"))
+    if representation == "constant":
+        return DistributionSpec.constant(default)
+    if representation == "lognormal":
+        return DistributionSpec(
+            representation="lognormal",
+            values={},
+            attrs={
+                "mean": float(launch.get(f"{prefix}_mean", default)),
+                "sigma_ln": float(launch.get(f"{prefix}_sigma_ln", 0.0)),
+            },
+        )
+    if representation == "normal":
+        return DistributionSpec(
+            representation="normal",
+            values={},
+            attrs={
+                "mean": float(launch.get(f"{prefix}_mean", default)),
+                "std": float(launch.get(f"{prefix}_std", 0.0)),
+            },
+        )
+    raise ValueError(f"unsupported launch {prefix}_distribution: {representation}")
+
+
+def _direction_distribution_from_launch(launch: dict[str, object]) -> DistributionSpec:
+    representation = str(launch.get("direction_distribution", launch.get("direction", "surface_normal")))
+    if representation == "surface_normal":
+        return DistributionSpec(representation="surface_normal", values={}, attrs={})
+    if representation == "cone":
+        theta = _angle_radians(
+            launch,
+            "direction_theta_rms",
+            "direction_theta_rms_deg",
+            "cone_theta_rms",
+            "cone_theta_rms_deg",
+            default=0.0,
+        )
+        return DistributionSpec(representation="cone", values={}, attrs={"theta_rms": theta})
+    if representation == "histogram":
+        theta_edges = _angle_array(
+            launch,
+            "theta_bin_edges",
+            "theta_bin_edges_deg",
+        )
+        phi_edges = _angle_array(
+            launch,
+            "phi_bin_edges",
+            "phi_bin_edges_deg",
+        )
+        if "direction_pdf" in launch:
+            pdf = np.asarray(launch["direction_pdf"], dtype=np.float64)
+        else:
+            pdf = np.asarray(launch["pdf"], dtype=np.float64)
+        return DistributionSpec(
+            representation="histogram",
+            values={
+                "theta_bin_edges": theta_edges,
+                "phi_bin_edges": phi_edges,
+                "pdf": pdf,
+            },
+            attrs={},
+        )
+    raise ValueError(f"unsupported launch direction_distribution: {representation}")
+
+
+def _angle_radians(section: dict[str, object], rad_key: str, deg_key: str, *aliases: str, default: float) -> float:
+    if rad_key in section:
+        return float(section[rad_key])
+    if deg_key in section:
+        return float(np.deg2rad(float(section[deg_key])))
+    for key in aliases:
+        if key.endswith("_deg") and key in section:
+            return float(np.deg2rad(float(section[key])))
+        if key in section:
+            return float(section[key])
+    return float(default)
+
+
+def _angle_array(section: dict[str, object], rad_key: str, deg_key: str) -> np.ndarray:
+    if rad_key in section:
+        return np.asarray(section[rad_key], dtype=np.float64)
+    if deg_key in section:
+        return np.deg2rad(np.asarray(section[deg_key], dtype=np.float64))
+    raise ValueError(f"launch direction histogram requires {rad_key} or {deg_key}")
 
 
 def main(args: Any) -> int:

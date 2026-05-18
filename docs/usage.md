@@ -293,6 +293,9 @@ source face が分かる場合は入射角の `cos` で補正します。
 `release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /
 `histogram` に対応しています。
+`drift build-release-kernel` では `[launch] speed_bin_edges/speed_pdf`、
+`charge_distribution = "normal"`、`direction = "cone"` と
+`direction_theta_rms_deg` などを指定して、これらの分布を直接生成できます。
 粒径はまず `J_emit[face, size_bin] * A_face` で size bin を選びます。
 既定では bin 代表半径 `radius[size_bin]` を使いますが、`radius_edges` と
 `radius_sampling = "uniform"` または `"log_uniform"` を release kernel に入れると、

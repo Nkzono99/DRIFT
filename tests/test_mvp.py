@@ -1213,6 +1213,47 @@ class ReleaseKernelTests(unittest.TestCase):
         self.assertIn("Q_target", summary["diagnostic_names"])
         self.assertTrue(summary_written)
 
+    def test_build_release_kernel_reads_launch_distributions(self) -> None:
+        field = make_field()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernel.h5"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[dust]
+size_bins = [1.0e-6]
+
+[source]
+J0 = 1.0
+
+[launch]
+speed_bin_edges = [1.0, 2.0, 3.0]
+speed_pdf = [0.0, 1.0]
+charge_distribution = "normal"
+charge_mean = 1.0e-15
+charge_std = 2.0e-16
+direction = "cone"
+direction_theta_rms_deg = 5.0
+""",
+                encoding="utf-8",
+            )
+            build_simple_release_kernel(
+                field_path=str(field_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+            )
+            kernel = ReleaseKernel.read(output_path)
+
+        self.assertEqual(kernel.velocity.representation, "histogram")
+        np.testing.assert_allclose(kernel.velocity.values["bin_edges"], [1.0, 2.0, 3.0])
+        self.assertEqual(kernel.charge.representation, "normal")
+        self.assertEqual(float(kernel.charge.attrs["mean"]), 1.0e-15)
+        self.assertEqual(kernel.direction.representation, "cone")
+        self.assertAlmostEqual(float(kernel.direction.attrs["theta_rms"]), np.deg2rad(5.0))
+
     def test_radius_sampling_within_size_bin(self) -> None:
         field = make_field()
         kernel = ReleaseKernel.from_arrays(

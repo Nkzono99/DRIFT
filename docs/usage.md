@@ -100,6 +100,10 @@ drift convert-fortran-output \
   --output drift_output_h5 \
   --layout split
 drift analyze --input dust_output.h5 --output analysis/ --source-scale 0.5 --source-scale 2.0
+drift inspect-output \
+  --input dust_output.h5 \
+  --output analysis/dust_summary.json \
+  --source-scale 2.0
 drift plot-surface \
   --input dust_output.h5 \
   --field field_snapshot.h5 \
@@ -246,6 +250,8 @@ Python からは `from drift import Drift` で同じ combined/split output を�
 `generated_surface(nonzero=True)`, `impact_surface(nonzero=True)`,
 `surface_totals()`, `source_scaling([0.5, 2.0])`, `escape_boundaries()` で
 主要な HDF5 product と線形 source scaling に直接アクセスできます。
+`drift inspect-output` は同じ accessor で diagnostics、particle 数、flux totals、
+surface totals、escape boundary、source scaling を JSON と stdout に出します。
 `drift analyze --source-scale S` を指定すると、test particle 線形性を使って
 diagnostics、flux 合計、surface accumulation 合計を再計算なしに倍率 `S` へ
 換算した `source_scaling.csv` も出力します。平均飛翔時間や平均速度などの

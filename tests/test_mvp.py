@@ -25,6 +25,7 @@ from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
 from drift.cli.inspect_release_kernel import inspect_release_kernel
+from drift.cli.inspect_output import inspect_output
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
@@ -1490,6 +1491,18 @@ J0 = 1.0
             self.assertEqual(scaling_rows.dtype.names, ("scale", "quantity", "value", "scaling"))
             self.assertIn("diagnostics/total_emission_rate", set(scaling_rows["quantity"]))
             self.assertIn("surface_accumulation/generated_count", set(scaling_rows["quantity"]))
+            output_summary_path = tmp_path / "dust_summary.json"
+            output_summary = inspect_output(
+                input_path=str(output_path),
+                output_path=str(output_summary_path),
+                source_scales=[2.0],
+            )
+            self.assertEqual(output_summary["layout"], "combined")
+            self.assertEqual(output_summary["particle_count"], 3)
+            self.assertIn("dust_density/n_d", output_summary["flux_totals"])
+            self.assertIn("generated_count", output_summary["surface_totals"])
+            self.assertIn("source_scaling", output_summary)
+            self.assertTrue(output_summary_path.exists())
             plot_path = tmp_path / "generated_count.png"
             plot_surface_quantity(
                 output_path=output_path,

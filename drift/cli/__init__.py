@@ -105,6 +105,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     plot_surface.add_argument("--projection", choices=["xy", "xz", "yz"], default="xy")
     plot_surface.add_argument("--cmap", default="viridis")
 
+    inspect_output = subparsers.add_parser("inspect-output")
+    inspect_output.add_argument("--input", required=True)
+    inspect_output.add_argument("--output", required=False)
+    inspect_output.add_argument("--source-scale", type=float, action="append", default=None)
+
     import_mpiemses = subparsers.add_parser("import-mpiemses")
     import_mpiemses.add_argument("--output-directory", required=True)
     import_mpiemses.add_argument("--plasma-toml", required=False)
@@ -195,6 +200,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .analyze import main as command_main
     elif args.command == "plot-surface":
         from .plot_surface import main as command_main
+    elif args.command == "inspect-output":
+        from .inspect_output import main as command_main
     elif args.command == "import-mpiemses":
         from .import_mpiemses import main as command_main
     elif args.command == "inspect-field":

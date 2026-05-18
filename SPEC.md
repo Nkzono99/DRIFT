@@ -1294,6 +1294,11 @@ drift analyze \
   --source-scale 0.5 \
   --source-scale 2.0
 
+drift inspect-output \
+  --input dust_output.h5 \
+  --output analysis/dust_summary.json \
+  --source-scale 2.0
+
 drift plot-surface \
   --input dust_output.h5 \
   --field field_snapshot.h5 \

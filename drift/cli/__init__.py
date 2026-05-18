@@ -124,6 +124,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     inspect_charging.add_argument("--input", required=True)
     inspect_charging.add_argument("--output", required=False)
 
+    inspect_release = subparsers.add_parser("inspect-release-kernel")
+    inspect_release.add_argument("--input", required=True)
+    inspect_release.add_argument("--output", required=False)
+
     inspect_beach = subparsers.add_parser("inspect-beach")
     inspect_beach.add_argument("--input", required=True)
     inspect_beach.add_argument("--output", required=False)
@@ -199,6 +203,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .import_vdist_currents import main as command_main
     elif args.command == "inspect-charging-lut":
         from .inspect_charging_lut import main as command_main
+    elif args.command == "inspect-release-kernel":
+        from .inspect_release_kernel import main as command_main
     elif args.command == "inspect-beach":
         from .inspect_beach import main as command_main
     elif args.command == "collect-vdist-currents":

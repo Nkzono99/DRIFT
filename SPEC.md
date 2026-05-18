@@ -1220,6 +1220,10 @@ drift build-release-kernel \
   --config release_kernel.toml \
   --output release_kernel.h5
 
+drift inspect-release-kernel \
+  --input release_kernel.h5 \
+  --output release_kernel_summary.json
+
 drift inspect-beach \
   --input beach_charge_history.h5 \
   --target-object-id 20 \

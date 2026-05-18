@@ -39,6 +39,9 @@ drift build-release-kernel \
   --charging-lut charging_lut.h5 \
   --config configs/example_release_kernel.toml \
   --output release_kernel.h5
+drift inspect-release-kernel \
+  --input release_kernel.h5 \
+  --output release_kernel_summary.json
 drift inspect-beach \
   --input beach_charge_history.h5 \
   --target-object-id 20 \
@@ -309,6 +312,8 @@ MVP の z-sweep は、target mesh 自身を self-force から除外し、frozen 
 `v0_samples`, `release_sample_weight`, `J_emit_charging_weight` も保存します。
 既定では `--beach` 使用時の `J_emit` は charging-time weight でスケールされ、
 不要な場合は `[source] use_beach_charging_time = false` を指定します。
+`drift inspect-release-kernel` は face/size bin 数、`J_emit` と半径範囲、
+distribution 種別、diagnostics 名と shape/range を JSON と stdout に出します。
 
 `configs/example_drift.toml` の `[output] layout = "split"`、または
 `--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて

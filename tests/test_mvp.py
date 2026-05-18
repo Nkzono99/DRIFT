@@ -24,6 +24,7 @@ from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
+from drift.cli.inspect_release_kernel import inspect_release_kernel
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
@@ -1108,11 +1109,18 @@ class ReleaseKernelTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "release_kernel.h5"
+            summary_path = Path(tmp) / "release_summary.json"
             kernel.write(path)
+            summary = inspect_release_kernel(input_path=str(path), output_path=str(summary_path))
+            summary_written = summary_path.exists()
             loaded = ReleaseKernel.read(path)
         np.testing.assert_allclose(loaded.diagnostics["Q_target"], [1.0, 2.0])
         np.testing.assert_allclose(loaded.radius_edges, [0.5e-6, 1.5e-6])
         self.assertEqual(loaded.radius_sampling, "log_uniform")
+        self.assertEqual(summary["face_count"], 1)
+        self.assertEqual(summary["size_bin_count"], 1)
+        self.assertIn("Q_target", summary["diagnostic_names"])
+        self.assertTrue(summary_written)
 
     def test_radius_sampling_within_size_bin(self) -> None:
         field = make_field()

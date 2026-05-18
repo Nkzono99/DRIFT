@@ -17,6 +17,7 @@ from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.build_vdist_jobs import build_vdist_jobs
 from drift.cli.convert_fortran_output import convert_fortran_output
+from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
@@ -202,6 +203,30 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(len(lines), 1 + 2 + field.surface.nfaces)
         self.assertTrue(any(line.startswith("grid,0,") for line in lines[1:]))
         self.assertTrue(any(line.startswith("surface,0,") for line in lines[1:]))
+
+    def test_import_vdist_currents_builds_charging_lut(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            currents_path.write_text(
+                "target_id,psi,j_e,j_i,tau_Q,psi_eq,statistical_error\n"
+                "0,-1.0,-2.0,1.0,0.5,0.0,0.01\n"
+                "0,0.0,-1.0,1.0,0.5,0.0,0.02\n"
+                "0,1.0,0.0,1.0,0.5,0.0,0.03\n"
+                "1,-1.0,-3.0,1.0,1.5,0.5,0.04\n"
+                "1,0.0,-2.0,1.0,1.5,0.5,0.05\n"
+                "1,1.0,-1.0,1.0,1.5,0.5,0.06\n",
+                encoding="utf-8",
+            )
+            import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+            validate_charging_lut_schema(lut_path)
+            lut = ChargingLUT.read(lut_path)
+        self.assertEqual(lut.node_count, 2)
+        np.testing.assert_allclose(lut.psi_grid, [-1.0, 0.0, 1.0])
+        np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0, -1.0])
+        np.testing.assert_allclose(lut.tau_q, [0.5, 1.5])
+        np.testing.assert_allclose(lut.psi_eq, [0.0, 0.5])
 
     def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())

@@ -83,6 +83,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     import_mpiemses.add_argument("--skip-charge-components", action="store_true")
     import_mpiemses.add_argument("--output", required=True)
 
+    import_vdist = subparsers.add_parser("import-vdist-currents")
+    import_vdist.add_argument("--input", required=True)
+    import_vdist.add_argument("--output", required=True)
+
     prepare = subparsers.add_parser("prepare")
     prepare.add_argument("--config", required=True)
     prepare.add_argument("--output", required=True)
@@ -132,6 +136,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .analyze import main as command_main
     elif args.command == "import-mpiemses":
         from .import_mpiemses import main as command_main
+    elif args.command == "import-vdist-currents":
+        from .import_vdist_currents import main as command_main
     elif args.command == "prepare":
         from .prepare import main as command_main
     elif args.command == "validate":

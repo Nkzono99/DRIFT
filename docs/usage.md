@@ -125,6 +125,9 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 まで生成します。`charging_lut.h5` がまだ無い場合は、`--vdist-targets`
 (`grid`, `surface`, `both`) に従って `vdist_jobs.csv` を作り、外部
 vdist-solver-fortran で current-phi/charging LUT を作る候補点を記録します。
+外部 vdist 結果が `node` または `target_id`, `psi`, `j_e`, `j_i` の CSV として
+揃ったら、`drift import-vdist-currents --input vdist_currents.csv --output charging_lut.h5`
+で canonical `charging_lut.h5` に変換できます。
 `--mpiemses-output` と `--plasma-toml` を渡すと DRIFT 側で
 可能な MPIEMSES3D output import を manifest に含めます。`--beach` と
 `--release-config` を渡すと、BEACH charge history から `release_kernel.h5`

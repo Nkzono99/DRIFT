@@ -180,6 +180,13 @@ surface table が無い場合の Fortran 蓄積出力は、6 境界面ベース�
 ゼロ padding します。
 格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 
+`[beach_cases] representative_count` を指定すると、prepare は
+`beach_case_plan.csv` と `release_kernel_assignment.csv` を出します。
+`beach_case_plan.csv` は BEACH を実行すべき代表 face、`release_kernel_assignment.csv`
+は全 face から代表 case への距離重みです。現段階では canonical HDF5 product ではなく
+staging CSV で、将来 `surface_velocity_distribution.h5` と
+`release_kernel_assignment.h5` に拡張します。
+
 `configs/example_drift.toml` と `configs/example_release_kernel.toml` は
 SPEC.md の設定例を元にした初期設定です。仕様が固まったら、この文書にキーごとの
 単位、既定値、schema version を記録します。

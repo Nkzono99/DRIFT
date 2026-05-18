@@ -76,6 +76,19 @@ index を保つ product として扱います。Fortran runner へ渡す段階�
 `field_table.csv`、`charging_table.csv`、`launch_table.csv`、`finbound_table.csv`
 へ bridge します。
 
+現実装の `drift prepare` は、`drift.toml` の次の設定で代表 case plan を作ります。
+
+```toml
+[beach_cases]
+representative_count = 64
+assignment_neighbors = 3
+# assignment_sigma = 0.0  # 未指定または 0 なら距離分布から自動推定
+```
+
+`representative_count` が正のとき、prepare は `beach_case_plan.csv` と
+`release_kernel_assignment.csv` を出力します。`--beach-representative-count` を
+渡すと TOML の値を上書きします。
+
 ## Current Kernel
 
 current-phi kernel は、スパコン上の 1 scheduler job で全 target を処理する設計で
@@ -127,6 +140,14 @@ surface face 全体
 代表 case は、全体を均等に粗く覆うより、局所変動が大きく release flux への寄与が
 大きい領域へ重点配置します。優先度の例は
 `area * expected_flux * nearest_distance * release_uncertainty` です。
+
+現在の prepare 実装では、full `surface_velocity_distribution.h5` がまだ無いため、
+surface face の `phi`, `E_n`, `|E_t|`, face area, normal, surface charge,
+illumination, solar incidence と、利用可能なら surface vdist current summary を
+使います。標準化した feature 空間で deterministic farthest-point selection を行い、
+非代表 face は近傍代表 case へ `exp(-(d/sigma)^2)` で割り当てます。
+これは BEACH 本体を実行する前の case plan であり、BEACH 結果を混ぜ込む後処理は
+次段で実装します。
 
 ## 回転方向の扱い
 
@@ -190,13 +211,13 @@ w_k(face) = exp(-(d_rot(face, rep_k) / sigma)^2)
 
 現状の DRIFT repository には、MPIEMSES3D import、`plasma.toml` 由来の
 `finbound_table.csv`、surface/grid vdist prepare、BEACH charge-history
-postprocess、Fortran runner bridge が入っています。
+postprocess、BEACH 代表 case plan、Fortran runner bridge が入っています。
 
 次の項目は運用設計中です。
 
 - `target_catalog.h5`
 - `surface_velocity_distribution.h5`
 - 回転同値な速度分布距離
-- BEACH 代表 case selection / adaptive refinement
+- BEACH 代表 case adaptive refinement
 - `release_kernel_assignment.h5`
 - DRIFTLINK による HPC job orchestration

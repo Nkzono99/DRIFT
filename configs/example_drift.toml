@@ -145,6 +145,14 @@ psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
 # workdir = "vdist_work"
 
+[beach_cases]
+# Number of expensive BEACH representative surface cases selected by
+# drift prepare. Non-representative faces are assigned to these cases with
+# distance weights in release_kernel_assignment.csv.
+representative_count = 16
+# assignment_neighbors = 3
+# assignment_sigma = 0.0
+
 [output]
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products
 # under the output directory.

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
+from drift.cli.build_beach_case_plan import build_beach_case_plan
 from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_finbound_table import build_finbound_table
@@ -35,6 +36,7 @@ def prepare_phase(
     vdist_command_template: Optional[str] = None,
     vdist_workdir: Optional[str] = None,
     vdist_psi_grid: Optional[list[float]] = None,
+    beach_representative_count: Optional[int] = None,
     execute: bool = False,
     run_vdist: bool = False,
     n_particles: Optional[int] = None,
@@ -51,6 +53,7 @@ def prepare_phase(
     source = _section(config, "source")
     release = _section(config, "release")
     beach = _section(config, "beach_postprocess")
+    beach_cases = _section(config, "beach_cases")
     prepare = _section(config, "prepare")
     vdist = _section(config, "vdist")
 
@@ -95,6 +98,17 @@ def prepare_phase(
         vdist_workdir = str(vdist.get("workdir"))
     if vdist_psi_grid is None:
         vdist_psi_grid = _float_list(vdist.get("psi_grid", vdist.get("psi")))
+    if beach_representative_count is None:
+        beach_representative_count = _optional_int(
+            beach_cases.get(
+                "representative_count",
+                prepare.get("beach_representative_count", prepare.get("beach_representatives")),
+            )
+        )
+    beach_assignment_neighbors = _optional_int(beach_cases.get("assignment_neighbors", beach_cases.get("neighbors")))
+    if beach_assignment_neighbors is None:
+        beach_assignment_neighbors = 3
+    beach_assignment_sigma = _optional_float(beach_cases.get("assignment_sigma", beach_cases.get("sigma")))
     vdist_target_mode = str(vdist_targets).lower()
     if vdist_target_mode not in {"grid", "surface", "both"}:
         raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
@@ -137,6 +151,8 @@ def prepare_phase(
             "vdist_currents": str(output / "vdist_currents.csv"),
             "vdist_grid_currents": str(output / "vdist_grid_currents.csv"),
             "vdist_surface_currents": str(output / "vdist_surface_currents.csv"),
+            "beach_case_plan": str(output / "beach_case_plan.csv"),
+            "release_kernel_assignment": str(output / "release_kernel_assignment.csv"),
             "charging_lut": str(output / "charging_lut.h5") if charging_lut is None else str(charging_lut),
             "surface_charging_lut": (
                 str(output / "surface_charging_lut.h5")
@@ -149,6 +165,9 @@ def prepare_phase(
         },
         "steps": [],
     }
+
+    if beach_representative_count is not None and int(beach_representative_count) < 0:
+        raise ValueError("beach representative count must be non-negative")
 
     if emses_dir is not None:
         _record_step(
@@ -378,6 +397,18 @@ def prepare_phase(
                 notes="Provide a field snapshot before running vdist-solver-fortran/current-phi workflow.",
             )
 
+    if beach_representative_count is not None and int(beach_representative_count) > 0:
+        _prepare_beach_case_plan(
+            manifest,
+            field_for_tables=field_for_tables,
+            output=output,
+            representative_count=int(beach_representative_count),
+            currents_path=_surface_vdist_currents_for_plan(output, vdist_target_mode),
+            neighbors=int(beach_assignment_neighbors),
+            sigma=beach_assignment_sigma,
+            execute=execute,
+        )
+
     can_build_release_from_beach = (
         release_kernel is None
         and field_for_tables is not None
@@ -488,6 +519,18 @@ def _float_list(value: object) -> list[float] | None:
     return [float(item) for item in value]
 
 
+def _optional_int(value: object) -> int | None:
+    if value is None or str(value).strip() == "":
+        return None
+    return int(value)
+
+
+def _optional_float(value: object) -> float | None:
+    if value is None or str(value).strip() == "":
+        return None
+    return float(value)
+
+
 def _vdist_workdir_for_manifest(output: Path, workdir: str | None) -> Path:
     if workdir is None or str(workdir).strip() == "":
         return output / "vdist_work"
@@ -501,6 +544,71 @@ def _target_vdist_workdir(workdir: str | None, target: str) -> str:
     if workdir is None or str(workdir).strip() == "":
         return f"vdist_{target}_work"
     return str(Path(str(workdir)) / target)
+
+
+def _surface_vdist_currents_for_plan(output: Path, target_mode: str) -> Path:
+    if target_mode == "both":
+        return output / "vdist_surface_currents.csv"
+    return output / "vdist_currents.csv"
+
+
+def _prepare_beach_case_plan(
+    manifest: dict[str, Any],
+    *,
+    field_for_tables: Path | None,
+    output: Path,
+    representative_count: int,
+    currents_path: Path,
+    neighbors: int,
+    sigma: float | None,
+    execute: bool,
+) -> None:
+    outputs = {
+        "beach_case_plan": output / "beach_case_plan.csv",
+        "release_kernel_assignment": output / "release_kernel_assignment.csv",
+    }
+    if field_for_tables is None:
+        _record_step(
+            manifest,
+            name="build_beach_case_plan",
+            status="missing_input",
+            inputs={
+                "field_snapshot": field_for_tables,
+                "representative_count": representative_count,
+                "vdist_surface_currents": currents_path,
+            },
+            outputs=outputs,
+            notes="Provide a field snapshot before selecting BEACH representative surface cases.",
+        )
+        return
+    _record_step(
+        manifest,
+        name="build_beach_case_plan",
+        status=_run_if(execute),
+        inputs={
+            "field_snapshot": field_for_tables,
+            "representative_count": representative_count,
+            "assignment_neighbors": neighbors,
+            "assignment_sigma": sigma,
+            "vdist_surface_currents": currents_path,
+        },
+        outputs=outputs,
+        notes=(
+            "Selects representative surface faces for expensive BEACH runs and writes "
+            "distance-weighted assignments for non-representative faces."
+        ),
+    )
+    if execute:
+        build_beach_case_plan(
+            field_path=str(field_for_tables),
+            output_path=str(output / "beach_case_plan.csv"),
+            assignment_path=str(output / "release_kernel_assignment.csv"),
+            representative_count=representative_count,
+            currents_path=str(currents_path) if currents_path.exists() else None,
+            neighbors=neighbors,
+            sigma=sigma,
+        )
+        _last_step(manifest)["status"] = "done"
 
 
 def _prepare_vdist_target(
@@ -666,6 +774,7 @@ def main(args: Any) -> int:
         vdist_command_template=args.vdist_command_template,
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
+        beach_representative_count=args.beach_representative_count,
         execute=args.execute,
         run_vdist=args.run_vdist,
         n_particles=args.n_particles,

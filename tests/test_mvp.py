@@ -161,6 +161,8 @@ class CliParserTests(unittest.TestCase):
                     "plasma.toml",
                     "--vdist-targets",
                     "both",
+                    "--beach-representative-count",
+                    "8",
                     "--execute",
                     "--run-vdist",
                 ],
@@ -181,6 +183,18 @@ class CliParserTests(unittest.TestCase):
             (
                 ["inspect-release-kernel", "--input", "release_kernel.h5", "--field", "field_snapshot.h5"],
                 "inspect-release-kernel",
+            ),
+            (
+                [
+                    "build-beach-case-plan",
+                    "--field",
+                    "field_snapshot.h5",
+                    "--output",
+                    "beach_case_plan.csv",
+                    "--representative-count",
+                    "8",
+                ],
+                "build-beach-case-plan",
             ),
             (["analyze", "--input", "dust_output", "--output", "analysis"], "analyze"),
             (
@@ -681,6 +695,43 @@ zssurf = 0.0
             self.assertEqual(steps["import_vdist_currents"], "done")
             self.assertNotIn("build_charging_lut_with_vdist_solver", steps)
             self.assertEqual(manifest["inputs"]["charging_lut"], str(output_path / "charging_lut.h5"))
+
+    def test_prepare_phase_builds_beach_case_plan_from_drift_toml_count(self) -> None:
+        field = make_field(electric=(1.0, 0.0, 2.0), surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[run]
+n_particles = 8
+
+[beach_cases]
+representative_count = 1
+assignment_neighbors = 1
+""",
+                encoding="utf-8",
+            )
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                execute=True,
+            )
+            plan = (output_path / "beach_case_plan.csv").read_text(encoding="utf-8").strip().splitlines()
+            assignment = (output_path / "release_kernel_assignment.csv").read_text(
+                encoding="utf-8"
+            ).strip().splitlines()
+            steps = {step["name"]: step["status"] for step in manifest["steps"]}
+
+        self.assertEqual(len(plan), 2)
+        self.assertEqual(len(assignment), field.surface.nfaces + 1)
+        self.assertEqual(steps["build_beach_case_plan"], "done")
+        self.assertIn("beach_case_plan", manifest["outputs"])
+        self.assertIn("release_kernel_assignment", manifest["outputs"])
 
     def test_prepare_phase_splits_grid_and_surface_vdist_luts_for_beach_release(self) -> None:
         field = make_field(surface=make_surface())

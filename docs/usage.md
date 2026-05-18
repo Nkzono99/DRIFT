@@ -220,6 +220,12 @@ release kernel の charging gate に surface LUT を優先して使い、無い�
 通常の `charging_lut.h5` を使います。vdist-solver や BEACH 本体の
 実行は、DRIFT 側の command template で実行できる部分を除き、外部 pending step
 として記録し、生成済み product を渡して次段へ進める設計です。
+`drift.toml` に `[beach_cases] representative_count = N` を入れると、
+prepare は `beach_case_plan.csv` と `release_kernel_assignment.csv` を生成します。
+現実装は surface face の局所場、法線、面積、照射条件、surface vdist current summary
+から代表 face を deterministic farthest-point で選び、非代表 face は距離重みで
+代表 case に割り当てます。`--beach-representative-count` は TOML の値を一時的に
+上書きします。
 `drift inspect-prepare --input prepare/prepare_manifest.json` は manifest の
 step 数、status 別の件数、pending/missing step、主要出力ファイルの存在確認を
 JSON と stdout に出します。

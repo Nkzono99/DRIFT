@@ -54,6 +54,15 @@ def build_parser() -> argparse.ArgumentParser:
     vdist_runlist.add_argument("--command-template", required=False)
     vdist_runlist.add_argument("--psi", type=float, action="append", default=None)
 
+    beach_case_plan = subparsers.add_parser("build-beach-case-plan")
+    beach_case_plan.add_argument("--field", required=True)
+    beach_case_plan.add_argument("--output", required=True)
+    beach_case_plan.add_argument("--assignment", required=False)
+    beach_case_plan.add_argument("--representative-count", type=int, required=True)
+    beach_case_plan.add_argument("--currents", required=False)
+    beach_case_plan.add_argument("--neighbors", type=int, default=3)
+    beach_case_plan.add_argument("--sigma", type=float, default=None)
+
     run_vdist = subparsers.add_parser("run-vdist-runlist")
     run_vdist.add_argument("--runlist", required=True)
     run_vdist.add_argument("--log", required=True)
@@ -165,6 +174,7 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--vdist-command-template", required=False)
     prepare.add_argument("--vdist-workdir", required=False)
     prepare.add_argument("--vdist-psi", type=float, action="append", default=None)
+    prepare.add_argument("--beach-representative-count", type=int, default=None)
     prepare.add_argument("--execute", action="store_true")
     prepare.add_argument("--run-vdist", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
@@ -208,6 +218,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_vdist_jobs import main as command_main
     elif args.command == "build-vdist-runlist":
         from .build_vdist_runlist import main as command_main
+    elif args.command == "build-beach-case-plan":
+        from .build_beach_case_plan import main as command_main
     elif args.command == "run-vdist-runlist":
         from .run_vdist_runlist import main as command_main
     elif args.command == "run":

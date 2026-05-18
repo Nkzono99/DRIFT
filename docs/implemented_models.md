@@ -324,6 +324,8 @@ plasma.toml -> finbound_table.csv
 field_snapshot.h5 + psi_grid -> vdist_jobs.csv
 vdist_jobs.csv + command_template -> vdist_runlist.csv
 vdist output_csv -> vdist_currents.csv -> charging_lut.h5
+field_snapshot.h5 + surface vdist current summary -> beach_case_plan.csv
+beach_case_plan.csv -> release_kernel_assignment.csv
 BEACH output + release config -> release_kernel.h5
 release_kernel.h5 -> launch_table.csv
 charging_lut.h5 -> charging_table.csv
@@ -352,6 +354,9 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 | `--vdist-targets` | `"surface"` | `grid`, `surface`, `both`。 |
 | `--run-vdist` | `false` | runlist を実行し LUT import まで進める。 |
 | `[charging] surface_charging_lut` | 未設定 | BEACH release gate 用の surface LUT。 |
+| `[beach_cases] representative_count` / `--beach-representative-count` | 未設定 | BEACH を実行する代表 surface face 数。 |
+| `[beach_cases] assignment_neighbors` | `3` | 非代表 face に割り当てる近傍代表 case 数。 |
+| `[beach_cases] assignment_sigma` | 自動 | 距離重み `exp(-(d/sigma)^2)` の scale。 |
 
 ## Fortran Runner Bridge と出力
 

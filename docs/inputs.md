@@ -28,11 +28,17 @@ wrap、非周期軸方向の domain exit は escape として扱います。
 Lorentz 項へ使います。無い場合はゼロ磁場です。`drift.toml` の `[fields] magnetic`
 は一様磁場として Python MVP と Fortran runner の両方で加算されます。
 `plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
-`[[ptcond.boundaries]]` からは `flat-surface`, `rectangle`, `cuboid`,
-`sphere`, `circle*`, `cylinder*`, `open-cylinder*`, `plane-with-circle*`
-を初期対応として surface mesh に変換します。`plane-with-circle*` は
-MPIEMSES3D 側では円形開口付きの無限平面ですが、DRIFT の raycast/可視化用
-mesh では計算 domain に切った穴あき平面として近似します。
+`[[ptcond.boundaries]]` からは MPIEMSES3D の finbound boundary registry に
+合わせて surface mesh を作ります。座標は EMSES の grid coordinate のまま使い、
+`nx/ny/nz` は `0..nx`, `0..ny`, `0..nz` の domain、`zssurf` や hole/object の
+座標も同じ grid index として扱います。対応済みの surface/object は
+`flat-surface`, `rectangle-hole`, `dent-rectangle-hole`, `cylinder-hole`,
+`hyperboloid-hole`, `ellipsoid-hole`, `plane-with-circle-hole`, `rectangle`,
+`rectangle-corners`, `cuboid`, `sphere`, `circle*`, `cylinder*`,
+`open-cylinder*`, `disk*`, `plane-with-circle*` です。DRIFT は
+MPIEMSES3D と同じ形状パラメータを読みますが、衝突判定・raycast・可視化には
+三角形 mesh に変換した表面を使います。そのため curved surface と
+`plane-with-circle*` の無限平面は mesh 分解に依存する近似です。
 finbound boundary が無い場合は Format v2 の
 `[[ptcond.objects]]` を fallback として読み、`geotype = 0/1` の直方体、
 `2` の円柱、`3` の球を surface mesh に変換します。
@@ -123,6 +129,8 @@ rankごとのCSVを合算してHDF5 productへ変換します。
 `collision.surface_table` に CSV を指定すると、Python の `drift build-surface-table`
 で `field_snapshot.h5` から書き出した surface triangles を Fortran runner が読み、
 軌道 segment との交差を stick 衝突として扱います。
+`field_snapshot.h5` が `drift import-mpiemses` または `prepare --execute` で
+作られている場合、この table の座標は MPIEMSES3D と同じ grid coordinate です。
 surface table に保存された `illumination_flag` と `solar_incidence_angle` は
 Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 照射されている source face では `dQ = dt * current_density * pi*a^2*cos(theta)` を

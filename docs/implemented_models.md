@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 軌道積分 | velocity Verlet | semi-implicit Euler | `drift/trajectory/integrator.py`, `src/core/drift_simulation_particles.f90` |
 | 格子電磁場 | HDF5 `field_snapshot.h5` の E と任意 B を補間 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/core/drift_simulation_fields.f90` |
-| 表面衝突 | segment-triangle 交差、stick、曲線 step の substep 判定 | segment-triangle 交差、stick、segment substep 判定 | `drift/surface/signed_distance.py`, `src/core/drift_simulation_geometry.f90`, `src/core/drift_simulation_particles.f90` |
+| 表面衝突 | MPIEMSES3D finbound 定義から作った surface mesh、segment-triangle 交差、stick、曲線 step の substep 判定 | `surface_table.csv` の finbound-derived mesh、segment-triangle 交差、stick、segment substep 判定 | `drift/io/mpiemses.py`, `drift/surface/signed_distance.py`, `src/core/drift_simulation_geometry.f90`, `src/core/drift_simulation_particles.f90` |
 | 帯電 | equilibrium, relaxation, explicit photoelectron | fixed, equilibrium, relaxation, explicit photoelectron | `drift/charging/equilibrium.py`, `src/core/drift_simulation_forces.f90` |
 | 追加力 | polarization, image, ion drag, near-surface | polarization, image, ion drag, near-surface | `drift/trajectory/forces.py`, `src/core/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/launch/`, `drift/cli/build_release_kernel.py` |
@@ -91,20 +91,31 @@ accumulated_charge_density = sum(rhobkac*)
 
 として分けます。Yee 格子の成分配置は `Ex/Ey/Ez` の各軸 `+0.5 dx` offset として
 metadata に保存します。`plasma.toml` から `periodic_axes` と surface geometry も
-抽出します。
+抽出します。surface geometry の座標は MPIEMSES3D と同じ grid coordinate で、
+`nx/ny/nz` が `0..nx`, `0..ny`, `0..nz` の domain を定義します。
 
 対応する `plasma.toml` geometry:
 
 | 種類 | DRIFT での扱い |
 | --- | --- |
 | `flat-surface` | `z = zssurf` の有限矩形 surface。 |
-| `rectangle`, `cuboid` | 三角形 mesh へ分割。 |
+| `rectangle`, `rectangle-corners`, `cuboid` | MPIEMSES3D と同じパラメータ解釈で三角形 mesh へ分割。 |
 | `sphere` | 三角形 sphere mesh へ近似。 |
+| `circle*` | 軸法線の円板 mesh。 |
 | `cylinder*`, `open-cylinder*` | 円筒側面、または必要な cap を持つ mesh。 |
-| `plane-with-circle*` | domain で切った円形開口付き平面として近似。 |
+| `disk*` | 外側/内側円筒面と annular cap の mesh。 |
+| `rectangle-hole`, `dent-rectangle-hole` | legacy `xlrechole/xurechole/ylrechole/yurechole/zlrechole/zssurf` から穴・cap・壁面を作る。 |
+| `cylinder-hole`, `hyperboloid-hole`, `ellipsoid-hole` | legacy hole extent と `rcurv` から円筒/曲面穴を mesh 近似。 |
+| `plane-with-circle-hole` | `plane_with_circle_hole_*` と `nx/ny` 中心から上下の穴あき平面と円筒側面を作る。 |
+| `plane-with-circle*` | MPIEMSES3D では無限平面。DRIFT の mesh では domain で切った円形開口付き平面として近似。 |
 
 表面幾何では `closest_point_on_triangle` で最近傍点を求め、`segment_triangle_intersection`
 で衝突を判定します。最近傍点は image force と near-surface correction でも使います。
+MPIEMSES3D 本体は `finbound` の `check_collision(p_cur,p_end)` を各 boundary に
+適用して最小 `t` を採ります。DRIFT は同じ grid 座標・同じ boundary type/parameter
+を Python prepare/import で surface mesh に変換し、Python MVP と Fortran runner の
+両方でその mesh に対する最初の segment 交差を採用します。`finbound` ライブラリを
+Fortran runner に直接リンクする経路は未実装です。
 
 ## 帯電モデル
 

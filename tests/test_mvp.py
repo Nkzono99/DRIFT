@@ -55,7 +55,7 @@ from drift.io.mpiemses import import_plasma_toml_boundaries, load_mpiemses_field
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
-from drift.surface.signed_distance import nearest_surface_point, segment_triangle_intersection
+from drift.surface.signed_distance import first_surface_intersection, nearest_surface_point, segment_triangle_intersection
 from drift.trajectory.forces import (
     image_force_acceleration,
     ion_drag_acceleration,
@@ -1024,6 +1024,113 @@ plane_with_circle_origin = [200.0, 100.0, 300.0]
         self.assertEqual(upper_plate.shape[0], 64)
         lower_radius = np.linalg.norm(lower_plate[:, :2] - np.array([200.0, 100.0]), axis=1)
         self.assertGreaterEqual(float(np.min(lower_radius)), 50.0)
+
+    def test_import_plasma_toml_finbound_surface_holes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text(
+                """
+[tmgrid]
+nx = 10
+ny = 10
+nz = 10
+
+[ptcond]
+zssurf = 3.0
+xlrechole = [4.0, 0.0]
+xurechole = [6.0, 0.0]
+ylrechole = [4.0, 0.0]
+yurechole = [6.0, 0.0]
+zlrechole = [0.0, 1.0]
+
+[[ptcond.boundaries]]
+type = "rectangle-hole"
+
+[[ptcond.boundaries]]
+type = "plane-with-circle-hole"
+plane_with_circle_hole_zlower = 1.0
+plane_with_circle_hole_height = 2.0
+plane_with_circle_hole_radius = 1.0
+""",
+                encoding="utf-8",
+            )
+
+            imported = import_plasma_toml_boundaries(plasma_toml)
+
+        self.assertEqual(imported.boundary_types, ("rectangle-hole", "plane-with-circle-hole"))
+        self.assertEqual(imported.unsupported, ())
+        self.assertGreater(imported.surface.nfaces, 180)
+        cap_hit = first_surface_intersection(
+            imported.surface,
+            np.array([2.0, 5.0, 5.0]),
+            np.array([2.0, 5.0, 2.0]),
+        )
+        self.assertIsNotNone(cap_hit)
+        assert cap_hit is not None
+        self.assertAlmostEqual(float(cap_hit.position[2]), 3.0)
+
+    def test_import_plasma_toml_finbound_objects(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text(
+                """
+[tmgrid]
+nx = 10
+ny = 10
+nz = 10
+
+[ptcond]
+
+[[ptcond.boundaries]]
+type = "diskz"
+disk_origin = [5.0, 5.0, 1.0]
+disk_height = 2.0
+disk_radius = 2.0
+disk_inner_radius = 1.0
+
+[[ptcond.boundaries]]
+type = "rectangle-corners"
+rectangle_corners = [
+    [0.0, 0.0, 4.0],
+    [2.0, 0.0, 4.0],
+    [2.0, 2.0, 4.0],
+    [0.0, 2.0, 4.0],
+]
+""",
+                encoding="utf-8",
+            )
+
+            imported = import_plasma_toml_boundaries(plasma_toml)
+
+        self.assertEqual(imported.boundary_types, ("diskz", "rectangle-corners"))
+        self.assertEqual(imported.unsupported, ())
+
+        annular_hit = first_surface_intersection(
+            imported.surface,
+            np.array([6.5, 5.0, 5.0]),
+            np.array([6.5, 5.0, 0.0]),
+        )
+        self.assertIsNotNone(annular_hit)
+        assert annular_hit is not None
+        self.assertAlmostEqual(float(annular_hit.position[2]), 3.0)
+
+        inner_hole = first_surface_intersection(
+            imported.surface,
+            np.array([5.5, 5.0, 5.0]),
+            np.array([5.5, 5.0, 0.0]),
+        )
+        self.assertIsNone(inner_hole)
+
+        quad_hit = first_surface_intersection(
+            imported.surface,
+            np.array([1.0, 1.0, 5.0]),
+            np.array([1.0, 1.0, 3.0]),
+        )
+        self.assertIsNotNone(quad_hit)
+        assert quad_hit is not None
+        self.assertAlmostEqual(float(quad_hit.position[2]), 4.0)
 
 
 class ChargingTests(unittest.TestCase):
@@ -2082,6 +2189,71 @@ class CollisionTests(unittest.TestCase):
         assert substep_result.impact is not None
         self.assertAlmostEqual(float(substep_result.time[-1]), 0.5)
         self.assertAlmostEqual(float(substep_result.impact.position[2]), 0.0)
+
+    def test_particle_sticks_on_mpiemses_finbound_grid_surface(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            plasma_toml = Path(tmp) / "plasma.toml"
+            plasma_toml.write_text(
+                """
+[tmgrid]
+nx = 10
+ny = 10
+nz = 10
+
+[ptcond]
+zssurf = 3.0
+xlrechole = [4.0, 0.0]
+xurechole = [6.0, 0.0]
+ylrechole = [4.0, 0.0]
+yurechole = [6.0, 0.0]
+zlrechole = [0.0, 1.0]
+
+[[ptcond.boundaries]]
+type = "rectangle-hole"
+""",
+                encoding="utf-8",
+            )
+            surface = import_plasma_toml_boundaries(plasma_toml).surface
+
+        axis = np.linspace(0.0, 10.0, 11)
+        shape = (axis.size, axis.size, axis.size)
+        field = FieldSnapshot.from_arrays(
+            x=axis,
+            y=axis,
+            z=axis,
+            phi=np.zeros(shape, dtype=np.float64),
+            electric_x=np.zeros(shape, dtype=np.float64),
+            electric_y=np.zeros(shape, dtype=np.float64),
+            electric_z=np.zeros(shape, dtype=np.float64),
+            surface=surface,
+        )
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+
+        result = run_particle(
+            particle_id=0,
+            position=np.array([2.0, 5.0, 4.0]),
+            velocity=np.array([0.0, 0.0, -2.0]),
+            initial_charge=0.0,
+            radius=1.0e-6,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=1.0,
+                max_steps=1,
+                max_time=1.0,
+                gravity=np.array([0.0, 0.0, 0.0]),
+            ),
+        )
+
+        self.assertEqual(result.status, STATUS_STUCK)
+        self.assertIsNotNone(result.impact)
+        assert result.impact is not None
+        self.assertAlmostEqual(float(result.impact.position[2]), 3.0)
 
     def test_unsupported_collision_mode_errors(self) -> None:
         field = make_field()

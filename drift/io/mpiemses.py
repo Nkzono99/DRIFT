@@ -369,11 +369,26 @@ def _mesh_for_boundary(
     if btype == "flat-surface":
         z = float(_entry_value(entry, ptcond, "zssurf", index, 0.0))
         return _rectangle_plane([0.0, domain[0], 0.0, domain[1], z, z])
+    if btype in {
+        "rectangle-hole",
+        "dent-rectangle-hole",
+        "cylinder-hole",
+        "hyperboloid-hole",
+        "ellipsoid-hole",
+    }:
+        return _legacy_hole_surface_mesh(btype, entry, ptcond, domain)
+    if btype == "plane-with-circle-hole":
+        return _plane_with_circle_hole_surface_mesh(entry, ptcond, index, domain)
     if btype == "rectangle":
         shape = _entry_value(entry, ptcond, "rectangle_shape", index, None)
         if shape is None:
             return None
-        return _rectangle_or_box(shape)
+        return _rectangle_mesh(shape)
+    if btype == "rectangle-corners":
+        corners = _entry_value(entry, ptcond, "rectangle_corners", index, None)
+        if corners is None:
+            return None
+        return _quad_mesh(corners)
     if btype == "cuboid":
         shape = _entry_value(entry, ptcond, "cuboid_shape", index, None)
         if shape is None:
@@ -392,6 +407,14 @@ def _mesh_for_boundary(
         if origin is None or radius is None or height is None:
             return None
         return _cylinder_mesh(origin, float(radius), float(height), btype[-1], open_side=btype.startswith("open-"))
+    if btype.startswith("disk") and btype[-1] in {"x", "y", "z"}:
+        origin = _entry_value(entry, ptcond, "disk_origin", index, None)
+        height = _entry_value(entry, ptcond, "disk_height", index, None)
+        radius = _entry_value(entry, ptcond, "disk_radius", index, None)
+        inner_radius = _entry_value(entry, ptcond, "disk_inner_radius", index, 0.0)
+        if origin is None or height is None or radius is None or inner_radius is None:
+            return None
+        return _annular_disk_mesh(origin, float(height), float(radius), float(inner_radius), btype[-1])
     if btype.startswith("circle"):
         center = _entry_value(entry, ptcond, "circle_origin", index, None)
         radius = _entry_value(entry, ptcond, "circle_radius", index, None)
@@ -439,7 +462,15 @@ def _entry_value(entry: dict, ptcond: dict, key: str, index: int, default: objec
         return default
     if key in {"rectangle_shape", "cuboid_shape"}:
         return _indexed_vector(value, index, 6)
-    if key in {"sphere_origin", "circle_origin", "cylinder_origin", "plane_with_circle_origin"}:
+    if key == "rectangle_corners":
+        return _indexed_matrix(value, index, (3, 4))
+    if key in {
+        "sphere_origin",
+        "circle_origin",
+        "cylinder_origin",
+        "disk_origin",
+        "plane_with_circle_origin",
+    }:
         return _indexed_vector(value, index, 3)
     if index < len(value):
         return value[index]
@@ -454,6 +485,35 @@ def _indexed_vector(value: list, index: int, width: int) -> object:
     if len(value) == width and all(isinstance(item, list) for item in value):
         return [value[axis][index] for axis in range(width)]
     return None
+
+
+def _indexed_matrix(value: list, index: int, shape: tuple[int, int]) -> object:
+    array = np.asarray(value, dtype=np.float64)
+    if array.shape == shape:
+        return array
+    transposed_shape = (shape[1], shape[0])
+    if array.shape == transposed_shape:
+        return array.T
+    if array.ndim == 3:
+        if array.shape[0] > index and array.shape[1:] == shape:
+            return array[index]
+        if array.shape[0] > index and array.shape[1:] == transposed_shape:
+            return array[index].T
+        if array.shape[:2] == shape and array.shape[2] > index:
+            return array[:, :, index]
+    return None
+
+
+def _rectangle_mesh(shape: object) -> SurfaceMesh:
+    values = [float(v) for v in shape]
+    widths = [values[1] - values[0], values[3] - values[2], values[5] - values[4]]
+    if any(width < 0.0 for width in widths):
+        raise ValueError("rectangle_shape upper bounds must be greater than or equal to lower bounds")
+    if sum(abs(width) <= 1.0e-12 for width in widths) != 1:
+        raise ValueError("rectangle_shape must have exactly one zero-thickness axis")
+    if any(0.0 < width <= 1.0e-12 for width in widths):
+        raise ValueError("rectangle_shape non-flat widths must be positive")
+    return _rectangle_plane(values)
 
 
 def _rectangle_or_box(shape: object) -> SurfaceMesh:
@@ -484,6 +544,268 @@ def _rectangle_plane(shape: object) -> SurfaceMesh:
         vertices = [[xmin, y, zmin], [xmin, y, zmax], [xmax, y, zmax], [xmax, y, zmin]]
     faces = [[0, 1, 2], [0, 2, 3]]
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+
+
+def _quad_mesh(corners: object) -> SurfaceMesh:
+    array = np.asarray(corners, dtype=np.float64)
+    if array.shape == (3, 4):
+        array = array.T
+    if array.shape != (4, 3):
+        raise ValueError("rectangle_corners must have shape (3,4) or (4,3)")
+    return SurfaceMesh.from_arrays(
+        vertices=np.ascontiguousarray(array),
+        faces=np.asarray([[0, 1, 2], [0, 2, 3]], dtype=np.int64),
+    )
+
+
+def _axis_rectangle_mesh(axis: str, origin: object, w1: float, w2: float) -> SurfaceMesh:
+    x, y, z = [float(v) for v in origin]
+    if w1 <= 0.0 or w2 <= 0.0:
+        raise ValueError("rectangle widths must be positive")
+    if axis == "x":
+        return _rectangle_plane([x, x, y, y + w1, z, z + w2])
+    if axis == "y":
+        return _rectangle_plane([x, x + w2, y, y, z, z + w1])
+    return _rectangle_plane([x, x + w1, y, y + w2, z, z])
+
+
+def _optional_rectangle_plane(shape: object) -> Optional[SurfaceMesh]:
+    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
+    widths = [abs(xmax - xmin), abs(ymax - ymin), abs(zmax - zmin)]
+    if sum(width <= 1.0e-12 for width in widths) != 1:
+        return None
+    if any(0.0 < width <= 1.0e-12 for width in widths):
+        return None
+    if xmax < xmin or ymax < ymin or zmax < zmin:
+        return None
+    return _rectangle_plane(shape)
+
+
+def _cap_with_rectangle_hole_mesh(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    z: float,
+    domain: tuple[float, float, float],
+) -> SurfaceMesh:
+    xmin, xmax = 0.0, float(domain[0])
+    ymin, ymax = 0.0, float(domain[1])
+    pieces = [
+        _optional_rectangle_plane([xmin, xmax, ymin, yl, z, z]),
+        _optional_rectangle_plane([xmin, xl, yl, yu, z, z]),
+        _optional_rectangle_plane([xu, xmax, yl, yu, z, z]),
+        _optional_rectangle_plane([xmin, xmax, yu, ymax, z, z]),
+    ]
+    return _combine_meshes([piece for piece in pieces if piece is not None])
+
+
+def _legacy_hole_extent(
+    entry: dict,
+    ptcond: dict,
+) -> Optional[tuple[float, float, float, float, float, float]]:
+    values = [
+        _legacy_slot(entry, ptcond, "xlrechole", 0, None),
+        _legacy_slot(entry, ptcond, "xurechole", 0, None),
+        _legacy_slot(entry, ptcond, "ylrechole", 0, None),
+        _legacy_slot(entry, ptcond, "yurechole", 0, None),
+        _legacy_slot(entry, ptcond, "zlrechole", 1, None),
+        entry.get("zssurf", ptcond.get("zssurf")),
+    ]
+    if any(value is None for value in values):
+        return None
+    xl, xu, yl, yu, zl, zu = [float(value) for value in values]
+    if xu <= xl or yu <= yl or zu <= zl:
+        raise ValueError("legacy finbound hole extent must have positive x/y/z widths")
+    return xl, xu, yl, yu, zl, zu
+
+
+def _legacy_slot(entry: dict, ptcond: dict, key: str, slot: int, default: object) -> object:
+    if key in entry:
+        return _slot_value(entry[key], slot, default)
+    if key in ptcond:
+        return _slot_value(ptcond[key], slot, default)
+    return default
+
+
+def _slot_value(value: object, slot: int, default: object) -> object:
+    if isinstance(value, list):
+        if slot < len(value):
+            return value[slot]
+        return default
+    return value
+
+
+def _legacy_hole_surface_mesh(
+    btype: str,
+    entry: dict,
+    ptcond: dict,
+    domain: tuple[float, float, float],
+) -> Optional[SurfaceMesh]:
+    extent = _legacy_hole_extent(entry, ptcond)
+    if extent is None:
+        return None
+    xl, xu, yl, yu, zl, zu = extent
+    if btype == "rectangle-hole":
+        return _rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, domain)
+    if btype == "dent-rectangle-hole":
+        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        return _dent_rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain)
+    if btype == "cylinder-hole":
+        return _cylinder_hole_mesh(xl, xu, yl, yu, zl, zu, domain)
+    if btype == "hyperboloid-hole":
+        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        return _hyperboloid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain)
+    if btype == "ellipsoid-hole":
+        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        return _ellipsoid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain)
+    return None
+
+
+def _rectangle_hole_mesh(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    domain: tuple[float, float, float],
+) -> SurfaceMesh:
+    wx, wy, wz = xu - xl, yu - yl, zu - zl
+    return _combine_meshes(
+        [
+            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy),
+            _axis_rectangle_mesh("x", [xl, yl, zl], wy, wz),
+            _axis_rectangle_mesh("y", [xl, yl, zl], wz, wx),
+            _axis_rectangle_mesh("x", [xu, yl, zl], wy, wz),
+            _axis_rectangle_mesh("y", [xl, yu, zl], wz, wx),
+            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain),
+        ]
+    )
+
+
+def _dent_rectangle_hole_mesh(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    rcurv: float,
+    domain: tuple[float, float, float],
+) -> SurfaceMesh:
+    if rcurv <= 0.0:
+        raise ValueError("rcurv must be positive for dent-rectangle-hole")
+    wx, wy, wz = xu - xl, yu - yl, zu - zl
+    xmidl = 0.5 * (xl + xu) - 0.5 * wx * rcurv
+    xmidu = xmidl + wx * rcurv
+    ymidl = 0.5 * (yl + yu) - 0.5 * wy * rcurv
+    ymidu = ymidl + wy * rcurv
+    zmid = zl + 0.5 * wz
+    quads = [
+        [[xl, yu, zu], [xmidl, ymidu, zmid], [xmidl, ymidl, zmid], [xl, yl, zu]],
+        [[xl, yl, zu], [xmidl, ymidl, zmid], [xmidu, ymidl, zmid], [xu, yl, zu]],
+        [[xu, yl, zu], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zu]],
+        [[xu, yu, zu], [xmidu, ymidu, zmid], [xmidl, ymidu, zmid], [xl, yu, zu]],
+        [[xl, yu, zl], [xmidl, ymidu, zmid], [xmidl, ymidl, zmid], [xl, yl, zl]],
+        [[xl, yl, zl], [xmidl, ymidl, zmid], [xmidu, ymidl, zmid], [xu, yl, zl]],
+        [[xu, yl, zl], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zl]],
+        [[xu, yu, zl], [xmidu, ymidu, zmid], [xmidl, ymidu, zmid], [xl, yu, zl]],
+    ]
+    return _combine_meshes(
+        [
+            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy),
+            *[_quad_mesh(quad) for quad in quads],
+            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain),
+        ]
+    )
+
+
+def _cylinder_hole_mesh(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    domain: tuple[float, float, float],
+) -> SurfaceMesh:
+    center = np.array([0.5 * (xl + xu), 0.5 * (yl + yu), zl], dtype=np.float64)
+    radius = 0.5 * (xu - xl)
+    height = zu - zl
+    top = center.copy()
+    top[2] = zu
+    return _combine_meshes(
+        [
+            _plane_with_circle_mesh(top, radius, "z", domain),
+            _cylinder_mesh(center, radius, height, "z", open_side=True),
+            _disk_mesh(center, radius, "z"),
+        ]
+    )
+
+
+def _hyperboloid_hole_mesh(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    rcurv: float,
+    domain: tuple[float, float, float],
+) -> SurfaceMesh:
+    if rcurv <= 0.0:
+        raise ValueError("rcurv must be positive for hyperboloid-hole")
+    center = np.array([0.5 * (xl + xu), 0.5 * (yl + yu), zl], dtype=np.float64)
+    max_radius = 0.5 * (xu - xl)
+    min_radius = rcurv * max_radius
+    height = zu - zl
+
+    def radius_at(fraction: float) -> float:
+        u = 2.0 * fraction - 1.0
+        return float(np.sqrt(min_radius * min_radius + (max_radius * max_radius - min_radius * min_radius) * u * u))
+
+    top = center.copy()
+    top[2] = zu
+    return _combine_meshes(
+        [
+            _plane_with_circle_mesh(top, max_radius, "z", domain),
+            _axisymmetric_z_mesh(center, height, radius_at),
+            _disk_mesh(center, max_radius, "z"),
+        ]
+    )
+
+
+def _ellipsoid_hole_mesh(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    rcurv: float,
+    domain: tuple[float, float, float],
+) -> SurfaceMesh:
+    if rcurv <= 0.0:
+        raise ValueError("rcurv must be positive for ellipsoid-hole")
+    center = np.array([0.5 * (xl + xu), 0.5 * (yl + yu), zl], dtype=np.float64)
+    min_radius = 0.5 * (xu - xl)
+    max_radius = rcurv * min_radius
+    height = zu - zl
+
+    def radius_at(fraction: float) -> float:
+        u = 2.0 * fraction - 1.0
+        return float(min_radius + (max_radius - min_radius) * np.sqrt(max(0.0, 1.0 - u * u)))
+
+    top = center.copy()
+    top[2] = zu
+    return _combine_meshes(
+        [
+            _plane_with_circle_mesh(top, min_radius, "z", domain),
+            _axisymmetric_z_mesh(center, height, radius_at),
+            _disk_mesh(center, min_radius, "z"),
+        ]
+    )
 
 
 def _box_mesh(shape: object) -> SurfaceMesh:
@@ -552,6 +874,39 @@ def _sphere_mesh(center: object, radius: float, *, ntheta: int = 12, nphi: int =
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
 
 
+def _axisymmetric_z_mesh(
+    origin: object,
+    height: float,
+    radius_at,
+    *,
+    nz: int = 12,
+    nphi: int = 32,
+) -> SurfaceMesh:
+    origin_array = np.asarray(origin, dtype=np.float64)
+    if height <= 0.0:
+        raise ValueError("axisymmetric surface height must be positive")
+    vertices = []
+    for iz in range(nz + 1):
+        fraction = iz / nz
+        radius = float(radius_at(fraction))
+        z = height * fraction
+        for iphi in range(nphi):
+            phi = 2.0 * np.pi * iphi / nphi
+            vertices.append(_axis_point(origin_array, radius * np.cos(phi), radius * np.sin(phi), z, "z"))
+    faces = []
+    for iz in range(nz):
+        row = iz * nphi
+        next_row = row + nphi
+        for iphi in range(nphi):
+            a = row + iphi
+            b = row + ((iphi + 1) % nphi)
+            c = next_row + ((iphi + 1) % nphi)
+            d = next_row + iphi
+            faces.append([a, b, c])
+            faces.append([a, c, d])
+    return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+
+
 def _cylinder_mesh(
     origin: object,
     radius: float,
@@ -596,6 +951,55 @@ def _disk_mesh(center: object, radius: float, axis: str, *, nphi: int = 24) -> S
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
 
 
+def _annulus_cap_mesh(center: object, outer_radius: float, inner_radius: float, axis: str, *, nphi: int = 32) -> SurfaceMesh:
+    center_array = np.asarray(center, dtype=np.float64)
+    if outer_radius <= 0.0:
+        raise ValueError("disk_radius must be positive")
+    if inner_radius < 0.0 or inner_radius >= outer_radius:
+        raise ValueError("disk_inner_radius must be non-negative and smaller than disk_radius")
+    if inner_radius <= 1.0e-12:
+        return _disk_mesh(center_array, outer_radius, axis, nphi=nphi)
+    vertices = []
+    for radius in (inner_radius, outer_radius):
+        for iphi in range(nphi):
+            phi = 2.0 * np.pi * iphi / nphi
+            vertices.append(_axis_point(center_array, radius * np.cos(phi), radius * np.sin(phi), 0.0, axis))
+    faces = []
+    for iphi in range(nphi):
+        inner_a = iphi
+        inner_b = (iphi + 1) % nphi
+        outer_a = nphi + iphi
+        outer_b = nphi + ((iphi + 1) % nphi)
+        faces.append([inner_a, outer_a, outer_b])
+        faces.append([inner_a, outer_b, inner_b])
+    return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+
+
+def _annular_disk_mesh(
+    origin: object,
+    height: float,
+    outer_radius: float,
+    inner_radius: float,
+    axis: str,
+) -> SurfaceMesh:
+    origin_array = np.asarray(origin, dtype=np.float64)
+    if height <= 0.0:
+        raise ValueError("disk_height must be positive")
+    if outer_radius <= 0.0:
+        raise ValueError("disk_radius must be positive")
+    if inner_radius < 0.0 or inner_radius >= outer_radius:
+        raise ValueError("disk_inner_radius must be non-negative and smaller than disk_radius")
+    upper = np.asarray(_axis_point(origin_array, 0.0, 0.0, height, axis), dtype=np.float64)
+    pieces = [
+        _cylinder_mesh(origin_array, outer_radius, height, axis, open_side=True),
+        _annulus_cap_mesh(origin_array, outer_radius, inner_radius, axis),
+        _annulus_cap_mesh(upper, outer_radius, inner_radius, axis),
+    ]
+    if inner_radius > 1.0e-12:
+        pieces.append(_cylinder_mesh(origin_array, inner_radius, height, axis, open_side=True))
+    return _combine_meshes(pieces)
+
+
 def _plane_with_circle_mesh(
     origin: object,
     radius: float,
@@ -637,6 +1041,34 @@ def _plane_with_circle_mesh(
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
 
 
+def _plane_with_circle_hole_surface_mesh(
+    entry: dict,
+    ptcond: dict,
+    index: int,
+    domain: tuple[float, float, float],
+) -> Optional[SurfaceMesh]:
+    zlower = _entry_value(entry, ptcond, "plane_with_circle_hole_zlower", index, None)
+    height = _entry_value(entry, ptcond, "plane_with_circle_hole_height", index, None)
+    radius = _entry_value(entry, ptcond, "plane_with_circle_hole_radius", index, None)
+    if zlower is None or height is None or radius is None:
+        return None
+    zlower = float(zlower)
+    height = float(height)
+    radius = float(radius)
+    if height <= 0.0 or radius <= 0.0:
+        raise ValueError("plane-with-circle-hole height and radius must be positive")
+    lower = np.array([0.5 * domain[0], 0.5 * domain[1], zlower], dtype=np.float64)
+    upper = lower.copy()
+    upper[2] = zlower + height
+    return _combine_meshes(
+        [
+            _plane_with_circle_mesh(upper, radius, "z", domain),
+            _cylinder_mesh(lower, radius, height, "z", open_side=True),
+            _plane_with_circle_mesh(lower, radius, "z", domain),
+        ]
+    )
+
+
 def _plane_axes(axis: str) -> tuple[int, int]:
     if axis == "x":
         return (1, 2)
@@ -676,6 +1108,7 @@ def _axis_point(origin: np.ndarray, a: float, b: float, t: float, axis: str) -> 
 
 
 def _combine_meshes(meshes: list[SurfaceMesh]) -> SurfaceMesh:
+    meshes = [mesh for mesh in meshes if mesh.nfaces > 0]
     if not meshes:
         return SurfaceMesh.empty()
     vertices = []

@@ -21,7 +21,8 @@ Python used for external-data preparation, visualization, and run management.
 - Python MVP for canonical HDF5 readers, release sampling, equilibrium charging,
   `tau_Q` relaxation, `Q E + m g` trajectory integration, triangle-surface
   sticking, combined or split HDF5 output, and BEACH charge-history reading /
-  target-charge calculation, MPIEMSES3D field/boundary import, raycast
+  target-charge calculation, MPIEMSES3D field and finbound-compatible boundary
+  import in EMSES grid coordinates, raycast
   photoelectron charge increments, split prepare-phase vdist LUT generation for
   MPIEMSES3D grid targets and BEACH surface release gates, optional Python
   trajectory polarization, image force, ion drag, and near-surface correction options, plus

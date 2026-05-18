@@ -17,7 +17,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- | --- |
 | canonical HDF5 schema validation | 実装済み | `drift.io.hdf5_schema`, `drift validate --case hdf5_schema` |
 | MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
-| `plasma.toml` surface/periodic boundary import | 実装済み | `import_plasma_toml_boundaries` |
+| `plasma.toml` surface/periodic boundary import | 実装済み | EMSES grid coordinate の finbound-derived surface mesh |
 | vdist grid current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets grid` |
 | vdist surface current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets surface` |
 | grid/surface split vdist prepare | 実装済み | `drift prepare --vdist-targets both` |
@@ -25,7 +25,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Python trajectory MVP | 実装済み | `drift run` |
 | Python force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
-| Python surface collision | 実装済み | segment-triangle, stick, `surface_detection_substep` |
+| Python surface collision | 実装済み | finbound-derived mesh, segment-triangle, stick, `surface_detection_substep` |
 | Fortran runner | 実装済み | `drift_run`, `drift run-fortran` |
 | Fortran field bridge | 実装済み | `field_table.csv`, trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernel.h5` |
@@ -43,6 +43,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
 | Fortran native HDF5 input/output | 未実装 | 当面は Python CSV bridge を正式経路にする。 |
+| direct `finbound` runtime predicate | 未実装 | 現状は MPIEMSES3D と同じ boundary type/parameter を surface mesh に変換して衝突判定する。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |

@@ -9,6 +9,7 @@ import h5py
 import numpy as np
 
 from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
 from drift.cli.build_release_kernel import build_simple_release_kernel
@@ -17,10 +18,11 @@ from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.mpiemses import import_plasma_toml_boundaries, load_mpiemses_field_snapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import segment_triangle_intersection
-from drift.trajectory.integrator import STATUS_STUCK, TrajectoryRunConfig, run_particle
+from drift.trajectory.integrator import STATUS_ESCAPED, STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
 
 
 def make_surface() -> SurfaceMesh:
@@ -67,7 +69,18 @@ def make_zero_charge_lut(field: FieldSnapshot) -> ChargingLUT:
 
 class FieldSnapshotTests(unittest.TestCase):
     def test_roundtrip_and_interpolation(self) -> None:
-        field = make_field(electric=(1.0, 2.0, 3.0))
+        field = FieldSnapshot.from_arrays(
+            x=np.linspace(-1.0, 1.0, 3),
+            y=np.linspace(-1.0, 1.0, 3),
+            z=np.linspace(0.0, 2.0, 3),
+            phi=np.zeros((3, 3, 3), dtype=np.float64),
+            electric_x=np.ones((3, 3, 3), dtype=np.float64),
+            electric_y=np.full((3, 3, 3), 2.0, dtype=np.float64),
+            electric_z=np.full((3, 3, 3), 3.0, dtype=np.float64),
+            surface=make_surface(),
+            space_charge_density=np.full((3, 3, 3), 4.0, dtype=np.float64),
+            accumulated_charge_density=np.full((3, 3, 3), 1.0, dtype=np.float64),
+        )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "field_snapshot.h5"
             field.write(path)
@@ -75,6 +88,107 @@ class FieldSnapshotTests(unittest.TestCase):
 
         np.testing.assert_allclose(loaded.electric_field_at([0.25, -0.25, 0.5]), [1.0, 2.0, 3.0])
         self.assertEqual(loaded.surface.nfaces, 2)
+        np.testing.assert_allclose(loaded.space_charge_density, 4.0)
+        np.testing.assert_allclose(loaded.accumulated_charge_density, 1.0)
+
+    def test_electric_component_offsets(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0],
+            z=[0.0],
+            phi=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_x=np.array([[[10.0]], [[20.0]]], dtype=np.float64),
+            electric_y=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_z=np.zeros((2, 1, 1), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+            electric_x_offset=[0.5, 0.0, 0.0],
+        )
+        np.testing.assert_allclose(field.electric_field_at([0.5, 0.0, 0.0]), [10.0, 0.0, 0.0])
+        np.testing.assert_allclose(field.electric_field_at([1.0, 0.0, 0.0]), [15.0, 0.0, 0.0])
+
+    def test_periodic_axes_wrap_positions_for_lookup(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[-1.0, 0.0, 1.0],
+            y=[0.0],
+            z=[0.0],
+            phi=np.zeros((3, 1, 1), dtype=np.float64),
+            electric_x=np.array([[[1.0]], [[2.0]], [[3.0]]], dtype=np.float64),
+            electric_y=np.zeros((3, 1, 1), dtype=np.float64),
+            electric_z=np.zeros((3, 1, 1), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+            periodic_axes=[1, 0, 0],
+        )
+        np.testing.assert_allclose(field.wrap_periodic([1.25, 0.0, 0.0]), [-0.75, 0.0, 0.0])
+        self.assertTrue(field.contains_nonperiodic([10.0, 0.0, 0.0]))
+        np.testing.assert_allclose(field.electric_field_at([1.25, 0.0, 0.0]), [1.25, 0.0, 0.0])
+
+
+class MpiemsesImportTests(unittest.TestCase):
+    def test_import_plasma_toml_boundaries_and_charge_components(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text(
+                """
+[tmgrid]
+nx = 2
+ny = 2
+nz = 2
+
+[system]
+field_boundary_mode = [0, 0, 1]
+particle_boundary_mode = [0, 0, 2]
+potential_boundary_mode = [0, 0, 1]
+
+[ptcond]
+boundary_type = "flat-surface"
+zssurf = 0.0
+
+[emissn]
+pe_ray_cast = true
+decrease_current_according_to_incident_angle = true
+
+[[species]]
+label = "photoelectron"
+nflag_emit = 2
+curf = 2.0
+ray_zenith_angle_deg = 0.0
+ray_azimuth_angle_deg = 0.0
+""",
+                encoding="utf-8",
+            )
+
+            imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=(3, 3, 3))
+            self.assertEqual(imported.boundary_types, ("flat-surface",))
+            self.assertEqual(imported.surface.nfaces, 2)
+            self.assertEqual(imported.periodic_axes, (True, True, False))
+
+            def write_grid(name: str, values: np.ndarray) -> None:
+                with h5py.File(tmp_path / f"{name}00_0000.h5", "w") as handle:
+                    group = handle.create_group(name)
+                    group.create_dataset("0000", data=values)
+
+            shape_zyx = (3, 3, 3)
+            write_grid("ex", np.ones(shape_zyx))
+            write_grid("ey", np.full(shape_zyx, 2.0))
+            write_grid("ez", np.full(shape_zyx, 3.0))
+            write_grid("phisp", np.zeros(shape_zyx))
+            write_grid("rho", np.full(shape_zyx, 5.0))
+            write_grid("rhobkac3", np.full(shape_zyx, 2.0))
+
+            field = load_mpiemses_field_snapshot(output_directory=tmp_path, plasma_toml=plasma_toml)
+
+        self.assertEqual(field.shape, (3, 3, 3))
+        self.assertEqual(field.surface.nfaces, 2)
+        np.testing.assert_allclose(field.electric_x_offset, [0.5, 0.0, 0.0])
+        np.testing.assert_allclose(field.electric_y_offset, [0.0, 0.5, 0.0])
+        np.testing.assert_allclose(field.electric_z_offset, [0.0, 0.0, 0.5])
+        np.testing.assert_array_equal(field.periodic_axes, [1, 1, 0])
+        np.testing.assert_array_equal(field.field_boundary_mode, [0, 0, 1])
+        np.testing.assert_array_equal(field.particle_boundary_mode, [0, 0, 2])
+        np.testing.assert_allclose(field.electric_field_at([1.0, 1.0, 1.0]), [1.0, 2.0, 3.0])
+        np.testing.assert_allclose(field.accumulated_charge_density, 2.0)
+        np.testing.assert_allclose(field.space_charge_density, 3.0)
 
 
 class ChargingTests(unittest.TestCase):
@@ -121,6 +235,62 @@ class ChargingTests(unittest.TestCase):
         q_eq = 4.0 * np.pi * EPSILON_0 * radius * psi_eq
         self.assertAlmostEqual(result.charge[0], 0.0)
         self.assertAlmostEqual(result.charge[-1], q_eq * (1.0 - np.exp(-0.5)))
+
+    def test_explicit_raycast_photoelectron_charge_increment(self) -> None:
+        field = make_field()
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(
+            lut=lut,
+            field=field,
+            use_photoemission=False,
+            raycast_photoemission=PhotoelectronRaycastModel(
+                current_density=2.0,
+                sun_direction=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+            ),
+        )
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.0, 0.0, 1.0]),
+            velocity=np.zeros(3, dtype=np.float64),
+            initial_charge=0.0,
+            radius=1.0,
+            mass=1.0,
+            weight=1.0,
+            source_face=0,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.5,
+                max_steps=1,
+                max_time=0.5,
+                gravity=np.zeros(3, dtype=np.float64),
+                charging_mode="explicit",
+                explicit_photoelectron_charging=True,
+            ),
+        )
+        self.assertAlmostEqual(result.charge[0], 0.0)
+        self.assertAlmostEqual(result.charge[-1], np.pi)
+
+    def test_raycast_photoelectron_shadowing(self) -> None:
+        ground = make_surface()
+        wall_vertices = np.array(
+            [
+                [0.5, -1.0, 0.0],
+                [0.5, 1.0, 0.0],
+                [0.5, 1.0, 2.0],
+                [0.5, -1.0, 2.0],
+            ],
+            dtype=np.float64,
+        )
+        vertices = np.vstack([ground.vertices, wall_vertices])
+        faces = np.vstack([ground.faces, np.array([[4, 5, 6], [4, 6, 7]], dtype=np.int64)])
+        surface = SurfaceMesh.from_arrays(vertices=vertices, faces=faces)
+        model = PhotoelectronRaycastModel(
+            current_density=1.0,
+            sun_direction=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+        )
+        self.assertFalse(model.is_illuminated(np.array([0.0, 0.0, 0.5]), surface))
 
 
 class BeachHistoryTests(unittest.TestCase):
@@ -216,6 +386,8 @@ class ReleaseKernelTests(unittest.TestCase):
             size_bin=[0],
             j_emit=np.array([[1.0]]),
             radius=[1.0e-6],
+            radius_edges=[0.5e-6, 1.5e-6],
+            radius_sampling="log_uniform",
             diagnostics={"Q_target": np.array([1.0, 2.0], dtype=np.float64)},
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -223,6 +395,31 @@ class ReleaseKernelTests(unittest.TestCase):
             kernel.write(path)
             loaded = ReleaseKernel.read(path)
         np.testing.assert_allclose(loaded.diagnostics["Q_target"], [1.0, 2.0])
+        np.testing.assert_allclose(loaded.radius_edges, [0.5e-6, 1.5e-6])
+        self.assertEqual(loaded.radius_sampling, "log_uniform")
+
+    def test_radius_sampling_within_size_bin(self) -> None:
+        field = make_field()
+        kernel = ReleaseKernel.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            launch_height=np.array([[0.1]]),
+            radius=[1.0e-6],
+            radius_edges=[0.5e-6, 1.5e-6],
+            radius_sampling="uniform",
+            velocity=DistributionSpec.constant(0.0),
+            charge=DistributionSpec.constant(0.0),
+        )
+        batch = kernel.sample_launches(
+            field,
+            n_particles=1000,
+            rng=np.random.default_rng(456),
+            dust_density=3000.0,
+        )
+        self.assertGreaterEqual(float(batch.radius.min()), 0.5e-6)
+        self.assertLessEqual(float(batch.radius.max()), 1.5e-6)
+        self.assertGreater(float(np.std(batch.radius)), 0.0)
 
     def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
         field = make_field()
@@ -320,6 +517,71 @@ class CollisionTests(unittest.TestCase):
             )
 
 
+class TrajectoryBoundaryTests(unittest.TestCase):
+    def test_periodic_axis_wraps_instead_of_escaping(self) -> None:
+        base = make_field(surface=SurfaceMesh.empty())
+        field = FieldSnapshot.from_arrays(
+            x=base.x,
+            y=base.y,
+            z=base.z,
+            phi=base.phi,
+            electric_x=base.electric_x,
+            electric_y=base.electric_y,
+            electric_z=base.electric_z,
+            surface=base.surface,
+            periodic_axes=[1, 0, 0],
+        )
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.9, 0.0, 1.0]),
+            velocity=np.array([1.0, 0.0, 0.0]),
+            initial_charge=0.0,
+            radius=1.0e-6,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.3,
+                max_steps=1,
+                max_time=0.3,
+                gravity=np.zeros(3, dtype=np.float64),
+            ),
+        )
+        self.assertEqual(result.status, STATUS_TERMINATED)
+        np.testing.assert_allclose(result.position[-1], [-0.8, 0.0, 1.0])
+
+    def test_nonperiodic_axis_still_escapes(self) -> None:
+        field = make_field(surface=SurfaceMesh.empty())
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.0, 0.0, 1.9]),
+            velocity=np.array([0.0, 0.0, 1.0]),
+            initial_charge=0.0,
+            radius=1.0e-6,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.2,
+                max_steps=1,
+                max_time=0.2,
+                gravity=np.zeros(3, dtype=np.float64),
+            ),
+        )
+        self.assertEqual(result.status, STATUS_ESCAPED)
+        self.assertGreater(float(result.position[-1, 2]), 2.0)
+
+
 class CliRunTests(unittest.TestCase):
     def test_run_writes_spec_groups(self) -> None:
         field = make_field()
@@ -330,7 +592,7 @@ class CliRunTests(unittest.TestCase):
             j_emit=np.array([[1.0]]),
             launch_height=np.array([[0.5]]),
             radius=[1.0e-6],
-            velocity=DistributionSpec.constant(0.0),
+            velocity=DistributionSpec.constant(5.0),
             charge=DistributionSpec.constant(0.0),
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -365,7 +627,7 @@ Jph0 = 0.0
 Eph = 2.0
 
 [forces]
-gravity = true
+gravity = false
 
 [gravity]
 acceleration = [0.0, 0.0, -1.0]
@@ -389,11 +651,22 @@ J0 = 1.0
                     "surface_accumulation",
                     "dust_density",
                     "dust_flux",
+                    "dust_charge_flux",
+                    "dust_volume_flux",
                     "diagnostics",
                 ]:
                     self.assertIn(group, handle)
                 self.assertEqual(handle["particles/particle_id"].shape, (3,))
                 self.assertIn("impact_flux", handle["surface_accumulation"])
+                self.assertIn("impact_charge", handle["surface_accumulation"])
+                self.assertIn("generated_flux", handle["surface_accumulation"])
+                self.assertIn("generated_volume", handle["surface_accumulation"])
+                self.assertIn("rho_q", handle["dust_density"])
+                self.assertIn("solid_volume_fraction", handle["dust_density"])
+                self.assertIn("Jx", handle["dust_charge_flux"])
+                self.assertIn("Vx", handle["dust_volume_flux"])
+                self.assertIn("escape_boundary_count", handle["diagnostics"])
+                self.assertGreater(float(handle["diagnostics/escape_boundary_count"][5]), 0.0)
                 self.assertGreater(float(handle["dust_density/n_d"][:].sum()), 0.0)
             analysis_path = tmp_path / "analysis"
             analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path)))
@@ -485,6 +758,13 @@ layout = "split"
                 self.assertTrue((output_dir / name).exists(), name)
             with h5py.File(output_dir / "drift_diagnostics.h5", "r") as handle:
                 self.assertIn("total_emission_rate", handle["diagnostics"])
+                self.assertIn("escape_boundary_count", handle["diagnostics"])
+            with h5py.File(output_dir / "dust_flux.h5", "r") as handle:
+                self.assertIn("dust_charge_flux", handle)
+                self.assertIn("dust_volume_flux", handle)
+            with h5py.File(output_dir / "accumulation_map.h5", "r") as handle:
+                self.assertIn("generated_count", handle["surface_accumulation"])
+                self.assertIn("generated_volume", handle["surface_accumulation"])
             analysis_path = tmp_path / "split_analysis"
             analyze_main(SimpleNamespace(input=str(output_dir), field=None, output=str(analysis_path)))
             self.assertTrue((analysis_path / "summary.txt").exists())

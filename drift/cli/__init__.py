@@ -23,10 +23,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run.add_argument("--output", required=True)
     run.add_argument("--n-particles", type=int, default=None)
 
+    run_fortran = subparsers.add_parser("run-fortran")
+    run_fortran.add_argument("--config", default="drift.toml")
+    run_fortran.add_argument("--executable", required=False)
+
     analyze = subparsers.add_parser("analyze")
     analyze.add_argument("--input", required=True)
     analyze.add_argument("--field", required=False)
     analyze.add_argument("--output", required=True)
+
+    import_mpiemses = subparsers.add_parser("import-mpiemses")
+    import_mpiemses.add_argument("--output-directory", required=True)
+    import_mpiemses.add_argument("--plasma-toml", required=False)
+    import_mpiemses.add_argument("--timestep", type=int, default=-1)
+    import_mpiemses.add_argument("--skip-charge-components", action="store_true")
+    import_mpiemses.add_argument("--output", required=True)
 
     validate = subparsers.add_parser("validate")
     validate.add_argument(
@@ -42,8 +53,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_release_kernel import main as command_main
     elif args.command == "run":
         from .run import main as command_main
+    elif args.command == "run-fortran":
+        from .run_fortran import main as command_main
     elif args.command == "analyze":
         from .analyze import main as command_main
+    elif args.command == "import-mpiemses":
+        from .import_mpiemses import main as command_main
     elif args.command == "validate":
         from .validate import main as command_main
     else:

@@ -8,11 +8,14 @@ module drift_particle
   public :: kinetic_energy
 
   type :: t_DustParticle
+    integer :: id = 0
     real(dp) :: position(3) = 0.0_dp
     real(dp) :: velocity(3) = 0.0_dp
     real(dp) :: radius = 0.0_dp
     real(dp) :: mass = 1.0_dp
     real(dp) :: charge = 0.0_dp
+    real(dp) :: weight = 1.0_dp
+    integer :: status = 0
   end type t_DustParticle
 
 contains
@@ -39,4 +42,3 @@ contains
     energy = 0.5_dp * particle%mass * sum(particle%velocity * particle%velocity)
   end function kinetic_energy
 end module drift_particle
-

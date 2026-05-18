@@ -5,8 +5,19 @@ mode = "steady_source"
 
 [time]
 dt = 1.0e-4
-max_time = 100.0
-max_steps = 1000000
+max_time = 0.1
+max_steps = 1000
+output_interval = 100
+
+[fields]
+# Fortran runner MVP uses uniform fields. Python import tools can prepare
+# field_snapshot.h5 from MPIEMSES3D output for the next native-field reader.
+mode = "uniform"
+field_snapshot = "field_snapshot.h5"
+plasma_toml = "plasma.toml"
+emses_output_directory = "MPIEMSES3D_OUTPUT"
+electric = [0.0, 0.0, 0.0]
+magnetic = [0.0, 0.0, 0.0]
 
 [dust]
 size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
@@ -15,6 +26,8 @@ density = 3000.0
 [charging]
 # "equilibrium" sets Q=Q_eq(x) each step. "relaxation" evolves
 # dQ/dt=(Q_eq-Q)/tau_Q when charging_lut.h5 provides tau_Q.
+# "explicit" keeps Q and applies explicit source terms such as raycast
+# photoelectron charging.
 mode = "equilibrium"
 capacitance = "isolated_sphere"
 use_photoemission = true
@@ -23,6 +36,14 @@ use_photoemission = true
 Jph0 = 1.0e-5
 Eph = 2.0
 model = "exponential_escape"
+# Optional MPIEMSES3D-style raycast photoelectron charging.
+# Set explicit_charging = true with [charging].mode = "explicit" or "relaxation"
+# to apply dQ = dt * current_density * projected_area when the particle is sunlit.
+explicit_charging = false
+# plasma_toml = "plasma.toml"
+# current_density = 1.0e-5
+# ray_zenith_angle_deg = 0.0
+# ray_azimuth_angle_deg = 180.0
 
 [forces]
 electrostatic = true
@@ -35,11 +56,32 @@ ion_drag = false
 mode = "stick"
 record_impact_velocity = true
 
+[domain]
+# Fortran runner uses this for periodic wrapping and escaped-particle counts.
+# Leave commented or set bounds large enough when using an externally imported field.
+# lower = [0.0, 0.0, 0.0]
+# upper = [128.0, 128.0, 128.0]
+periodic_axes = [false, false, false]
+# grid_shape controls the provisional Fortran dust_flux.csv accumulator.
+grid_shape = [32, 32, 32]
+
 [source]
 normalization = "absolute"
 J0 = 1.0
+# Fortran runner continuous injection controls. Each step emits this many
+# macro-particles with weight flux * dt / macro_particles_per_step.
+flux = 1.0
+macro_particles_per_step = 10
+start_step = 0
+end_step = -1
+position = [0.0, 0.0, 1.0]
+velocity = [0.0, 0.0, 0.0]
 
 [output]
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products
 # under the output directory.
 layout = "combined"
+directory = "drift_output"
+
+[parallel]
+particle_parallel = true

@@ -18,7 +18,7 @@ def main(args: Any) -> int:
         diagnostics = handle["diagnostics"]
         lines = ["DRIFT diagnostics summary"]
         for name in sorted(diagnostics.keys()):
-            lines.append(f"{name} = {float(diagnostics[name][()]):.16e}")
+            lines.append(f"{name} = {_format_diagnostic_value(diagnostics[name][()])}")
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {summary_path}")
     return 0
@@ -31,6 +31,28 @@ def _diagnostics_input_path(path: Path) -> Path:
             raise FileNotFoundError(f"split output diagnostics not found: {diagnostics}")
         return diagnostics
     return path
+
+
+def _format_diagnostic_value(value: object) -> str:
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if isinstance(value, bytes):
+        return value.decode("utf-8")
+    if isinstance(value, str):
+        return value
+    if np is not None:
+        array = np.asarray(value)
+        if array.ndim > 0:
+            if array.dtype.kind in {"S", "O", "U"}:
+                text = [
+                    item.decode("utf-8") if isinstance(item, bytes) else str(item)
+                    for item in array.reshape(-1)
+                ]
+                return "[" + ", ".join(text) + "]"
+            return np.array2string(array, precision=6, separator=", ")
+    return f"{float(value):.16e}"
 
 
 __all__ = ["main"]

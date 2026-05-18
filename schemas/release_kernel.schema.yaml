@@ -14,6 +14,16 @@ required_datasets:
     - source_weight
     - launch_height
     - radius
+optional_datasets:
+  /release:
+    - radius_edges
+optional_attrs:
+  /release:
+    - radius_sampling
+supported_radius_sampling:
+  - bin_center
+  - uniform
+  - log_uniform
 supported_distributions:
   velocity:
     - constant

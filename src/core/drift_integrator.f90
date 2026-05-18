@@ -9,6 +9,7 @@ module drift_integrator
   public :: lorentz_acceleration
   public :: advance_uniform
   public :: advance_uniform_particle
+  public :: advance_uniform_particle_with_gravity
 
 contains
 
@@ -64,5 +65,16 @@ contains
     particle%velocity = particle%velocity + dt * acceleration
     particle%position = particle%position + dt * particle%velocity
   end subroutine advance_uniform_particle
-end module drift_integrator
 
+  pure subroutine advance_uniform_particle_with_gravity(particle, field, gravity, dt)
+    type(t_DustParticle), intent(inout) :: particle
+    type(t_UniformField), intent(in) :: field
+    real(dp), intent(in) :: gravity(3)
+    real(dp), intent(in) :: dt
+    real(dp) :: acceleration(3)
+
+    acceleration = lorentz_acceleration(particle%velocity, particle%charge, particle%mass, field) + gravity
+    particle%velocity = particle%velocity + dt * acceleration
+    particle%position = particle%position + dt * particle%velocity
+  end subroutine advance_uniform_particle_with_gravity
+end module drift_integrator

@@ -7,7 +7,7 @@ import numpy as np
 
 from drift.accumulation.flux_grid import DustFluxGrid
 from drift.accumulation.surface_map import SurfaceAccumulation
-from drift.analysis.diagnostics import RunDiagnostics
+from drift.analysis.diagnostics import ESCAPE_BOUNDARY_NAMES, RunDiagnostics
 from drift.trajectory.integrator import TrajectoryResult
 
 
@@ -115,20 +115,56 @@ def _write_accumulation(group: object, accumulation: SurfaceAccumulation) -> Non
     group.create_dataset("mean_impact_velocity", data=accumulation.mean_impact_velocity)
     group.create_dataset("mean_impact_charge", data=accumulation.mean_impact_charge)
     group.create_dataset("source_to_sink_matrix", data=accumulation.source_to_sink_matrix)
+    _write_optional(group, "impact_count", accumulation.impact_count)
+    _write_optional(group, "sticking_count", accumulation.sticking_count)
+    _write_optional(group, "impact_charge", accumulation.impact_charge)
+    _write_optional(group, "sticking_charge", accumulation.sticking_charge)
+    _write_optional(group, "impact_charge_flux", accumulation.impact_charge_flux)
+    _write_optional(group, "sticking_charge_flux", accumulation.sticking_charge_flux)
+    _write_optional(group, "generated_count", accumulation.generated_count)
+    _write_optional(group, "generated_flux", accumulation.generated_flux)
+    _write_optional(group, "generated_charge", accumulation.generated_charge)
+    _write_optional(group, "generated_charge_flux", accumulation.generated_charge_flux)
+    _write_optional(group, "generated_volume", accumulation.generated_volume)
+    _write_optional(group, "generated_volume_flux", accumulation.generated_volume_flux)
+    _write_optional(group, "impact_volume", accumulation.impact_volume)
+    _write_optional(group, "impact_volume_flux", accumulation.impact_volume_flux)
+    _write_optional(group, "sticking_volume", accumulation.sticking_volume)
+    _write_optional(group, "sticking_volume_flux", accumulation.sticking_volume_flux)
 
 
 def _write_flux(handle: object, flux_grid: DustFluxGrid) -> None:
     density = handle.create_group("dust_density")
     density.create_dataset("n_d", data=flux_grid.density)
+    _write_optional(density, "rho_q", flux_grid.charge_density)
+    _write_optional(density, "solid_volume_fraction", flux_grid.solid_volume_density)
     flux = handle.create_group("dust_flux")
     flux.create_dataset("Gamma_x", data=flux_grid.gamma_x)
     flux.create_dataset("Gamma_y", data=flux_grid.gamma_y)
     flux.create_dataset("Gamma_z", data=flux_grid.gamma_z)
+    charge_flux = handle.create_group("dust_charge_flux")
+    _write_optional(charge_flux, "Jx", flux_grid.charge_gamma_x)
+    _write_optional(charge_flux, "Jy", flux_grid.charge_gamma_y)
+    _write_optional(charge_flux, "Jz", flux_grid.charge_gamma_z)
+    volume_flux = handle.create_group("dust_volume_flux")
+    _write_optional(volume_flux, "Vx", flux_grid.solid_volume_gamma_x)
+    _write_optional(volume_flux, "Vy", flux_grid.solid_volume_gamma_y)
+    _write_optional(volume_flux, "Vz", flux_grid.solid_volume_gamma_z)
 
 
 def _write_diagnostics(group: object, diagnostics: RunDiagnostics) -> None:
     for name, value in diagnostics.__dict__.items():
-        group.create_dataset(name, data=float(value))
+        if isinstance(value, np.ndarray):
+            group.create_dataset(name, data=value)
+        else:
+            group.create_dataset(name, data=float(value))
+    string_dtype = _require_h5py().string_dtype(encoding="utf-8")
+    group.create_dataset("escape_boundary_name", data=ESCAPE_BOUNDARY_NAMES, dtype=string_dtype)
+
+
+def _write_optional(group: object, name: str, value: object) -> None:
+    if value is not None:
+        group.create_dataset(name, data=value)
 
 
 __all__ = ["write_dust_output", "write_split_outputs"]

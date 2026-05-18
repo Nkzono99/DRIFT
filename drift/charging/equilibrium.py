@@ -6,6 +6,7 @@ from typing import Optional
 import numpy as np
 
 from drift.charging.photoemission import photoemission_current
+from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
 
@@ -17,6 +18,7 @@ class EquilibriumChargingModel:
     use_photoemission: bool = True
     jph0: float = 0.0
     electron_volt_energy: float = 2.0
+    raycast_photoemission: Optional[PhotoelectronRaycastModel] = None
 
     def charge_at(
         self,
@@ -39,6 +41,17 @@ class EquilibriumChargingModel:
             if source_face is not None and 0 <= int(source_face) < self.field.surface.nfaces:
                 angle = self.field.surface.solar_incidence_angle[int(source_face)]
                 cos_theta = float(np.cos(angle))
+            if self.raycast_photoemission is not None:
+                if not self.raycast_photoemission.is_illuminated(
+                    position,
+                    self.field.surface,
+                    ignore_face=source_face,
+                ):
+                    cos_theta = 0.0
+                elif source_face is not None and 0 <= int(source_face) < self.field.surface.nfaces:
+                    cos_theta = self.raycast_photoemission.incidence_cosine(
+                        self.field.surface.face_normal[int(source_face)]
+                    )
 
             def photo_current(psi: np.ndarray) -> np.ndarray:
                 return photoemission_current(
@@ -65,6 +78,24 @@ class EquilibriumChargingModel:
     ) -> float:
         node = self._node_for(position, source_face=source_face)
         return self.lut.relaxation_time(node, size_bin=size_bin)
+
+    def photoelectron_charge_increment(
+        self,
+        position: np.ndarray,
+        radius: float,
+        elapsed: float,
+        *,
+        source_face: Optional[int] = None,
+    ) -> float:
+        if self.raycast_photoemission is None:
+            return 0.0
+        return self.raycast_photoemission.charge_increment(
+            position=position,
+            radius=radius,
+            dt=elapsed,
+            surface=self.field.surface,
+            source_face=source_face,
+        )
 
     def _node_for(self, position: np.ndarray, *, source_face: Optional[int] = None) -> int:
         node = self.field.nearest_grid_node_index(position)

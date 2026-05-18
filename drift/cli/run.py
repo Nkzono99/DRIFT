@@ -9,6 +9,7 @@ from drift.accumulation.flux_grid import accumulate_flux_grid
 from drift.accumulation.surface_map import accumulate_surface_impacts
 from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.output import write_dust_output, write_split_outputs
@@ -86,6 +87,10 @@ def run_simulation(
         use_photoemission=bool(charging_config.get("use_photoemission", False)),
         jph0=float(photo_config.get("Jph0", 0.0)),
         electron_volt_energy=float(photo_config.get("Eph", 2.0)),
+        raycast_photoemission=_raycast_photoemission_model(
+            photo_config,
+            base_dir=Path(config_path).parent,
+        ),
     )
     trajectory_config = TrajectoryRunConfig(
         dt=dt,
@@ -95,6 +100,7 @@ def run_simulation(
         record_interval=record_interval,
         charging_mode=str(charging_config.get("mode", "equilibrium")),
         collision_mode=str(collision_config.get("mode", "stick")),
+        explicit_photoelectron_charging=bool(photo_config.get("explicit_charging", False)),
     )
     trajectories = run_batch(
         launch_batch,
@@ -107,7 +113,7 @@ def run_simulation(
         surface=field.surface,
         size_bins=release_kernel.size_bin,
     )
-    diagnostics = compute_diagnostics(trajectories)
+    diagnostics = compute_diagnostics(trajectories, field=field)
     flux_grid = accumulate_flux_grid(trajectories, field=field, size_bins=release_kernel.size_bin)
     layout = str(output_config.get("layout", "auto")).lower()
     output = Path(output_path)
@@ -142,6 +148,35 @@ def main(args: Any) -> int:
     )
     print(f"wrote {args.output}")
     return 0
+
+
+def _raycast_photoemission_model(photo_config: dict[str, Any], *, base_dir: Path):
+    plasma_toml = photo_config.get("plasma_toml")
+    if plasma_toml:
+        plasma_path = Path(plasma_toml)
+        if not plasma_path.is_absolute():
+            plasma_path = base_dir / plasma_path
+        return PhotoelectronRaycastModel.from_plasma_toml(
+            plasma_path,
+            current_density=(
+                float(photo_config["current_density"])
+                if "current_density" in photo_config
+                else None
+            ),
+        )
+    if "current_density" not in photo_config:
+        return None
+    zenith = float(photo_config.get("ray_zenith_angle_deg", 0.0))
+    azimuth = float(photo_config.get("ray_azimuth_angle_deg", 0.0))
+    from drift.charging.raycast_photoemission import sun_direction_from_angles
+
+    return PhotoelectronRaycastModel(
+        current_density=float(photo_config["current_density"]),
+        sun_direction=sun_direction_from_angles(zenith, azimuth),
+        decrease_current_according_to_incident_angle=bool(
+            photo_config.get("decrease_current_according_to_incident_angle", True)
+        ),
+    )
 
 
 __all__ = ["main", "run_simulation"]

@@ -30,6 +30,7 @@ class TrajectoryRunConfig:
     escape_on_domain_exit: bool = True
     charging_mode: str = "equilibrium"
     collision_mode: str = "stick"
+    explicit_photoelectron_charging: bool = False
 
 
 @dataclass(frozen=True)
@@ -107,13 +108,13 @@ def run_particle(
     max_steps = int(config.max_steps)
     max_time = float(config.max_time)
     record_interval = max(1, int(config.record_interval))
-    x = np.asarray(position, dtype=np.float64).copy()
+    x = field.wrap_periodic(np.asarray(position, dtype=np.float64))
     v = np.asarray(velocity, dtype=np.float64).copy()
     q = float(initial_charge)
     psi = 0.0
     charging_mode = str(config.charging_mode).lower()
-    if charging_mode not in {"equilibrium", "relaxation"}:
-        raise ValueError("charging_mode must be 'equilibrium' or 'relaxation'")
+    if charging_mode not in {"equilibrium", "relaxation", "explicit"}:
+        raise ValueError("charging_mode must be 'equilibrium', 'relaxation', or 'explicit'")
     collision_mode = str(config.collision_mode).lower()
     if collision_mode != "stick":
         raise ValueError("only collision_mode='stick' is implemented")
@@ -165,19 +166,21 @@ def run_particle(
                     elapsed=hit.fraction * dt,
                     charging_model=charging_model,
                     mode=charging_mode,
+                    explicit_photoelectron_charging=config.explicit_photoelectron_charging,
                 )
                 impact = ImpactEvent(face=hit.face, position=x.copy(), velocity=v.copy(), charge=q)
                 status = STATUS_STUCK
                 record(t, field.nearest_grid_node_index(x))
                 break
 
-            x = new_x
             t = step * dt
-            if config.escape_on_domain_exit and not field.contains(x):
+            if config.escape_on_domain_exit and not field.contains_nonperiodic(new_x):
+                x = new_x
                 v = old_v + a0 * dt
                 status = STATUS_ESCAPED
                 record(t, -1)
                 break
+            x = field.wrap_periodic(new_x)
 
             q, psi = _advance_charge(
                 current_charge=q,
@@ -188,6 +191,7 @@ def run_particle(
                 elapsed=dt,
                 charging_model=charging_model,
                 mode=charging_mode,
+                explicit_photoelectron_charging=config.explicit_photoelectron_charging,
             )
             e1 = field.electric_field_at(x)
             a1 = acceleration(electric_field=e1, charge=q, mass=mass, gravity=config.gravity)
@@ -235,15 +239,30 @@ def _advance_charge(
     elapsed: float,
     charging_model: EquilibriumChargingModel,
     mode: str,
+    explicit_photoelectron_charging: bool = False,
 ) -> tuple[float, float]:
     q_eq, psi_eq = charging_model.charge_at(position, radius, size_bin=size_bin, source_face=source_face)
+    dq_photo = 0.0
+    if explicit_photoelectron_charging:
+        dq_photo = charging_model.photoelectron_charge_increment(
+            position,
+            radius,
+            elapsed,
+            source_face=source_face,
+        )
+    if mode == "explicit":
+        q = float(current_charge) + dq_photo
+        return float(q), isolated_sphere_psi(q, radius)
     if mode == "equilibrium":
-        return q_eq, psi_eq
+        q = q_eq + dq_photo
+        return float(q), isolated_sphere_psi(q, radius)
 
     tau_q = charging_model.relaxation_time_at(position, size_bin=size_bin, source_face=source_face)
     if tau_q <= 0.0:
-        return q_eq, psi_eq
+        q = q_eq + dq_photo
+        return float(q), isolated_sphere_psi(q, radius)
     q = q_eq + (float(current_charge) - q_eq) * np.exp(-max(0.0, float(elapsed)) / tau_q)
+    q += dq_photo
     return float(q), isolated_sphere_psi(q, radius)
 
 

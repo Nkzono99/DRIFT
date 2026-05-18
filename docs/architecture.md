@@ -1,16 +1,19 @@
 # アーキテクチャ
 
-DRIFT は `vdist-solver-fortran` と同様に、数値計算の主処理を Fortran に置き、
-Python は入出力、ワークフロー、可視化、外部データ接続の薄い層にします。
+DRIFT は `vdist-solver-fortran` と同様に、数値計算の主処理を Fortran に置きます。
+ただし本線では、`drift.toml` の読み込みから粒子発生、時間発展、出力までを
+Fortran が担当し、Python は外部シミュレーター出力の整形、可視化、実行管理、
+解析補助の層にします。
 
 ## レイアウト
 
 - `src/core/`: 粒子、場、積分器、シミュレータ状態など、外部形式に依存しない
   Fortran コア。
-- `src/io/`: 将来の設定ファイル、場データ、軌道出力の読み書き。
+- `src/io/`: `drift.toml`、場データ、軌道出力の読み書き。まずは設定読み込みの
+  サブセットから実装し、HDF5 入出力をここへ寄せます。
 - `src/api/`: Python や他言語から呼ぶ `bind(c)` API。
 - `drift/`: Python パッケージ。`ctypes` ラッパ、Python 側データモデル、
-  `io/charging/launch/trajectory/surface/accumulation/analysis/cli` の実装層。
+  MPIEMSES3D import、可視化・解析・実行管理、暫定 MVP 用 CLI の実装層。
 - `schemas/`: canonical HDF5 product の機械可読 schema 置き場。
 - `configs/`: `drift.toml` と `release_kernel.toml` の例。
 - `test/`: `fpm test` で自動検出される Fortran テスト。
@@ -26,10 +29,11 @@ Python は入出力、ワークフロー、可視化、外部データ接続の�
 
 ## SPEC.md との対応
 
-[SPEC.md](../SPEC.md) の「主要モジュール構成」をそのまま Python package の
-実装単位として作成しています。Fortran 側は、重い粒子前進・場補間・衝突
-判定を `src/core/` に寄せ、HDF5 や TOML などの具体的なファイル形式は Python
-側の `drift/io/` から段階的に接続する方針です。
+[SPEC.md](../SPEC.md) の「主要モジュール構成」は維持しますが、実行責務は
+Fortran 側に寄せます。`src/io/` が `drift.toml` と将来の HDF5 入出力を扱い、
+`src/core/` が粒子発生、場補間、帯電、衝突判定、時間発展を担当する方針です。
+Python 側の `drift/io/` は MPIEMSES3D など外部データを DRIFT 形式へ整形する
+準備層として扱います。
 
 ## 現在の最小 API
 
@@ -37,6 +41,11 @@ Python は入出力、ワークフロー、可視化、外部データ接続の�
 一様電磁場中で 1 粒子を 1 step 前進させる検証用 API です。仕様確定後は、
 この関数を直接拡張するより、状態を持つ simulator API を追加して Python から
 複数粒子を束で実行する設計に移行します。
+
+Fortran 側では `drift_run` が `drift.toml` のサブセットを読み、一様場中で
+ダストを連続注入し、粒子並列の時間発展を行い、CSV 診断を書けます。これは
+MPI + OpenMP 版へ拡張するための最小ランナーで、現時点では MPI 分割、
+格子場 HDF5 の Fortran 直接読み込み、HDF5 出力は未実装です。
 
 Python 側では MVP として `FieldSnapshot`, `ChargingLUT`, `ReleaseKernel`,
 `EquilibriumChargingModel`, `run_batch`, `write_dust_output` を実装しています。

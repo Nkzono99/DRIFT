@@ -29,6 +29,8 @@ def build_simple_release_kernel(
     beach = _section(config, "beach_postprocess")
 
     radii = np.asarray(dust.get("size_bins", [1.0e-6]), dtype=np.float64)
+    radius_edges = dust.get("radius_edges")
+    radius_sampling = str(dust.get("radius_sampling", "bin_center"))
     size_bin = np.arange(radii.size, dtype=np.int64)
     face_id = np.arange(field.surface.nfaces, dtype=np.int64)
     j0 = float(source.get("J0", 1.0))
@@ -47,6 +49,8 @@ def build_simple_release_kernel(
         source_weight=source_weight,
         launch_height=launch_height,
         radius=radii,
+        radius_edges=radius_edges,
+        radius_sampling=radius_sampling,
         velocity=DistributionSpec.constant(speed),
         direction=DistributionSpec(representation="surface_normal", values={}, attrs={}),
         charge=DistributionSpec.constant(charge),

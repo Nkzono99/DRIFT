@@ -1,16 +1,58 @@
 # 入力仕様
 
-詳細仕様は [../SPEC.md](../SPEC.md) を一次ドラフトとします。現在の MVP は、
-SPEC の `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` を読みます。
+詳細仕様は [../SPEC.md](../SPEC.md) を一次ドラフトとします。本線の実行設定は
+`drift.toml` とし、Fortran runner が時間刻み、場、ダスト生成、出力設定を読みます。
+Python MVP は SPEC の `field_snapshot.h5`, `charging_lut.h5`,
+`release_kernel.h5` も読み、外部データ準備や暫定検証に使います。
 `beach_charge_history.h5` については、読み込みと target 総電荷の計算だけを
 実装済みです。
 
+MPIEMSES3D 連携として、`drift import-mpiemses` は `ex/ey/ez/phisp/rho` と
+`rhobkac*` 系 HDF5 から `field_snapshot.h5` を作ります。力計算には
+`ex/ey/ez` の総電場を使い、Yee 格子の成分配置として `Ex/Ey/Ez` に
+各軸方向 `+0.5 dx` の補間オフセットを保存します。`rho` と
+`rhobkac*` が両方ある場合、`space_charge_density = rho - sum(rhobkac*)`、
+`accumulated_charge_density = sum(rhobkac*)` として蓄積電荷と空間電荷を分けます。
+`plasma.toml` の `[system] field_boundary_mode` / `nfbnd`、
+`particle_boundary_mode` / `npbnd`、`potential_boundary_mode` / `mtd_vbnd` も読み、
+周期軸は `field_snapshot.h5` の grid attributes に `periodic_axes` として保存します。
+Python MVP の軌道計算ではこの `periodic_axes` を使い、周期軸方向の domain exit は
+wrap、非周期軸方向の domain exit は escape として扱います。
+`plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
+`[[ptcond.boundaries]]` からは `flat-surface`, `rectangle`, `cuboid`,
+`sphere`, `circle*`, `cylinder*`, `open-cylinder*` を初期対応として
+surface mesh に変換します。
+
 - simulation: 時間刻み、最大 step、出力間隔、再スタート設定。
 - dust: 半径、密度、質量、電荷、サイズ分布、放出分布。
-- fields: 一様場、格子場、外部シミュレーション出力の参照。
+- fields: 一様場、格子場、外部シミュレーション出力の参照。`plasma_toml` と
+  `emses_output_directory` を `drift.toml` から参照できるようにする。
 - charging: 一定電荷、電流バランス、二次電子放出などの帯電モデル。
 - boundaries: 計算領域、物体形状、衝突時の扱い。
 - output: 軌道、衝突イベント、統計量、スナップショット。
+
+DRIFT 出力では体積格子に個数 flux と電荷 flux を分けて保存し、表面格子には
+生成 dust 分布、再衝突・付着した dust の個数、蓄積電荷量、source-to-sink 行列を
+保存します。消失境界へ出た粒子は境界面ごとの count と charge として
+diagnostics に記録します。
+
+光電子 raycast は `[photoemission] plasma_toml = "plasma.toml"` または
+`current_density`, `ray_zenith_angle_deg`, `ray_azimuth_angle_deg` の直接指定で
+有効化できます。`explicit_charging = true` の場合、地形遮蔽と入射角を使い
+`dQ = dt * current_density * A` を軌道計算中に加えます。
+
+Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval`、
+`[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、
+`[dust] radius/density/mass/charge`、`[source] flux/macro_particles_per_step`
+と発生位置・速度、`[domain] lower/upper/periodic_axes`、`[output] directory`、
+`[parallel] particle_parallel` を扱います。`[domain]` を指定した場合、Fortran
+runner は周期軸を wrap し、非周期軸から出た粒子を escaped として境界面ごとに
+count と charge を診断に出します。`[domain] grid_shape` を指定すると、
+暫定 CSV の `dust_flux.csv` に個数密度、電荷密度、solid volume fraction、
+個数/電荷/体積 flux を cell ごとに出します。生成量は `generated_dust.csv`、
+domain 境界面への stick 蓄積は `accumulation_map.csv` に出します。
+この Fortran 蓄積出力は、地形 mesh 接続前の 6 境界面ベースの暫定形式です。
+格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 
 `configs/example_drift.toml` と `configs/example_release_kernel.toml` は
 SPEC.md の設定例を元にした初期設定です。仕様が固まったら、この文書にキーごとの

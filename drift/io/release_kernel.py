@@ -81,6 +81,8 @@ class ReleaseKernel:
     source_weight: np.ndarray
     launch_height: np.ndarray
     radius: np.ndarray
+    radius_edges: Optional[np.ndarray]
+    radius_sampling: str
     velocity: DistributionSpec
     direction: DistributionSpec
     charge: DistributionSpec
@@ -96,6 +98,8 @@ class ReleaseKernel:
         source_weight: Optional[object] = None,
         launch_height: Optional[object] = None,
         radius: Optional[object] = None,
+        radius_edges: Optional[object] = None,
+        radius_sampling: str = "bin_center",
         velocity: Optional[DistributionSpec] = None,
         direction: Optional[DistributionSpec] = None,
         charge: Optional[DistributionSpec] = None,
@@ -115,6 +119,12 @@ class ReleaseKernel:
         )
         if radii.shape != (sizes.size,):
             raise ValueError("radius must have shape (n_size_bin,)")
+        edges = None if radius_edges is None else np.asarray(radius_edges, dtype=np.float64)
+        if edges is not None and edges.shape != (sizes.size + 1,):
+            raise ValueError("radius_edges must have shape (n_size_bin + 1,)")
+        sampling = str(radius_sampling)
+        if sampling not in {"bin_center", "uniform", "log_uniform"}:
+            raise ValueError("radius_sampling must be 'bin_center', 'uniform', or 'log_uniform'")
         for name, array in [("source_weight", weight), ("launch_height", height)]:
             if array.shape != emit.shape:
                 raise ValueError(f"{name} must have shape {emit.shape}")
@@ -125,6 +135,8 @@ class ReleaseKernel:
             source_weight=np.ascontiguousarray(weight),
             launch_height=np.ascontiguousarray(height),
             radius=np.ascontiguousarray(radii),
+            radius_edges=None if edges is None else np.ascontiguousarray(edges),
+            radius_sampling=sampling,
             velocity=velocity or DistributionSpec.constant(0.0),
             direction=direction or DistributionSpec(representation="surface_normal", values={}, attrs={}),
             charge=charge or DistributionSpec.constant(0.0),
@@ -146,6 +158,8 @@ class ReleaseKernel:
                 source_weight=_optional(release, "source_weight"),
                 launch_height=_optional(release, "launch_height"),
                 radius=_optional(release, "radius"),
+                radius_edges=_optional(release, "radius_edges"),
+                radius_sampling=_decode_attr(release.attrs.get("radius_sampling"), "bin_center"),
                 velocity=DistributionSpec.read(release["velocity"], "constant"),
                 direction=DistributionSpec.read(release["direction"], "surface_normal"),
                 charge=DistributionSpec.read(release["charge"], "constant"),
@@ -167,6 +181,9 @@ class ReleaseKernel:
             release.create_dataset("source_weight", data=self.source_weight)
             release.create_dataset("launch_height", data=self.launch_height)
             release.create_dataset("radius", data=self.radius)
+            release.attrs["radius_sampling"] = self.radius_sampling
+            if self.radius_edges is not None:
+                release.create_dataset("radius_edges", data=self.radius_edges)
             self.velocity.write(release.create_group("velocity"))
             self.direction.write(release.create_group("direction"))
             self.charge.write(release.create_group("charge"))
@@ -204,7 +221,7 @@ class ReleaseKernel:
         face_slot, size_slot = np.unravel_index(flat_index, weights.shape)
         source_face = self.face_id[face_slot]
         size_bin = self.size_bin[size_slot]
-        radius = self.radius[size_slot]
+        radius = self._sample_radius(size_slot, rng)
         mass = (4.0 / 3.0) * np.pi * radius ** 3 * float(dust_density)
 
         centers = field.surface.face_center[source_face]
@@ -228,6 +245,19 @@ class ReleaseKernel:
             source_face=np.ascontiguousarray(source_face, dtype=np.int64),
             size_bin=np.ascontiguousarray(size_bin, dtype=np.int64),
         )
+
+    def _sample_radius(self, size_slot: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        if self.radius_sampling == "bin_center" or self.radius_edges is None:
+            return self.radius[size_slot]
+        lower = self.radius_edges[size_slot]
+        upper = self.radius_edges[size_slot + 1]
+        if np.any(lower <= 0.0) or np.any(upper <= lower):
+            raise ValueError("radius_edges must be positive and strictly increasing for radius sampling")
+        if self.radius_sampling == "uniform":
+            return rng.uniform(lower, upper)
+        if self.radius_sampling == "log_uniform":
+            return np.exp(rng.uniform(np.log(lower), np.log(upper)))
+        raise ValueError(f"unsupported radius_sampling: {self.radius_sampling}")
 
 
 def _sample_scalar_distribution(

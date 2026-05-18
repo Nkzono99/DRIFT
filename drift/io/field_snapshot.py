@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Tuple, Union
+from typing import Iterable, Optional, Tuple, Union
 
 import numpy as np
 
@@ -79,6 +79,15 @@ class FieldSnapshot:
     electric_y: np.ndarray
     electric_z: np.ndarray
     surface: SurfaceMesh
+    space_charge_density: Optional[np.ndarray] = None
+    accumulated_charge_density: Optional[np.ndarray] = None
+    electric_x_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    electric_y_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    electric_z_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    field_boundary_mode: Optional[np.ndarray] = None
+    particle_boundary_mode: Optional[np.ndarray] = None
+    potential_boundary_mode: Optional[np.ndarray] = None
+    periodic_axes: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.int8))
 
     @classmethod
     def from_arrays(
@@ -92,6 +101,15 @@ class FieldSnapshot:
         electric_y: object,
         electric_z: object,
         surface: SurfaceMesh,
+        space_charge_density: Optional[object] = None,
+        accumulated_charge_density: Optional[object] = None,
+        electric_x_offset: Optional[object] = None,
+        electric_y_offset: Optional[object] = None,
+        electric_z_offset: Optional[object] = None,
+        field_boundary_mode: Optional[object] = None,
+        particle_boundary_mode: Optional[object] = None,
+        potential_boundary_mode: Optional[object] = None,
+        periodic_axes: Optional[object] = None,
     ) -> "FieldSnapshot":
         x_array = np.asarray(list(x), dtype=np.float64)
         y_array = np.asarray(list(y), dtype=np.float64)
@@ -106,6 +124,48 @@ class FieldSnapshot:
         for name, array in zip(["phi", "Ex", "Ey", "Ez"], arrays):
             if array.shape != shape:
                 raise ValueError(f"{name} must have shape {shape}; got {array.shape}")
+        charge_arrays = []
+        for name, values in [
+            ("space_charge_density", space_charge_density),
+            ("accumulated_charge_density", accumulated_charge_density),
+        ]:
+            if values is None:
+                charge_arrays.append(None)
+                continue
+            array = np.asarray(values, dtype=np.float64)
+            if array.shape != shape:
+                raise ValueError(f"{name} must have shape {shape}; got {array.shape}")
+            charge_arrays.append(np.ascontiguousarray(array))
+        offsets = []
+        for name, values in [
+            ("electric_x_offset", electric_x_offset),
+            ("electric_y_offset", electric_y_offset),
+            ("electric_z_offset", electric_z_offset),
+        ]:
+            offset = np.zeros(3, dtype=np.float64) if values is None else np.asarray(values, dtype=np.float64)
+            if offset.shape != (3,):
+                raise ValueError(f"{name} must have shape (3,)")
+            offsets.append(np.ascontiguousarray(offset))
+        boundary_modes = []
+        for name, values in [
+            ("field_boundary_mode", field_boundary_mode),
+            ("particle_boundary_mode", particle_boundary_mode),
+            ("potential_boundary_mode", potential_boundary_mode),
+        ]:
+            if values is None:
+                boundary_modes.append(None)
+                continue
+            mode = np.asarray(values, dtype=np.int64)
+            if mode.shape != (3,):
+                raise ValueError(f"{name} must have shape (3,)")
+            boundary_modes.append(np.ascontiguousarray(mode))
+        periodic = (
+            np.zeros(3, dtype=np.int8)
+            if periodic_axes is None
+            else np.asarray(periodic_axes, dtype=np.int8)
+        )
+        if periodic.shape != (3,):
+            raise ValueError("periodic_axes must have shape (3,)")
         return cls(
             x=np.ascontiguousarray(x_array),
             y=np.ascontiguousarray(y_array),
@@ -115,6 +175,15 @@ class FieldSnapshot:
             electric_y=np.ascontiguousarray(arrays[2]),
             electric_z=np.ascontiguousarray(arrays[3]),
             surface=surface,
+            space_charge_density=charge_arrays[0],
+            accumulated_charge_density=charge_arrays[1],
+            electric_x_offset=offsets[0],
+            electric_y_offset=offsets[1],
+            electric_z_offset=offsets[2],
+            field_boundary_mode=boundary_modes[0],
+            particle_boundary_mode=boundary_modes[1],
+            potential_boundary_mode=boundary_modes[2],
+            periodic_axes=np.ascontiguousarray(periodic),
         )
 
     @classmethod
@@ -145,6 +214,23 @@ class FieldSnapshot:
                 electric_y=_dataset(grid, "Ey"),
                 electric_z=_dataset(grid, "Ez"),
                 surface=surface,
+                space_charge_density=(
+                    _optional_dataset(handle["charge"], "space_charge_density")
+                    if "charge" in handle
+                    else None
+                ),
+                accumulated_charge_density=(
+                    _optional_dataset(handle["charge"], "accumulated_charge_density")
+                    if "charge" in handle
+                    else None
+                ),
+                electric_x_offset=grid.attrs.get("Ex_offset", np.zeros(3, dtype=np.float64)),
+                electric_y_offset=grid.attrs.get("Ey_offset", np.zeros(3, dtype=np.float64)),
+                electric_z_offset=grid.attrs.get("Ez_offset", np.zeros(3, dtype=np.float64)),
+                field_boundary_mode=grid.attrs.get("field_boundary_mode"),
+                particle_boundary_mode=grid.attrs.get("particle_boundary_mode"),
+                potential_boundary_mode=grid.attrs.get("potential_boundary_mode"),
+                periodic_axes=grid.attrs.get("periodic_axes", np.zeros(3, dtype=np.int8)),
             )
 
     def write(self, path: Union[str, Path]) -> None:
@@ -158,6 +244,16 @@ class FieldSnapshot:
             grid.create_dataset("Ex", data=self.electric_x)
             grid.create_dataset("Ey", data=self.electric_y)
             grid.create_dataset("Ez", data=self.electric_z)
+            grid.attrs["Ex_offset"] = self.electric_x_offset
+            grid.attrs["Ey_offset"] = self.electric_y_offset
+            grid.attrs["Ez_offset"] = self.electric_z_offset
+            if self.field_boundary_mode is not None:
+                grid.attrs["field_boundary_mode"] = self.field_boundary_mode
+            if self.particle_boundary_mode is not None:
+                grid.attrs["particle_boundary_mode"] = self.particle_boundary_mode
+            if self.potential_boundary_mode is not None:
+                grid.attrs["potential_boundary_mode"] = self.potential_boundary_mode
+            grid.attrs["periodic_axes"] = self.periodic_axes
             surface = handle.create_group("surface")
             surface.create_dataset("vertices", data=self.surface.vertices)
             surface.create_dataset("faces", data=self.surface.faces)
@@ -168,6 +264,12 @@ class FieldSnapshot:
             surface.create_dataset("surface_charge_density", data=self.surface.surface_charge_density)
             surface.create_dataset("illumination_flag", data=self.surface.illumination_flag)
             surface.create_dataset("solar_incidence_angle", data=self.surface.solar_incidence_angle)
+            if self.space_charge_density is not None or self.accumulated_charge_density is not None:
+                charge = handle.create_group("charge")
+                if self.space_charge_density is not None:
+                    charge.create_dataset("space_charge_density", data=self.space_charge_density)
+                if self.accumulated_charge_density is not None:
+                    charge.create_dataset("accumulated_charge_density", data=self.accumulated_charge_density)
 
     @property
     def shape(self) -> tuple[int, int, int]:
@@ -185,23 +287,60 @@ class FieldSnapshot:
         lower, upper = self.bounds
         return bool(np.all(p >= lower) and np.all(p <= upper))
 
-    def phi_at(self, position: Iterable[float]) -> float:
+    def contains_nonperiodic(self, position: Iterable[float]) -> bool:
         p = np.asarray(list(position), dtype=np.float64)
+        lower, upper = self.bounds
+        periodic = np.asarray(self.periodic_axes, dtype=bool)
+        if np.all(periodic):
+            return True
+        active = ~periodic
+        return bool(np.all(p[active] >= lower[active]) and np.all(p[active] <= upper[active]))
+
+    def wrap_periodic(self, position: Iterable[float]) -> np.ndarray:
+        p = np.asarray(list(position), dtype=np.float64).copy()
+        lower, upper = self.bounds
+        span = upper - lower
+        periodic = np.asarray(self.periodic_axes, dtype=bool)
+        for axis in range(3):
+            if periodic[axis] and span[axis] > 0.0:
+                p[axis] = lower[axis] + np.mod(p[axis] - lower[axis], span[axis])
+        return p
+
+    def phi_at(self, position: Iterable[float]) -> float:
+        p = self.wrap_periodic(position)
         return _interp3(self.phi, self.x, self.y, self.z, p)
 
     def electric_field_at(self, position: Iterable[float]) -> np.ndarray:
-        p = np.asarray(list(position), dtype=np.float64)
+        p = self.wrap_periodic(position)
         return np.array(
             [
-                _interp3(self.electric_x, self.x, self.y, self.z, p),
-                _interp3(self.electric_y, self.x, self.y, self.z, p),
-                _interp3(self.electric_z, self.x, self.y, self.z, p),
+                _interp3(
+                    self.electric_x,
+                    self.x + self.electric_x_offset[0],
+                    self.y + self.electric_x_offset[1],
+                    self.z + self.electric_x_offset[2],
+                    p,
+                ),
+                _interp3(
+                    self.electric_y,
+                    self.x + self.electric_y_offset[0],
+                    self.y + self.electric_y_offset[1],
+                    self.z + self.electric_y_offset[2],
+                    p,
+                ),
+                _interp3(
+                    self.electric_z,
+                    self.x + self.electric_z_offset[0],
+                    self.y + self.electric_z_offset[1],
+                    self.z + self.electric_z_offset[2],
+                    p,
+                ),
             ],
             dtype=np.float64,
         )
 
     def nearest_grid_node_index(self, position: Iterable[float]) -> int:
-        p = np.asarray(list(position), dtype=np.float64)
+        p = self.wrap_periodic(position)
         i = int(np.argmin(np.abs(self.x - p[0])))
         j = int(np.argmin(np.abs(self.y - p[1])))
         k = int(np.argmin(np.abs(self.z - p[2])))

@@ -1,0 +1,83 @@
+program test_config
+  use drift_config, only: read_drift_config, t_DriftConfig
+  use drift_kinds, only: dp
+  use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
+  implicit none
+
+  type(t_DriftConfig) :: config
+  integer :: unit
+  character(len=*), parameter :: path = "build/test_drift_config.toml"
+
+  call execute_command_line("mkdir -p build")
+  open (newunit=unit, file=path, status="replace", action="write")
+  write (unit, "(A)") "[run]"
+  write (unit, "(A)") "n_particles = 10"
+  write (unit, "(A)") "random_seed = 42"
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 0.25"
+  write (unit, "(A)") "max_time = 0.75"
+  write (unit, "(A)") "max_steps = 3"
+  write (unit, "(A)") "output_interval = 2"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "mode = ""uniform"""
+  write (unit, "(A)") "electric = [1.0, 2.0, 3.0]"
+  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "plasma_toml = ""plasma.toml"""
+  write (unit, "(A)") "emses_output_directory = ""emses-out"""
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, -9.8]"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "radius = 2.0e-6"
+  write (unit, "(A)") "density = 3000.0"
+  write (unit, "(A)") "mass = 4.0"
+  write (unit, "(A)") "charge = 5.0"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 8.0"
+  write (unit, "(A)") "macro_particles_per_step = 4"
+  write (unit, "(A)") "position = [0.0, 1.0, 2.0]"
+  write (unit, "(A)") "velocity = [3.0, 4.0, 5.0]"
+  write (unit, "(A)") "[domain]"
+  write (unit, "(A)") "lower = [-1.0, -2.0, -3.0]"
+  write (unit, "(A)") "upper = [1.0, 2.0, 3.0]"
+  write (unit, "(A)") "periodic_axes = [true, false, true]"
+  write (unit, "(A)") "grid_shape = [4, 5, 6]"
+  write (unit, "(A)") "[collision]"
+  write (unit, "(A)") "mode = ""stick"""
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-config-output"""
+  write (unit, "(A)") "[parallel]"
+  write (unit, "(A)") "particle_parallel = false"
+  close (unit)
+
+  call read_drift_config(path, config)
+
+  call assert_equal_int("run particles", config%run_n_particles, 10)
+  call assert_equal_int("random seed", config%random_seed, 42)
+  call assert_close("dt", config%dt, 0.25_dp)
+  call assert_close("max_time", config%max_time, 0.75_dp)
+  call assert_equal_int("max_steps", config%max_steps, 3)
+  call assert_equal_int("output_interval", config%output_interval, 2)
+  call assert_close_vec("electric", config%electric_field, [1.0_dp, 2.0_dp, 3.0_dp])
+  call assert_close("dust radius", config%dust_radius, 2.0e-6_dp)
+  call assert_close("dust mass", config%dust_mass, 4.0_dp)
+  call assert_close("dust charge", config%dust_charge, 5.0_dp)
+  call assert_close("source flux", config%source_flux, 8.0_dp)
+  call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
+  call assert_close_vec("source position", config%source_position, [0.0_dp, 1.0_dp, 2.0_dp])
+  call assert_true("domain configured", config%domain_configured)
+  call assert_close_vec("domain lower", config%domain_lower, [-1.0_dp, -2.0_dp, -3.0_dp])
+  call assert_close_vec("domain upper", config%domain_upper, [1.0_dp, 2.0_dp, 3.0_dp])
+  call assert_true("periodic x parsed", config%periodic_axes(1))
+  call assert_true("periodic y parsed", .not. config%periodic_axes(2))
+  call assert_true("periodic z parsed", config%periodic_axes(3))
+  call assert_equal_int("flux grid nx", config%flux_grid_shape(1), 4)
+  call assert_equal_int("flux grid ny", config%flux_grid_shape(2), 5)
+  call assert_equal_int("flux grid nz", config%flux_grid_shape(3), 6)
+  call assert_true("plasma toml parsed", trim(config%plasma_toml) == "plasma.toml")
+  call assert_true("emses output parsed", trim(config%emses_output_directory) == "emses-out")
+  call assert_close_vec("gravity", config%gravity, [0.0_dp, 0.0_dp, -9.8_dp])
+  call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
+  call assert_true("particle parallel parsed", .not. config%particle_parallel)
+
+  print *, "test_config: all tests passed."
+end program test_config

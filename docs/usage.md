@@ -48,6 +48,45 @@ drift run \
 drift analyze --input dust_output.h5 --output analysis/
 ```
 
+今後の本線は、Pythonがimport・管理を行い、シミュレーター本体はFortranで動かす構成です。
+現時点のFortran runnerは `drift.toml` のサブセットを読み、一様場中で粒子を
+連続注入し、粒子並列ループで時間発展してCSV診断を書きます。`[domain]` を
+指定すると、周期軸は wrap、非周期軸から出た粒子は escaped として
+`drift_diagnostics.txt` に境界別 count / charge を記録します。さらに
+`[domain] grid_shape` に基づく暫定 `dust_flux.csv` に、個数密度、電荷密度、
+solid volume fraction、個数/電荷/体積 flux を cell ごとに書きます。
+単一 source の生成量は `generated_dust.csv` に、domain 境界面で stick した
+dust の count / charge / volume は `accumulation_map.csv` に保存します。
+現時点の Fortran accumulation は地形 mesh ではなく 6 つの domain 境界面を
+face とする暫定出力です。
+
+```bash
+fpm run drift_run -- configs/example_drift.toml
+python -m drift.cli run-fortran --config configs/example_drift.toml
+```
+
+MPIEMSES3D 出力は `drift import-mpiemses` で DRIFT の canonical
+`field_snapshot.h5` に変換できます。ダスト粒子に作用する電場は
+MPIEMSES3D の総電場 `ex00_*.h5`, `ey00_*.h5`, `ez00_*.h5` をそのまま使います。
+ただし Yee 格子上の定義位置として、import時に `Ex` は x 方向、`Ey` は y 方向、
+`Ez` は z 方向へそれぞれ `+0.5 dx` の補間オフセットを付けます。
+`plasma.toml` を渡すと `[ptcond] boundary_type` / `boundary_types` /
+`[[ptcond.boundaries]]` から地形メッシュを作り、raycast 光電子設定があれば
+照射フラグと入射角も面に付与します。
+`[system] field_boundary_mode` / `nfbnd` 由来の周期軸は `periodic_axes` として
+保存され、Python MVP の trajectory integrator では周期軸だけ外へ出た粒子を
+反対側へ wrap し、非周期軸へ出た粒子だけを escaped として記録します。
+
+```bash
+drift import-mpiemses \
+  --output-directory MPIEMSES3D_OUTPUT \
+  --plasma-toml plasma.toml \
+  --output field_snapshot.h5
+```
+
+`rho` / `rhobkac*` の電荷密度成分は診断用に読める場合だけ保存します。不要な場合は
+`--skip-charge-components` を付けると、`ex/ey/ez/phisp` と地形だけをimportします。
+
 現在の `drift run` は SPEC v0.1 MVP の最小経路として、次の入力を要求します。
 
 ```bash
@@ -71,13 +110,36 @@ diagnostics の HDF5 出力です。`drift analyze` は現時点では
 `diagnostics` group を `summary.txt` に書き出す最小実装です。combined
 `dust_output.h5` と split output directory のどちらも読めます。
 
+出力では、`dust_flux` の `Gamma_x/Gamma_y/Gamma_z` を個数フラックスとして保存し、
+電荷を掛けたフラックスは `dust_charge_flux/Jx/Jy/Jz` に分けて保存します。
+粒子固体体積 `4*pi*a^3/3` で重み付けしたフラックスは
+`dust_volume_flux/Vx/Vy/Vz` に保存します。`dust_density/n_d` は滞在個数密度、
+`dust_density/rho_q` は対応する電荷密度、`dust_density/solid_volume_fraction`
+は dust の固体体積占有率です。
+表面側は `surface_accumulation` に、生成分布 `generated_*`、衝突・付着した
+dust の個数 `impact_count` / `sticking_count`、蓄積電荷量 `impact_charge` /
+`sticking_charge`、体積量 `impact_volume` / `sticking_volume`、面積で割った
+各種 flux を保存します。消失境界に出た粒子は
+`diagnostics/escape_boundary_count` と `escape_boundary_charge` に
+`x_min, x_max, y_min, y_max, z_min, z_max, unknown` の順で記録します。
+
 飛翔中帯電は `[charging] mode = "equilibrium"` と
-`[charging] mode = "relaxation"` に対応しています。`relaxation` は
-`charging_lut.h5` の `tau_Q` を使い、`dQ/dt=(Q_eq-Q)/tau_Q` で更新します。
+`[charging] mode = "relaxation"`、`[charging] mode = "explicit"` に対応しています。
+`relaxation` は `charging_lut.h5` の `tau_Q` を使い、
+`dQ/dt=(Q_eq-Q)/tau_Q` で更新します。`explicit` は現在の電荷を保ち、
+`[photoemission] explicit_charging = true` のとき、MPIEMSES3D の
+`ray_zenith_angle_deg` / `ray_azimuth_angle_deg` または `vdthz` / `vdthxy`
+由来の太陽方向で地形遮蔽を判定し、照射時だけ
+`dQ = dt * current_density * A` を加えます。`A` はダスト半径の投影面積で、
+source face が分かる場合は入射角の `cos` で補正します。
 
 `release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /
 `histogram` に対応しています。
+粒径はまず `J_emit[face, size_bin] * A_face` で size bin を選びます。
+既定では bin 代表半径 `radius[size_bin]` を使いますが、`radius_edges` と
+`radius_sampling = "uniform"` または `"log_uniform"` を release kernel に入れると、
+選ばれた bin 内で半径をサンプリングします。
 
 `drift validate --case all` は、解析解 trajectory、release sampling、
 surface collision、charge relaxation、source scaling、flux conservation、

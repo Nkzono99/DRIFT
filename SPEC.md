@@ -283,6 +283,8 @@ DRIFT の `build-release-kernel` で生成される。
   J_emit[face, size_bin]
   source_weight[face, size_bin]
   launch_height[face, size_bin]
+  radius[size_bin]
+  radius_edges[size_bin + 1]   # optional
 
 /release/velocity
   representation
@@ -296,6 +298,12 @@ DRIFT の `build-release-kernel` で生成される。
   representation
   parameters or histogram
 ```
+
+`radius` は size bin の代表半径で、charging LUT の `size_bin` と対応する。
+bin 内半径もサンプリングしたい場合は `radius_edges` と `radius_sampling`
+(`bin_center`, `uniform`, `log_uniform`) を保存する。軌道計算では、まず
+`J_emit(face, size_bin) * A_face` で face と size bin を選び、その後
+選ばれた bin の中で半径をサンプルして質量、光電子面積、体積 flux の重みに使う。
 
 推奨診断項目：
 
@@ -415,16 +423,29 @@ failed
 
 ### 6.2 `dust_flux.h5`
 
-体積中のダスト滞在密度・フラックス場。
+体積中のダスト滞在密度・フラックス場。個数フラックス、粒子電荷を掛けた
+電荷フラックス、粒子固体体積を掛けた体積フラックスを出す。
 
 ```text
 /dust_density
   n_d[cell, size_bin]
+  rho_q[cell, size_bin]
+  solid_volume_fraction[cell, size_bin]
 
 /dust_flux
   Gamma_x[cell, size_bin]
   Gamma_y[cell, size_bin]
   Gamma_z[cell, size_bin]
+
+/dust_charge_flux
+  Jx[cell, size_bin]
+  Jy[cell, size_bin]
+  Jz[cell, size_bin]
+
+/dust_volume_flux
+  Vx[cell, size_bin]
+  Vy[cell, size_bin]
+  Vz[cell, size_bin]
 ```
 
 superparticle weight (\dot{N}_p) を持つ粒子が cell 内を (\Delta t) 滞在したとき、
@@ -442,6 +463,9 @@ n_d
 ]
 
 とする。
+体積フラックスは同じ重みへ粒子固体体積
+`V_p = 4*pi*a^3/3` を掛けた量とする。これは number flux では見えにくい
+大粒径側の輸送寄与を見るために使う。
 
 ---
 
@@ -451,12 +475,32 @@ n_d
 
 ```text
 /surface_accumulation
+  generated_count[face, size_bin]
+  generated_flux[face, size_bin]
+  generated_charge[face, size_bin]
+  generated_charge_flux[face, size_bin]
+  generated_volume[face, size_bin]
+  generated_volume_flux[face, size_bin]
+  impact_count[face, size_bin]
   impact_flux[face, size_bin]
+  impact_charge[face, size_bin]
+  impact_charge_flux[face, size_bin]
+  impact_volume[face, size_bin]
+  impact_volume_flux[face, size_bin]
+  sticking_count[face, size_bin]
   sticking_flux[face, size_bin]
+  sticking_charge[face, size_bin]
+  sticking_charge_flux[face, size_bin]
+  sticking_volume[face, size_bin]
+  sticking_volume_flux[face, size_bin]
   mean_impact_velocity[face, size_bin]
   mean_impact_charge[face, size_bin]
   source_to_sink_matrix[source_face, sink_face]
 ```
+
+`generated_*` は、どの地形 face から dust が生成されやすいかを可視化するための
+source 分布である。`impact_count` / `sticking_count` は `rhobk` 的な蓄積 dust
+個数、`impact_charge` / `sticking_charge` はその電荷量である。
 
 表面 face (f) に衝突した superparticle weight の和から、
 
@@ -481,12 +525,19 @@ J_{\mathrm{impact},f}
   total_emission_rate
   total_impact_rate
   total_escape_rate
+  active_rate
   particle_conservation_error
+  escape_boundary_name
+  escape_boundary_count
+  escape_boundary_charge
   mean_flight_time
   mean_flight_distance
   mean_charge
   mean_velocity
 ```
+
+`escape_boundary_count` と `escape_boundary_charge` は、消失境界に到達した粒子を
+境界面ごとに記録する。上空へ離散した粒子は通常 `z_max` 成分に入る。
 
 保存則診断：
 

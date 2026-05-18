@@ -6,12 +6,14 @@
 
 DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追跡するための
 テスト粒子シミュレーターです。現在の仕様ドラフトは [SPEC.md](SPEC.md) に
-置き、`vdist-solver-fortran` と同じく Fortran コアを Python から呼び出す
-構成の初期骨格を置いています。
+置き、シミュレーター本体は Fortran、外部データ準備・可視化・管理は Python
+に寄せる構成の初期骨格を置いています。
 
 ## 現在の範囲
 
 - Fortran core: 一様電磁場中の荷電粒子を 1 step 前進させる最小 API
+- Fortran runner: `drift.toml` のサブセットを読み、ダストを連続注入して
+  粒子並列ループで時間発展し、CSV 診断を出力する `drift_run`
 - Python wrapper: `ctypes` で `libdrift.*` をロードする入口
 - fpm / Makefile / setuptools: Fortran テスト、共有ライブラリ、sdist の骨格
 - Python MVP:
@@ -22,7 +24,11 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - `dust_output.h5` または SPEC 名の分割 HDF5 への trajectory / flux /
     accumulation / diagnostics 出力
   - `beach_charge_history.h5` の読み込みと target 総電荷計算
-  - `drift build-release-kernel`, `drift run`, `drift validate`
+  - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` 境界から
+    `field_snapshot.h5` を作る `drift import-mpiemses`
+  - raycast 光電子設定による地形遮蔽・入射角つきの明示的電荷更新
+  - `drift build-release-kernel`, `drift run`, `drift run-fortran`,
+    `drift import-mpiemses`, `drift validate`
 - docs / schemas / configs / AGENTS.md / `.agents/skills`: 仕様追加時の開発ガイド
 
 ## 必要環境
@@ -36,6 +42,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 
 ```bash
 fpm test
+fpm run drift_run -- configs/example_drift.toml
 make
 python -c "from drift import Particle, advance_uniform; print('ok')"
 python -m drift.cli validate --case all

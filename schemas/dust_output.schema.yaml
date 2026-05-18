@@ -28,22 +28,52 @@ groups:
     - psi
     - cell_id
   /surface_accumulation:
+    - generated_count
+    - generated_flux
+    - generated_charge
+    - generated_charge_flux
+    - generated_volume
+    - generated_volume_flux
+    - impact_count
     - impact_flux
+    - impact_charge
+    - impact_charge_flux
+    - impact_volume
+    - impact_volume_flux
+    - sticking_count
     - sticking_flux
+    - sticking_charge
+    - sticking_charge_flux
+    - sticking_volume
+    - sticking_volume_flux
     - mean_impact_velocity
     - mean_impact_charge
     - source_to_sink_matrix
   /dust_density:
     - n_d
+    - rho_q
+    - solid_volume_fraction
   /dust_flux:
     - Gamma_x
     - Gamma_y
     - Gamma_z
+  /dust_charge_flux:
+    - Jx
+    - Jy
+    - Jz
+  /dust_volume_flux:
+    - Vx
+    - Vy
+    - Vz
   /diagnostics:
     - total_emission_rate
     - total_impact_rate
     - total_escape_rate
+    - active_rate
     - particle_conservation_error
+    - escape_boundary_name
+    - escape_boundary_count
+    - escape_boundary_charge
     - mean_flight_time
     - mean_flight_distance
     - mean_charge

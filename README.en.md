@@ -5,20 +5,24 @@
 > Lang: [日本語](README.md) | **English**
 
 DRIFT is a forward test-particle simulator for charged dust release, flight, and
-impact tracking. The current specification draft lives in [SPEC.md](SPEC.md);
-this scaffold starts with the same broad shape as `vdist-solver-fortran`: a
-Fortran core exposed to Python through a small wrapper.
+impact tracking. The current specification draft lives in [SPEC.md](SPEC.md).
+The intended split is a Fortran simulator from `drift.toml` through output, with
+Python used for external-data preparation, visualization, and run management.
 
 ## Current Scope
 
 - Fortran core: a minimal one-step charged-particle update in uniform fields
+- Fortran runner: `drift_run`, which reads a subset of `drift.toml`, injects dust
+  continuously, advances particles in a particle-parallel loop, and writes CSV
+  diagnostics
 - Python wrapper: `ctypes` entry point for `libdrift.*`
 - fpm / Makefile / setuptools: test, shared-library, and source-package skeleton
 - Python MVP for canonical HDF5 readers, release sampling, equilibrium charging,
   `tau_Q` relaxation, `Q E + m g` trajectory integration, triangle-surface
   sticking, combined or split HDF5 output, and BEACH charge-history reading /
-  target-charge calculation, plus
-  `drift build-release-kernel` / `drift run` / `drift validate`
+  target-charge calculation, MPIEMSES3D field/boundary import, raycast
+  photoelectron charge increments, plus `drift build-release-kernel` /
+  `drift run` / `drift run-fortran` / `drift import-mpiemses` / `drift validate`
 - docs / AGENTS.md / `.agents/skills`: development guidance for future specs
 
 ## Requirements
@@ -32,6 +36,7 @@ Fortran core exposed to Python through a small wrapper.
 
 ```bash
 fpm test
+fpm run drift_run -- configs/example_drift.toml
 make
 python -c "from drift import Particle, advance_uniform; print('ok')"
 python -m drift.cli validate --case all

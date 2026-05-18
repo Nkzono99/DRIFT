@@ -39,6 +39,10 @@ drift build-release-kernel \
   --charging-lut charging_lut.h5 \
   --config configs/example_release_kernel.toml \
   --output release_kernel.h5
+drift inspect-beach \
+  --input beach_charge_history.h5 \
+  --target-object-id 20 \
+  --output beach_summary.json
 drift build-field-table \
   --field field_snapshot.h5 \
   --output field_table.csv
@@ -281,6 +285,8 @@ history を読みます。target は `target_object_id` または `target_object
 `/release/diagnostics/Q_target` に保存します。BEACH output directory の場合は
 BEACH の Python API `load_fortran_result` を使って `charge_history.csv` と
 `mesh_triangles.csv` を読みます。
+`drift inspect-beach` は同じ reader を使い、snapshot 数、mesh 要素数、総電荷、
+target object charge の summary を JSON と stdout に出します。
 `[adhesion] model = "vdw_work"` では `_handoff/adh.md` の付着モデルを使い、
 pull-off force `F_adh_mean` と付着仕事 `W_adh_mean` も diagnostics に保存します。
 MVP の z-sweep は、target mesh 自身を self-force から除外し、frozen mesh charge

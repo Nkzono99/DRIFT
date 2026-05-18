@@ -26,6 +26,7 @@ from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
 from drift.cli.run_vdist_runlist import run_vdist_runlist
+from drift.cli.inspect_beach import inspect_beach
 from drift.cli.analyze import main as analyze_main
 from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.validate import VALIDATION_CASES
@@ -776,7 +777,17 @@ class BeachHistoryTests(unittest.TestCase):
             path = Path(tmp) / "beach_charge_history.h5"
             history.write(path)
             loaded = BeachChargeHistory.read(path)
+            summary_path = Path(tmp) / "beach_summary.json"
+            summary = inspect_beach(
+                input_path=str(path),
+                output_path=str(summary_path),
+                target_object_id=20,
+            )
+            summary_written = summary_path.exists()
         np.testing.assert_allclose(loaded.target_charge(object_id=20), [2.0, 4.0])
+        self.assertEqual(summary["snapshots"], 2)
+        self.assertEqual(summary["target"]["charge_last"], 4.0)
+        self.assertTrue(summary_written)
 
     def test_reads_beach_output_directory_via_beach_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

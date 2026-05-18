@@ -1219,6 +1219,11 @@ drift build-release-kernel \
   --charging-lut charging_lut.h5 \
   --config release_kernel.toml \
   --output release_kernel.h5
+
+drift inspect-beach \
+  --input beach_charge_history.h5 \
+  --target-object-id 20 \
+  --output beach_summary.json
 ```
 
 ---

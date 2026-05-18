@@ -116,6 +116,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     import_vdist.add_argument("--input", required=True)
     import_vdist.add_argument("--output", required=True)
 
+    inspect_beach = subparsers.add_parser("inspect-beach")
+    inspect_beach.add_argument("--input", required=True)
+    inspect_beach.add_argument("--output", required=False)
+    inspect_beach.add_argument("--target-object-id", type=int, default=None)
+    inspect_beach.add_argument("--target-object-name", default=None)
+
     collect_vdist = subparsers.add_parser("collect-vdist-currents")
     collect_vdist.add_argument("--runlist", required=True)
     collect_vdist.add_argument("--output", required=True)
@@ -181,6 +187,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .import_mpiemses import main as command_main
     elif args.command == "import-vdist-currents":
         from .import_vdist_currents import main as command_main
+    elif args.command == "inspect-beach":
+        from .inspect_beach import main as command_main
     elif args.command == "collect-vdist-currents":
         from .collect_vdist_currents import main as command_main
     elif args.command == "prepare":

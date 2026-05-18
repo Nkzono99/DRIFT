@@ -37,3 +37,7 @@ record_impact_velocity = true
 normalization = "absolute"
 J0 = 1.0
 
+[output]
+# "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products
+# under the output directory.
+layout = "combined"

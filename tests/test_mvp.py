@@ -243,6 +243,80 @@ J0 = 1.0
             analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path)))
             self.assertTrue((analysis_path / "summary.txt").exists())
 
+    def test_run_writes_split_spec_files(self) -> None:
+        field = make_field()
+        lut = make_zero_charge_lut(field)
+        kernel = ReleaseKernel.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            launch_height=np.array([[0.5]]),
+            radius=[1.0e-6],
+            velocity=DistributionSpec.constant(0.0),
+            charge=DistributionSpec.constant(0.0),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            lut_path = tmp_path / "charging_lut.h5"
+            kernel_path = tmp_path / "release_kernel.h5"
+            config_path = tmp_path / "drift.toml"
+            output_dir = tmp_path / "output"
+            field.write(field_path)
+            lut.write(lut_path)
+            kernel.write(kernel_path)
+            config_path.write_text(
+                """
+[run]
+n_particles = 2
+random_seed = 1
+
+[time]
+dt = 0.05
+max_time = 2.0
+max_steps = 80
+
+[dust]
+density = 3000.0
+
+[charging]
+use_photoemission = false
+
+[photoemission]
+Jph0 = 0.0
+Eph = 2.0
+
+[forces]
+gravity = true
+
+[gravity]
+acceleration = [0.0, 0.0, -1.0]
+
+[source]
+J0 = 1.0
+
+[output]
+layout = "split"
+""",
+                encoding="utf-8",
+            )
+            run_simulation(
+                field_path=str(field_path),
+                charging_lut_path=str(lut_path),
+                release_kernel_path=str(kernel_path),
+                config_path=str(config_path),
+                output_path=str(output_dir),
+            )
+            for name in [
+                "dust_trajectories.h5",
+                "dust_flux.h5",
+                "accumulation_map.h5",
+                "drift_diagnostics.h5",
+            ]:
+                self.assertTrue((output_dir / name).exists(), name)
+            with h5py.File(output_dir / "drift_diagnostics.h5", "r") as handle:
+                self.assertIn("total_emission_rate", handle["diagnostics"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,3 +61,9 @@ python -m drift.cli run \
 triangle surface collision、stick model、trajectory / accumulation /
 diagnostics の HDF5 出力です。`drift analyze` は現時点では
 `diagnostics` group を `summary.txt` に書き出す最小実装です。
+
+`configs/example_drift.toml` の `[output] layout = "split"`、または
+`--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて
+`dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
+`drift_diagnostics.h5` を書きます。既定の `combined` では単一の
+`dust_output.h5` に同じ group をまとめます。

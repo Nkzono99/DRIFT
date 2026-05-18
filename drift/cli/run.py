@@ -11,7 +11,7 @@ from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
-from drift.io.output import write_dust_output
+from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import ReleaseKernel
 from drift.trajectory.integrator import TrajectoryRunConfig, run_batch
 
@@ -56,6 +56,7 @@ def run_simulation(
     charging_config = _section(config, "charging")
     photo_config = _section(config, "photoemission")
     source_config = _section(config, "source")
+    output_config = _section(config, "output")
 
     n_particles = int(n_particles_override or run_config.get("n_particles", 1))
     seed = int(run_config.get("random_seed", 0))
@@ -105,13 +106,26 @@ def run_simulation(
     )
     diagnostics = compute_diagnostics(trajectories)
     flux_grid = accumulate_flux_grid(trajectories, field=field, size_bins=release_kernel.size_bin)
-    write_dust_output(
-        Path(output_path),
-        trajectories=trajectories,
-        accumulation=accumulation,
-        diagnostics=diagnostics,
-        flux_grid=flux_grid,
-    )
+    layout = str(output_config.get("layout", "auto")).lower()
+    output = Path(output_path)
+    if layout == "split" or output.suffix == "":
+        write_split_outputs(
+            output,
+            trajectories=trajectories,
+            accumulation=accumulation,
+            diagnostics=diagnostics,
+            flux_grid=flux_grid,
+        )
+    elif layout in {"auto", "combined"}:
+        write_dust_output(
+            output,
+            trajectories=trajectories,
+            accumulation=accumulation,
+            diagnostics=diagnostics,
+            flux_grid=flux_grid,
+        )
+    else:
+        raise ValueError("[output].layout must be 'auto', 'combined', or 'split'")
 
 
 def main(args: Any) -> int:

@@ -38,6 +38,37 @@ def write_dust_output(
         _write_diagnostics(handle.create_group("diagnostics"), diagnostics)
 
 
+def write_split_outputs(
+    directory: Union[str, Path],
+    *,
+    trajectories: list[TrajectoryResult],
+    accumulation: SurfaceAccumulation,
+    diagnostics: RunDiagnostics,
+    flux_grid: DustFluxGrid,
+) -> dict[str, Path]:
+    h5py = _require_h5py()
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    paths = {
+        "trajectories": directory / "dust_trajectories.h5",
+        "flux": directory / "dust_flux.h5",
+        "accumulation": directory / "accumulation_map.h5",
+        "diagnostics": directory / "drift_diagnostics.h5",
+    }
+
+    with h5py.File(paths["trajectories"], "w") as handle:
+        _write_particles(handle.create_group("particles"), trajectories)
+        _write_trajectory(handle.create_group("trajectory"), trajectories)
+    with h5py.File(paths["flux"], "w") as handle:
+        _write_flux(handle, flux_grid)
+    with h5py.File(paths["accumulation"], "w") as handle:
+        _write_accumulation(handle.create_group("surface_accumulation"), accumulation)
+    with h5py.File(paths["diagnostics"], "w") as handle:
+        _write_diagnostics(handle.create_group("diagnostics"), diagnostics)
+
+    return paths
+
+
 def _write_particles(group: object, trajectories: list[TrajectoryResult]) -> None:
     string_dtype = _require_h5py().string_dtype(encoding="utf-8")
     group.create_dataset("particle_id", data=np.asarray([r.particle_id for r in trajectories], dtype=np.int64))
@@ -100,4 +131,4 @@ def _write_diagnostics(group: object, diagnostics: RunDiagnostics) -> None:
         group.create_dataset(name, data=float(value))
 
 
-__all__ = ["write_dust_output"]
+__all__ = ["write_dust_output", "write_split_outputs"]

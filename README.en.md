@@ -15,8 +15,8 @@ Fortran core exposed to Python through a small wrapper.
 - Python wrapper: `ctypes` entry point for `libdrift.*`
 - fpm / Makefile / setuptools: test, shared-library, and source-package skeleton
 - Python MVP for canonical HDF5 readers, release sampling, equilibrium charging,
-  `Q E + m g` trajectory integration, triangle-surface sticking, HDF5 output, and
-  BEACH charge-history reading / target-charge calculation, plus
+  `Q E + m g` trajectory integration, triangle-surface sticking, combined or
+  split HDF5 output, and BEACH charge-history reading / target-charge calculation, plus
   `drift build-release-kernel` / `drift run` / `drift validate`
 - docs / AGENTS.md / `.agents/skills`: development guidance for future specs
 

@@ -57,8 +57,8 @@ runner は周期軸を wrap し、非周期軸から出た粒子を escaped と�
 count と charge を診断に出します。`[domain] grid_shape` を指定すると、
 暫定 CSV の `dust_flux.csv` に個数密度、電荷密度、solid volume fraction、
 個数/電荷/体積 flux を cell ごとに出します。生成量は `generated_dust.csv` に
-`source_face` / `size_bin` ごと、domain 境界面への stick 蓄積は
-`accumulation_map.csv` に出します。
+`source_face` / `size_bin` ごと、stick 蓄積は surface table がある場合は
+地形 face ごと、無い場合は domain 境界面ごとに `accumulation_map.csv` へ出します。
 `radius_sampling` が `uniform` または `log_uniform` の場合は
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。
@@ -69,6 +69,9 @@ count と charge を診断に出します。`[domain] grid_shape` を指定す�
 `fields.field_table` に CSV を指定すると、Python の `drift build-field-table` で
 `field_snapshot.h5` からサンプルした格子電場を Fortran runner が三線形補間して
 使います。
+`collision.surface_table` に CSV を指定すると、Python の `drift build-surface-table`
+で `field_snapshot.h5` から書き出した surface triangles を Fortran runner が読み、
+軌道 segment との交差を stick 衝突として扱います。
 `charging.charging_table` に CSV を指定すると、Python の
 `drift build-charging-table` で `charging_lut.h5` からサンプルした
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が使い、`equilibrium` または

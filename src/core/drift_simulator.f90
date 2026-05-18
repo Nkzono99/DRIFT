@@ -73,6 +73,18 @@ module drift_simulator
     real(dp), allocatable :: tau_q(:)
   end type t_ChargingTable
 
+  type :: t_SurfaceMesh
+    logical :: enabled = .false.
+    integer :: nfaces = 0
+    integer, allocatable :: face_id(:)
+    real(dp), allocatable :: triangle(:, :, :)
+    real(dp), allocatable :: face_area(:)
+    real(dp), allocatable :: face_normal(:, :)
+    real(dp), allocatable :: impact_count(:)
+    real(dp), allocatable :: impact_charge(:)
+    real(dp), allocatable :: impact_volume(:)
+  end type t_SurfaceMesh
+
   type :: t_GenerationAccumulator
     integer :: count = 0
     integer :: capacity = 0
@@ -129,6 +141,7 @@ contains
     type(t_LaunchTable) :: launch_table
     type(t_FieldGrid) :: field_grid
     type(t_ChargingTable) :: charging_table
+    type(t_SurfaceMesh) :: surface_mesh
     type(t_GenerationAccumulator) :: generation
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
@@ -141,6 +154,7 @@ contains
     call read_launch_table(trim(config%source_launch_table), launch_table)
     call read_field_grid(trim(config%field_table), field_grid)
     call read_charging_table(trim(config%charging_table), charging_table)
+    call read_surface_mesh(trim(config%collision_surface_table), surface_mesh)
     call initialize_flux_accumulator(flux, config)
     max_particles = configured_max_particles(config, launch_table)
     allocate (particles(max_particles))
@@ -188,7 +202,7 @@ contains
 
       call advance_active_particles( &
         particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
-        field_grid, charging_table, trim(config%charging_mode), &
+        field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
         escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -199,10 +213,14 @@ contains
     close (trajectory_unit)
     if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
     call write_generated_csv(trim(generated_path), generation)
-    if (config%domain_configured) call write_accumulation_csv( &
+    if (surface_mesh%enabled) then
+      call write_surface_accumulation_csv(trim(accumulation_path), surface_mesh)
+    else if (config%domain_configured) then
+      call write_accumulation_csv( &
       trim(accumulation_path), config%domain_lower, config%domain_upper, &
       impact_boundary_count, impact_boundary_charge, impact_boundary_volume &
-    )
+      )
+    end if
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     open (newunit=diagnostics_unit, file=trim(diagnostics_path), status="replace", action="write")
     write (diagnostics_unit, "(A,I0)") "particle_count=", particle_count
@@ -626,6 +644,76 @@ contains
     end do
   end subroutine update_charging_spacing
 
+  subroutine read_surface_mesh(path, surface)
+    character(len=*), intent(in) :: path
+    type(t_SurfaceMesh), intent(inout) :: surface
+    integer :: unit
+    integer :: ios
+    integer :: nrow
+    integer :: irow
+    character(len=1024) :: line
+
+    surface%enabled = .false.
+    surface%nfaces = 0
+    if (len_trim(path) == 0) return
+
+    open (newunit=unit, file=trim(path), status="old", action="read", iostat=ios)
+    if (ios /= 0) error stop "failed to open collision.surface_table"
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) error stop "collision.surface_table is empty"
+    nrow = 0
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (is_launch_data_line(line)) nrow = nrow + 1
+    end do
+    if (nrow <= 0) error stop "collision.surface_table has no data rows"
+
+    allocate ( &
+      surface%face_id(nrow), surface%triangle(3, 3, nrow), surface%face_area(nrow), &
+      surface%face_normal(3, nrow), surface%impact_count(nrow), surface%impact_charge(nrow), &
+      surface%impact_volume(nrow) &
+    )
+    surface%impact_count = 0.0_dp
+    surface%impact_charge = 0.0_dp
+    surface%impact_volume = 0.0_dp
+
+    rewind (unit)
+    read (unit, "(A)", iostat=ios) line
+    irow = 0
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (.not. is_launch_data_line(line)) cycle
+      irow = irow + 1
+      call parse_surface_table_row(line, surface, irow)
+    end do
+    close (unit)
+    surface%nfaces = nrow
+    surface%enabled = .true.
+  end subroutine read_surface_mesh
+
+  subroutine parse_surface_table_row(line, surface, irow)
+    character(len=*), intent(in) :: line
+    type(t_SurfaceMesh), intent(inout) :: surface
+    integer, intent(in) :: irow
+    integer :: ios
+    real(dp) :: surface_phi
+    real(dp) :: surface_charge_density
+    real(dp) :: solar_incidence_angle
+    integer :: illumination_flag
+
+    read (line, *, iostat=ios) &
+      surface%face_id(irow), &
+      surface%triangle(1, 1, irow), surface%triangle(2, 1, irow), surface%triangle(3, 1, irow), &
+      surface%triangle(1, 2, irow), surface%triangle(2, 2, irow), surface%triangle(3, 2, irow), &
+      surface%triangle(1, 3, irow), surface%triangle(2, 3, irow), surface%triangle(3, 3, irow), &
+      surface%face_area(irow), &
+      surface%face_normal(1, irow), surface%face_normal(2, irow), surface%face_normal(3, irow), &
+      surface_phi, surface_charge_density, illumination_flag, solar_incidence_angle
+    if (ios /= 0) error stop "failed to parse collision.surface_table row"
+  end subroutine parse_surface_table_row
+
   subroutine initialize_random_seed(seed)
     integer, intent(in) :: seed
     integer, allocatable :: seed_values(:)
@@ -786,7 +874,7 @@ contains
 
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, particle_parallel, &
-    field_grid, charging_table, charging_mode, &
+    field_grid, charging_table, charging_mode, surface_mesh, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -801,6 +889,7 @@ contains
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
+    type(t_SurfaceMesh), intent(inout) :: surface_mesh
     logical, intent(in) :: domain_configured
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
@@ -816,21 +905,32 @@ contains
     type(t_FluxAccumulator), intent(inout) :: flux
     integer :: iparticle
     integer :: boundary
+    integer :: hit_face
     real(dp) :: old_position(3)
+    real(dp) :: hit_position(3)
 
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
-    !$omp& charging_mode, domain_configured, domain_lower, &
+    !$omp& charging_mode, surface_mesh, domain_configured, domain_lower, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
-    !$omp& private(iparticle, boundary, old_position) if(particle_parallel)
+    !$omp& private(iparticle, boundary, hit_face, old_position, hit_position) if(particle_parallel)
     do iparticle = 1, particle_count
       if (particles(iparticle)%status == 0) then
         old_position = particles(iparticle)%position
         call update_particle_charge(particles(iparticle), charging_table, charging_mode, dt)
         call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt)
         call accumulate_flux_segment(flux, old_position, particles(iparticle), dt, periodic_axes)
+        if (surface_mesh%enabled) then
+          call first_surface_intersection(surface_mesh, old_position, particles(iparticle)%position, hit_face, hit_position)
+          if (hit_face > 0) then
+            particles(iparticle)%position = hit_position
+            particles(iparticle)%status = 2
+            call accumulate_surface_impact(surface_mesh, hit_face, particles(iparticle), total_impact_weight)
+            cycle
+          end if
+        end if
         if (domain_configured) then
           call apply_domain_boundary(particles(iparticle), domain_lower, domain_upper, periodic_axes, boundary)
           if (boundary > 0) then
@@ -887,6 +987,85 @@ contains
       end if
     end if
   end subroutine update_particle_charge
+
+  subroutine first_surface_intersection(surface, start, finish, hit_face, hit_position)
+    type(t_SurfaceMesh), intent(in) :: surface
+    real(dp), intent(in) :: start(3)
+    real(dp), intent(in) :: finish(3)
+    integer, intent(out) :: hit_face
+    real(dp), intent(out) :: hit_position(3)
+    integer :: face
+    real(dp) :: fraction
+    real(dp) :: best_fraction
+
+    hit_face = 0
+    hit_position = finish
+    best_fraction = huge(1.0_dp)
+    do face = 1, surface%nfaces
+      if (segment_triangle_intersection(start, finish, surface%triangle(:, :, face), fraction)) then
+        if (fraction > 1.0e-10_dp .and. fraction < best_fraction) then
+          best_fraction = fraction
+          hit_face = face
+        end if
+      end if
+    end do
+    if (hit_face > 0) hit_position = start + best_fraction * (finish - start)
+  end subroutine first_surface_intersection
+
+  logical function segment_triangle_intersection(start, finish, triangle, fraction) result(hit)
+    real(dp), intent(in) :: start(3)
+    real(dp), intent(in) :: finish(3)
+    real(dp), intent(in) :: triangle(3, 3)
+    real(dp), intent(out) :: fraction
+    real(dp), parameter :: tolerance = 1.0e-12_dp
+    real(dp) :: direction(3)
+    real(dp) :: edge1(3)
+    real(dp) :: edge2(3)
+    real(dp) :: h(3)
+    real(dp) :: s(3)
+    real(dp) :: q(3)
+    real(dp) :: determinant
+    real(dp) :: inv_det
+    real(dp) :: u
+    real(dp) :: v
+
+    hit = .false.
+    fraction = 0.0_dp
+    direction = finish - start
+    edge1 = triangle(:, 2) - triangle(:, 1)
+    edge2 = triangle(:, 3) - triangle(:, 1)
+    h = cross_product(direction, edge2)
+    determinant = dot_product(edge1, h)
+    if (abs(determinant) < tolerance) return
+    inv_det = 1.0_dp / determinant
+    s = start - triangle(:, 1)
+    u = inv_det * dot_product(s, h)
+    if (u < -tolerance .or. u > 1.0_dp + tolerance) return
+    q = cross_product(s, edge1)
+    v = inv_det * dot_product(direction, q)
+    if (v < -tolerance .or. u + v > 1.0_dp + tolerance) return
+    fraction = inv_det * dot_product(edge2, q)
+    if (fraction < -tolerance .or. fraction > 1.0_dp + tolerance) return
+    fraction = max(0.0_dp, min(1.0_dp, fraction))
+    hit = .true.
+  end function segment_triangle_intersection
+
+  subroutine accumulate_surface_impact(surface, hit_face, particle, total_impact_weight)
+    type(t_SurfaceMesh), intent(inout) :: surface
+    integer, intent(in) :: hit_face
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), intent(inout) :: total_impact_weight
+
+    !$omp atomic update
+    surface%impact_count(hit_face) = surface%impact_count(hit_face) + particle%weight
+    !$omp atomic update
+    surface%impact_charge(hit_face) = surface%impact_charge(hit_face) + particle%weight * particle%charge
+    !$omp atomic update
+    surface%impact_volume(hit_face) = surface%impact_volume(hit_face) + &
+      particle%weight * particle_solid_volume(particle%radius)
+    !$omp atomic update
+    total_impact_weight = total_impact_weight + particle%weight
+  end subroutine accumulate_surface_impact
 
   subroutine charging_values_at(charging_table, position, size_bin, q_eq, tau_q)
     type(t_ChargingTable), intent(in) :: charging_table
@@ -1274,6 +1453,33 @@ contains
     end do
     close (unit)
   end subroutine write_accumulation_csv
+
+  subroutine write_surface_accumulation_csv(path, surface)
+    character(len=*), intent(in) :: path
+    type(t_SurfaceMesh), intent(in) :: surface
+    integer :: unit
+    integer :: face
+    real(dp) :: area
+    character(len=32) :: name
+
+    open (newunit=unit, file=path, status="replace", action="write")
+    write (unit, "(A)") "face_id,face_name,impact_count,impact_flux,impact_charge,"// &
+      "impact_charge_flux,impact_volume,impact_volume_flux,sticking_count,sticking_flux,"// &
+      "sticking_charge,sticking_charge_flux,sticking_volume,sticking_volume_flux"
+    do face = 1, surface%nfaces
+      area = max(surface%face_area(face), tiny(1.0_dp))
+      write (name, "('surface_',I0)") surface%face_id(face)
+      write (unit, "(I0,',',A,12(',',ES24.16))") &
+        surface%face_id(face), trim(name), &
+        surface%impact_count(face), surface%impact_count(face) / area, &
+        surface%impact_charge(face), surface%impact_charge(face) / area, &
+        surface%impact_volume(face), surface%impact_volume(face) / area, &
+        surface%impact_count(face), surface%impact_count(face) / area, &
+        surface%impact_charge(face), surface%impact_charge(face) / area, &
+        surface%impact_volume(face), surface%impact_volume(face) / area
+    end do
+    close (unit)
+  end subroutine write_surface_accumulation_csv
 
   real(dp) function boundary_area(domain_lower, domain_upper, face) result(area)
     real(dp), intent(in) :: domain_lower(3)

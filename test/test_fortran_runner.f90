@@ -17,6 +17,7 @@ program test_fortran_runner
   logical :: found_launch_table_weight
   logical :: found_field_table_position
   logical :: found_charging_table_charge
+  logical :: found_surface_collision
   logical :: found_accumulation_header
   logical :: found_impact_rate
   logical :: found_sticking_boundary
@@ -27,6 +28,7 @@ program test_fortran_runner
   character(len=*), parameter :: table_path = "build/test_fortran_runner_table.toml"
   character(len=*), parameter :: field_path = "build/test_fortran_runner_field.toml"
   character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
+  character(len=*), parameter :: surface_path = "build/test_fortran_runner_surface.toml"
 
   call execute_command_line("mkdir -p build")
   open (newunit=unit, file=path, status="replace", action="write")
@@ -306,6 +308,52 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("charging table equilibrium charge", found_charging_table_charge)
+
+  open (newunit=unit, file="build/surface_table.csv", status="replace", action="write")
+  write (unit, "(A)") "face_id,x0,y0,z0,x1,y1,z1,x2,y2,z2,area,nx,ny,nz,"// &
+    "surface_phi,surface_charge_density,illumination_flag,solar_incidence_angle"
+  write (unit, "(A)") "0,-1.0,-1.0,0.0,1.0,-1.0,0.0,0.0,1.0,0.0,2.0,0.0,0.0,1.0,0.0,0.0,1,0.0"
+  close (unit)
+
+  open (newunit=unit, file=surface_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 1.0"
+  write (unit, "(A)") "max_steps = 1"
+  write (unit, "(A)") "output_interval = 1"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "charge = 0.0"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "macro_particles_per_step = 1"
+  write (unit, "(A)") "end_step = 0"
+  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
+  write (unit, "(A)") "velocity = [0.0, 0.0, -2.0]"
+  write (unit, "(A)") "[collision]"
+  write (unit, "(A)") "mode = ""stick"""
+  write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-surface-output"""
+  close (unit)
+
+  call read_drift_config(surface_path, config)
+  call run_configured_simulation(config)
+
+  open (newunit=unit, file="build/drift-surface-output/accumulation_map.csv", status="old", action="read")
+  found_surface_collision = .false.
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "surface_0") > 0 .and. index(line, "1.0000000000000000E+00") > 0) then
+      found_surface_collision = .true.
+    end if
+  end do
+  close (unit)
+  call assert_true("surface table collision accumulation", found_surface_collision)
 
   print *, "test_fortran_runner: all tests passed."
 end program test_fortran_runner

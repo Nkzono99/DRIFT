@@ -53,6 +53,7 @@ program test_config
   write (unit, "(A)") "grid_shape = [4, 5, 6]"
   write (unit, "(A)") "[collision]"
   write (unit, "(A)") "mode = ""stick"""
+  write (unit, "(A)") "surface_table = ""surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-config-output"""
   write (unit, "(A)") "[parallel]"
@@ -99,6 +100,7 @@ program test_config
   call assert_true("emses output parsed", trim(config%emses_output_directory) == "emses-out")
   call assert_close_vec("gravity", config%gravity, [0.0_dp, 0.0_dp, -9.8_dp])
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
+  call assert_true("collision surface parsed", trim(config%collision_surface_table) == "surface_table.csv")
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
 
   print *, "test_config: all tests passed."

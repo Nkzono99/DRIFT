@@ -42,6 +42,9 @@ drift build-release-kernel \
 drift build-field-table \
   --field field_snapshot.h5 \
   --output field_table.csv
+drift build-surface-table \
+  --field field_snapshot.h5 \
+  --output surface_table.csv
 drift build-charging-table \
   --field field_snapshot.h5 \
   --charging-lut charging_lut.h5 \
@@ -75,7 +78,8 @@ solid volume fraction、個数/電荷/体積 flux を cell ごとに書きます
 生成量は `generated_dust.csv` に `source_face` / `size_bin` ごとの
 count / charge / volume として、domain 境界面で stick した dust の
 count / charge / volume は `accumulation_map.csv` に保存します。
-現時点の Fortran accumulation は地形 mesh ではなく 6 つの domain 境界面を
+`collision.surface_table` がある場合は、地形 surface face ごとの stick 蓄積を
+`accumulation_map.csv` に保存します。未指定時は 6 つの domain 境界面を
 face とする暫定出力です。
 `[dust] size_bins` / `radius_edges` / `size_weights` と
 `radius_sampling = "bin_center" | "uniform" | "log_uniform"` を指定すると、
@@ -91,6 +95,9 @@ Fortran runner が順に注入します。`weight_rate` は Fortran 側で `dt` 
 `Ex/Ey/Ez` を Fortran runner が三線形補間して使います。これは HDF5 直読みを
 入れるまでの橋渡しで、Yee 格子の成分 offset は Python 側の table 生成時に
 反映されます。
+`collision.surface_table = "surface_table.csv"` を指定すると、
+`drift build-surface-table` が `field_snapshot.h5` の surface triangles を
+Fortran runner に渡し、segment-triangle 交差を `stick` 衝突として扱います。
 `charging.charging_table = "charging_table.csv"` を指定すると、
 `drift build-charging-table` が `charging_lut.h5` から生成した
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が読み、

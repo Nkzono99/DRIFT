@@ -67,6 +67,9 @@ ion_drag = false
 [collision]
 mode = "stick"
 record_impact_velocity = true
+# Optional bridge for the current Fortran runner:
+# drift build-surface-table --field field_snapshot.h5 --output surface_table.csv
+# surface_table = "surface_table.csv"
 
 [domain]
 # Fortran runner uses this for periodic wrapping and escaped-particle counts.

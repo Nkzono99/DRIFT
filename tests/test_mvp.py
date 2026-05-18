@@ -13,6 +13,7 @@ from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
+from drift.cli.build_surface_table import build_surface_table
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
@@ -150,6 +151,21 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertIn("1.0000000000000000e+01", lines[1])
         self.assertIn("1.5000000000000000e+01", lines[2])
+
+    def test_build_surface_table_exports_triangles(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            table_path = Path(tmp) / "surface_table.csv"
+            field_path = Path(tmp) / "field_snapshot.h5"
+            field.write(field_path)
+            build_surface_table(field_path=str(field_path), output_path=str(table_path))
+            lines = table_path.read_text(encoding="utf-8").strip().splitlines()
+        self.assertEqual(
+            lines[0],
+            "face_id,x0,y0,z0,x1,y1,z1,x2,y2,z2,area,nx,ny,nz,"
+            "surface_phi,surface_charge_density,illumination_flag,solar_incidence_angle",
+        )
+        self.assertEqual(len(lines), 3)
 
 
 class MpiemsesImportTests(unittest.TestCase):

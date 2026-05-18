@@ -47,6 +47,7 @@ module drift_config
     logical :: periodic_axes(3) = [.false., .false., .false.]
     integer :: flux_grid_shape(3) = [1, 1, 1]
     character(len=256) :: collision_mode = "stick"
+    character(len=256) :: collision_surface_table = ""
     logical :: particle_parallel = .true.
     logical :: dust_mass_configured = .false.
   end type t_DriftConfig
@@ -183,6 +184,8 @@ contains
       call parse_integer_vector3(value, config%flux_grid_shape)
     case ("collision.mode")
       call parse_string(value, config%collision_mode)
+    case ("collision.surface_table")
+      call parse_string(value, config%collision_surface_table)
     case ("parallel.particle_parallel")
       call parse_logical(value, config%particle_parallel)
     end select

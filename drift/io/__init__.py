@@ -11,6 +11,8 @@ from .launch_table import HEADER as LAUNCH_TABLE_HEADER
 from .launch_table import write_launch_table
 from .mpiemses import MpiemsesBoundaryImport, import_plasma_toml_boundaries, load_mpiemses_field_snapshot
 from .release_kernel import DistributionSpec, LaunchBatch, ReleaseKernel
+from .surface_table import HEADER as SURFACE_TABLE_HEADER
+from .surface_table import write_surface_table
 
 __all__ = [
     "BeachChargeHistory",
@@ -23,9 +25,11 @@ __all__ = [
     "LaunchBatch",
     "MpiemsesBoundaryImport",
     "ReleaseKernel",
+    "SURFACE_TABLE_HEADER",
     "import_plasma_toml_boundaries",
     "load_mpiemses_field_snapshot",
     "write_charging_table",
     "write_field_table",
     "write_launch_table",
+    "write_surface_table",
 ]

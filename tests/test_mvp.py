@@ -26,6 +26,7 @@ from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
+    validate_dust_output_schema,
     validate_field_snapshot_schema,
     validate_release_kernel_schema,
 )
@@ -1077,6 +1078,7 @@ J0 = 1.0
                 config_path=str(config_path),
                 output_path=str(output_path),
             )
+            validate_dust_output_schema(output_path)
             with h5py.File(output_path, "r") as handle:
                 for group in [
                     "particles",
@@ -1183,6 +1185,7 @@ layout = "split"
                 config_path=str(config_path),
                 output_path=str(output_dir),
             )
+            validate_dust_output_schema(output_dir)
             for name in [
                 "dust_trajectories.h5",
                 "dust_flux.h5",

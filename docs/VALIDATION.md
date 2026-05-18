@@ -12,7 +12,8 @@ Initial targets:
 - Flux conservation for steady sources.
 - Accumulation map conservation against the impact diagnostics.
 - Canonical HDF5 schema smoke validation for `field_snapshot.h5`,
-  `charging_lut.h5`, and `release_kernel.h5`.
+  `charging_lut.h5`, `release_kernel.h5`, combined `dust_output.h5`,
+  and split SPEC output files.
 
 Implemented CLI validation cases:
 

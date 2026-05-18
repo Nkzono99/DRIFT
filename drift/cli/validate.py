@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from drift.accumulation.flux_grid import accumulate_flux_grid
 from drift.accumulation.surface_map import accumulate_surface_impacts
 from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
@@ -13,9 +14,11 @@ from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
+    validate_dust_output_schema,
     validate_field_snapshot_schema,
     validate_release_kernel_schema,
 )
+from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
 from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
@@ -320,6 +323,8 @@ def validate_hdf5_schema() -> None:
         field_path = tmp_path / "field_snapshot.h5"
         lut_path = tmp_path / "charging_lut.h5"
         release_path = tmp_path / "release_kernel.h5"
+        dust_output_path = tmp_path / "dust_output.h5"
+        split_output_path = tmp_path / "split_output"
         field.write(field_path)
         lut.write(lut_path)
         ReleaseKernel.from_arrays(
@@ -344,6 +349,31 @@ def validate_hdf5_schema() -> None:
         validate_field_snapshot_schema(field_path)
         validate_charging_lut_schema(lut_path)
         validate_release_kernel_schema(release_path)
+
+        run_field, run_kernel, results = _sticking_results()
+        diagnostics = compute_diagnostics(results, field=run_field)
+        accumulation = accumulate_surface_impacts(
+            results,
+            surface=run_field.surface,
+            size_bins=run_kernel.size_bin,
+        )
+        flux = accumulate_flux_grid(results, field=run_field, size_bins=run_kernel.size_bin)
+        write_dust_output(
+            dust_output_path,
+            trajectories=results,
+            accumulation=accumulation,
+            diagnostics=diagnostics,
+            flux_grid=flux,
+        )
+        write_split_outputs(
+            split_output_path,
+            trajectories=results,
+            accumulation=accumulation,
+            diagnostics=diagnostics,
+            flux_grid=flux,
+        )
+        validate_dust_output_schema(dust_output_path)
+        validate_dust_output_schema(split_output_path)
 
 
 VALIDATION_CASES = {

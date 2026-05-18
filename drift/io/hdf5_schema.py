@@ -125,6 +125,26 @@ def validate_release_kernel_schema(path: Union[str, Path]) -> None:
             _validate_release_diagnostics(release["diagnostics"], nface, nsize)
 
 
+def validate_dust_output_schema(path: Union[str, Path]) -> None:
+    path = Path(path)
+    h5py = _require_h5py()
+    if path.is_dir():
+        with h5py.File(path / "dust_trajectories.h5", "r") as handle:
+            _validate_particles_and_trajectory(handle)
+        with h5py.File(path / "dust_flux.h5", "r") as handle:
+            _validate_flux_groups(handle)
+        with h5py.File(path / "accumulation_map.h5", "r") as handle:
+            _validate_surface_accumulation(handle)
+        with h5py.File(path / "drift_diagnostics.h5", "r") as handle:
+            _validate_diagnostics(handle)
+        return
+    with h5py.File(path, "r") as handle:
+        _validate_particles_and_trajectory(handle)
+        _validate_flux_groups(handle)
+        _validate_surface_accumulation(handle)
+        _validate_diagnostics(handle)
+
+
 def _require_group(handle: object, name: str) -> None:
     if name not in handle:
         raise KeyError(f"missing required group: /{name}")
@@ -146,6 +166,125 @@ def _require_node_or_node_size(dataset: object, node_count: int, path: str) -> N
     if dataset.ndim == 2 and dataset.shape[0] == node_count:
         return
     raise ValueError(f"{path} must have shape (node,) or (node, size_bin)")
+
+
+def _validate_particles_and_trajectory(handle: object) -> None:
+    _require_group(handle, "particles")
+    _require_group(handle, "trajectory")
+    particles = handle["particles"]
+    trajectory = handle["trajectory"]
+    particle_fields = ["particle_id", "weight", "size", "mass", "source_face", "source_time", "status"]
+    for name in particle_fields:
+        _require_dataset(particles, name)
+    nparticle = particles["particle_id"].shape[0]
+    for name in particle_fields:
+        if particles[name].shape != (nparticle,):
+            raise ValueError(f"/particles/{name} must have shape ({nparticle},)")
+
+    trajectory_fields = ["record_count", "t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi", "cell_id"]
+    for name in trajectory_fields:
+        _require_dataset(trajectory, name)
+    if trajectory["record_count"].shape != (nparticle,):
+        raise ValueError(f"/trajectory/record_count must have shape ({nparticle},)")
+    record_shape = trajectory["t"].shape
+    if len(record_shape) != 2 or record_shape[0] != nparticle:
+        raise ValueError(f"/trajectory/t must have shape ({nparticle}, n_record)")
+    for name in ["x", "y", "z", "vx", "vy", "vz", "Q", "psi", "cell_id"]:
+        if trajectory[name].shape != record_shape:
+            raise ValueError(f"/trajectory/{name} must have shape {record_shape}")
+
+
+def _validate_flux_groups(handle: object) -> None:
+    for name in ["dust_density", "dust_flux", "dust_charge_flux", "dust_volume_flux"]:
+        _require_group(handle, name)
+    density = handle["dust_density"]
+    flux = handle["dust_flux"]
+    charge_flux = handle["dust_charge_flux"]
+    volume_flux = handle["dust_volume_flux"]
+    for name in ["n_d", "rho_q", "solid_volume_fraction"]:
+        _require_dataset(density, name)
+    shape = density["n_d"].shape
+    if len(shape) < 2:
+        raise ValueError("/dust_density/n_d must have at least two dimensions")
+    for name in ["rho_q", "solid_volume_fraction"]:
+        if density[name].shape != shape:
+            raise ValueError(f"/dust_density/{name} must have shape {shape}")
+    for group, names in [
+        (flux, ["Gamma_x", "Gamma_y", "Gamma_z"]),
+        (charge_flux, ["Jx", "Jy", "Jz"]),
+        (volume_flux, ["Vx", "Vy", "Vz"]),
+    ]:
+        for name in names:
+            _require_dataset(group, name)
+            if group[name].shape != shape:
+                raise ValueError(f"{group.name}/{name} must have shape {shape}")
+
+
+def _validate_surface_accumulation(handle: object) -> None:
+    _require_group(handle, "surface_accumulation")
+    group = handle["surface_accumulation"]
+    generated = [
+        "generated_count",
+        "generated_flux",
+        "generated_charge",
+        "generated_charge_flux",
+        "generated_volume",
+        "generated_volume_flux",
+    ]
+    impact = [
+        "impact_count",
+        "impact_flux",
+        "impact_charge",
+        "impact_charge_flux",
+        "impact_volume",
+        "impact_volume_flux",
+        "sticking_count",
+        "sticking_flux",
+        "sticking_charge",
+        "sticking_charge_flux",
+        "sticking_volume",
+        "sticking_volume_flux",
+        "mean_impact_velocity",
+        "mean_impact_charge",
+    ]
+    for name in generated + impact + ["source_to_sink_matrix"]:
+        _require_dataset(group, name)
+    generated_shape = group["generated_count"].shape
+    impact_shape = group["impact_count"].shape
+    if len(generated_shape) != 2 or len(impact_shape) != 2:
+        raise ValueError("surface accumulation datasets must have shape (face, size_bin)")
+    for name in generated:
+        if group[name].shape != generated_shape:
+            raise ValueError(f"/surface_accumulation/{name} must have shape {generated_shape}")
+    for name in impact:
+        if group[name].shape != impact_shape:
+            raise ValueError(f"/surface_accumulation/{name} must have shape {impact_shape}")
+    _require_rank(group["source_to_sink_matrix"], 2, "/surface_accumulation/source_to_sink_matrix")
+
+
+def _validate_diagnostics(handle: object) -> None:
+    _require_group(handle, "diagnostics")
+    group = handle["diagnostics"]
+    for name in [
+        "total_emission_rate",
+        "total_impact_rate",
+        "total_escape_rate",
+        "active_rate",
+        "particle_conservation_error",
+        "mean_flight_time",
+        "mean_flight_distance",
+        "mean_charge",
+        "mean_velocity",
+        "escape_boundary_name",
+        "escape_boundary_count",
+        "escape_boundary_charge",
+    ]:
+        _require_dataset(group, name)
+    boundary_shape = group["escape_boundary_name"].shape
+    if group["escape_boundary_count"].shape != boundary_shape:
+        raise ValueError("/diagnostics/escape_boundary_count must match escape_boundary_name shape")
+    if group["escape_boundary_charge"].shape != boundary_shape:
+        raise ValueError("/diagnostics/escape_boundary_charge must match escape_boundary_name shape")
 
 
 def _decode_attr(value: object, default: str) -> str:
@@ -235,6 +374,7 @@ def _validate_release_diagnostics(group: object, nface: int, nsize: int) -> None
 
 __all__ = [
     "validate_charging_lut_schema",
+    "validate_dust_output_schema",
     "validate_field_snapshot_schema",
     "validate_release_kernel_schema",
 ]

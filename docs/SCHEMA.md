@@ -15,6 +15,6 @@ Initial schema targets:
   `accumulation_map.h5`, and `drift_diagnostics.h5`
 
 The schema files are draft YAML contracts. `python -m drift.cli validate --case hdf5_schema`
-creates synthetic `field_snapshot.h5` and `charging_lut.h5` products and checks required
-groups, datasets, attributes, and basic shape consistency with the lightweight runtime
-validators in `drift.io.hdf5_schema`.
+creates synthetic input products plus combined and split dust output products, then checks
+required groups, datasets, attributes, and basic shape consistency with the lightweight
+runtime validators in `drift.io.hdf5_schema`.

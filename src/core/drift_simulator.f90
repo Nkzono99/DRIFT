@@ -229,6 +229,7 @@ contains
         particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
         field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
         config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
+        config%force_polarization, config%polarization_factor, config%polarization_step, &
         config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
         config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
@@ -1040,6 +1041,7 @@ contains
     particles, particle_count, field, gravity, dt, particle_parallel, &
     field_grid, charging_table, charging_mode, surface_mesh, &
     explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
+    polarization_enabled, polarization_factor, polarization_step, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
     ion_drag_coefficient, ion_drag_thermal_speed, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
@@ -1060,6 +1062,9 @@ contains
     logical, intent(in) :: explicit_photoemission
     real(dp), intent(in) :: photoemission_current_density
     logical, intent(in) :: electrostatic_enabled
+    logical, intent(in) :: polarization_enabled
+    real(dp), intent(in) :: polarization_factor
+    real(dp), intent(in) :: polarization_step
     logical, intent(in) :: ion_drag_enabled
     real(dp), intent(in) :: ion_drag_velocity(3)
     real(dp), intent(in) :: ion_drag_density
@@ -1090,6 +1095,7 @@ contains
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
     !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, electrostatic_enabled, domain_configured, domain_lower, &
+    !$omp& polarization_enabled, polarization_factor, polarization_step, &
     !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -1104,6 +1110,7 @@ contains
         )
         call advance_particle_with_runtime_field( &
           particles(iparticle), field, field_grid, gravity, dt, electrostatic_enabled, &
+          polarization_enabled, polarization_factor, polarization_step, &
           ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
           ion_drag_coefficient, ion_drag_thermal_speed &
         )
@@ -1366,6 +1373,7 @@ contains
 
   subroutine advance_particle_with_runtime_field( &
     particle, uniform_field, field_grid, gravity, dt, electrostatic_enabled, &
+    polarization_enabled, polarization_factor, polarization_step, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
     ion_drag_coefficient, ion_drag_thermal_speed &
   )
@@ -1375,6 +1383,9 @@ contains
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
     logical, intent(in) :: electrostatic_enabled
+    logical, intent(in) :: polarization_enabled
+    real(dp), intent(in) :: polarization_factor
+    real(dp), intent(in) :: polarization_step
     logical, intent(in) :: ion_drag_enabled
     real(dp), intent(in) :: ion_drag_velocity(3)
     real(dp), intent(in) :: ion_drag_density
@@ -1384,17 +1395,18 @@ contains
     real(dp) :: electric(3)
     real(dp) :: acceleration(3)
 
-    if (field_grid%enabled) then
-      electric = interpolate_field_grid(field_grid, particle%position)
-    else
-      electric = uniform_field%electric
-    end if
+    electric = electric_at(uniform_field, field_grid, particle%position)
 
     if (particle%mass <= 0.0_dp) then
       acceleration = gravity
     else
       acceleration = (particle%charge / particle%mass) * cross_product(particle%velocity, uniform_field%magnetic) + gravity
       if (electrostatic_enabled) acceleration = acceleration + (particle%charge / particle%mass) * electric
+      if (polarization_enabled) then
+        acceleration = acceleration + polarization_acceleration( &
+          particle, uniform_field, field_grid, polarization_factor, polarization_step &
+        )
+      end if
       if (ion_drag_enabled) then
         acceleration = acceleration + ion_drag_acceleration( &
           particle, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
@@ -1405,6 +1417,51 @@ contains
     particle%velocity = particle%velocity + dt * acceleration
     particle%position = particle%position + dt * particle%velocity
   end subroutine advance_particle_with_runtime_field
+
+  function polarization_acceleration(particle, uniform_field, field_grid, factor, step) result(accel)
+    type(t_DustParticle), intent(in) :: particle
+    type(t_UniformField), intent(in) :: uniform_field
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: factor
+    real(dp), intent(in) :: step
+    real(dp) :: accel(3)
+    real(dp) :: gradient(3)
+    real(dp) :: delta
+    real(dp) :: direction(3)
+    real(dp) :: e_plus(3)
+    real(dp) :: e_minus(3)
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+    integer :: axis
+
+    accel = 0.0_dp
+    if (particle%mass <= 0.0_dp .or. particle%radius <= 0.0_dp .or. factor == 0.0_dp) return
+    gradient = 0.0_dp
+    do axis = 1, 3
+      delta = polarization_difference_step(field_grid, step, axis)
+      if (delta <= 0.0_dp) cycle
+      direction = 0.0_dp
+      direction(axis) = delta
+      e_plus = electric_at(uniform_field, field_grid, particle%position + direction)
+      e_minus = electric_at(uniform_field, field_grid, particle%position - direction)
+      gradient(axis) = (sum(e_plus * e_plus) - sum(e_minus * e_minus)) / (2.0_dp * delta)
+    end do
+    accel = 2.0_dp * pi * epsilon_0 * particle%radius**3 * factor * gradient / particle%mass
+  end function polarization_acceleration
+
+  real(dp) function polarization_difference_step(field_grid, configured_step, axis) result(delta)
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: configured_step
+    integer, intent(in) :: axis
+
+    if (configured_step > 0.0_dp) then
+      delta = configured_step
+    else if (field_grid%enabled .and. field_grid%spacing(axis) > 0.0_dp) then
+      delta = 0.5_dp * field_grid%spacing(axis)
+    else
+      delta = 1.0e-6_dp
+    end if
+  end function polarization_difference_step
 
   function ion_drag_acceleration( &
     particle, ion_velocity, ion_density, ion_mass, coefficient, thermal_speed &
@@ -1432,6 +1489,19 @@ contains
     cross_section = pi * particle%radius**2
     accel = coefficient * cross_section * ion_density * ion_mass * effective_speed * relative_velocity / particle%mass
   end function ion_drag_acceleration
+
+  function electric_at(uniform_field, field_grid, position) result(electric)
+    type(t_UniformField), intent(in) :: uniform_field
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: position(3)
+    real(dp) :: electric(3)
+
+    if (field_grid%enabled) then
+      electric = interpolate_field_grid(field_grid, position)
+    else
+      electric = uniform_field%electric
+    end if
+  end function electric_at
 
   function interpolate_field_grid(field_grid, position) result(electric)
     type(t_FieldGrid), intent(in) :: field_grid

@@ -60,10 +60,11 @@ explicit_charging = false
 [forces]
 electrostatic = true
 gravity = true
-# Fortran runner currently implements Q E + Q v x B + m g. It accepts
-# gravity=false, a gravity vector, and electrostatic=false for disabling Q E.
-# It fails fast if unsupported force flags are enabled.
-# Python trajectory supports the conducting-sphere polarization force
+# Fortran runner currently implements Q E + Q v x B + m g, polarization, and
+# uniform ion drag. It accepts gravity=false, a gravity vector, and
+# electrostatic=false for disabling Q E. It fails fast if unsupported force
+# flags are enabled.
+# Python trajectory and Fortran runner support the conducting-sphere polarization force
 # F_pol = 2*pi*eps0*a^3*polarization_factor*grad(|E|^2).
 polarization = false
 # polarization_factor = 1.0

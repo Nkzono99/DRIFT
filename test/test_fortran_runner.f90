@@ -53,12 +53,14 @@ program test_fortran_runner
   real(dp) :: row_source_time
   real(dp) :: disabled_electrostatic_x
   real(dp) :: disabled_electrostatic_vx
+  real(dp) :: polarization_vx
   real(dp) :: ion_drag_vx
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
   character(len=*), parameter :: table_path = "build/test_fortran_runner_table.toml"
   character(len=*), parameter :: field_path = "build/test_fortran_runner_field.toml"
+  character(len=*), parameter :: polarization_path = "build/test_fortran_runner_polarization.toml"
   character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
   character(len=*), parameter :: ion_drag_path = "build/test_fortran_runner_ion_drag.toml"
   character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
@@ -377,6 +379,53 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("field table interpolation advances particle", found_field_table_position)
+
+  open (newunit=unit, file=polarization_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 1.0"
+  write (unit, "(A)") "max_steps = 1"
+  write (unit, "(A)") "output_interval = 1"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "field_table = ""build/field_table.csv"""
+  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "polarization = true"
+  write (unit, "(A)") "polarization_factor = 1.0"
+  write (unit, "(A)") "polarization_step = 0.25"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "radius = 100.0"
+  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "charge = 0.0"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "macro_particles_per_step = 1"
+  write (unit, "(A)") "end_step = 0"
+  write (unit, "(A)") "position = [0.5, 0.0, 0.0]"
+  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-polarization-output"""
+  close (unit)
+
+  call read_drift_config(polarization_path, config)
+  call run_configured_simulation(config)
+
+  polarization_vx = -1.0_dp
+  open (newunit=unit, file="build/drift-polarization-output/dust_trajectories.csv", status="old", action="read")
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "particle_id") > 0) cycle
+    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
+      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
+      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
+    if (ios == 0 .and. row_step == 1) polarization_vx = row_vx
+  end do
+  close (unit)
+  call assert_close( &
+    "polarization accelerates Fortran particle", polarization_vx, &
+    8.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * 100.0_dp**3 &
+  )
 
   open (newunit=unit, file=electrostatic_path, status="replace", action="write")
   write (unit, "(A)") "[time]"

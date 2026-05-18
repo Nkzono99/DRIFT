@@ -209,7 +209,7 @@ source face が分かる場合は入射角の `cos` で補正します。
 
 `drift validate --case all` は、解析解 trajectory、release sampling、
 surface collision、charge relaxation、source scaling、flux conservation、
-accumulation map を確認します。
+accumulation map、canonical HDF5 schema smoke validation を確認します。
 
 `[collision] mode` は MVP では `stick` のみ実装済みです。`rebound` や
 `fragmentation` などは仕様上の将来拡張として残し、指定時はエラーにします。

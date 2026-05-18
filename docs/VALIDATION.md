@@ -11,6 +11,8 @@ Initial targets:
 - Release-kernel sampling probabilities.
 - Flux conservation for steady sources.
 - Accumulation map conservation against the impact diagnostics.
+- Canonical HDF5 schema smoke validation for `field_snapshot.h5` and
+  `charging_lut.h5`.
 
 Implemented CLI validation cases:
 
@@ -22,4 +24,5 @@ python -m drift.cli validate --case charge_relaxation
 python -m drift.cli validate --case source_scaling
 python -m drift.cli validate --case flux_conservation
 python -m drift.cli validate --case accumulation_map
+python -m drift.cli validate --case hdf5_schema
 ```

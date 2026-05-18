@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -9,6 +11,7 @@ from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.hdf5_schema import validate_charging_lut_schema, validate_field_snapshot_schema
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
 from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
@@ -283,6 +286,41 @@ def validate_accumulation_map() -> None:
         raise AssertionError("expected positive impact velocity")
 
 
+def validate_hdf5_schema() -> None:
+    field = FieldSnapshot.from_arrays(
+        x=[0.0, 1.0],
+        y=[0.0, 1.0],
+        z=[0.0, 1.0],
+        phi=np.zeros((2, 2, 2), dtype=np.float64),
+        electric_x=np.ones((2, 2, 2), dtype=np.float64),
+        electric_y=np.zeros((2, 2, 2), dtype=np.float64),
+        electric_z=np.zeros((2, 2, 2), dtype=np.float64),
+        surface=_flat_surface(),
+        space_charge_density=np.zeros((2, 2, 2), dtype=np.float64),
+        accumulated_charge_density=np.zeros((2, 2, 2), dtype=np.float64),
+        electric_x_offset=[0.5, 0.0, 0.0],
+        electric_y_offset=[0.0, 0.5, 0.0],
+        electric_z_offset=[0.0, 0.0, 0.5],
+        periodic_axes=[1, 0, 0],
+    )
+    lut = ChargingLUT.from_arrays(
+        psi_grid=[-1.0, 0.0, 1.0],
+        j_e=np.zeros((8, 3), dtype=np.float64),
+        j_i=np.zeros((8, 3), dtype=np.float64),
+        tau_q=np.ones((8, 1), dtype=np.float64),
+        psi_eq=np.zeros((8, 1), dtype=np.float64),
+        statistical_error=np.zeros((8, 3), dtype=np.float64),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        field_path = tmp_path / "field_snapshot.h5"
+        lut_path = tmp_path / "charging_lut.h5"
+        field.write(field_path)
+        lut.write(lut_path)
+        validate_field_snapshot_schema(field_path)
+        validate_charging_lut_schema(lut_path)
+
+
 VALIDATION_CASES = {
     "uniform_field": validate_uniform_field,
     "release_sampling": validate_release_sampling,
@@ -291,6 +329,7 @@ VALIDATION_CASES = {
     "source_scaling": validate_source_scaling,
     "flux_conservation": validate_flux_conservation,
     "accumulation_map": validate_accumulation_map,
+    "hdf5_schema": validate_hdf5_schema,
 }
 
 
@@ -314,6 +353,7 @@ __all__ = [
     "validate_accumulation_map",
     "validate_charge_relaxation",
     "validate_flux_conservation",
+    "validate_hdf5_schema",
     "validate_release_sampling",
     "validate_source_scaling",
     "validate_surface_collision",

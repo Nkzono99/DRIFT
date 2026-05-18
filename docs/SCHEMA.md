@@ -5,11 +5,16 @@ Draft machine-readable schema notes live in [`../schemas`](../schemas).
 
 Initial schema targets:
 
-- `field_snapshot.h5`
-- `charging_lut.h5`
-- `release_kernel.h5`
-- `dust_output.h5` with groups `/particles`, `/trajectory`,
+- [`field_snapshot.h5`](../schemas/field_snapshot.schema.yaml)
+- [`charging_lut.h5`](../schemas/charging_lut.schema.yaml)
+- [`release_kernel.h5`](../schemas/release_kernel.schema.yaml)
+- [`dust_output.h5`](../schemas/dust_output.schema.yaml) with groups `/particles`, `/trajectory`,
   `/surface_accumulation`, `/dust_density`, `/dust_flux`,
   `/dust_charge_flux`, `/dust_volume_flux`, and `/diagnostics`
 - split SPEC products: `dust_trajectories.h5`, `dust_flux.h5`,
   `accumulation_map.h5`, and `drift_diagnostics.h5`
+
+The schema files are draft YAML contracts. `python -m drift.cli validate --case hdf5_schema`
+creates synthetic `field_snapshot.h5` and `charging_lut.h5` products and checks required
+groups, datasets, attributes, and basic shape consistency with the lightweight runtime
+validators in `drift.io.hdf5_schema`.

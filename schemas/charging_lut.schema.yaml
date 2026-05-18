@@ -1,0 +1,28 @@
+schema: drift.charging_lut
+version: 0.1.0-dev
+status: draft
+product: charging_lut.h5
+required_groups:
+  - /charging_lut
+required_datasets:
+  /charging_lut:
+    - psi_grid
+    - j_e
+    - j_i
+optional_datasets:
+  /charging_lut:
+    - tau_Q
+    - psi_eq
+    - statistical_error
+required_shapes:
+  /charging_lut/psi_grid: [n_psi]
+  /charging_lut/j_e: [n_node, n_psi]
+  /charging_lut/j_i: [n_node, n_psi]
+optional_shapes:
+  /charging_lut/tau_Q:
+    - [n_node]
+    - [n_node, n_size_bin]
+  /charging_lut/psi_eq:
+    - [n_node]
+    - [n_node, n_size_bin]
+  /charging_lut/statistical_error: [n_node, n_psi]

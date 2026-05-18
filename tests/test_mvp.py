@@ -24,6 +24,7 @@ from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.hdf5_schema import validate_charging_lut_schema, validate_field_snapshot_schema
 from drift.io.mpiemses import import_plasma_toml_boundaries, load_mpiemses_field_snapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel
@@ -235,6 +236,24 @@ density = 3000.0
             self.assertIn("surface_table", prepared_text)
             self.assertIn("launch_table", prepared_text)
             self.assertIn("charging_table", prepared_text)
+
+    def test_hdf5_schema_validates_field_and_charging_lut(self) -> None:
+        field = make_field(surface=make_surface())
+        lut = make_zero_charge_lut(field)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            lut_path = tmp_path / "charging_lut.h5"
+            broken_path = tmp_path / "broken_field_snapshot.h5"
+            field.write(field_path)
+            lut.write(lut_path)
+            with h5py.File(broken_path, "w") as handle:
+                handle.create_group("grid").create_dataset("x", data=[0.0])
+
+            validate_field_snapshot_schema(field_path)
+            validate_charging_lut_schema(lut_path)
+            with self.assertRaises(KeyError):
+                validate_field_snapshot_schema(broken_path)
 
 
 class MpiemsesImportTests(unittest.TestCase):
@@ -912,6 +931,7 @@ J0 = 1.0
             "source_scaling",
             "flux_conservation",
             "accumulation_map",
+            "hdf5_schema",
         ]:
             with self.subTest(name=name):
                 VALIDATION_CASES[name]()

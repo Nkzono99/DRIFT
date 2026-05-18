@@ -1,0 +1,58 @@
+schema: drift.field_snapshot
+version: 0.1.0-dev
+status: draft
+product: field_snapshot.h5
+required_groups:
+  - /grid
+  - /surface
+required_datasets:
+  /grid:
+    - x
+    - y
+    - z
+    - phi
+    - Ex
+    - Ey
+    - Ez
+  /surface:
+    - vertices
+    - faces
+    - face_center
+    - face_area
+    - face_normal
+    - surface_phi
+    - surface_charge_density
+    - illumination_flag
+    - solar_incidence_angle
+optional_groups:
+  - /charge
+optional_datasets:
+  /charge:
+    - space_charge_density
+    - accumulated_charge_density
+required_shapes:
+  /grid/x: [nx]
+  /grid/y: [ny]
+  /grid/z: [nz]
+  /grid/phi: [nx, ny, nz]
+  /grid/Ex: [nx, ny, nz]
+  /grid/Ey: [nx, ny, nz]
+  /grid/Ez: [nx, ny, nz]
+  /surface/vertices: [n_vertex, 3]
+  /surface/faces: [n_face, 3]
+  /surface/face_center: [n_face, 3]
+  /surface/face_area: [n_face]
+  /surface/face_normal: [n_face, 3]
+  /surface/surface_phi: [n_face]
+  /surface/surface_charge_density: [n_face]
+  /surface/illumination_flag: [n_face]
+  /surface/solar_incidence_angle: [n_face]
+optional_attrs:
+  /grid:
+    - Ex_offset
+    - Ey_offset
+    - Ez_offset
+    - field_boundary_mode
+    - particle_boundary_mode
+    - potential_boundary_mode
+    - periodic_axes

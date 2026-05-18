@@ -1,0 +1,28 @@
+schema: drift.release_kernel
+version: 0.1.0-dev
+status: draft
+required_groups:
+  - /release
+  - /release/velocity
+  - /release/direction
+  - /release/charge
+required_datasets:
+  /release:
+    - face_id
+    - size_bin
+    - J_emit
+    - source_weight
+    - launch_height
+    - radius
+supported_distributions:
+  velocity:
+    - constant
+    - histogram
+    - lognormal
+  direction:
+    - surface_normal
+    - cone
+  charge:
+    - constant
+    - histogram
+    - normal

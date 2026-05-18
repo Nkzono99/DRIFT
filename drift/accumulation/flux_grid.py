@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from drift.io.field_snapshot import FieldSnapshot
+from drift.trajectory.integrator import TrajectoryResult
+
+
+@dataclass(frozen=True)
+class DustFluxGrid:
+    density: np.ndarray
+    gamma_x: np.ndarray
+    gamma_y: np.ndarray
+    gamma_z: np.ndarray
+
+    @classmethod
+    def empty(cls, ncell: int, nsize: int) -> "DustFluxGrid":
+        shape = (int(ncell), int(nsize))
+        return cls(
+            density=np.zeros(shape, dtype=np.float64),
+            gamma_x=np.zeros(shape, dtype=np.float64),
+            gamma_y=np.zeros(shape, dtype=np.float64),
+            gamma_z=np.zeros(shape, dtype=np.float64),
+        )
+
+
+def accumulate_flux_grid(
+    results: list[TrajectoryResult],
+    *,
+    field: FieldSnapshot,
+    size_bins: np.ndarray,
+) -> DustFluxGrid:
+    grid = DustFluxGrid.empty(ncell=int(np.prod(field.shape)), nsize=int(size_bins.size))
+    size_lookup = {int(value): index for index, value in enumerate(size_bins)}
+    volume = _cell_volume(field)
+
+    for result in results:
+        if result.position.shape[0] < 2:
+            continue
+        size_index = size_lookup.get(int(result.size_bin), 0)
+        for i in range(result.position.shape[0] - 1):
+            p0 = result.position[i]
+            p1 = result.position[i + 1]
+            dt = float(result.time[i + 1] - result.time[i])
+            if dt <= 0.0:
+                continue
+            midpoint = 0.5 * (p0 + p1)
+            if not field.contains(midpoint):
+                continue
+            cell = field.nearest_grid_node_index(midpoint)
+            displacement = p1 - p0
+            grid.density[cell, size_index] += result.weight * dt / volume
+            grid.gamma_x[cell, size_index] += result.weight * displacement[0] / volume
+            grid.gamma_y[cell, size_index] += result.weight * displacement[1] / volume
+            grid.gamma_z[cell, size_index] += result.weight * displacement[2] / volume
+
+    return grid
+
+
+def _cell_volume(field: FieldSnapshot) -> float:
+    def spacing(axis: np.ndarray) -> float:
+        if axis.size < 2:
+            return 1.0
+        diffs = np.diff(axis)
+        positive = diffs[diffs > 0.0]
+        if positive.size == 0:
+            return 1.0
+        return float(np.median(positive))
+
+    return max(spacing(field.x) * spacing(field.y) * spacing(field.z), np.finfo(np.float64).tiny)
+
+
+__all__ = ["DustFluxGrid", "accumulate_flux_grid"]

@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+from typing import Optional
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="drift")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    build = subparsers.add_parser("build-release-kernel")
+    build.add_argument("--field", required=True)
+    build.add_argument("--config", required=True)
+    build.add_argument("--output", required=True)
+
+    run = subparsers.add_parser("run")
+    run.add_argument("--field", required=True)
+    run.add_argument("--charging-lut", required=True)
+    run.add_argument("--release-kernel", required=True)
+    run.add_argument("--config", required=True)
+    run.add_argument("--output", required=True)
+    run.add_argument("--n-particles", type=int, default=None)
+
+    analyze = subparsers.add_parser("analyze")
+    analyze.add_argument("--input", required=True)
+    analyze.add_argument("--field", required=False)
+    analyze.add_argument("--output", required=True)
+
+    validate = subparsers.add_parser("validate")
+    validate.add_argument("--case", default="uniform_field")
+    args = parser.parse_args(argv)
+    if args.command == "build-release-kernel":
+        from .build_release_kernel import main as command_main
+    elif args.command == "run":
+        from .run import main as command_main
+    elif args.command == "analyze":
+        from .analyze import main as command_main
+    elif args.command == "validate":
+        from .validate import main as command_main
+    else:
+        parser.error(f"unknown command: {args.command}")
+    return int(command_main(args))
+
+
+__all__ = ["main"]

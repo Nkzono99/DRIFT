@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Optional
+
+import numpy as np
+
+from drift.accumulation.flux_grid import accumulate_flux_grid
+from drift.accumulation.surface_map import accumulate_surface_impacts
+from drift.analysis.diagnostics import compute_diagnostics
+from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.io.charging_lut import ChargingLUT
+from drift.io.field_snapshot import FieldSnapshot
+from drift.io.output import write_dust_output
+from drift.io.release_kernel import ReleaseKernel
+from drift.trajectory.integrator import TrajectoryRunConfig, run_batch
+
+
+def _load_toml(path: str) -> dict[str, Any]:
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib
+    with open(path, "rb") as handle:
+        return tomllib.load(handle)
+
+
+def _section(config: dict[str, Any], name: str) -> dict[str, Any]:
+    value = config.get(name, {})
+    if not isinstance(value, dict):
+        raise ValueError(f"[{name}] must be a table")
+    return value
+
+
+def _gravity(config: dict[str, Any]) -> np.ndarray:
+    forces = _section(config, "forces")
+    if not bool(forces.get("gravity", True)):
+        return np.zeros(3, dtype=np.float64)
+    gravity = _section(config, "gravity")
+    return np.asarray(gravity.get("acceleration", [0.0, 0.0, -1.62]), dtype=np.float64)
+
+
+def run_simulation(
+    *,
+    field_path: str,
+    charging_lut_path: str,
+    release_kernel_path: str,
+    config_path: str,
+    output_path: str,
+    n_particles_override: Optional[int] = None,
+) -> None:
+    config = _load_toml(config_path)
+    run_config = _section(config, "run")
+    time_config = _section(config, "time")
+    dust_config = _section(config, "dust")
+    charging_config = _section(config, "charging")
+    photo_config = _section(config, "photoemission")
+    source_config = _section(config, "source")
+
+    n_particles = int(n_particles_override or run_config.get("n_particles", 1))
+    seed = int(run_config.get("random_seed", 0))
+    rng = np.random.default_rng(seed)
+
+    dt = float(time_config.get("dt", 1.0e-4))
+    max_steps = int(time_config.get("max_steps", 1000))
+    max_time = float(time_config.get("max_time", dt * max_steps))
+    record_interval = int(time_config.get("output_interval", 1))
+    density = float(dust_config.get("density", 3000.0))
+
+    field = FieldSnapshot.read(field_path)
+    charging_lut = ChargingLUT.read(charging_lut_path)
+    release_kernel = ReleaseKernel.read(release_kernel_path)
+    launch_batch = release_kernel.sample_launches(
+        field,
+        n_particles=n_particles,
+        rng=rng,
+        dust_density=density,
+        source_scale=float(source_config.get("J0", 1.0)),
+    )
+
+    charging_model = EquilibriumChargingModel(
+        lut=charging_lut,
+        field=field,
+        use_photoemission=bool(charging_config.get("use_photoemission", False)),
+        jph0=float(photo_config.get("Jph0", 0.0)),
+        electron_volt_energy=float(photo_config.get("Eph", 2.0)),
+    )
+    trajectory_config = TrajectoryRunConfig(
+        dt=dt,
+        max_steps=max_steps,
+        max_time=max_time,
+        gravity=_gravity(config),
+        record_interval=record_interval,
+    )
+    trajectories = run_batch(
+        launch_batch,
+        field=field,
+        charging_model=charging_model,
+        config=trajectory_config,
+    )
+    accumulation = accumulate_surface_impacts(
+        trajectories,
+        surface=field.surface,
+        size_bins=release_kernel.size_bin,
+    )
+    diagnostics = compute_diagnostics(trajectories)
+    flux_grid = accumulate_flux_grid(trajectories, field=field, size_bins=release_kernel.size_bin)
+    write_dust_output(
+        Path(output_path),
+        trajectories=trajectories,
+        accumulation=accumulation,
+        diagnostics=diagnostics,
+        flux_grid=flux_grid,
+    )
+
+
+def main(args: Any) -> int:
+    run_simulation(
+        field_path=args.field,
+        charging_lut_path=args.charging_lut,
+        release_kernel_path=args.release_kernel,
+        config_path=args.config,
+        output_path=args.output,
+        n_particles_override=args.n_particles,
+    )
+    print(f"wrote {args.output}")
+    return 0
+
+
+__all__ = ["main", "run_simulation"]

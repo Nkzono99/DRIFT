@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+
+from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.io.field_snapshot import FieldSnapshot
+from drift.io.release_kernel import LaunchBatch
+from drift.surface.impact import ImpactEvent
+from drift.surface.signed_distance import first_surface_intersection
+from drift.trajectory.forces import acceleration
+
+
+STATUS_ACTIVE = "active"
+STATUS_ESCAPED = "escaped"
+STATUS_STUCK = "stuck"
+STATUS_TERMINATED = "terminated"
+STATUS_FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class TrajectoryRunConfig:
+    dt: float
+    max_steps: int
+    max_time: float
+    gravity: np.ndarray
+    record_interval: int = 1
+    escape_on_domain_exit: bool = True
+
+
+@dataclass(frozen=True)
+class TrajectoryResult:
+    particle_id: int
+    weight: float
+    radius: float
+    mass: float
+    source_face: int
+    size_bin: int
+    status: str
+    time: np.ndarray
+    position: np.ndarray
+    velocity: np.ndarray
+    charge: np.ndarray
+    psi: np.ndarray
+    cell_id: np.ndarray
+    impact: Optional[ImpactEvent] = None
+
+    @property
+    def flight_time(self) -> float:
+        return float(self.time[-1]) if self.time.size else 0.0
+
+    @property
+    def flight_distance(self) -> float:
+        if self.position.shape[0] < 2:
+            return 0.0
+        return float(np.sum(np.linalg.norm(np.diff(self.position, axis=0), axis=1)))
+
+
+def run_batch(
+    launches: LaunchBatch,
+    *,
+    field: FieldSnapshot,
+    charging_model: EquilibriumChargingModel,
+    config: TrajectoryRunConfig,
+) -> list[TrajectoryResult]:
+    results: list[TrajectoryResult] = []
+    for particle_id in range(launches.position.shape[0]):
+        results.append(
+            run_particle(
+                particle_id=particle_id,
+                position=launches.position[particle_id],
+                velocity=launches.velocity[particle_id],
+                initial_charge=float(launches.charge[particle_id]),
+                radius=float(launches.radius[particle_id]),
+                mass=float(launches.mass[particle_id]),
+                weight=float(launches.weight[particle_id]),
+                source_face=int(launches.source_face[particle_id]),
+                size_bin=int(launches.size_bin[particle_id]),
+                field=field,
+                charging_model=charging_model,
+                config=config,
+            )
+        )
+    return results
+
+
+def run_particle(
+    *,
+    particle_id: int,
+    position: np.ndarray,
+    velocity: np.ndarray,
+    initial_charge: float,
+    radius: float,
+    mass: float,
+    weight: float,
+    source_face: int,
+    size_bin: int,
+    field: FieldSnapshot,
+    charging_model: EquilibriumChargingModel,
+    config: TrajectoryRunConfig,
+) -> TrajectoryResult:
+    dt = float(config.dt)
+    max_steps = int(config.max_steps)
+    max_time = float(config.max_time)
+    record_interval = max(1, int(config.record_interval))
+    x = np.asarray(position, dtype=np.float64).copy()
+    v = np.asarray(velocity, dtype=np.float64).copy()
+    q = float(initial_charge)
+    psi = 0.0
+
+    times: list[float] = []
+    positions: list[np.ndarray] = []
+    velocities: list[np.ndarray] = []
+    charges: list[float] = []
+    psis: list[float] = []
+    cell_ids: list[int] = []
+
+    def record(t: float, cell_id: int) -> None:
+        times.append(float(t))
+        positions.append(x.copy())
+        velocities.append(v.copy())
+        charges.append(float(q))
+        psis.append(float(psi))
+        cell_ids.append(int(cell_id))
+
+    status = STATUS_ACTIVE
+    impact: Optional[ImpactEvent] = None
+    t = 0.0
+    try:
+        node = field.nearest_grid_node_index(x)
+        q, psi = charging_model.charge_at(x, radius, size_bin=size_bin, source_face=source_face)
+        record(t, node)
+        for step in range(1, max_steps + 1):
+            e0 = field.electric_field_at(x)
+            a0 = acceleration(electric_field=e0, charge=q, mass=mass, gravity=config.gravity)
+            old_x = x.copy()
+            old_v = v.copy()
+            new_x = x + v * dt + 0.5 * a0 * dt * dt
+
+            ignored_face = source_face if step == 1 else None
+            hit = first_surface_intersection(field.surface, old_x, new_x, ignore_face=ignored_face)
+            if hit is not None and hit.fraction > 1.0e-10:
+                x = hit.position.copy()
+                v = old_v + hit.fraction * dt * a0
+                t = t + hit.fraction * dt
+                q, psi = charging_model.charge_at(x, radius, size_bin=size_bin, source_face=source_face)
+                impact = ImpactEvent(face=hit.face, position=x.copy(), velocity=v.copy(), charge=q)
+                status = STATUS_STUCK
+                record(t, field.nearest_grid_node_index(x))
+                break
+
+            x = new_x
+            t = step * dt
+            if config.escape_on_domain_exit and not field.contains(x):
+                v = old_v + a0 * dt
+                status = STATUS_ESCAPED
+                record(t, -1)
+                break
+
+            q, psi = charging_model.charge_at(x, radius, size_bin=size_bin, source_face=source_face)
+            e1 = field.electric_field_at(x)
+            a1 = acceleration(electric_field=e1, charge=q, mass=mass, gravity=config.gravity)
+            v = old_v + 0.5 * (a0 + a1) * dt
+
+            if step % record_interval == 0:
+                record(t, field.nearest_grid_node_index(x))
+            if t >= max_time:
+                status = STATUS_TERMINATED
+                if step % record_interval != 0:
+                    record(t, field.nearest_grid_node_index(x))
+                break
+        else:
+            status = STATUS_TERMINATED
+    except Exception:
+        status = STATUS_FAILED
+        if not times:
+            record(t, -1)
+
+    return TrajectoryResult(
+        particle_id=particle_id,
+        weight=weight,
+        radius=radius,
+        mass=mass,
+        source_face=source_face,
+        size_bin=size_bin,
+        status=status,
+        time=np.asarray(times, dtype=np.float64),
+        position=np.asarray(positions, dtype=np.float64),
+        velocity=np.asarray(velocities, dtype=np.float64),
+        charge=np.asarray(charges, dtype=np.float64),
+        psi=np.asarray(psis, dtype=np.float64),
+        cell_id=np.asarray(cell_ids, dtype=np.int64),
+        impact=impact,
+    )
+
+
+__all__ = [
+    "STATUS_ACTIVE",
+    "STATUS_ESCAPED",
+    "STATUS_FAILED",
+    "STATUS_STUCK",
+    "STATUS_TERMINATED",
+    "TrajectoryResult",
+    "TrajectoryRunConfig",
+    "run_batch",
+    "run_particle",
+]

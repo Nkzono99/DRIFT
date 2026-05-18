@@ -1,0 +1,50 @@
+schema: drift.dust_output
+version: 0.1.0-dev
+status: draft
+products:
+  - dust_trajectories.h5
+  - dust_flux.h5
+  - accumulation_map.h5
+  - drift_diagnostics.h5
+combined_output: dust_output.h5
+groups:
+  /particles:
+    - particle_id
+    - weight
+    - size
+    - mass
+    - source_face
+    - source_time
+    - status
+  /trajectory:
+    - t
+    - x
+    - y
+    - z
+    - vx
+    - vy
+    - vz
+    - Q
+    - psi
+    - cell_id
+  /surface_accumulation:
+    - impact_flux
+    - sticking_flux
+    - mean_impact_velocity
+    - mean_impact_charge
+    - source_to_sink_matrix
+  /dust_density:
+    - n_d
+  /dust_flux:
+    - Gamma_x
+    - Gamma_y
+    - Gamma_z
+  /diagnostics:
+    - total_emission_rate
+    - total_impact_rate
+    - total_escape_rate
+    - particle_conservation_error
+    - mean_flight_time
+    - mean_flight_distance
+    - mean_charge
+    - mean_velocity

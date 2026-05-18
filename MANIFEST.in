@@ -1,0 +1,9 @@
+include README.md README.en.md CHANGELOG.md SPEC.md fpm.toml Makefile install.sh
+recursive-include src *.f90 *.F90
+recursive-include test *.f90 *.F90
+recursive-include docs *.md
+recursive-include sample *.py
+recursive-include drift *.py
+recursive-include schemas *.yaml *.yml
+recursive-include configs *.toml
+recursive-include env *.env

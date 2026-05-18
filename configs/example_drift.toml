@@ -1,0 +1,39 @@
+[run]
+n_particles = 100000
+random_seed = 12345
+mode = "steady_source"
+
+[time]
+dt = 1.0e-4
+max_time = 100.0
+max_steps = 1000000
+
+[dust]
+size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
+density = 3000.0
+
+[charging]
+mode = "equilibrium"
+capacitance = "isolated_sphere"
+use_photoemission = true
+
+[photoemission]
+Jph0 = 1.0e-5
+Eph = 2.0
+model = "exponential_escape"
+
+[forces]
+electrostatic = true
+gravity = true
+polarization = false
+image_force = false
+ion_drag = false
+
+[collision]
+mode = "stick"
+record_impact_velocity = true
+
+[source]
+normalization = "absolute"
+J0 = 1.0
+

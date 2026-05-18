@@ -909,6 +909,48 @@ W_g
 
 である。
 
+MVP の付着モデルは `_handoff/adh.md` の整理に従い、van der Waals 近距離付着を
+pull-off force と付着仕事に分ける。接触 (i) について、
+
+[
+F_{{\rm adh},i}
+===============
+
+\eta_i
+\frac{A_H R_i^*}{6z_0^2}
+]
+
+[
+W_{{\rm adh},i}
+===============
+
+\eta_i
+\frac{A_H R_i^*}{6}
+\left(
+\frac{1}{z_0}
+-------------
+
+\frac{1}{s_c}
+\right)
+]
+
+とする。ここで `z0` は最小ギャップ、`s_c` は van der Waals 力の cutoff 距離、
+`eta` は粗さ・アスペリティ補正である。等半径の球-球接触では
+`R^*=a/2`、粒子-平面接触では `R^*=a` を使う。target 粒子の有効付着仕事は、
+
+[
+W_{\rm adh,eff}
+===============
+
+\chi_{\rm peel}
+\sum_i W_{{\rm adh},i}
+]
+
+とする。`F_adh` は pull-off / force threshold 診断に使い、離脱速度や release
+energy には `W_adh_eff` を使う。BEACH の mesh charge から `W_elec` を計算する
+場合、点電荷 Coulomb 力は実際の力へ足さず、`F_C/F_adh` は診断・スケーリング
+確認に限定する。
+
 臨界時刻：
 
 [

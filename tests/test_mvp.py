@@ -23,6 +23,7 @@ from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.mpiemses import import_plasma_toml_boundaries, load_mpiemses_field_snapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
+from drift.launch.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import segment_triangle_intersection
 from drift.trajectory.integrator import STATUS_ESCAPED, STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
@@ -371,6 +372,16 @@ J0 = 1.0
 [launch]
 speed = 0.0
 charge = 0.0
+
+[adhesion]
+model = "vdw_work"
+hamaker_constant = 1.0e-19
+contact_distance = 1.0e-9
+cutoff_distance = 11.0e-9
+roughness_factor = 0.5
+contact_geometry = "sphere_sphere"
+contact_count = 2.0
+peel_factor = 0.25
 """,
                 encoding="utf-8",
             )
@@ -382,6 +393,30 @@ charge = 0.0
             )
             kernel = ReleaseKernel.read(output_path)
         np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0, 4.0])
+        self.assertIn("F_adh_mean", kernel.diagnostics)
+        self.assertIn("W_adh_mean", kernel.diagnostics)
+        self.assertEqual(kernel.diagnostics["W_adh_mean"].shape, (2, 1))
+
+    def test_adhesion_model_from_handoff_formulas(self) -> None:
+        model = AdhesionModel.from_config(
+            {
+                "model": "vdw_work",
+                "hamaker_constant": 1.0e-19,
+                "contact_distance": 1.0e-9,
+                "cutoff_distance": 11.0e-9,
+                "roughness_factor": 0.5,
+                "contact_geometry": "sphere_sphere",
+                "contact_count": 2.0,
+                "peel_factor": 0.25,
+            }
+        )
+        radius = np.array([2.0e-6], dtype=np.float64)
+        np.testing.assert_allclose(model.effective_radius(radius), [1.0e-6])
+        expected_force = 2.0 * 0.5 * 1.0e-19 * 1.0e-6 / (6.0 * 1.0e-18)
+        expected_work = 0.25 * 2.0 * 0.5 * 1.0e-19 * 1.0e-6 / 6.0
+        expected_work *= 1.0 / 1.0e-9 - 1.0 / 11.0e-9
+        np.testing.assert_allclose(model.pull_off_force(radius), [expected_force])
+        np.testing.assert_allclose(model.adhesion_work(radius), [expected_work])
 
 
 class ReleaseKernelTests(unittest.TestCase):

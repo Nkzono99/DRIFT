@@ -181,6 +181,8 @@ accumulation map を確認します。
 `drift build-release-kernel` は `--beach` を渡すと
 `beach_charge_history.h5` から target charge history を読み、release kernel の
 `/release/diagnostics/t` と `/release/diagnostics/Q_target` に保存します。
+`[adhesion] model = "vdw_work"` では `_handoff/adh.md` の付着モデルを使い、
+pull-off force `F_adh_mean` と付着仕事 `W_adh_mean` も diagnostics に保存します。
 z-sweep と Monte Carlo による本格的な BEACH 後処理はまだ未実装です。
 
 `configs/example_drift.toml` の `[output] layout = "split"`、または

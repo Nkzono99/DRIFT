@@ -72,6 +72,7 @@ particle = advance_uniform(
 | [仕様ドラフト](SPEC.md) | DRIFT の目的、入出力、物理モデル、CLI、検証項目 |
 | [入力仕様](docs/inputs.md) | 後で固める設定ファイルとデータ入力の置き場 |
 | [物理モデル](docs/physics.md) | テスト粒子法、帯電、境界、衝突モデルの設計メモ |
+| [BEACH 付着モデル](docs/adhesion.md) | `_handoff/adh.md` に基づく付着力・付着仕事モデル |
 | [アーキテクチャ](docs/architecture.md) | Fortran / Python レイアウトと拡張ポイント |
 | [開発ガイド](docs/development.md) | ビルド、テスト、貢献手順 |
 

@@ -46,3 +46,5 @@ python -m drift.cli validate --case all
 ```
 
 See [docs/development.md](docs/development.md) for the current development flow.
+The BEACH adhesion model adopted from `_handoff/adh.md` is summarized in
+[docs/adhesion.md](docs/adhesion.md).

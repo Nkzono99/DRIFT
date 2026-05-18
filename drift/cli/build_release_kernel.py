@@ -8,6 +8,7 @@ from drift.cli.run import _load_toml, _section
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
+from drift.launch.adhesion import AdhesionModel, adhesion_diagnostics
 
 
 def build_simple_release_kernel(
@@ -27,6 +28,7 @@ def build_simple_release_kernel(
     dust = _section(config, "dust")
     launch = _section(config, "launch")
     beach = _section(config, "beach_postprocess")
+    adhesion = _section(config, "adhesion")
 
     radii = np.asarray(dust.get("size_bins", [1.0e-6]), dtype=np.float64)
     radius_edges = dust.get("radius_edges")
@@ -41,6 +43,7 @@ def build_simple_release_kernel(
     speed = float(launch.get("speed", 0.0))
     charge = float(launch.get("charge", 0.0))
     diagnostics = _beach_diagnostics(beach_path, beach)
+    diagnostics.update(adhesion_diagnostics(AdhesionModel.from_config(adhesion), radii, field.surface.nfaces))
 
     kernel = ReleaseKernel.from_arrays(
         face_id=face_id,

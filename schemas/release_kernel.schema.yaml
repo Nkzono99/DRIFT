@@ -17,6 +17,12 @@ required_datasets:
 optional_datasets:
   /release:
     - radius_edges
+  /release/diagnostics:
+    - F_adh_mean
+    - W_adh_mean
+    - R_star_adh
+    - adhesion_contact_count
+    - adhesion_peel_factor
 optional_attrs:
   /release:
     - radius_sampling

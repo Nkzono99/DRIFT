@@ -41,6 +41,12 @@ diagnostics に記録します。
 有効化できます。`explicit_charging = true` の場合、地形遮蔽と入射角を使い
 `dQ = dt * current_density * A` を軌道計算中に加えます。
 
+BEACH 連携の `[adhesion] model = "vdw_work"` は `_handoff/adh.md` に基づく
+van der Waals 付着モデルです。`hamaker_constant`, `contact_distance`,
+`cutoff_distance`, `roughness_factor`, `contact_geometry`, `contact_count`,
+`peel_factor` から pull-off force と付着仕事を計算し、release kernel diagnostics
+に保存します。
+
 Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval`、
 `[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、
 `[dust] radius/size_bins/radius_edges/size_weights/radius_sampling/density/mass/charge`、

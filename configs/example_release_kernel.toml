@@ -22,9 +22,17 @@ speed = 0.0
 charge = 0.0
 
 [adhesion]
-model = "lognormal_work"
-Wadh_mean = 1.0e-15
-sigma_ln = 0.7
+# MVP model from _handoff/adh.md:
+# pull-off force F_adh = eta A_H R* / (6 z0^2)
+# release barrier W_adh = chi_peel N_contact eta A_H R* / 6 * (1/z0 - 1/s_c)
+model = "vdw_work"
+hamaker_constant = 1.0e-19
+contact_distance = 0.4e-9
+cutoff_distance = 10.0e-9
+roughness_factor = 0.1
+contact_geometry = "sphere_sphere"
+contact_count = 3.0
+peel_factor = 0.5
 
 [peeling]
 model = "beta"

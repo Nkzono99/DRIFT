@@ -214,7 +214,8 @@ split output directory のどちらも読み、`summary.txt` に加えて
 Python からは `from drift import Drift` で同じ combined/split output を開けます。
 `Drift(path).diagnostics()`, `particles()`, `trajectory(particle_index=...)`,
 `flux_totals()`, `surface_accumulation()`, `source_to_sink(nonzero=True)`,
-`escape_boundaries()` で主要な HDF5 product に直接アクセスできます。
+`generated_surface(nonzero=True)`, `impact_surface(nonzero=True)`,
+`surface_totals()`, `escape_boundaries()` で主要な HDF5 product に直接アクセスできます。
 `drift analyze --source-scale S` を指定すると、test particle 線形性を使って
 diagnostics、flux 合計、surface accumulation 合計を再計算なしに倍率 `S` へ
 換算した `source_scaling.csv` も出力します。平均飛翔時間や平均速度などの

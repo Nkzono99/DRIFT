@@ -1393,6 +1393,9 @@ J0 = 1.0
             self.assertGreater(result.escape_boundaries()["count"][5], 0.0)
             self.assertEqual(result.trajectory(particle_index=0)["x"].ndim, 1)
             self.assertEqual(result.source_to_sink(nonzero=True).dtype.names, ("source_face", "sink_face", "count"))
+            self.assertIn("generated_count", result.generated_surface(nonzero=True).dtype.names)
+            self.assertIn("impact_count", result.impact_surface(nonzero=True).dtype.names)
+            self.assertGreater(result.surface_totals()["generated_count"], 0.0)
             analysis_path = tmp_path / "analysis"
             analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path), source_scale=[0.5, 2.0]))
             self.assertTrue((analysis_path / "summary.txt").exists())

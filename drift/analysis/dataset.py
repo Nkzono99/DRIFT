@@ -97,6 +97,49 @@ class Drift:
                 return _read_group(group)
             return _read_dataset(group[name])
 
+    def generated_surface(self, *, nonzero: bool = False) -> np.ndarray:
+        return self._surface_rows(
+            [
+                "generated_count",
+                "generated_flux",
+                "generated_charge",
+                "generated_charge_flux",
+                "generated_volume",
+                "generated_volume_flux",
+            ],
+            nonzero=nonzero,
+        )
+
+    def impact_surface(self, *, nonzero: bool = False) -> np.ndarray:
+        return self._surface_rows(
+            [
+                "impact_count",
+                "impact_flux",
+                "impact_charge",
+                "impact_charge_flux",
+                "impact_volume",
+                "impact_volume_flux",
+                "sticking_count",
+                "sticking_flux",
+                "sticking_charge",
+                "sticking_charge_flux",
+                "sticking_volume",
+                "sticking_volume_flux",
+                "mean_impact_velocity",
+                "mean_impact_charge",
+            ],
+            nonzero=nonzero,
+        )
+
+    def surface_totals(self) -> dict[str, float]:
+        data = self.surface_accumulation()
+        totals: dict[str, float] = {}
+        for name, value in data.items():
+            array = np.asarray(value)
+            if np.issubdtype(array.dtype, np.number):
+                totals[name] = float(np.sum(array))
+        return totals
+
     def source_to_sink(self, *, nonzero: bool = False) -> np.ndarray:
         matrix = np.asarray(self.surface_accumulation("source_to_sink_matrix"), dtype=np.float64)
         if not nonzero:
@@ -145,6 +188,39 @@ class Drift:
         h5py = _require_h5py()
         with h5py.File(self.product_path(split_name), "r") as handle:
             return _read_group(handle[group_name])
+
+    def _surface_rows(self, names: list[str], *, nonzero: bool) -> np.ndarray:
+        h5py = _require_h5py()
+        with h5py.File(self.product_path("accumulation_map.h5"), "r") as handle:
+            group = handle["surface_accumulation"]
+            available = [name for name in names if name in group]
+            if not available:
+                return np.zeros(0, dtype=[("face_id", np.int64), ("size_bin", np.int64)])
+            shape = group[available[0]].shape
+            if len(shape) != 2:
+                raise ValueError("surface accumulation datasets must have shape (face, size_bin)")
+            same_shape = [name for name in available if group[name].shape == shape]
+            nface, nsize = shape
+            rows = np.zeros(
+                nface * nsize,
+                dtype=[
+                    ("face_id", np.int64),
+                    ("size_bin", np.int64),
+                    *[(name, np.float64) for name in same_shape],
+                ],
+            )
+            face_id = np.repeat(np.arange(nface, dtype=np.int64), nsize)
+            size_bin = np.tile(np.arange(nsize, dtype=np.int64), nface)
+            rows["face_id"] = face_id
+            rows["size_bin"] = size_bin
+            for name in same_shape:
+                rows[name] = np.asarray(group[name], dtype=np.float64).reshape(-1)
+        if not nonzero or not same_shape:
+            return rows
+        mask = np.zeros(rows.shape, dtype=bool)
+        for name in same_shape:
+            mask |= rows[name] != 0.0
+        return rows[mask]
 
 
 def _read_group(group: object) -> dict[str, Any]:

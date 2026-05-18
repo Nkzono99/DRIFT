@@ -162,6 +162,36 @@ class ReleaseKernelTests(unittest.TestCase):
         self.assertLess(fraction_face_1, 0.80)
         self.assertTrue(np.all(batch.position[:, 2] > 0.0))
 
+    def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
+        field = make_field()
+        kernel = ReleaseKernel.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            launch_height=np.array([[0.1]]),
+            radius=[1.0e-6],
+            velocity=DistributionSpec.constant(1.0),
+            direction=DistributionSpec(
+                representation="histogram",
+                values={
+                    "theta_bin_edges": np.array([0.0, 0.05], dtype=np.float64),
+                    "phi_bin_edges": np.array([0.0, 2.0 * np.pi], dtype=np.float64),
+                    "pdf": np.array([[1.0]], dtype=np.float64),
+                },
+                attrs={},
+            ),
+            charge=DistributionSpec.constant(0.0),
+        )
+        batch = kernel.sample_launches(
+            field,
+            n_particles=200,
+            rng=np.random.default_rng(321),
+            dust_density=3000.0,
+        )
+        normals = field.surface.face_normal[batch.source_face]
+        cos_theta = np.sum(batch.velocity * normals, axis=1)
+        self.assertTrue(np.all(cos_theta > np.cos(0.05)))
+
 
 class CollisionTests(unittest.TestCase):
     def test_segment_triangle_intersection(self) -> None:

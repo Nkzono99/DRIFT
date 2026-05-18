@@ -66,6 +66,10 @@ diagnostics の HDF5 出力です。`drift analyze` は現時点では
 `[charging] mode = "relaxation"` に対応しています。`relaxation` は
 `charging_lut.h5` の `tau_Q` を使い、`dQ/dt=(Q_eq-Q)/tau_Q` で更新します。
 
+`release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
+速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /
+`histogram` に対応しています。
+
 `configs/example_drift.toml` の `[output] layout = "split"`、または
 `--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,

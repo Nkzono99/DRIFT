@@ -259,6 +259,11 @@ def _sample_direction_distribution(
         if theta_rms <= 0.0:
             return np.ascontiguousarray(normals, dtype=np.float64)
         return _sample_cone(normals, theta_rms, rng)
+    if spec.representation == "histogram":
+        theta_edges = np.asarray(spec.values["theta_bin_edges"], dtype=np.float64)
+        phi_edges = np.asarray(spec.values["phi_bin_edges"], dtype=np.float64)
+        pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
+        return _sample_direction_histogram(normals, theta_edges, phi_edges, pdf, rng)
     raise ValueError(f"unsupported direction distribution: {spec.representation}")
 
 
@@ -275,6 +280,41 @@ def _sample_cone(normals: np.ndarray, theta_rms: float, rng: np.random.Generator
         theta = abs(rng.normal(0.0, theta_rms))
         phi = rng.uniform(0.0, 2.0 * np.pi)
         direction = np.cos(theta) * n + np.sin(theta) * (np.cos(phi) * tangent1 + np.sin(phi) * tangent2)
+        directions[i] = direction / np.linalg.norm(direction)
+    return directions
+
+
+def _sample_direction_histogram(
+    normals: np.ndarray,
+    theta_edges: np.ndarray,
+    phi_edges: np.ndarray,
+    pdf: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    if theta_edges.ndim != 1 or phi_edges.ndim != 1:
+        raise ValueError("direction histogram bin edges must be 1D")
+    expected_shape = (theta_edges.size - 1, phi_edges.size - 1)
+    if pdf.shape != expected_shape:
+        raise ValueError(f"direction histogram pdf must have shape {expected_shape}")
+    probabilities = np.ravel(pdf) / np.sum(pdf)
+    flat = rng.choice(probabilities.size, size=normals.shape[0], p=probabilities)
+    theta_bin, phi_bin = np.unravel_index(flat, expected_shape)
+    theta = rng.uniform(theta_edges[theta_bin], theta_edges[theta_bin + 1])
+    phi = rng.uniform(phi_edges[phi_bin], phi_edges[phi_bin + 1])
+
+    directions = np.zeros_like(normals)
+    for i, normal in enumerate(normals):
+        n = normal / max(np.linalg.norm(normal), np.finfo(np.float64).tiny)
+        helper = np.array([1.0, 0.0, 0.0])
+        if abs(float(np.dot(helper, n))) > 0.9:
+            helper = np.array([0.0, 1.0, 0.0])
+        tangent1 = np.cross(n, helper)
+        tangent1 /= np.linalg.norm(tangent1)
+        tangent2 = np.cross(n, tangent1)
+        direction = (
+            np.cos(theta[i]) * n
+            + np.sin(theta[i]) * (np.cos(phi[i]) * tangent1 + np.sin(phi[i]) * tangent2)
+        )
         directions[i] = direction / np.linalg.norm(direction)
     return directions
 

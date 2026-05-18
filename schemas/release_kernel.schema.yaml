@@ -22,6 +22,7 @@ supported_distributions:
   direction:
     - surface_normal
     - cone
+    - histogram
   charge:
     - constant
     - histogram

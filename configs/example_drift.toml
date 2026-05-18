@@ -72,9 +72,19 @@ polarization = false
 image_force = false
 # image_force_factor = 1.0
 # image_force_min_distance = 1.0e-6
-# ion_drag and near_surface are not implemented yet and fail fast if set true.
+# Python trajectory supports MVP uniform ion-flow drag when the [ion_drag]
+# parameters below are supplied. Fortran runner still fails fast if ion_drag is
+# true.
 ion_drag = false
+# near_surface is not implemented yet and fails fast if set true.
 near_surface = false
+
+[ion_drag]
+ion_density = 1.0e6
+ion_velocity = [0.0, 0.0, 0.0]
+ion_mass_amu = 1.007276466621
+coefficient = 1.0
+thermal_speed = 0.0
 
 [collision]
 mode = "stick"

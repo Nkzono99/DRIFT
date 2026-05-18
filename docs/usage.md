@@ -317,9 +317,12 @@ source face が分かる場合は入射角の `cos` で補正します。
 `2*pi*eps0*a^3*polarization_factor*grad(|E|^2)` を Python trajectory に加えます。
 `[forces] image_force = true` では最近傍 surface triangle を局所 conducting plane とみなす
 `q^2/(16*pi*eps0*d^2)` の image force を surface 方向へ加えます。
-Python runner では `ion_drag`, `near_surface` は未実装のため true 指定時に
-エラーにします。Fortran runner は現時点で `Q E + m g` のみを実装しているため、
-`polarization` や `image_force` も true 指定時にエラーにします。
+`[forces] ion_drag = true` では `[ion_drag] ion_density`,
+`ion_velocity`, `ion_mass` または `ion_mass_amu` を使い、一様背景イオン流の
+暫定 momentum-flux drag を Python trajectory に加えます。
+Python runner では `near_surface` は未実装のため true 指定時にエラーにします。
+Fortran runner は現時点で `Q E + m g` のみを実装しているため、
+`polarization`、`image_force`、`ion_drag` も true 指定時にエラーにします。
 
 `release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /
@@ -334,8 +337,9 @@ Python runner では `ion_drag`, `near_surface` は未実装のため true 指�
 
 `drift validate --case all` は、重力のみの ballistic trajectory、一様場の
 解析解 trajectory、OML 風 lookup table の charging equilibrium、release
-sampling、surface collision、charge relaxation、source scaling、flux
-conservation、accumulation map、prepare pipeline、canonical HDF5 schema smoke validation を
+sampling、surface collision、charge relaxation、polarization / image / ion drag force、
+source scaling、flux conservation、accumulation map、prepare pipeline、
+canonical HDF5 schema smoke validation を
 確認します。
 
 `[collision] mode` は MVP では `stick` のみ実装済みです。`rebound` や

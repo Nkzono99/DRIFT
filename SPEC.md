@@ -1359,6 +1359,13 @@ polarization = false
 image_force = false
 ion_drag = false
 
+[ion_drag]
+ion_density = 1.0e6
+ion_velocity = [0.0, 0.0, 0.0]
+ion_mass_amu = 1.007276466621
+coefficient = 1.0
+thermal_speed = 0.0
+
 [collision]
 mode = "stick"
 record_impact_velocity = true
@@ -1540,7 +1547,7 @@ steady source に対して、
 ```text
 - polarization force
 - image force correction
-- ion drag
+- ion drag (Python MVP: uniform ion-flow momentum-flux model)
 - near-surface correction
 ```
 

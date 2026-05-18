@@ -10,7 +10,12 @@ from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import LaunchBatch
 from drift.surface.impact import ImpactEvent
 from drift.surface.signed_distance import first_surface_intersection
-from drift.trajectory.forces import acceleration, image_force_acceleration, polarization_acceleration
+from drift.trajectory.forces import (
+    acceleration,
+    image_force_acceleration,
+    ion_drag_acceleration,
+    polarization_acceleration,
+)
 
 
 STATUS_ACTIVE = "active"
@@ -38,6 +43,12 @@ class TrajectoryRunConfig:
     image_force: bool = False
     image_force_factor: float = 1.0
     image_force_min_distance: float = 0.0
+    ion_drag: bool = False
+    ion_drag_density: float = 0.0
+    ion_drag_ion_mass: float = 1.67262192369e-27
+    ion_drag_velocity: Optional[np.ndarray] = None
+    ion_drag_coefficient: float = 1.0
+    ion_drag_thermal_speed: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -157,6 +168,7 @@ def run_particle(
                 field=field,
                 position=x,
                 electric_field=e0,
+                velocity=v,
                 charge=q,
                 mass=mass,
                 radius=radius,
@@ -213,6 +225,7 @@ def run_particle(
                 field=field,
                 position=x,
                 electric_field=e1,
+                velocity=old_v + a0 * dt,
                 charge=q,
                 mass=mass,
                 radius=radius,
@@ -257,6 +270,7 @@ def _particle_acceleration(
     field: FieldSnapshot,
     position: np.ndarray,
     electric_field: np.ndarray,
+    velocity: np.ndarray,
     charge: float,
     mass: float,
     radius: float,
@@ -280,6 +294,22 @@ def _particle_acceleration(
             mass=mass,
             factor=config.image_force_factor,
             min_distance=config.image_force_min_distance,
+        )
+    if config.ion_drag:
+        ion_velocity = (
+            np.zeros(3, dtype=np.float64)
+            if config.ion_drag_velocity is None
+            else np.asarray(config.ion_drag_velocity, dtype=np.float64)
+        )
+        extra = extra + ion_drag_acceleration(
+            particle_velocity=velocity,
+            radius=radius,
+            mass=mass,
+            ion_velocity=ion_velocity,
+            ion_density=config.ion_drag_density,
+            ion_mass=config.ion_drag_ion_mass,
+            coefficient=config.ion_drag_coefficient,
+            thermal_speed=config.ion_drag_thermal_speed,
         )
     return acceleration(
         electric_field=electric_field,

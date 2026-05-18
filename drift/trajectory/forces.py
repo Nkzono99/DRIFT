@@ -75,6 +75,38 @@ def image_force_acceleration(
     return direction * (force_magnitude / float(mass))
 
 
+def ion_drag_acceleration(
+    *,
+    particle_velocity: np.ndarray,
+    radius: float,
+    mass: float,
+    ion_velocity: np.ndarray,
+    ion_density: float,
+    ion_mass: float,
+    coefficient: float = 1.0,
+    thermal_speed: float = 0.0,
+) -> np.ndarray:
+    if mass <= 0.0:
+        raise ValueError("particle mass must be positive")
+    if radius <= 0.0 or ion_density <= 0.0 or ion_mass <= 0.0 or coefficient == 0.0:
+        return np.zeros(3, dtype=np.float64)
+    relative_velocity = np.asarray(ion_velocity, dtype=np.float64) - np.asarray(
+        particle_velocity, dtype=np.float64
+    )
+    speed = float(np.linalg.norm(relative_velocity))
+    effective_speed = float(np.sqrt(speed * speed + max(0.0, float(thermal_speed)) ** 2))
+    cross_section = np.pi * float(radius) ** 2
+    force = (
+        float(coefficient)
+        * cross_section
+        * float(ion_density)
+        * float(ion_mass)
+        * effective_speed
+        * relative_velocity
+    )
+    return force / float(mass)
+
+
 def electric_energy_density_gradient(
     *,
     field: object,
@@ -116,5 +148,6 @@ __all__ = [
     "acceleration",
     "electric_energy_density_gradient",
     "image_force_acceleration",
+    "ion_drag_acceleration",
     "polarization_acceleration",
 ]

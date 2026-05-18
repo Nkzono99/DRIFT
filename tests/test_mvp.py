@@ -33,7 +33,7 @@ from drift.cli.inspect_output import inspect_output
 from drift.cli.inspect_prepare import inspect_prepare
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
-from drift.cli.run import run_simulation
+from drift.cli.run import _force_options, run_simulation
 from drift.cli.run_vdist_runlist import run_vdist_runlist
 from drift.cli.inspect_beach import inspect_beach
 from drift.cli.analyze import main as analyze_main
@@ -55,7 +55,7 @@ from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import nearest_surface_point, segment_triangle_intersection
-from drift.trajectory.forces import image_force_acceleration, polarization_acceleration
+from drift.trajectory.forces import image_force_acceleration, ion_drag_acceleration, polarization_acceleration
 from drift.trajectory.integrator import STATUS_ESCAPED, STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
 
 
@@ -1109,6 +1109,21 @@ class TrajectoryForceTests(unittest.TestCase):
         expected = 2.0 * np.pi * EPSILON_0 * 2.0**3 * 2.0 / 4.0
         np.testing.assert_allclose(acceleration, [expected, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
 
+    def test_ion_drag_acceleration_uses_background_ion_momentum_flux(self) -> None:
+        acceleration = ion_drag_acceleration(
+            particle_velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+            radius=2.0,
+            mass=5.0,
+            ion_velocity=np.array([4.0, 0.0, 0.0], dtype=np.float64),
+            ion_density=3.0,
+            ion_mass=7.0,
+            coefficient=0.5,
+            thermal_speed=4.0,
+        )
+
+        expected_x = 0.5 * np.pi * 2.0**2 * 3.0 * 7.0 * 5.0 * 3.0 / 5.0
+        np.testing.assert_allclose(acceleration, [expected_x, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
+
     def test_trajectory_can_disable_electrostatic_force(self) -> None:
         field = make_field(electric=(10.0, 0.0, 0.0), surface=SurfaceMesh.empty())
         lut = make_zero_charge_lut(field)
@@ -1167,6 +1182,39 @@ class TrajectoryForceTests(unittest.TestCase):
 
         self.assertLess(float(result.velocity[-1, 2]), 0.0)
         self.assertLess(float(result.position[-1, 2]), 1.0)
+
+    def test_trajectory_ion_drag_moves_particle_with_ion_flow(self) -> None:
+        field = make_field(surface=SurfaceMesh.empty())
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+            velocity=np.zeros(3, dtype=np.float64),
+            initial_charge=0.0,
+            radius=1.0,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.1,
+                max_steps=1,
+                max_time=0.1,
+                gravity=np.zeros(3, dtype=np.float64),
+                charging_mode="explicit",
+                electrostatic=False,
+                ion_drag=True,
+                ion_drag_density=1.0,
+                ion_drag_ion_mass=1.0,
+                ion_drag_velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+            ),
+        )
+
+        self.assertGreater(float(result.velocity[-1, 0]), 0.0)
+        self.assertGreater(float(result.position[-1, 0]), 0.0)
 
 
 class BeachHistoryTests(unittest.TestCase):
@@ -1925,18 +1973,39 @@ class TrajectoryBoundaryTests(unittest.TestCase):
 
 
 class CliRunTests(unittest.TestCase):
-    def test_run_rejects_unimplemented_force_options(self) -> None:
+    def test_run_parses_ion_drag_force_options(self) -> None:
+        options = _force_options(
+            {
+                "forces": {"ion_drag": True},
+                "ion_drag": {
+                    "ion_density": 3.0,
+                    "ion_velocity": [1.0, 2.0, 3.0],
+                    "ion_mass_amu": 2.0,
+                    "coefficient": 0.5,
+                    "thermal_speed": 4.0,
+                },
+            }
+        )
+
+        self.assertTrue(options["ion_drag"])
+        self.assertAlmostEqual(options["ion_drag_density"], 3.0)
+        np.testing.assert_allclose(options["ion_drag_velocity"], [1.0, 2.0, 3.0])
+        self.assertAlmostEqual(options["ion_drag_ion_mass"], 2.0 * 1.66053906660e-27)
+        self.assertAlmostEqual(options["ion_drag_coefficient"], 0.5)
+        self.assertAlmostEqual(options["ion_drag_thermal_speed"], 4.0)
+
+    def test_run_rejects_unimplemented_near_surface_force_options(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "drift.toml"
             config_path.write_text(
                 """
 [forces]
-ion_drag = true
+near_surface = true
 """,
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(ValueError, r"ion_drag"):
+            with self.assertRaisesRegex(ValueError, r"near_surface"):
                 run_simulation(
                     field_path=str(Path(tmp) / "missing_field.h5"),
                     charging_lut_path=str(Path(tmp) / "missing_lut.h5"),
@@ -2108,6 +2177,7 @@ J0 = 1.0
             "charge_relaxation",
             "polarization_force",
             "image_force",
+            "ion_drag_force",
             "source_scaling",
             "flux_conservation",
             "accumulation_map",

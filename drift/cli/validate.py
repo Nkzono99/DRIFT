@@ -29,7 +29,7 @@ from drift.io.hdf5_schema import (
 from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
-from drift.trajectory.forces import image_force_acceleration, polarization_acceleration
+from drift.trajectory.forces import image_force_acceleration, ion_drag_acceleration, polarization_acceleration
 from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
 
 
@@ -385,6 +385,23 @@ def validate_image_force() -> None:
     )
     expected = -(charge**2) / (16.0 * np.pi * EPSILON_0 * distance**2 * mass)
     np.testing.assert_allclose(actual, [0.0, 0.0, expected], rtol=1.0e-12, atol=0.0)
+
+
+def validate_ion_drag_force() -> None:
+    actual = ion_drag_acceleration(
+        particle_velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+        radius=2.0,
+        mass=5.0,
+        ion_velocity=np.array([4.0, 0.0, 0.0], dtype=np.float64),
+        ion_density=3.0,
+        ion_mass=7.0,
+        coefficient=0.5,
+        thermal_speed=4.0,
+    )
+    relative_speed = 3.0
+    effective_speed = np.sqrt(relative_speed**2 + 4.0**2)
+    expected_x = 0.5 * np.pi * 2.0**2 * 3.0 * 7.0 * effective_speed * relative_speed / 5.0
+    np.testing.assert_allclose(actual, [expected_x, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
 
 
 def validate_source_scaling() -> None:
@@ -817,6 +834,7 @@ VALIDATION_CASES = {
     "charge_relaxation": validate_charge_relaxation,
     "polarization_force": validate_polarization_force,
     "image_force": validate_image_force,
+    "ion_drag_force": validate_ion_drag_force,
     "source_scaling": validate_source_scaling,
     "flux_conservation": validate_flux_conservation,
     "accumulation_map": validate_accumulation_map,
@@ -851,6 +869,7 @@ __all__ = [
     "validate_flux_conservation",
     "validate_hdf5_schema",
     "validate_image_force",
+    "validate_ion_drag_force",
     "validate_polarization_force",
     "validate_prepare_pipeline",
     "validate_release_sampling",

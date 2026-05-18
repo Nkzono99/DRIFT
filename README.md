@@ -30,7 +30,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - prepare phase で MPIEMSES3D grid 用と BEACH surface 用の vdist current-phi
     LUT を分けて生成し、BEACH release kernel の charge gate へ接続
   - raycast 光電子設定による地形遮蔽・入射角つきの明示的電荷更新
-  - Python trajectory での polarization / image force オプション
+  - Python trajectory での polarization / image force / ion drag オプション
   - `drift build-release-kernel`, `drift build-field-table`,
     `drift build-surface-table`, `drift build-charging-table`,
     `drift build-launch-table`, `drift build-vdist-jobs`,

@@ -24,7 +24,7 @@ Python used for external-data preparation, visualization, and run management.
   target-charge calculation, MPIEMSES3D field/boundary import, raycast
   photoelectron charge increments, split prepare-phase vdist LUT generation for
   MPIEMSES3D grid targets and BEACH surface release gates, optional Python
-  trajectory polarization and image forces, plus
+  trajectory polarization, image force, and ion drag options, plus
   `drift build-release-kernel` /
   `drift build-field-table` / `drift build-surface-table` /
   `drift build-charging-table` / `drift build-launch-table` / `drift run` /

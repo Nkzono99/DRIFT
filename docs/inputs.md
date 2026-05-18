@@ -84,7 +84,7 @@ surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの�
 `radius_sampling` が `uniform` または `log_uniform` の場合は
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。
-力は `Q E + m g` で、`gravity = false` は重力なしとして扱います。
+Fortran runner の力は `Q E + m g` で、`gravity = false` は重力なしとして扱います。
 その他の未実装 force フラグを Fortran runner で有効化した場合は、サイレントに
 無視せず設定読込時にエラーにします。
 また `source.launch_table` に CSV を指定すると、Python の

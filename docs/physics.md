@@ -82,8 +82,20 @@ grounded conducting plane とみなす点電荷近似として
 `[forces] image_force_factor` でスケール係数も指定できます。これは近似モデルであり、
 有限サイズ球や複雑形状導体の厳密な image 解ではありません。
 
-`ion_drag`, `near_surface` / `near_surface_correction` はまだ物理式と必要入力を
-固定していないため、true 指定時は明示的にエラーにします。
+`[forces] ion_drag = true` の場合は、一様な背景イオン流による暫定
+momentum-flux drag として
+
+```text
+F_ion = C_i*pi*a^2*n_i*m_i*sqrt(|u_i-v|^2+v_th^2)*(u_i-v)
+```
+
+を加えます。`u_i` は `[ion_drag] ion_velocity`、`n_i` は
+`[ion_drag] ion_density`、`m_i` は `[ion_drag] ion_mass` または
+`ion_mass_amu`、`C_i` は `coefficient`、`v_th` は `thermal_speed` です。
+これは格子プラズマ量や Coulomb focusing をまだ含まない MVP 近似です。
+
+`near_surface` / `near_surface_correction` はまだ物理式と必要入力を
+固定していないため、Python runner でも true 指定時は明示的にエラーにします。
 Fortran runner は現時点で `Q E + m g` のみを実装しています。
 `[forces] gravity = false` は重力を 0 にしますが、`electrostatic = false`、
 `polarization = true`、`image_force = true`、`ion_drag = true`、

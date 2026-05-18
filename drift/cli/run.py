@@ -45,13 +45,32 @@ def _force_options(config: dict[str, Any]) -> dict[str, Any]:
     forces = _section(config, "forces")
     unsupported = [
         name
-        for name in ("ion_drag", "near_surface", "near_surface_correction")
+        for name in ("near_surface", "near_surface_correction")
         if bool(forces.get(name, False))
     ]
     if unsupported:
         names = ", ".join(f"[forces].{name}" for name in unsupported)
         raise ValueError(f"{names} are not implemented yet")
     step = forces.get("polarization_step")
+    ion_drag_config = _section(config, "ion_drag")
+    ion_drag = bool(forces.get("ion_drag", ion_drag_config.get("enabled", False)))
+    ion_drag_density = _option_float(
+        forces,
+        ion_drag_config,
+        ("ion_drag_density", "ion_density", "density", "n_i"),
+        default=0.0,
+    )
+    if ion_drag and ion_drag_density <= 0.0:
+        raise ValueError("[ion_drag].ion_density must be positive when [forces].ion_drag is true")
+    ion_drag_ion_mass = _option_float_or_none(
+        forces,
+        ion_drag_config,
+        ("ion_drag_ion_mass", "ion_mass", "mass"),
+    )
+    if ion_drag_ion_mass is None:
+        ion_drag_ion_mass = _ion_mass_from_amu(forces, ion_drag_config)
+    if ion_drag and ion_drag_ion_mass <= 0.0:
+        raise ValueError("[ion_drag].ion_mass must be positive when [forces].ion_drag is true")
     return {
         "electrostatic": bool(forces.get("electrostatic", True)),
         "polarization": bool(forces.get("polarization", False)),
@@ -60,7 +79,88 @@ def _force_options(config: dict[str, Any]) -> dict[str, Any]:
         "image_force": bool(forces.get("image_force", False)),
         "image_force_factor": float(forces.get("image_force_factor", 1.0)),
         "image_force_min_distance": float(forces.get("image_force_min_distance", 0.0)),
+        "ion_drag": ion_drag,
+        "ion_drag_density": ion_drag_density,
+        "ion_drag_ion_mass": ion_drag_ion_mass,
+        "ion_drag_velocity": _option_vector3(
+            forces,
+            ion_drag_config,
+            ("ion_drag_velocity", "ion_velocity", "velocity"),
+            default=[0.0, 0.0, 0.0],
+        ),
+        "ion_drag_coefficient": _option_float(
+            forces,
+            ion_drag_config,
+            ("ion_drag_coefficient", "coefficient", "factor"),
+            default=1.0,
+        ),
+        "ion_drag_thermal_speed": _option_float(
+            forces,
+            ion_drag_config,
+            ("ion_drag_thermal_speed", "thermal_speed"),
+            default=0.0,
+        ),
     }
+
+
+def _option_float(
+    primary: dict[str, Any],
+    secondary: dict[str, Any],
+    names: tuple[str, ...],
+    *,
+    default: float,
+) -> float:
+    for name in names:
+        if name in primary:
+            return float(primary[name])
+        if name in secondary:
+            return float(secondary[name])
+    return float(default)
+
+
+def _option_float_or_none(
+    primary: dict[str, Any],
+    secondary: dict[str, Any],
+    names: tuple[str, ...],
+) -> float | None:
+    for name in names:
+        if name in primary:
+            return float(primary[name])
+        if name in secondary:
+            return float(secondary[name])
+    return None
+
+
+def _option_vector3(
+    primary: dict[str, Any],
+    secondary: dict[str, Any],
+    names: tuple[str, ...],
+    *,
+    default: list[float],
+) -> np.ndarray:
+    for name in names:
+        if name in primary:
+            return _as_vector3(primary[name], f"[forces].{name}")
+        if name in secondary:
+            return _as_vector3(secondary[name], f"[ion_drag].{name}")
+    return np.asarray(default, dtype=np.float64)
+
+
+def _as_vector3(value: Any, label: str) -> np.ndarray:
+    vector = np.asarray(value, dtype=np.float64)
+    if vector.shape != (3,):
+        raise ValueError(f"{label} must be a 3-vector")
+    return vector
+
+
+def _ion_mass_from_amu(primary: dict[str, Any], secondary: dict[str, Any]) -> float:
+    amu = _option_float(
+        primary,
+        secondary,
+        ("ion_drag_ion_mass_amu", "ion_mass_amu", "mass_amu"),
+        default=1.007276466621,
+    )
+    return amu * 1.66053906660e-27
 
 
 def run_simulation(

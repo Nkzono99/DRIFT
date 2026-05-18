@@ -130,7 +130,7 @@ count / charge / volume は `accumulation_map.csv` に保存します。
 連続生成される各マクロ粒子の半径をサンプリングし、密度から質量を再計算して
 体積 flux と蓄積体積に反映します。
 Fortran runner の力モデルは現時点で `Q E + Q v x B + m g`、polarization、
-image force、一様 ion drag です。
+image force、一様 ion drag、near-surface correction です。
 `[forces] gravity = false` で重力を 0 にでき、3 成分ベクトルならその加速度を
 使います。`electrostatic = false` で `Q E` だけを切れます。
 `polarization = true` では `[forces] polarization_factor` と
@@ -140,7 +140,8 @@ image force、一様 ion drag です。
 Fortran runner では `collision.surface_table` が必須です。
 `ion_drag = true` では `[ion_drag]` の `ion_density`, `ion_velocity`,
 `ion_mass` または `ion_mass_amu`, `coefficient`, `thermal_speed` を使います。
-`near_surface = true` は Fortran runner では未実装のため設定読込時にエラーにします。
+`near_surface = true` では `collision.surface_table` の `surface_charge_density` と
+`[near_surface] debye_length` または `cutoff_distance` を使います。
 `source.launch_table = "launch_table.csv"` を指定すると、
 `drift build-launch-table` が canonical `field_snapshot.h5` と
 `release_kernel.h5` からサンプルした発射位置・速度・半径・電荷・weight_rate を
@@ -331,7 +332,7 @@ source face が分かる場合は入射角の `cos` で補正します。
 `cutoff_distance` を使い、最近傍 surface triangle の `surface_charge_density` を
 局所平面電荷として扱う近接補正を Python trajectory に加えます。
 Fortran runner は現時点で `Q E + Q v x B + m g`、polarization、image force、
-一様 ion drag を実装しています。`near_surface` は true 指定時にエラーにします。
+一様 ion drag、near-surface correction を実装しています。
 
 `release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /

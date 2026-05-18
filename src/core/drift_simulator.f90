@@ -83,6 +83,7 @@ module drift_simulator
     real(dp), allocatable :: triangle(:, :, :)
     real(dp), allocatable :: face_area(:)
     real(dp), allocatable :: face_normal(:, :)
+    real(dp), allocatable :: surface_charge_density(:)
     integer, allocatable :: illumination_flag(:)
     real(dp), allocatable :: solar_incidence_angle(:)
     real(dp), allocatable :: impact_count(:, :)
@@ -233,6 +234,8 @@ contains
         config%force_image, config%image_force_factor, config%image_force_min_distance, &
         config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
         config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
+        config%force_near_surface, config%near_surface_factor, config%near_surface_debye_length, &
+        config%near_surface_cutoff_distance, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
         escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -835,7 +838,8 @@ contains
 
     allocate ( &
       surface%face_id(nrow), surface%triangle(3, 3, nrow), surface%face_area(nrow), &
-      surface%face_normal(3, nrow), surface%illumination_flag(nrow), surface%solar_incidence_angle(nrow), &
+      surface%face_normal(3, nrow), surface%surface_charge_density(nrow), &
+      surface%illumination_flag(nrow), surface%solar_incidence_angle(nrow), &
       surface%impact_count(nrow, surface%nsize), surface%impact_charge(nrow, surface%nsize), &
       surface%impact_volume(nrow, surface%nsize), surface%impact_speed(nrow, surface%nsize), &
       surface%source_to_sink(nrow, nrow) &
@@ -867,7 +871,6 @@ contains
     integer, intent(in) :: irow
     integer :: ios
     real(dp) :: surface_phi
-    real(dp) :: surface_charge_density
 
     read (line, *, iostat=ios) &
       surface%face_id(irow), &
@@ -876,7 +879,8 @@ contains
       surface%triangle(1, 3, irow), surface%triangle(2, 3, irow), surface%triangle(3, 3, irow), &
       surface%face_area(irow), &
       surface%face_normal(1, irow), surface%face_normal(2, irow), surface%face_normal(3, irow), &
-      surface_phi, surface_charge_density, surface%illumination_flag(irow), surface%solar_incidence_angle(irow)
+      surface_phi, surface%surface_charge_density(irow), &
+      surface%illumination_flag(irow), surface%solar_incidence_angle(irow)
     if (ios /= 0) error stop "failed to parse collision.surface_table row"
   end subroutine parse_surface_table_row
 
@@ -1046,6 +1050,7 @@ contains
     image_enabled, image_factor, image_min_distance, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
     ion_drag_coefficient, ion_drag_thermal_speed, &
+    near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -1076,6 +1081,10 @@ contains
     real(dp), intent(in) :: ion_drag_ion_mass
     real(dp), intent(in) :: ion_drag_coefficient
     real(dp), intent(in) :: ion_drag_thermal_speed
+    logical, intent(in) :: near_surface_enabled
+    real(dp), intent(in) :: near_surface_factor
+    real(dp), intent(in) :: near_surface_debye_length
+    real(dp), intent(in) :: near_surface_cutoff_distance
     logical, intent(in) :: domain_configured
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
@@ -1099,10 +1108,13 @@ contains
 
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
-    !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, electrostatic_enabled, domain_configured, domain_lower, &
+    !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, &
+    !$omp& electrostatic_enabled, domain_configured, domain_lower, &
     !$omp& polarization_enabled, polarization_factor, polarization_step, &
     !$omp& image_enabled, image_factor, image_min_distance, &
-    !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &
+    !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+    !$omp& ion_drag_coefficient, ion_drag_thermal_speed, &
+    !$omp& near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
@@ -1119,7 +1131,8 @@ contains
           polarization_enabled, polarization_factor, polarization_step, &
           image_enabled, image_factor, image_min_distance, &
           ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
-          ion_drag_coefficient, ion_drag_thermal_speed &
+          ion_drag_coefficient, ion_drag_thermal_speed, &
+          near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance &
         )
         if (surface_mesh%enabled) then
           call first_surface_intersection( &
@@ -1383,7 +1396,8 @@ contains
     polarization_enabled, polarization_factor, polarization_step, &
     image_enabled, image_factor, image_min_distance, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
-    ion_drag_coefficient, ion_drag_thermal_speed &
+    ion_drag_coefficient, ion_drag_thermal_speed, &
+    near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_UniformField), intent(in) :: uniform_field
@@ -1404,6 +1418,10 @@ contains
     real(dp), intent(in) :: ion_drag_ion_mass
     real(dp), intent(in) :: ion_drag_coefficient
     real(dp), intent(in) :: ion_drag_thermal_speed
+    logical, intent(in) :: near_surface_enabled
+    real(dp), intent(in) :: near_surface_factor
+    real(dp), intent(in) :: near_surface_debye_length
+    real(dp), intent(in) :: near_surface_cutoff_distance
     real(dp) :: electric(3)
     real(dp) :: acceleration(3)
 
@@ -1412,7 +1430,8 @@ contains
     if (particle%mass <= 0.0_dp) then
       acceleration = gravity
     else
-      acceleration = (particle%charge / particle%mass) * cross_product(particle%velocity, uniform_field%magnetic) + gravity
+      acceleration = &
+        (particle%charge / particle%mass) * cross_product(particle%velocity, uniform_field%magnetic) + gravity
       if (electrostatic_enabled) acceleration = acceleration + (particle%charge / particle%mass) * electric
       if (polarization_enabled) then
         acceleration = acceleration + polarization_acceleration( &
@@ -1428,6 +1447,11 @@ contains
         acceleration = acceleration + ion_drag_acceleration( &
           particle, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
           ion_drag_coefficient, ion_drag_thermal_speed &
+        )
+      end if
+      if (near_surface_enabled) then
+        acceleration = acceleration + near_surface_acceleration( &
+          surface_mesh, particle, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance &
         )
       end if
     end if
@@ -1495,6 +1519,7 @@ contains
     real(dp) :: normal_norm
     real(dp) :: force_magnitude
     logical :: found
+    integer :: face
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
 
@@ -1502,7 +1527,7 @@ contains
     if (.not. surface%enabled .or. surface%nfaces <= 0) return
     if (particle%mass <= 0.0_dp .or. particle%charge == 0.0_dp .or. factor == 0.0_dp) return
 
-    call nearest_surface_point(surface, particle%position, closest, vector, raw_distance, normal, found)
+    call nearest_surface_point(surface, particle%position, closest, vector, raw_distance, normal, face, found)
     if (.not. found) return
 
     distance = max(raw_distance, min_distance, tiny(1.0_dp))
@@ -1518,13 +1543,55 @@ contains
     accel = direction * (force_magnitude / particle%mass)
   end function image_force_acceleration
 
-  subroutine nearest_surface_point(surface, position, closest, vector, distance, normal, found)
+  function near_surface_acceleration(surface, particle, factor, debye_length, cutoff_distance) result(accel)
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), intent(in) :: factor
+    real(dp), intent(in) :: debye_length
+    real(dp), intent(in) :: cutoff_distance
+    real(dp) :: accel(3)
+    real(dp) :: closest(3)
+    real(dp) :: vector(3)
+    real(dp) :: normal(3)
+    real(dp) :: direction(3)
+    real(dp) :: distance
+    real(dp) :: normal_norm
+    real(dp) :: screening
+    real(dp) :: sigma
+    integer :: face
+    logical :: found
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+
+    accel = 0.0_dp
+    if (.not. surface%enabled .or. surface%nfaces <= 0) return
+    if (particle%mass <= 0.0_dp .or. particle%charge == 0.0_dp .or. factor == 0.0_dp) return
+
+    call nearest_surface_point(surface, particle%position, closest, vector, distance, normal, face, found)
+    if (.not. found .or. face < 1 .or. face > surface%nfaces) return
+    if (cutoff_distance > 0.0_dp .and. distance > cutoff_distance) return
+
+    sigma = surface%surface_charge_density(face)
+    if (sigma == 0.0_dp) return
+
+    normal_norm = vector_norm(normal)
+    if (normal_norm <= 0.0_dp) return
+    direction = normal / normal_norm
+    if (dot_product(vector, direction) < 0.0_dp) direction = -direction
+
+    screening = 1.0_dp
+    if (debye_length > 0.0_dp) screening = exp(-distance / debye_length)
+    accel = &
+      particle%charge * factor * sigma * screening * direction / (2.0_dp * epsilon_0 * particle%mass)
+  end function near_surface_acceleration
+
+  subroutine nearest_surface_point(surface, position, closest, vector, distance, normal, face_index, found)
     type(t_SurfaceMesh), intent(in) :: surface
     real(dp), intent(in) :: position(3)
     real(dp), intent(out) :: closest(3)
     real(dp), intent(out) :: vector(3)
     real(dp), intent(out) :: distance
     real(dp), intent(out) :: normal(3)
+    integer, intent(out) :: face_index
     logical, intent(out) :: found
     integer :: face
     real(dp) :: candidate(3)
@@ -1536,6 +1603,7 @@ contains
     vector = 0.0_dp
     distance = 0.0_dp
     normal = 0.0_dp
+    face_index = 0
     found = .false.
     best_distance = huge(1.0_dp)
     if (.not. surface%enabled .or. surface%nfaces <= 0) return
@@ -1550,6 +1618,7 @@ contains
         vector = candidate_vector
         distance = candidate_distance
         normal = surface%face_normal(:, face)
+        face_index = face
         found = .true.
       end if
     end do

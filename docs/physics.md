@@ -105,9 +105,10 @@ F_near = Q * E_near
 
 を足します。`lambda_D` は `[near_surface] debye_length` で、未指定なら
 `cutoff_distance` を指定して有限範囲だけに制限します。これは曲率や複雑形状の
-厳密解ではなく、surface charge density を使う MVP 近似です。
+厳密解ではなく、surface charge density を使う MVP 近似です。Fortran runner では
+`collision.surface_table` と `debye_length` または `cutoff_distance` が必須です。
 
 Fortran runner は現時点で `Q E + Q v x B + m g`、polarization、
-上記の image force、一様 ion drag を実装しています。
+上記の image force、一様 ion drag、near-surface correction を実装しています。
 `[forces] gravity = false` は重力を 0 にし、`electrostatic = false` は `Q E`
-だけを切ります。`near_surface = true` は設定読込時にエラーにします。
+だけを切ります。

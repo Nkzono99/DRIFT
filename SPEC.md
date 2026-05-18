@@ -1553,8 +1553,8 @@ steady source に対して、
 ```text
 - polarization force
 - image force correction
-- ion drag (Python MVP: uniform ion-flow momentum-flux model)
-- near-surface correction (Python MVP: local charged-plane surface correction)
+- ion drag (MVP: uniform ion-flow momentum-flux model)
+- near-surface correction (MVP: local charged-plane surface correction)
 ```
 
 ---

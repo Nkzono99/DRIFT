@@ -37,6 +37,9 @@ program test_config
   write (unit, "(A)") "image_force_min_distance = 0.25"
   write (unit, "(A)") "ion_drag = false"
   write (unit, "(A)") "near_surface_correction = false"
+  write (unit, "(A)") "near_surface_factor = 0.25"
+  write (unit, "(A)") "near_surface_debye_length = 2.0"
+  write (unit, "(A)") "near_surface_cutoff_distance = 3.0"
   write (unit, "(A)") "[ion_drag]"
   write (unit, "(A)") "ion_density = 3.0"
   write (unit, "(A)") "ion_velocity = [1.0, 2.0, 3.0]"
@@ -138,6 +141,9 @@ program test_config
   call assert_close("ion drag coefficient parsed", config%ion_drag_coefficient, 0.5_dp)
   call assert_close("ion drag thermal speed parsed", config%ion_drag_thermal_speed, 4.0_dp)
   call assert_true("near surface force parsed", .not. config%force_near_surface)
+  call assert_close("near surface factor parsed", config%near_surface_factor, 0.25_dp)
+  call assert_close("near surface debye length parsed", config%near_surface_debye_length, 2.0_dp)
+  call assert_close("near surface cutoff distance parsed", config%near_surface_cutoff_distance, 3.0_dp)
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
   call assert_true("collision surface parsed", trim(config%collision_surface_table) == "surface_table.csv")
   call assert_true("particle parallel parsed", .not. config%particle_parallel)

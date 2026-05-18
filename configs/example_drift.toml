@@ -77,9 +77,9 @@ image_force = false
 # Python trajectory and Fortran runner support MVP uniform ion-flow drag when
 # the [ion_drag] parameters below are supplied.
 ion_drag = false
-# Python trajectory supports MVP near-surface correction from surface charge
-# density when [near_surface] supplies a Debye length or cutoff distance.
-# Fortran runner still fails fast if near_surface is true.
+# Python trajectory and Fortran runner support MVP near-surface correction from
+# surface charge density when [near_surface] supplies a Debye length or cutoff
+# distance.
 near_surface = false
 
 [ion_drag]

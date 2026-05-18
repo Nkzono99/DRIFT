@@ -57,4 +57,4 @@ Monte Carlo release kernel 生成も Python 後処理として実装済みです
 追加力は Python 側で polarization force、局所平面近似の image force、
 一様背景イオン流による暫定 ion drag、surface charge density を局所平面とみなす
 near-surface correction を初期実装済みです。Fortran runner も polarization、
-image force、一様 ion drag まで対応しています。
+image force、一様 ion drag、near-surface correction まで対応しています。

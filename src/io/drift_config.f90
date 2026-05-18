@@ -40,6 +40,9 @@ module drift_config
     real(dp) :: ion_drag_ion_mass = 1.67262192369e-27_dp
     real(dp) :: ion_drag_coefficient = 1.0_dp
     real(dp) :: ion_drag_thermal_speed = 0.0_dp
+    real(dp) :: near_surface_factor = 1.0_dp
+    real(dp) :: near_surface_debye_length = 0.0_dp
+    real(dp) :: near_surface_cutoff_distance = 0.0_dp
     real(dp) :: dust_radius = 1.0e-6_dp
     real(dp), allocatable :: dust_radius_bins(:)
     real(dp), allocatable :: dust_radius_edges(:)
@@ -191,8 +194,14 @@ contains
       call parse_real(value, config%ion_drag_coefficient)
     case ("forces.ion_drag_thermal_speed", "ion_drag.thermal_speed")
       call parse_real(value, config%ion_drag_thermal_speed)
-    case ("forces.near_surface", "forces.near_surface_correction")
+    case ("forces.near_surface", "forces.near_surface_correction", "near_surface.enabled")
       call parse_logical(value, config%force_near_surface)
+    case ("forces.near_surface_factor", "near_surface.factor")
+      call parse_real(value, config%near_surface_factor)
+    case ("forces.near_surface_debye_length", "near_surface.debye_length")
+      call parse_real(value, config%near_surface_debye_length)
+    case ("forces.near_surface_cutoff_distance", "near_surface.cutoff_distance")
+      call parse_real(value, config%near_surface_cutoff_distance)
     case ("dust.radius")
       call parse_real(value, config%dust_radius)
     case ("dust.size_bins")
@@ -280,7 +289,13 @@ contains
     if (config%force_image .and. len_trim(config%collision_surface_table) == 0) then
       error stop "collision.surface_table must be set when forces.image_force=true"
     end if
-    if (config%force_near_surface) error stop "forces.near_surface is not implemented in Fortran runner"
+    if (config%force_near_surface .and. len_trim(config%collision_surface_table) == 0) then
+      error stop "collision.surface_table must be set when forces.near_surface=true"
+    end if
+    if (config%force_near_surface .and. &
+        config%near_surface_debye_length <= 0.0_dp .and. config%near_surface_cutoff_distance <= 0.0_dp) then
+      error stop "near_surface length scale must be positive when forces.near_surface=true"
+    end if
   end subroutine finalize_config
 
   subroutine strip_comment(line)

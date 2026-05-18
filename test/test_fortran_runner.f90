@@ -111,7 +111,10 @@ program test_fortran_runner
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
-    if (index(line, "generated_volume_flux") > 0) found_generated_header = .true.
+    if (index(line, "source_face") > 0 .and. index(line, "size_bin") > 0 .and. &
+        index(line, "generated_volume_flux") > 0) then
+      found_generated_header = .true.
+    end if
   end do
   close (unit)
   call assert_true("generated csv header", found_generated_header)

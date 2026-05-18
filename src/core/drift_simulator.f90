@@ -62,6 +62,16 @@ module drift_simulator
     real(dp), allocatable :: electric_z(:)
   end type t_FieldGrid
 
+  type :: t_GenerationAccumulator
+    integer :: count = 0
+    integer :: capacity = 0
+    integer, allocatable :: source_face(:)
+    integer, allocatable :: size_bin(:)
+    real(dp), allocatable :: generated_count(:)
+    real(dp), allocatable :: generated_charge(:)
+    real(dp), allocatable :: generated_volume(:)
+  end type t_GenerationAccumulator
+
 contains
 
   pure subroutine run_uniform_steps(particle, simulation, nsteps)
@@ -87,6 +97,8 @@ contains
     integer :: trajectory_unit
     integer :: diagnostics_unit
     integer :: generated_this_step
+    integer :: old_particle_count
+    integer :: iparticle
     real(dp) :: particle_weight
     real(dp) :: total_generated_weight
     real(dp) :: total_active_weight
@@ -105,6 +117,7 @@ contains
     type(t_FluxAccumulator) :: flux
     type(t_LaunchTable) :: launch_table
     type(t_FieldGrid) :: field_grid
+    type(t_GenerationAccumulator) :: generation
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
@@ -138,9 +151,10 @@ contains
     generated_path = trim(config%output_directory)//"/generated_dust.csv"
     accumulation_path = trim(config%output_directory)//"/accumulation_map.csv"
     open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
-    write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,status"
+    write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,source_face,size_bin,status"
 
     do step = 0, config%max_steps
+      old_particle_count = particle_count
       call inject_particles( &
         config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
         particle_weight, step_generated_weight, step_generated_charge, step_generated_volume &
@@ -149,6 +163,9 @@ contains
         total_generated_weight = total_generated_weight + step_generated_weight
         generated_charge = generated_charge + step_generated_charge
         generated_volume = generated_volume + step_generated_volume
+        do iparticle = old_particle_count + 1, particle_count
+          call accumulate_generation(generation, particles(iparticle))
+        end do
       end if
 
       if (mod(step, max(1, config%output_interval)) == 0) then
@@ -168,7 +185,7 @@ contains
 
     close (trajectory_unit)
     if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
-    call write_generated_csv(trim(generated_path), total_generated_weight, generated_charge, generated_volume)
+    call write_generated_csv(trim(generated_path), generation)
     if (config%domain_configured) call write_accumulation_csv( &
       trim(accumulation_path), config%domain_lower, config%domain_upper, &
       impact_boundary_count, impact_boundary_charge, impact_boundary_volume &
@@ -288,6 +305,8 @@ contains
         particles(particle_count)%radius = radius
         particles(particle_count)%mass = mass
         particles(particle_count)%charge = config%dust_charge
+        particles(particle_count)%source_face = 0
+        particles(particle_count)%size_bin = 0
         particle_weight = config%source_flux * config%dt / real(config%macro_particles_per_step, dp)
       end if
       particles(particle_count)%id = next_particle_id
@@ -396,6 +415,8 @@ contains
     particle%mass = table%mass(row)
     if (particle%mass <= 0.0_dp) particle%mass = particle_mass_for_radius(config, particle%radius)
     particle%charge = table%charge(row)
+    particle%source_face = table%source_face(row)
+    particle%size_bin = table%size_bin(row)
 
     particle_weight = table%weight_rate(row) * config%dt
     if (particle_weight <= 0.0_dp .and. config%source_flux > 0.0_dp) then
@@ -581,6 +602,73 @@ contains
       mass = config%dust_mass
     end if
   end function particle_mass_for_radius
+
+  subroutine accumulate_generation(generation, particle)
+    type(t_GenerationAccumulator), intent(inout) :: generation
+    type(t_DustParticle), intent(in) :: particle
+    integer :: entry
+
+    entry = generation_entry(generation, particle%source_face, particle%size_bin)
+    generation%generated_count(entry) = generation%generated_count(entry) + particle%weight
+    generation%generated_charge(entry) = generation%generated_charge(entry) + particle%weight * particle%charge
+    generation%generated_volume(entry) = generation%generated_volume(entry) + &
+      particle%weight * particle_solid_volume(particle%radius)
+  end subroutine accumulate_generation
+
+  integer function generation_entry(generation, source_face, size_bin) result(entry)
+    type(t_GenerationAccumulator), intent(inout) :: generation
+    integer, intent(in) :: source_face
+    integer, intent(in) :: size_bin
+    integer :: i
+
+    do i = 1, generation%count
+      if (generation%source_face(i) == source_face .and. generation%size_bin(i) == size_bin) then
+        entry = i
+        return
+      end if
+    end do
+
+    if (generation%count >= generation%capacity) call grow_generation(generation)
+    generation%count = generation%count + 1
+    entry = generation%count
+    generation%source_face(entry) = source_face
+    generation%size_bin(entry) = size_bin
+    generation%generated_count(entry) = 0.0_dp
+    generation%generated_charge(entry) = 0.0_dp
+    generation%generated_volume(entry) = 0.0_dp
+  end function generation_entry
+
+  subroutine grow_generation(generation)
+    type(t_GenerationAccumulator), intent(inout) :: generation
+    type(t_GenerationAccumulator) :: old
+    integer :: new_capacity
+
+    old = generation
+    new_capacity = max(4, 2 * generation%capacity)
+    if (allocated(generation%source_face)) deallocate ( &
+      generation%source_face, generation%size_bin, generation%generated_count, &
+      generation%generated_charge, generation%generated_volume &
+    )
+    allocate ( &
+      generation%source_face(new_capacity), generation%size_bin(new_capacity), &
+      generation%generated_count(new_capacity), generation%generated_charge(new_capacity), &
+      generation%generated_volume(new_capacity) &
+    )
+    generation%source_face = 0
+    generation%size_bin = 0
+    generation%generated_count = 0.0_dp
+    generation%generated_charge = 0.0_dp
+    generation%generated_volume = 0.0_dp
+    if (old%count > 0) then
+      generation%source_face(1:old%count) = old%source_face(1:old%count)
+      generation%size_bin(1:old%count) = old%size_bin(1:old%count)
+      generation%generated_count(1:old%count) = old%generated_count(1:old%count)
+      generation%generated_charge(1:old%count) = old%generated_charge(1:old%count)
+      generation%generated_volume(1:old%count) = old%generated_volume(1:old%count)
+    end if
+    generation%count = old%count
+    generation%capacity = new_capacity
+  end subroutine grow_generation
 
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, particle_parallel, &
@@ -965,18 +1053,22 @@ contains
     close (unit)
   end subroutine write_flux_csv
 
-  subroutine write_generated_csv(path, generated_count, generated_charge, generated_volume)
+  subroutine write_generated_csv(path, generation)
     character(len=*), intent(in) :: path
-    real(dp), intent(in) :: generated_count
-    real(dp), intent(in) :: generated_charge
-    real(dp), intent(in) :: generated_volume
+    type(t_GenerationAccumulator), intent(in) :: generation
     integer :: unit
+    integer :: entry
 
     open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "source_id,generated_count,generated_flux,generated_charge,"// &
+    write (unit, "(A)") "source_face,size_bin,generated_count,generated_flux,generated_charge,"// &
       "generated_charge_flux,generated_volume,generated_volume_flux"
-    write (unit, "(I0,6(',',ES24.16))") 0, generated_count, generated_count, generated_charge, &
-      generated_charge, generated_volume, generated_volume
+    do entry = 1, generation%count
+      write (unit, "(I0,',',I0,6(',',ES24.16))") &
+        generation%source_face(entry), generation%size_bin(entry), &
+        generation%generated_count(entry), generation%generated_count(entry), &
+        generation%generated_charge(entry), generation%generated_charge(entry), &
+        generation%generated_volume(entry), generation%generated_volume(entry)
+    end do
     close (unit)
   end subroutine write_generated_csv
 
@@ -1054,11 +1146,12 @@ contains
     integer :: iparticle
 
     do iparticle = 1, particle_count
-      write (unit, "(I0,',',I0,',',ES24.16,8(',',ES24.16),',',I0)") &
+      write (unit, "(I0,',',I0,',',ES24.16,8(',',ES24.16),3(',',I0))") &
         particles(iparticle)%id, step, time, &
         particles(iparticle)%position(1), particles(iparticle)%position(2), particles(iparticle)%position(3), &
         particles(iparticle)%velocity(1), particles(iparticle)%velocity(2), particles(iparticle)%velocity(3), &
-        particles(iparticle)%charge, particles(iparticle)%weight, particles(iparticle)%status
+        particles(iparticle)%charge, particles(iparticle)%weight, particles(iparticle)%source_face, &
+        particles(iparticle)%size_bin, particles(iparticle)%status
     end do
   end subroutine write_trajectory_snapshot
 

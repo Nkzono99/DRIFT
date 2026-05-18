@@ -63,8 +63,9 @@ drift analyze --input dust_output.h5 --output analysis/
 `drift_diagnostics.txt` に境界別 count / charge を記録します。さらに
 `[domain] grid_shape` に基づく暫定 `dust_flux.csv` に、個数密度、電荷密度、
 solid volume fraction、個数/電荷/体積 flux を cell ごとに書きます。
-単一 source の生成量は `generated_dust.csv` に、domain 境界面で stick した
-dust の count / charge / volume は `accumulation_map.csv` に保存します。
+生成量は `generated_dust.csv` に `source_face` / `size_bin` ごとの
+count / charge / volume として、domain 境界面で stick した dust の
+count / charge / volume は `accumulation_map.csv` に保存します。
 現時点の Fortran accumulation は地形 mesh ではなく 6 つの domain 境界面を
 face とする暫定出力です。
 `[dust] size_bins` / `radius_edges` / `size_weights` と

@@ -15,6 +15,8 @@ module drift_particle
     real(dp) :: mass = 1.0_dp
     real(dp) :: charge = 0.0_dp
     real(dp) :: weight = 1.0_dp
+    integer :: source_face = 0
+    integer :: size_bin = 0
     integer :: status = 0
   end type t_DustParticle
 

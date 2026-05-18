@@ -50,8 +50,9 @@ Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_i
 runner は周期軸を wrap し、非周期軸から出た粒子を escaped として境界面ごとに
 count と charge を診断に出します。`[domain] grid_shape` を指定すると、
 暫定 CSV の `dust_flux.csv` に個数密度、電荷密度、solid volume fraction、
-個数/電荷/体積 flux を cell ごとに出します。生成量は `generated_dust.csv`、
-domain 境界面への stick 蓄積は `accumulation_map.csv` に出します。
+個数/電荷/体積 flux を cell ごとに出します。生成量は `generated_dust.csv` に
+`source_face` / `size_bin` ごと、domain 境界面への stick 蓄積は
+`accumulation_map.csv` に出します。
 `radius_sampling` が `uniform` または `log_uniform` の場合は
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。

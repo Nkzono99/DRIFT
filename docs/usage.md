@@ -122,7 +122,10 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `prepare_manifest.json` を作ります。`--execute` を付け、`--field`,
 `--charging-lut`, `--release-kernel` が揃っていれば Fortran runner 用の
 `field_table.csv`, `surface_table.csv`, `launch_table.csv`, `charging_table.csv`
-まで生成します。`--mpiemses-output` と `--plasma-toml` を渡すと DRIFT 側で
+まで生成します。`charging_lut.h5` がまだ無い場合は、`--vdist-targets`
+(`grid`, `surface`, `both`) に従って `vdist_jobs.csv` を作り、外部
+vdist-solver-fortran で current-phi/charging LUT を作る候補点を記録します。
+`--mpiemses-output` と `--plasma-toml` を渡すと DRIFT 側で
 可能な MPIEMSES3D output import を manifest に含めます。`--beach` と
 `--release-config` を渡すと、BEACH charge history から `release_kernel.h5`
 を生成し、そのまま launch table へつなげます。vdist-solver や BEACH 本体の

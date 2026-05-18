@@ -37,6 +37,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     launch_table.add_argument("--n-particles", type=int, default=None)
     launch_table.add_argument("--source-scale", type=float, default=None)
 
+    vdist_jobs = subparsers.add_parser("build-vdist-jobs")
+    vdist_jobs.add_argument("--field", required=True)
+    vdist_jobs.add_argument("--output", required=True)
+    vdist_jobs.add_argument("--targets", choices=["grid", "surface", "both"], default="surface")
+
     run = subparsers.add_parser("run")
     run.add_argument("--field", required=True)
     run.add_argument("--charging-lut", required=True)
@@ -88,6 +93,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     prepare.add_argument("--release-kernel", required=False)
     prepare.add_argument("--beach", required=False)
     prepare.add_argument("--release-config", required=False)
+    prepare.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="surface")
     prepare.add_argument("--execute", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
 
@@ -112,6 +118,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_charging_table import main as command_main
     elif args.command == "build-launch-table":
         from .build_launch_table import main as command_main
+    elif args.command == "build-vdist-jobs":
+        from .build_vdist_jobs import main as command_main
     elif args.command == "run":
         from .run import main as command_main
     elif args.command == "run-fortran":

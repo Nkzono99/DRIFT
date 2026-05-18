@@ -9,6 +9,7 @@ from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.build_surface_table import build_surface_table
+from drift.cli.build_vdist_jobs import build_vdist_jobs
 from drift.cli.run import _load_toml, _section
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 
@@ -24,6 +25,7 @@ def prepare_phase(
     release_kernel_path: Optional[str] = None,
     beach_path: Optional[str] = None,
     release_config_path: Optional[str] = None,
+    vdist_targets: str = "surface",
     execute: bool = False,
     n_particles: Optional[int] = None,
 ) -> dict[str, Any]:
@@ -90,6 +92,7 @@ def prepare_phase(
             "release_kernel": str(generated_release if release_kernel is None else release_kernel),
             "field_table": str(output / "field_table.csv"),
             "surface_table": str(output / "surface_table.csv"),
+            "vdist_jobs": str(output / "vdist_jobs.csv"),
             "charging_table": str(output / "charging_table.csv"),
             "launch_table": str(output / "launch_table.csv"),
             "manifest": str(output / "prepare_manifest.json"),
@@ -141,6 +144,22 @@ def prepare_phase(
         )
 
     if charging_lut is None:
+        if field_for_tables is not None:
+            _record_step(
+                manifest,
+                name="build_vdist_jobs",
+                status=_run_if(execute),
+                inputs={"field_snapshot": field_for_tables, "targets": vdist_targets},
+                outputs={"vdist_jobs": output / "vdist_jobs.csv"},
+                notes="Use this table to drive vdist-solver-fortran current-phi jobs.",
+            )
+            if execute:
+                build_vdist_jobs(
+                    field_path=str(field_for_tables),
+                    output_path=str(output / "vdist_jobs.csv"),
+                    targets=vdist_targets,
+                )
+                _last_step(manifest)["status"] = "done"
         _record_step(
             manifest,
             name="build_charging_lut_with_vdist_solver",
@@ -291,6 +310,7 @@ def main(args: Any) -> int:
         release_kernel_path=args.release_kernel,
         beach_path=args.beach,
         release_config_path=args.release_config,
+        vdist_targets=args.vdist_targets,
         execute=args.execute,
         n_particles=args.n_particles,
     )

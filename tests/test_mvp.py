@@ -15,6 +15,7 @@ from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
+from drift.cli.build_vdist_jobs import build_vdist_jobs
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
@@ -177,6 +178,31 @@ class FieldSnapshotTests(unittest.TestCase):
         )
         self.assertEqual(len(lines), 3)
 
+    def test_build_vdist_jobs_exports_grid_and_surface_targets(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0],
+            z=[0.0],
+            phi=np.array([[[1.0]], [[2.0]]], dtype=np.float64),
+            electric_x=np.ones((2, 1, 1), dtype=np.float64),
+            electric_y=np.full((2, 1, 1), 2.0, dtype=np.float64),
+            electric_z=np.full((2, 1, 1), 3.0, dtype=np.float64),
+            surface=make_surface(),
+            space_charge_density=np.full((2, 1, 1), 4.0, dtype=np.float64),
+            accumulated_charge_density=np.full((2, 1, 1), 5.0, dtype=np.float64),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="both")
+            lines = jobs_path.read_text(encoding="utf-8").strip().splitlines()
+        self.assertIn("target_kind,target_id", lines[0])
+        self.assertEqual(len(lines), 1 + 2 + field.surface.nfaces)
+        self.assertTrue(any(line.startswith("grid,0,") for line in lines[1:]))
+        self.assertTrue(any(line.startswith("surface,0,") for line in lines[1:]))
+
     def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())
         kernel = ReleaseKernel.from_arrays(
@@ -282,6 +308,27 @@ density = 3000.0
             self.assertTrue((output_path / "charging_table.csv").exists())
             self.assertEqual(manifest["steps"][-1]["status"], "done")
             self.assertIn("build_launch_table", [step["name"] for step in manifest["steps"]])
+
+    def test_prepare_phase_writes_vdist_jobs_without_charging_lut(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            field.write(field_path)
+            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                execute=True,
+                vdist_targets="surface",
+            )
+            self.assertTrue((output_path / "vdist_jobs.csv").exists())
+            steps = {step["name"]: step["status"] for step in manifest["steps"]}
+            self.assertEqual(steps["build_vdist_jobs"], "done")
+            self.assertEqual(steps["build_charging_lut_with_vdist_solver"], "pending_external")
 
     def test_prepare_phase_can_build_release_kernel_from_beach(self) -> None:
         field = make_field(surface=make_surface())

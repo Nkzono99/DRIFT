@@ -10,9 +10,11 @@ from drift.accumulation.flux_grid import accumulate_flux_grid
 from drift.accumulation.surface_map import accumulate_surface_impacts
 from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.hdf5_schema import (
+    validate_beach_charge_history_schema,
     validate_charging_lut_schema,
     validate_dust_output_schema,
     validate_field_snapshot_schema,
@@ -323,10 +325,31 @@ def validate_hdf5_schema() -> None:
         field_path = tmp_path / "field_snapshot.h5"
         lut_path = tmp_path / "charging_lut.h5"
         release_path = tmp_path / "release_kernel.h5"
+        beach_path = tmp_path / "beach_charge_history.h5"
         dust_output_path = tmp_path / "dust_output.h5"
         split_output_path = tmp_path / "split_output"
         field.write(field_path)
         lut.write(lut_path)
+        BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.array(
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, 1.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64),
+            element_area=np.array([0.5, 0.5], dtype=np.float64),
+            object_id=np.array([0, 1], dtype=np.int64),
+            q_mesh=np.array([[1.0e-16, 2.0e-16], [1.5e-16, 2.5e-16]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            object_name=np.asarray([b"bed", b"target"]),
+            target_flag=np.asarray([0, 1], dtype=np.int8),
+            selected_snapshot_ids=np.array([0, 1], dtype=np.int64),
+        ).write(beach_path)
         ReleaseKernel.from_arrays(
             face_id=[0, 1],
             size_bin=[0],
@@ -348,6 +371,7 @@ def validate_hdf5_schema() -> None:
         ).write(release_path)
         validate_field_snapshot_schema(field_path)
         validate_charging_lut_schema(lut_path)
+        validate_beach_charge_history_schema(beach_path)
         validate_release_kernel_schema(release_path)
 
         run_field, run_kernel, results = _sticking_results()

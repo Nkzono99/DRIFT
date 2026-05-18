@@ -25,6 +25,7 @@ from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.hdf5_schema import (
+    validate_beach_charge_history_schema,
     validate_charging_lut_schema,
     validate_dust_output_schema,
     validate_field_snapshot_schema,
@@ -446,6 +447,38 @@ class ChargingTests(unittest.TestCase):
 
 
 class BeachHistoryTests(unittest.TestCase):
+    def test_beach_charge_history_schema_validation(self) -> None:
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.array(
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, 1.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64),
+            element_area=[0.5, 0.5],
+            object_id=[0, 1],
+            q_mesh=np.array([[1.0e-16, 2.0e-16], [1.5e-16, 2.5e-16]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            object_name=np.asarray([b"bed", b"target"]),
+            target_flag=np.asarray([0, 1], dtype=np.int8),
+            selected_snapshot_ids=[0, 1],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "beach_charge_history.h5"
+            history.write(path)
+            validate_beach_charge_history_schema(path)
+
+            with h5py.File(path, "a") as handle:
+                del handle["charge_history/phi_mesh"]
+                handle["charge_history"].create_dataset("phi_mesh", data=np.zeros((1, 2), dtype=np.float64))
+            with self.assertRaises(ValueError):
+                validate_beach_charge_history_schema(path)
+
     def test_roundtrip_and_target_charge(self) -> None:
         history = BeachChargeHistory.from_arrays(
             time=[0.0, 1.0],

@@ -1,0 +1,50 @@
+schema: drift.beach_charge_history
+version: 0.1.0-dev
+status: draft
+product: beach_charge_history.h5
+required_groups:
+  - /time
+  - /mesh
+  - /charge_history
+required_datasets:
+  /time:
+    - t
+  /mesh:
+    - node_position
+    - element_connectivity
+    - element_area
+    - object_id
+  /charge_history:
+    - q_mesh
+    - phi_mesh
+optional_groups:
+  - /object
+  - /snapshots
+optional_datasets:
+  /object:
+    - object_id
+    - object_name
+    - object_type
+    - target_flag
+  /snapshots:
+    - selected_snapshot_ids
+required_shapes:
+  /time/t: [n_time]
+  /mesh/node_position: [n_node, 3]
+  /mesh/element_connectivity: [n_elem, n_node_per_elem]
+  /mesh/element_area: [n_elem]
+  /mesh/object_id: [n_elem]
+  /charge_history/q_mesh: [n_time, n_elem]
+  /charge_history/phi_mesh: [n_time, n_elem]
+optional_shapes:
+  /object/object_id: [n_object]
+  /object/object_name:
+    - [n_object]
+    - [n_elem]
+  /object/object_type:
+    - [n_object]
+    - [n_elem]
+  /object/target_flag:
+    - [n_object]
+    - [n_elem]
+  /snapshots/selected_snapshot_ids: [n_selected_snapshot]

@@ -7,6 +7,9 @@ Python MVP は SPEC の `field_snapshot.h5`, `charging_lut.h5`,
 `beach_charge_history.h5` または BEACH の Fortran output directory は、
 target 総電荷、frozen mesh charge による簡易 z-sweep 静電仕事、
 `Q_crit_mean` / `t_charge_mean` / `launch_probability` の初期診断に使います。
+`[monte_carlo] n_samples > 0` の release kernel 生成では、付着・剥離・
+energy partition・overcharge の不確かさをサンプルし、速度分布と
+charging-time weighted `J_emit` も作ります。
 
 MPIEMSES3D 連携として、`drift import-mpiemses` は `ex/ey/ez/phisp/rho` と
 `rhobkac*` 系 HDF5 から `field_snapshot.h5` を作ります。力計算には

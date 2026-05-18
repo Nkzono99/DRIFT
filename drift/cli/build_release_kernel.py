@@ -10,6 +10,7 @@ from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.launch.beach_postprocess import BeachReleaseDiagnostics, beach_release_diagnostics
+from drift.launch.stochastic_velocity import weighted_histogram_distribution
 
 
 def build_simple_release_kernel(
@@ -30,7 +31,10 @@ def build_simple_release_kernel(
     launch = _section(config, "launch")
     beach = _section(config, "beach_postprocess")
     adhesion = _section(config, "adhesion")
+    peeling = _section(config, "peeling")
     energy = _section(config, "energy_partition")
+    overcharge = _section(config, "overcharge")
+    monte_carlo = _section(config, "monte_carlo")
 
     radii = np.asarray(dust.get("size_bins", [1.0e-6]), dtype=np.float64)
     radius_edges = dust.get("radius_edges")
@@ -56,10 +60,20 @@ def build_simple_release_kernel(
         adhesion_model=adhesion_model,
         dust_density=float(dust.get("density", 3000.0)),
         energy_partition=float(energy.get("mean", 1.0)),
+        peeling_config=peeling,
+        energy_config=energy,
+        overcharge_config=overcharge,
+        monte_carlo_config=monte_carlo,
     )
     diagnostics.update(beach_result.diagnostics)
-    if "speed" not in launch:
-        velocity = _velocity_distribution_from_samples(beach_result.velocity_samples, default=speed)
+    if _use_beach_charging_time(source, beach_result, size_bin.size):
+        j_emit *= beach_result.emission_rate_by_size[None, :]
+    if beach_result.velocity_samples.size and (("speed" not in launch) or speed <= 0.0):
+        velocity = _velocity_distribution_from_samples(
+            beach_result.velocity_samples,
+            weights=beach_result.sample_weight,
+            default=speed,
+        )
 
     kernel = ReleaseKernel.from_arrays(
         face_id=face_id,
@@ -88,6 +102,10 @@ def _beach_diagnostics(
     adhesion_model: AdhesionModel,
     dust_density: float,
     energy_partition: float,
+    peeling_config: dict[str, object],
+    energy_config: dict[str, object],
+    overcharge_config: dict[str, object],
+    monte_carlo_config: dict[str, object],
 ) -> BeachReleaseDiagnostics:
     if beach_path is None:
         return BeachReleaseDiagnostics(diagnostics={}, velocity_samples=np.asarray([], dtype=np.float64))
@@ -105,27 +123,46 @@ def _beach_diagnostics(
         object_name=None if object_name is None else str(object_name),
         z_sweep_points=int(config.get("z_sweep_points", 32)),
         energy_partition=energy_partition,
+        peeling_config=peeling_config,
+        energy_config=energy_config,
+        overcharge_config=overcharge_config,
+        monte_carlo_config=monte_carlo_config,
     )
 
 
-def _velocity_distribution_from_samples(samples: np.ndarray, *, default: float) -> DistributionSpec:
-    positive = np.asarray(samples, dtype=np.float64)
-    positive = positive[np.isfinite(positive) & (positive > 0.0)]
-    if positive.size == 0:
-        return DistributionSpec.constant(default)
-    if positive.size == 1 or float(np.max(positive)) == float(np.min(positive)):
-        return DistributionSpec.constant(float(positive[0]))
-    edges = np.linspace(float(np.min(positive)), float(np.max(positive)), min(16, positive.size) + 1)
-    counts, edges = np.histogram(positive, bins=edges)
-    pdf = counts.astype(np.float64)
-    if np.sum(pdf) <= 0.0:
-        return DistributionSpec.constant(default)
+def _use_beach_charging_time(
+    source: dict[str, object],
+    beach_result: BeachReleaseDiagnostics,
+    nsize: int,
+) -> bool:
+    enabled = _as_bool(source.get("use_beach_charging_time", True))
+    rate = np.asarray(beach_result.emission_rate_by_size, dtype=np.float64)
+    return enabled and rate.shape == (int(nsize),) and np.any(rate > 0.0)
+
+
+def _as_bool(value: object) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() not in {"0", "false", "no", "off"}
+    return bool(value)
+
+
+def _velocity_distribution_from_samples(
+    samples: np.ndarray,
+    *,
+    weights: np.ndarray | None = None,
+    default: float,
+) -> DistributionSpec:
+    representation, values = weighted_histogram_distribution(
+        samples,
+        weights,
+        bins=16,
+        default=default,
+    )
+    if representation == "constant":
+        return DistributionSpec.constant(float(values["value"]))
     return DistributionSpec(
-        representation="histogram",
-        values={
-            "bin_edges": np.asarray(edges, dtype=np.float64),
-            "pdf": pdf,
-        },
+        representation=representation,
+        values=values,
         attrs={},
     )
 

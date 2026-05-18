@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import numpy as np
-from typing import Optional
+from typing import Any, Optional
 
 from drift.io.beach_history import BeachChargeHistory
 from drift.launch.adhesion import AdhesionModel
+from drift.launch.stochastic_velocity import propagate_release_uncertainty
 
 
 EPSILON_0 = 8.8541878128e-12
@@ -25,6 +26,8 @@ def target_charge(
 class BeachReleaseDiagnostics:
     diagnostics: dict[str, np.ndarray]
     velocity_samples: np.ndarray
+    sample_weight: np.ndarray = field(default_factory=lambda: np.asarray([], dtype=np.float64))
+    emission_rate_by_size: np.ndarray = field(default_factory=lambda: np.asarray([], dtype=np.float64))
 
 
 def beach_release_diagnostics(
@@ -40,6 +43,10 @@ def beach_release_diagnostics(
     z_sweep_points: int = 32,
     gravity: float = MOON_GRAVITY,
     energy_partition: float = 1.0,
+    peeling_config: Optional[dict[str, Any]] = None,
+    energy_config: Optional[dict[str, Any]] = None,
+    overcharge_config: Optional[dict[str, Any]] = None,
+    monte_carlo_config: Optional[dict[str, Any]] = None,
 ) -> BeachReleaseDiagnostics:
     radius = np.asarray(radii, dtype=np.float64)
     q_target = history.target_charge(object_id=object_id, object_name=object_name)
@@ -54,6 +61,8 @@ def beach_release_diagnostics(
     q_crit, t_charge, launch_probability = _release_thresholds(history.time, q_target, w_elec, barrier)
     w_release = np.maximum(np.max(w_elec, axis=0) - barrier, 0.0)
     velocity_samples = _velocity_samples(w_elec, barrier, mass, float(energy_partition))
+    sample_weight = np.ones_like(velocity_samples, dtype=np.float64)
+    emission_rate_by_size = _charging_time_weight(history.time, t_charge)
 
     diagnostics = {
         "t": history.time,
@@ -66,6 +75,7 @@ def beach_release_diagnostics(
         "Q_crit_mean": _tile_faces(q_crit, nface),
         "t_charge_mean": _tile_faces(t_charge, nface),
         "launch_probability": _tile_faces(launch_probability, nface),
+        "J_emit_charging_weight": _tile_faces(emission_rate_by_size, nface),
         "release_margin": _tile_faces(np.max(w_elec, axis=0) - barrier, nface),
         "v0_mean": _tile_faces(
             np.divide(
@@ -77,7 +87,53 @@ def beach_release_diagnostics(
             nface,
         ),
     }
-    return BeachReleaseDiagnostics(diagnostics=diagnostics, velocity_samples=velocity_samples)
+    mc = monte_carlo_config or {}
+    n_samples = int(mc.get("n_samples", 0))
+    if n_samples > 0:
+        default_peel = float(adhesion_model.peel_factor)
+        adhesion_work_for_mc = w_adh
+        if peeling_config:
+            adhesion_work_for_mc = w_adh / max(default_peel, np.finfo(np.float64).tiny)
+        stochastic = propagate_release_uncertainty(
+            time=history.time,
+            q_target=q_target,
+            w_elec=w_elec,
+            adhesion_work=adhesion_work_for_mc,
+            gravity_work=w_gravity,
+            mass=mass,
+            adhesion_sigma_ln=float(adhesion_model.sigma_ln),
+            default_peel_factor=default_peel,
+            peeling_config=peeling_config,
+            energy_config=energy_config,
+            overcharge_config=overcharge_config,
+            n_samples=n_samples,
+            seed=None if "seed" not in mc else int(mc["seed"]),
+        )
+        velocity_samples = stochastic.velocity_samples
+        sample_weight = stochastic.sample_weight
+        emission_rate_by_size = stochastic.emission_rate_by_size
+        diagnostics.update(
+            {
+                "v0_samples": stochastic.velocity_samples,
+                "release_sample_weight": stochastic.sample_weight,
+                "t_charge_samples": stochastic.t_charge,
+                "Q_crit_samples": stochastic.q_crit,
+                "W_barrier_samples": stochastic.w_barrier,
+                "W_release_samples": stochastic.w_release,
+                "J_emit_charging_weight": _tile_faces(stochastic.emission_rate_by_size, nface),
+                "launch_probability_mc": _tile_faces(stochastic.launch_probability_by_size, nface),
+                "t_charge_mc_mean": _tile_faces(_weighted_mean(stochastic.t_charge, stochastic.sample_weight), nface),
+                "Q_crit_mc_mean": _tile_faces(_weighted_mean(stochastic.q_crit, stochastic.sample_weight), nface),
+                "W_barrier_mc_mean": _tile_faces(np.mean(stochastic.w_barrier, axis=0), nface),
+                "W_release_mc_mean": _tile_faces(_weighted_mean(stochastic.w_release, stochastic.sample_weight), nface),
+            }
+        )
+    return BeachReleaseDiagnostics(
+        diagnostics=diagnostics,
+        velocity_samples=velocity_samples,
+        sample_weight=sample_weight,
+        emission_rate_by_size=emission_rate_by_size,
+    )
 
 
 def _target_mask(
@@ -212,6 +268,34 @@ def _velocity_samples(w_elec: np.ndarray, barrier: np.ndarray, mass: np.ndarray,
 
 def _tile_faces(values: np.ndarray, nface: int) -> np.ndarray:
     return np.tile(np.asarray(values, dtype=np.float64)[None, :], (int(nface), 1))
+
+
+def _weighted_mean(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    array = np.asarray(values, dtype=np.float64)
+    weight = np.asarray(weights, dtype=np.float64)
+    mask = np.isfinite(array) & np.isfinite(weight) & (weight > 0.0)
+    numerator = np.sum(np.where(mask, array * weight, 0.0), axis=0)
+    denominator = np.sum(np.where(mask, weight, 0.0), axis=0)
+    return np.divide(
+        numerator,
+        denominator,
+        out=np.full(array.shape[1], np.nan, dtype=np.float64),
+        where=denominator > 0.0,
+    )
+
+
+def _charging_time_weight(time: np.ndarray, t_charge: np.ndarray) -> np.ndarray:
+    charge_time = np.asarray(t_charge, dtype=np.float64)
+    positive_time = np.asarray(time, dtype=np.float64)
+    positive_time = positive_time[positive_time > 0.0]
+    floor = float(np.min(positive_time)) if positive_time.size else 1.0
+    valid = np.isfinite(charge_time)
+    return np.divide(
+        1.0,
+        np.maximum(charge_time, floor),
+        out=np.zeros_like(charge_time, dtype=np.float64),
+        where=valid,
+    )
 
 
 __all__ = ["BeachReleaseDiagnostics", "beach_release_diagnostics", "target_charge"]

@@ -226,7 +226,11 @@ pull-off force `F_adh_mean` と付着仕事 `W_adh_mean` も diagnostics に保�
 MVP の z-sweep は、target mesh 自身を self-force から除外し、frozen mesh charge
 から `W_elec_time`, `W_elec_mean`, `W_barrier_mean`, `Q_crit_mean`,
 `t_charge_mean`, `W_release_mean`, `launch_probability`, `release_margin`,
-`v0_mean` を出します。Monte Carlo propagation はまだ未実装です。
+`v0_mean` を出します。`[monte_carlo] n_samples > 0` の場合は
+`[peeling]`, `[energy_partition]`, `[overcharge]` をサンプルして
+`v0_samples`, `release_sample_weight`, `J_emit_charging_weight` も保存します。
+既定では `--beach` 使用時の `J_emit` は charging-time weight でスケールされ、
+不要な場合は `[source] use_beach_charging_time = false` を指定します。
 
 `configs/example_drift.toml` の `[output] layout = "split"`、または
 `--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて

@@ -50,5 +50,6 @@ MPI + OpenMP 版へ拡張するための最小ランナーで、現時点では 
 Python 側では MVP として `FieldSnapshot`, `ChargingLUT`, `ReleaseKernel`,
 `EquilibriumChargingModel`, `run_batch`, `write_dust_output` を実装しています。
 `BeachChargeHistory` の読み込みと target 総電荷計算、格子 flux の簡易蓄積、
-`tau_Q` を使う charge relaxation も入っています。BEACH の z-sweep、
-Monte Carlo release kernel 生成、追加力は未実装です。
+`tau_Q` を使う charge relaxation も入っています。BEACH の z-sweep と
+Monte Carlo release kernel 生成も Python 後処理として実装済みです。
+追加力は未実装です。

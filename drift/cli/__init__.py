@@ -32,7 +32,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     validate.add_argument(
         "--case",
         default="uniform_field",
-        help="validation case: uniform_field, release_sampling, surface_collision, charge_relaxation, source_scaling, or all",
+        help=(
+            "validation case: uniform_field, release_sampling, surface_collision, "
+            "charge_relaxation, source_scaling, flux_conservation, accumulation_map, or all"
+        ),
     )
     args = parser.parse_args(argv)
     if args.command == "build-release-kernel":

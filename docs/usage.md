@@ -79,6 +79,10 @@ diagnostics の HDF5 出力です。`drift analyze` は現時点では
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /
 `histogram` に対応しています。
 
+`drift validate --case all` は、解析解 trajectory、release sampling、
+surface collision、charge relaxation、source scaling、flux conservation、
+accumulation map を確認します。
+
 `drift build-release-kernel` は `--beach` を渡すと
 `beach_charge_history.h5` から target charge history を読み、release kernel の
 `/release/diagnostics/t` と `/release/diagnostics/Q_target` に保存します。

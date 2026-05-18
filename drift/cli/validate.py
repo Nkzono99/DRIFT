@@ -4,12 +4,14 @@ from typing import Any
 
 import numpy as np
 
+from drift.accumulation.surface_map import accumulate_surface_impacts
+from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
-from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
+from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
 
 
 def _uniform_field_snapshot(electric: np.ndarray) -> FieldSnapshot:
@@ -227,12 +229,68 @@ def validate_source_scaling() -> None:
     np.testing.assert_allclose(batch5.weight, 5.0 * batch1.weight, rtol=0.0, atol=1.0e-15)
 
 
+def _sticking_results(*, source_scale: float = 1.0):
+    field = _surface_field()
+    lut = _zero_charge_lut(field)
+    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+    kernel = ReleaseKernel.from_arrays(
+        face_id=[0],
+        size_bin=[0],
+        j_emit=np.array([[1.0]], dtype=np.float64),
+        launch_height=np.array([[0.5]], dtype=np.float64),
+        radius=[1.0e-6],
+        velocity=DistributionSpec.constant(0.0),
+        charge=DistributionSpec.constant(0.0),
+    )
+    batch = kernel.sample_launches(
+        field,
+        n_particles=16,
+        rng=np.random.default_rng(42),
+        dust_density=3000.0,
+        source_scale=source_scale,
+    )
+    results = run_batch(
+        batch,
+        field=field,
+        charging_model=model,
+        config=TrajectoryRunConfig(
+            dt=0.05,
+            max_steps=200,
+            max_time=10.0,
+            gravity=np.array([0.0, 0.0, -1.0], dtype=np.float64),
+        ),
+    )
+    return field, kernel, results
+
+
+def validate_flux_conservation() -> None:
+    _, _, results = _sticking_results()
+    diagnostics = compute_diagnostics(results)
+    np.testing.assert_allclose(diagnostics.particle_conservation_error, 0.0, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(diagnostics.total_impact_rate, diagnostics.total_emission_rate, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(diagnostics.total_escape_rate, 0.0, rtol=0.0, atol=1.0e-12)
+
+
+def validate_accumulation_map() -> None:
+    field, kernel, results = _sticking_results()
+    diagnostics = compute_diagnostics(results)
+    accumulation = accumulate_surface_impacts(results, surface=field.surface, size_bins=kernel.size_bin)
+    impact_rate = float(np.sum(accumulation.impact_flux[:, 0] * field.surface.face_area))
+    source_sink_rate = float(np.sum(accumulation.source_to_sink_matrix))
+    np.testing.assert_allclose(impact_rate, diagnostics.total_impact_rate, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(source_sink_rate, diagnostics.total_impact_rate, rtol=0.0, atol=1.0e-12)
+    if not np.any(accumulation.mean_impact_velocity > 0.0):
+        raise AssertionError("expected positive impact velocity")
+
+
 VALIDATION_CASES = {
     "uniform_field": validate_uniform_field,
     "release_sampling": validate_release_sampling,
     "surface_collision": validate_surface_collision,
     "charge_relaxation": validate_charge_relaxation,
     "source_scaling": validate_source_scaling,
+    "flux_conservation": validate_flux_conservation,
+    "accumulation_map": validate_accumulation_map,
 }
 
 
@@ -253,7 +311,9 @@ def main(args: Any) -> int:
 __all__ = [
     "VALIDATION_CASES",
     "main",
+    "validate_accumulation_map",
     "validate_charge_relaxation",
+    "validate_flux_conservation",
     "validate_release_sampling",
     "validate_source_scaling",
     "validate_surface_collision",

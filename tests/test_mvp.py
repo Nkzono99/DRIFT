@@ -380,6 +380,8 @@ J0 = 1.0
             "surface_collision",
             "charge_relaxation",
             "source_scaling",
+            "flux_conservation",
+            "accumulation_map",
         ]:
             with self.subTest(name=name):
                 VALIDATION_CASES[name]()

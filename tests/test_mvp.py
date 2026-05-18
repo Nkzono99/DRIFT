@@ -457,6 +457,9 @@ layout = "split"
                 self.assertTrue((output_dir / name).exists(), name)
             with h5py.File(output_dir / "drift_diagnostics.h5", "r") as handle:
                 self.assertIn("total_emission_rate", handle["diagnostics"])
+            analysis_path = tmp_path / "split_analysis"
+            analyze_main(SimpleNamespace(input=str(output_dir), field=None, output=str(analysis_path)))
+            self.assertTrue((analysis_path / "summary.txt").exists())
 
 
 if __name__ == "__main__":

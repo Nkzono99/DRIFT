@@ -21,6 +21,15 @@ def _optional(group: object, name: str):
     return np.asarray(group[name])
 
 
+def _decode_strings(values: np.ndarray) -> np.ndarray:
+    flat = np.asarray(values).reshape(-1)
+    decoded = [
+        value.decode("utf-8") if isinstance(value, bytes) else str(value)
+        for value in flat
+    ]
+    return np.asarray(decoded, dtype=object).reshape(np.asarray(values).shape)
+
+
 @dataclass(frozen=True)
 class BeachChargeHistory:
     time: np.ndarray
@@ -78,6 +87,9 @@ class BeachChargeHistory:
 
     @classmethod
     def read(cls, path: Union[str, Path]) -> "BeachChargeHistory":
+        path = Path(path)
+        if path.is_dir():
+            return read_beach_output_directory(path)
         h5py = _require_h5py()
         with h5py.File(path, "r") as handle:
             mesh = handle["mesh"]
@@ -123,18 +135,118 @@ class BeachChargeHistory:
                 snapshots = handle.create_group("snapshots")
                 snapshots.create_dataset("selected_snapshot_ids", data=self.selected_snapshot_ids)
 
-    def target_charge(self, *, object_id: Optional[int] = None, target_mask: Optional[np.ndarray] = None) -> np.ndarray:
+    def target_mask(
+        self,
+        *,
+        object_id: Optional[int] = None,
+        object_name: Optional[str] = None,
+        target_mask: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
         if target_mask is None:
             if object_id is not None:
                 target_mask = self.object_id == int(object_id)
+            elif object_name is not None:
+                target_mask = self._target_mask_from_name(str(object_name))
             elif self.target_flag is not None:
                 target_mask = np.asarray(self.target_flag, dtype=bool)
             else:
-                raise ValueError("object_id or target_flag is required")
+                raise ValueError("object_id, object_name, or target_flag is required")
         mask = np.asarray(target_mask, dtype=bool)
         if mask.shape != self.object_id.shape:
             raise ValueError("target mask must match mesh element count")
+        return mask
+
+    def target_charge(
+        self,
+        *,
+        object_id: Optional[int] = None,
+        object_name: Optional[str] = None,
+        target_mask: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        mask = self.target_mask(
+            object_id=object_id,
+            object_name=object_name,
+            target_mask=target_mask,
+        )
         return np.sum(self.q_mesh[:, mask], axis=1)
 
+    def _target_mask_from_name(self, object_name: str) -> np.ndarray:
+        if self.object_name is None:
+            raise ValueError("object_name metadata is required to select target_object_name")
+        names = _decode_strings(np.asarray(self.object_name))
+        if names.shape == self.object_id.shape:
+            return names == object_name
+        if names.ndim != 1:
+            raise ValueError("object_name metadata must be one-dimensional or per element")
+        object_ids = np.where(names == object_name)[0]
+        if object_ids.size == 0:
+            raise ValueError(f"target object name {object_name!r} was not found")
+        return np.isin(self.object_id, object_ids)
 
-__all__ = ["BeachChargeHistory"]
+
+def read_beach_output_directory(path: Union[str, Path]) -> BeachChargeHistory:
+    try:
+        from beach import load_fortran_result
+    except ImportError as exc:
+        raise RuntimeError("BEACH Python package is required to read a BEACH output directory") from exc
+
+    result = load_fortran_result(path)
+    if result.triangles is None:
+        raise ValueError("BEACH output directory must contain mesh_triangles.csv")
+    if result.history is not None and result.history.has_data:
+        q_mesh = result.history.as_array().T
+        time = result.history.batch_indices.astype(np.float64)
+        selected = result.history.batch_indices
+    else:
+        q_mesh = result.charges[None, :]
+        time = np.asarray([float(result.batches)], dtype=np.float64)
+        selected = np.asarray([int(result.batches)], dtype=np.int64)
+    object_id = (
+        np.ones(result.mesh_nelem, dtype=np.int64)
+        if result.mesh_ids is None
+        else np.asarray(result.mesh_ids, dtype=np.int64)
+    )
+    node_position, connectivity = _triangles_to_unshared_mesh(result.triangles)
+    object_names = None
+    object_types = None
+    if result.mesh_sources:
+        max_mesh_id = max(int(mid) for mid in result.mesh_sources)
+        object_names = np.asarray([str(i) for i in range(max_mesh_id + 1)], dtype="S128")
+        object_types = np.asarray(["" for _ in range(max_mesh_id + 1)], dtype="S64")
+        for mesh_id, source in result.mesh_sources.items():
+            object_names[int(mesh_id)] = f"{source.source_kind}:{source.template_kind}:{mesh_id}"
+            object_types[int(mesh_id)] = source.template_kind
+    phi_mesh = np.zeros_like(q_mesh, dtype=np.float64)
+    if result.mesh_potential_v is not None:
+        phi_mesh = np.tile(
+            np.asarray(result.mesh_potential_v, dtype=np.float64)[None, :],
+            (q_mesh.shape[0], 1),
+        )
+    return BeachChargeHistory.from_arrays(
+        time=time,
+        node_position=node_position,
+        element_connectivity=connectivity,
+        element_area=_triangle_area(result.triangles),
+        object_id=object_id,
+        q_mesh=q_mesh,
+        phi_mesh=phi_mesh,
+        object_name=object_names,
+        object_type=object_types,
+        selected_snapshot_ids=selected,
+    )
+
+
+def _triangles_to_unshared_mesh(triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    tri = np.asarray(triangles, dtype=np.float64)
+    nodes = tri.reshape(-1, 3)
+    connectivity = np.arange(nodes.shape[0], dtype=np.int64).reshape(-1, 3)
+    return nodes, connectivity
+
+
+def _triangle_area(triangles: np.ndarray) -> np.ndarray:
+    tri = np.asarray(triangles, dtype=np.float64)
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    return 0.5 * np.linalg.norm(normal, axis=1)
+
+
+__all__ = ["BeachChargeHistory", "read_beach_output_directory"]

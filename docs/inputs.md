@@ -4,8 +4,9 @@
 `drift.toml` とし、Fortran runner が時間刻み、場、ダスト生成、出力設定を読みます。
 Python MVP は SPEC の `field_snapshot.h5`, `charging_lut.h5`,
 `release_kernel.h5` も読み、外部データ準備や暫定検証に使います。
-`beach_charge_history.h5` については、読み込みと target 総電荷の計算だけを
-実装済みです。
+`beach_charge_history.h5` または BEACH の Fortran output directory は、
+target 総電荷、frozen mesh charge による簡易 z-sweep 静電仕事、
+`Q_crit_mean` / `t_charge_mean` / `launch_probability` の初期診断に使います。
 
 MPIEMSES3D 連携として、`drift import-mpiemses` は `ex/ey/ez/phisp/rho` と
 `rhobkac*` 系 HDF5 から `field_snapshot.h5` を作ります。力計算には
@@ -46,6 +47,13 @@ van der Waals 付着モデルです。`hamaker_constant`, `contact_distance`,
 `cutoff_distance`, `roughness_factor`, `contact_geometry`, `contact_count`,
 `peel_factor` から pull-off force と付着仕事を計算し、release kernel diagnostics
 に保存します。
+`drift build-release-kernel --beach` は、パスがディレクトリなら BEACH の
+Python API `load_fortran_result` を使って `summary.txt`, `charges.csv`,
+`mesh_triangles.csv`, `charge_history.csv` を読みます。パスが HDF5 ファイルなら
+DRIFT canonical `beach_charge_history.h5` として読みます。target は
+`target_object_id` または `target_object_name` で指定できます。BEACH output
+directory 由来の object name は、現状 `source_kind:template_kind:mesh_id` の
+生成名として扱います。
 
 Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval`、
 `[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、

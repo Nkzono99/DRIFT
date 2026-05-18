@@ -443,16 +443,77 @@ class BeachHistoryTests(unittest.TestCase):
             loaded = BeachChargeHistory.read(path)
         np.testing.assert_allclose(loaded.target_charge(object_id=20), [2.0, 4.0])
 
+    def test_reads_beach_output_directory_via_beach_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "summary.txt").write_text(
+                "\n".join(
+                    [
+                        "mesh_nelem=2",
+                        "processed_particles=4",
+                        "absorbed=4",
+                        "escaped=0",
+                        "batches=2",
+                        "last_rel_change=1.0e-6",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (out / "charges.csv").write_text(
+                "elem_idx,charge_C\n1,1.0e-16\n2,2.0e-16\n",
+                encoding="utf-8",
+            )
+            (out / "mesh_triangles.csv").write_text(
+                "elem_idx,v0x,v0y,v0z,v1x,v1y,v1z,v2x,v2y,v2z,charge_C,mesh_id\n"
+                "1,0.0,0.0,-1.0,1.0,0.0,-1.0,0.0,1.0,-1.0,1.0e-16,10\n"
+                "2,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,2.0e-16,20\n",
+                encoding="utf-8",
+            )
+            (out / "mesh_sources.csv").write_text(
+                "mesh_id,source_kind,template_kind,elem_count\n"
+                "10,template,plane,1\n"
+                "20,template,sphere,1\n",
+                encoding="utf-8",
+            )
+            (out / "charge_history.csv").write_text(
+                "batch,processed_particles,rel_change,elem_idx,charge_C\n"
+                "1,2,1.0e-1,1,1.0e-16\n"
+                "1,2,1.0e-1,2,2.0e-16\n"
+                "2,4,1.0e-6,1,2.0e-16\n"
+                "2,4,1.0e-6,2,4.0e-16\n",
+                encoding="utf-8",
+            )
+            history = BeachChargeHistory.read(out)
+
+        np.testing.assert_allclose(history.time, [1.0, 2.0])
+        np.testing.assert_allclose(history.target_charge(object_id=20), [2.0e-16, 4.0e-16])
+        np.testing.assert_allclose(history.target_charge(object_name="template:sphere:20"), [2.0e-16, 4.0e-16])
+        self.assertEqual(history.node_position.shape, (6, 3))
+        self.assertEqual(history.element_connectivity.shape, (2, 3))
+
     def test_build_release_kernel_records_beach_target_charge(self) -> None:
         field = make_field()
+        object_names = np.asarray([str(i) for i in range(21)], dtype="S128")
+        object_names[20] = b"top_particle"
         history = BeachChargeHistory.from_arrays(
             time=[0.0, 1.0],
-            node_position=np.zeros((3, 3), dtype=np.float64),
-            element_connectivity=np.array([[0, 1, 2], [0, 2, 1]], dtype=np.int64),
+            node_position=np.array(
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                    [1.0, 0.0, -1.0],
+                    [0.0, 1.0, -1.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[3, 4, 5], [0, 1, 2]], dtype=np.int64),
             element_area=[1.0, 2.0],
             object_id=[10, 20],
-            q_mesh=np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float64),
+            q_mesh=np.array([[1.0e-16, 2.0e-16], [3.0e-16, 4.0e-16]], dtype=np.float64),
             phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            object_name=object_names,
         )
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -465,7 +526,7 @@ class BeachHistoryTests(unittest.TestCase):
             config_path.write_text(
                 """
 [beach_postprocess]
-target_object_id = 20
+target_object_name = "top_particle"
 launch_height_factor = 10.0
 
 [dust]
@@ -480,7 +541,7 @@ charge = 0.0
 
 [adhesion]
 model = "vdw_work"
-hamaker_constant = 1.0e-19
+hamaker_constant = 1.0e-32
 contact_distance = 1.0e-9
 cutoff_distance = 11.0e-9
 roughness_factor = 0.5
@@ -497,10 +558,15 @@ peel_factor = 0.25
                 beach_path=str(beach_path),
             )
             kernel = ReleaseKernel.read(output_path)
-        np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0, 4.0])
+        np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0e-16, 4.0e-16])
         self.assertIn("F_adh_mean", kernel.diagnostics)
         self.assertIn("W_adh_mean", kernel.diagnostics)
+        self.assertIn("W_elec_time", kernel.diagnostics)
+        self.assertIn("Q_crit_mean", kernel.diagnostics)
+        self.assertIn("t_charge_mean", kernel.diagnostics)
+        self.assertIn("launch_probability", kernel.diagnostics)
         self.assertEqual(kernel.diagnostics["W_adh_mean"].shape, (2, 1))
+        self.assertEqual(kernel.diagnostics["W_elec_time"].shape, (2, 1))
 
     def test_adhesion_model_from_handoff_formulas(self) -> None:
         model = AdhesionModel.from_config(

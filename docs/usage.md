@@ -215,11 +215,18 @@ accumulation map、canonical HDF5 schema smoke validation を確認します。
 `fragmentation` などは仕様上の将来拡張として残し、指定時はエラーにします。
 
 `drift build-release-kernel` は `--beach` を渡すと
-`beach_charge_history.h5` から target charge history を読み、release kernel の
-`/release/diagnostics/t` と `/release/diagnostics/Q_target` に保存します。
+`beach_charge_history.h5` または BEACH output directory から target charge
+history を読みます。target は `target_object_id` または `target_object_name`
+で指定でき、release kernel の `/release/diagnostics/t` と
+`/release/diagnostics/Q_target` に保存します。BEACH output directory の場合は
+BEACH の Python API `load_fortran_result` を使って `charge_history.csv` と
+`mesh_triangles.csv` を読みます。
 `[adhesion] model = "vdw_work"` では `_handoff/adh.md` の付着モデルを使い、
 pull-off force `F_adh_mean` と付着仕事 `W_adh_mean` も diagnostics に保存します。
-z-sweep と Monte Carlo による本格的な BEACH 後処理はまだ未実装です。
+MVP の z-sweep は、target mesh 自身を self-force から除外し、frozen mesh charge
+から `W_elec_time`, `W_elec_mean`, `W_barrier_mean`, `Q_crit_mean`,
+`t_charge_mean`, `W_release_mean`, `launch_probability`, `release_margin`,
+`v0_mean` を出します。Monte Carlo propagation はまだ未実装です。
 
 `configs/example_drift.toml` の `[output] layout = "split"`、または
 `--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて

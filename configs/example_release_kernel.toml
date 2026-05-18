@@ -1,7 +1,7 @@
 [beach_postprocess]
 target_object_name = "top_particle"
-# target_object_id can be used by the current MVP reader when object names are
-# not yet standardized in beach_charge_history.h5.
+# target_object_id can be used when object names are not available in
+# beach_charge_history.h5 or the BEACH output directory metadata.
 # target_object_id = 1
 launch_height_factor = 10.0
 z_sweep_points = 32

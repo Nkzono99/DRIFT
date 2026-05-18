@@ -19,3 +19,6 @@ implicit-typing = false
 implicit-external = false
 source-form = "free"
 
+[dependencies]
+futils = { git = "https://github.com/Nkzono99/futils", rev = "c0198325afa389ec82bdbd2451e95dd1a0a788a8" }
+finbound = { git = "https://github.com/Nkzono99/finbound", rev = "85487f3fd2044b6a93594c906d6dc033a18279c1" }

@@ -10,6 +10,7 @@ import h5py
 import numpy as np
 
 from drift import Drift
+from drift.analysis import plot_surface_quantity
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli.build_charging_table import build_charging_table
@@ -1396,6 +1397,14 @@ J0 = 1.0
             self.assertIn("generated_count", result.generated_surface(nonzero=True).dtype.names)
             self.assertIn("impact_count", result.impact_surface(nonzero=True).dtype.names)
             self.assertGreater(result.surface_totals()["generated_count"], 0.0)
+            plot_path = tmp_path / "generated_count.png"
+            plot_surface_quantity(
+                output_path=output_path,
+                field_path=field_path,
+                quantity="generated_count",
+                image_path=plot_path,
+            )
+            self.assertGreater(plot_path.stat().st_size, 0)
             analysis_path = tmp_path / "analysis"
             analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path), source_scale=[0.5, 2.0]))
             self.assertTrue((analysis_path / "summary.txt").exists())

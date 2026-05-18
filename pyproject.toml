@@ -34,6 +34,9 @@ dev = [
 hdf5 = [
   "h5py",
 ]
+plot = [
+  "matplotlib",
+]
 
 [project.scripts]
 drift = "drift.cli:main"

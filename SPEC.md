@@ -1272,6 +1272,12 @@ drift analyze \
   --output analysis/ \
   --source-scale 0.5 \
   --source-scale 2.0
+
+drift plot-surface \
+  --input dust_output.h5 \
+  --field field_snapshot.h5 \
+  --quantity generated_count \
+  --output analysis/generated_count.png
 ```
 
 ---

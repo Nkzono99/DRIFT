@@ -90,6 +90,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="repeatable source-strength multiplier for linear source_scaling.csv analysis",
     )
 
+    plot_surface = subparsers.add_parser("plot-surface")
+    plot_surface.add_argument("--input", required=True)
+    plot_surface.add_argument("--field", required=True)
+    plot_surface.add_argument("--quantity", default="generated_count")
+    plot_surface.add_argument("--output", required=True)
+    plot_surface.add_argument("--size-bin", type=int, default=None)
+    plot_surface.add_argument("--projection", choices=["xy", "xz", "yz"], default="xy")
+    plot_surface.add_argument("--cmap", default="viridis")
+
     import_mpiemses = subparsers.add_parser("import-mpiemses")
     import_mpiemses.add_argument("--output-directory", required=True)
     import_mpiemses.add_argument("--plasma-toml", required=False)
@@ -158,6 +167,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .convert_fortran_output import main as command_main
     elif args.command == "analyze":
         from .analyze import main as command_main
+    elif args.command == "plot-surface":
+        from .plot_surface import main as command_main
     elif args.command == "import-mpiemses":
         from .import_mpiemses import main as command_main
     elif args.command == "import-vdist-currents":

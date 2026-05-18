@@ -84,6 +84,11 @@ drift convert-fortran-output \
   --output drift_output_h5 \
   --layout split
 drift analyze --input dust_output.h5 --output analysis/ --source-scale 0.5 --source-scale 2.0
+drift plot-surface \
+  --input dust_output.h5 \
+  --field field_snapshot.h5 \
+  --quantity generated_count \
+  --output analysis/generated_count.png
 ```
 
 今後の本線は、Pythonがimport・管理を行い、シミュレーター本体はFortranで動かす構成です。
@@ -221,6 +226,9 @@ diagnostics、flux 合計、surface accumulation 合計を再計算なしに倍�
 換算した `source_scaling.csv` も出力します。平均飛翔時間や平均速度などの
 平均量は invariant として保持し、emission / impact / escape / flux /
 accumulation の総量は linear としてスケールします。
+`drift plot-surface` は `field_snapshot.h5` の surface face center 上へ
+`generated_count`, `impact_flux`, `sticking_charge` などの surface accumulation
+量を描き、PNG に保存します。`--size-bin` を省略すると size bin 方向に合算します。
 
 出力では、`dust_flux` の `Gamma_x/Gamma_y/Gamma_z` を個数フラックスとして保存し、
 電荷を掛けたフラックスは `dust_charge_flux/Jx/Jy/Jz` に分けて保存します。

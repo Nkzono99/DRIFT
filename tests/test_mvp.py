@@ -1803,6 +1803,7 @@ J0 = 1.0
             "source_scaling",
             "flux_conservation",
             "accumulation_map",
+            "beach_release_kernel",
             "hdf5_schema",
         ]:
             with self.subTest(name=name):

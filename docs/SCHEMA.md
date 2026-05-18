@@ -23,6 +23,10 @@ basic shape consistency with the lightweight runtime validators in `drift.io.hdf
 default to zero magnetic field when omitted.
 `dust_output.h5` `/particles/status` is validated against the SPEC status vocabulary:
 `active`, `escaped`, `impacted`, `stuck`, `terminated`, and `failed`.
+The current stick-only Python and Fortran solvers emit `stuck` for surface
+attachment. `impacted` is reserved for non-sticking impact/rebound models and
+external products that need to represent an impact event separately from
+attachment.
 
 Canonical validators require root metadata attributes:
 

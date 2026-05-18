@@ -23,6 +23,12 @@ Fortran は現時点で canonical HDF5 を直接読み書きしません。Pytho
 粒子注入から時間発展までのシミュレーション本体です。Python MVP の `drift run` は
 検証・小規模確認用の経路として維持します。
 
+Canonical `/particles/status` は SPEC の語彙
+`active`, `escaped`, `impacted`, `stuck`, `terminated`, `failed` を受け付けます。
+現在の Python/Fortran 実装は stick collision のみなので、表面に付着した粒子は
+`stuck` として出力します。`impacted` は将来の non-sticking impact/rebound 系モデルや
+外部 postprocess からの入力用に予約しています。
+
 ## 軌道積分
 
 Python MVP は velocity Verlet です。step 開始時の位置 `x_n`、速度 `v_n`、電荷

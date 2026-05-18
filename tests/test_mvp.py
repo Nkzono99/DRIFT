@@ -2410,6 +2410,16 @@ J0 = 1.0
                 string_dtype = h5py.string_dtype(encoding="utf-8")
                 handle["particles"].create_dataset(
                     "status",
+                    data=np.asarray(["active", "impacted", "failed"], dtype=object),
+                    dtype=string_dtype,
+                )
+            validate_dust_output_schema(output_path)
+
+            with h5py.File(output_path, "a") as handle:
+                del handle["particles/status"]
+                string_dtype = h5py.string_dtype(encoding="utf-8")
+                handle["particles"].create_dataset(
+                    "status",
                     data=np.asarray(["active", "invalid_status", "failed"], dtype=object),
                     dtype=string_dtype,
                 )

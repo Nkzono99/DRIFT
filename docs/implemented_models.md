@@ -373,7 +373,7 @@ Fortran raw diagnostics の escape boundary は `x_min, x_max, y_min, y_max, z_m
 | surface collision | `surface_collision` |
 | charging equilibrium / relaxation | `charging_equilibrium`, `charge_relaxation` |
 | polarization / image / ion drag / near-surface | `polarization_force`, `image_force`, `ion_drag_force`, `near_surface_correction` |
-| source scaling / flux / accumulation | `source_scaling`, `flux_conservation`, `accumulation_map` |
+| source scaling / flux / accumulation | `source_scaling`, `flux_conservation`, `accumulation_map`。`accumulation_map` は総量保存と deterministic source-to-sink 分布を確認。 |
 | BEACH postprocess | `beach_release_kernel` |
 | prepare split grid/surface vdist + BEACH | `prepare_pipeline` |
 | Fortran CSV bridge | `fortran_pipeline_bridge` |

@@ -31,6 +31,7 @@ from drift.io.hdf5_schema import (
 from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
+from drift.surface.impact import ImpactEvent
 from drift.trajectory.forces import (
     image_force_acceleration,
     ion_drag_acceleration,
@@ -611,6 +612,100 @@ def validate_accumulation_map() -> None:
     np.testing.assert_allclose(source_sink_rate, diagnostics.total_impact_rate, rtol=0.0, atol=1.0e-12)
     if not np.any(accumulation.mean_impact_velocity > 0.0):
         raise AssertionError("expected positive impact velocity")
+
+    synthetic = accumulate_surface_impacts(
+        _synthetic_accumulation_results(),
+        surface=field.surface,
+        size_bins=np.asarray([0, 1], dtype=np.int64),
+    )
+    expected_generated = np.asarray([[2.0, 3.0], [0.0, 4.0]], dtype=np.float64)
+    expected_impact = np.asarray([[0.0, 4.0], [2.0, 0.0]], dtype=np.float64)
+    expected_source_to_sink = np.asarray([[0.0, 2.0], [4.0, 0.0]], dtype=np.float64)
+    np.testing.assert_allclose(synthetic.generated_count, expected_generated, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.impact_count, expected_impact, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.source_to_sink_matrix, expected_source_to_sink, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.mean_impact_velocity[1, 0], 3.0, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.mean_impact_velocity[0, 1], 5.0, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.mean_impact_charge[1, 0], -1.5, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.mean_impact_charge[0, 1], 2.0, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.impact_flux[1, 0], 1.0, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(synthetic.impact_flux[0, 1], 2.0, rtol=0.0, atol=0.0)
+
+
+def _synthetic_accumulation_results() -> list[TrajectoryResult]:
+    return [
+        _synthetic_result(
+            particle_id=0,
+            weight=2.0,
+            source_face=0,
+            size_bin=0,
+            radius=1.0e-6,
+            initial_charge=0.25,
+            impact_face=1,
+            impact_velocity=np.asarray([3.0, 0.0, 0.0], dtype=np.float64),
+            impact_charge=-1.5,
+        ),
+        _synthetic_result(
+            particle_id=1,
+            weight=4.0,
+            source_face=1,
+            size_bin=1,
+            radius=2.0e-6,
+            initial_charge=-0.5,
+            impact_face=0,
+            impact_velocity=np.asarray([0.0, 0.0, 5.0], dtype=np.float64),
+            impact_charge=2.0,
+        ),
+        _synthetic_result(
+            particle_id=2,
+            weight=3.0,
+            source_face=0,
+            size_bin=1,
+            radius=2.0e-6,
+            initial_charge=1.0,
+            status=STATUS_TERMINATED,
+        ),
+    ]
+
+
+def _synthetic_result(
+    *,
+    particle_id: int,
+    weight: float,
+    source_face: int,
+    size_bin: int,
+    radius: float,
+    initial_charge: float,
+    status: str = STATUS_STUCK,
+    impact_face: int | None = None,
+    impact_velocity: np.ndarray | None = None,
+    impact_charge: float = 0.0,
+) -> TrajectoryResult:
+    impact = None
+    if impact_face is not None:
+        velocity = np.zeros(3, dtype=np.float64) if impact_velocity is None else impact_velocity
+        impact = ImpactEvent(
+            face=impact_face,
+            position=np.zeros(3, dtype=np.float64),
+            velocity=velocity,
+            charge=impact_charge,
+        )
+    return TrajectoryResult(
+        particle_id=particle_id,
+        weight=weight,
+        radius=radius,
+        mass=1.0,
+        source_face=source_face,
+        size_bin=size_bin,
+        status=status,
+        time=np.asarray([0.0], dtype=np.float64),
+        position=np.zeros((1, 3), dtype=np.float64),
+        velocity=np.zeros((1, 3), dtype=np.float64),
+        charge=np.asarray([initial_charge], dtype=np.float64),
+        psi=np.zeros(1, dtype=np.float64),
+        cell_id=np.asarray([0], dtype=np.int64),
+        impact=impact,
+    )
 
 
 def validate_hdf5_schema() -> None:

@@ -18,7 +18,8 @@ Initial targets:
 - Near-surface correction against the MVP locally charged-plane field law.
 - Release-kernel face, velocity, direction, and charge sampling probabilities.
 - Flux conservation for steady sources.
-- Accumulation map conservation against the impact diagnostics.
+- Accumulation map conservation against the impact diagnostics, plus a
+  deterministic multi-face/source-to-sink distribution check.
 - Surface collision with both direct segment hit and `surface_detection_substep`
   detection for a curved Verlet path.
 - BEACH charge-history postprocess into a release kernel with charging-time weights

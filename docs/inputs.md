@@ -59,6 +59,10 @@ count と charge を診断に出します。`[domain] grid_shape` を指定す�
 個数/電荷/体積 flux を cell ごとに出します。生成量は `generated_dust.csv` に
 `source_face` / `size_bin` ごと、stick 蓄積は surface table がある場合は
 地形 face ごと、無い場合は domain 境界面ごとに `accumulation_map.csv` へ出します。
+surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの行を持ち、
+`mean_impact_velocity`、`mean_impact_charge`、別ファイル
+`source_to_sink_matrix.csv` も出します。`drift convert-fortran-output` はこれらを
+`/surface_accumulation` の `[face, size_bin]` 配列と source-to-sink 行列へ変換します。
 `radius_sampling` が `uniform` または `log_uniform` の場合は
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。
@@ -86,7 +90,7 @@ CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で 
 実行してから HDF5 product へ変換します。
 `drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
 HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
-この Fortran 蓄積出力は、地形 mesh 接続前の 6 境界面ベースの暫定形式です。
+surface table が無い場合の Fortran 蓄積出力は、6 境界面ベースの暫定形式です。
 格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 
 `configs/example_drift.toml` と `configs/example_release_kernel.toml` は

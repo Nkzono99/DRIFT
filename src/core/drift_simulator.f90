@@ -76,15 +76,18 @@ module drift_simulator
   type :: t_SurfaceMesh
     logical :: enabled = .false.
     integer :: nfaces = 0
+    integer :: nsize = 1
     integer, allocatable :: face_id(:)
     real(dp), allocatable :: triangle(:, :, :)
     real(dp), allocatable :: face_area(:)
     real(dp), allocatable :: face_normal(:, :)
     integer, allocatable :: illumination_flag(:)
     real(dp), allocatable :: solar_incidence_angle(:)
-    real(dp), allocatable :: impact_count(:)
-    real(dp), allocatable :: impact_charge(:)
-    real(dp), allocatable :: impact_volume(:)
+    real(dp), allocatable :: impact_count(:, :)
+    real(dp), allocatable :: impact_charge(:, :)
+    real(dp), allocatable :: impact_volume(:, :)
+    real(dp), allocatable :: impact_speed(:, :)
+    real(dp), allocatable :: source_to_sink(:, :)
   end type t_SurfaceMesh
 
   type :: t_GenerationAccumulator
@@ -150,13 +153,14 @@ contains
     character(len=512) :: flux_path
     character(len=512) :: generated_path
     character(len=512) :: accumulation_path
+    character(len=512) :: source_sink_path
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call initialize_random_seed(config%random_seed)
     call read_launch_table(trim(config%source_launch_table), launch_table)
     call read_field_grid(trim(config%field_table), field_grid)
     call read_charging_table(trim(config%charging_table), charging_table)
-    call read_surface_mesh(trim(config%collision_surface_table), surface_mesh)
+    call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, configured_size_bin_count(config, launch_table))
     call initialize_flux_accumulator(flux, config)
     max_particles = configured_max_particles(config, launch_table)
     allocate (particles(max_particles))
@@ -179,6 +183,7 @@ contains
     flux_path = trim(config%output_directory)//"/dust_flux.csv"
     generated_path = trim(config%output_directory)//"/generated_dust.csv"
     accumulation_path = trim(config%output_directory)//"/accumulation_map.csv"
+    source_sink_path = trim(config%output_directory)//"/source_to_sink_matrix.csv"
     open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
     write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,radius,mass,source_face,size_bin,status"
 
@@ -218,6 +223,7 @@ contains
     call write_generated_csv(trim(generated_path), generation)
     if (surface_mesh%enabled) then
       call write_surface_accumulation_csv(trim(accumulation_path), surface_mesh)
+      call write_surface_source_sink_csv(trim(source_sink_path), surface_mesh)
     else if (config%domain_configured) then
       call write_accumulation_csv( &
       trim(accumulation_path), config%domain_lower, config%domain_upper, &
@@ -288,6 +294,18 @@ contains
       max_particles = max(1, min(max_particles, launch_table%count))
     end if
   end function configured_max_particles
+
+  integer function configured_size_bin_count(config, launch_table) result(nsize)
+    type(t_DriftConfig), intent(in) :: config
+    type(t_LaunchTable), intent(in) :: launch_table
+
+    nsize = 1
+    if (allocated(config%dust_radius_bins)) nsize = max(nsize, size(config%dust_radius_bins))
+    if (allocated(config%dust_size_weights)) nsize = max(nsize, size(config%dust_size_weights))
+    if (launch_table%enabled .and. launch_table%count > 0) then
+      nsize = max(nsize, maxval(launch_table%size_bin(1:launch_table%count)) + 1)
+    end if
+  end function configured_size_bin_count
 
   subroutine inject_particles( &
       config, launch_table, particles, particle_count, next_particle_id, step, generated_count, particle_weight, &
@@ -647,9 +665,10 @@ contains
     end do
   end subroutine update_charging_spacing
 
-  subroutine read_surface_mesh(path, surface)
+  subroutine read_surface_mesh(path, surface, nsize)
     character(len=*), intent(in) :: path
     type(t_SurfaceMesh), intent(inout) :: surface
+    integer, intent(in) :: nsize
     integer :: unit
     integer :: ios
     integer :: nrow
@@ -658,6 +677,7 @@ contains
 
     surface%enabled = .false.
     surface%nfaces = 0
+    surface%nsize = max(1, nsize)
     if (len_trim(path) == 0) return
 
     open (newunit=unit, file=trim(path), status="old", action="read", iostat=ios)
@@ -675,11 +695,15 @@ contains
     allocate ( &
       surface%face_id(nrow), surface%triangle(3, 3, nrow), surface%face_area(nrow), &
       surface%face_normal(3, nrow), surface%illumination_flag(nrow), surface%solar_incidence_angle(nrow), &
-      surface%impact_count(nrow), surface%impact_charge(nrow), surface%impact_volume(nrow) &
+      surface%impact_count(nrow, surface%nsize), surface%impact_charge(nrow, surface%nsize), &
+      surface%impact_volume(nrow, surface%nsize), surface%impact_speed(nrow, surface%nsize), &
+      surface%source_to_sink(nrow, nrow) &
     )
     surface%impact_count = 0.0_dp
     surface%impact_charge = 0.0_dp
     surface%impact_volume = 0.0_dp
+    surface%impact_speed = 0.0_dp
+    surface%source_to_sink = 0.0_dp
 
     rewind (unit)
     read (unit, "(A)", iostat=ios) line
@@ -1106,17 +1130,38 @@ contains
     integer, intent(in) :: hit_face
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(inout) :: total_impact_weight
+    integer :: size_index
+    integer :: source_index
+    real(dp) :: speed
 
+    size_index = surface_size_index(surface, particle%size_bin)
+    source_index = surface_index_for_source(surface, particle%source_face)
+    speed = sqrt(dot_product(particle%velocity, particle%velocity))
     !$omp atomic update
-    surface%impact_count(hit_face) = surface%impact_count(hit_face) + particle%weight
+    surface%impact_count(hit_face, size_index) = surface%impact_count(hit_face, size_index) + particle%weight
     !$omp atomic update
-    surface%impact_charge(hit_face) = surface%impact_charge(hit_face) + particle%weight * particle%charge
+    surface%impact_charge(hit_face, size_index) = surface%impact_charge(hit_face, size_index) + &
+      particle%weight * particle%charge
     !$omp atomic update
-    surface%impact_volume(hit_face) = surface%impact_volume(hit_face) + &
+    surface%impact_volume(hit_face, size_index) = surface%impact_volume(hit_face, size_index) + &
       particle%weight * particle_solid_volume(particle%radius)
+    !$omp atomic update
+    surface%impact_speed(hit_face, size_index) = surface%impact_speed(hit_face, size_index) + &
+      particle%weight * speed
+    if (source_index > 0) then
+      !$omp atomic update
+      surface%source_to_sink(source_index, hit_face) = surface%source_to_sink(source_index, hit_face) + particle%weight
+    end if
     !$omp atomic update
     total_impact_weight = total_impact_weight + particle%weight
   end subroutine accumulate_surface_impact
+
+  integer function surface_size_index(surface, size_bin) result(index)
+    type(t_SurfaceMesh), intent(in) :: surface
+    integer, intent(in) :: size_bin
+
+    index = max(1, min(surface%nsize, size_bin + 1))
+  end function surface_size_index
 
   subroutine charging_values_at(charging_table, position, size_bin, q_eq, tau_q)
     type(t_ChargingTable), intent(in) :: charging_table
@@ -1488,19 +1533,21 @@ contains
     real(dp) :: area
 
     open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "face_id,face_name,impact_count,impact_flux,impact_charge,"// &
+    write (unit, "(A)") "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,"// &
       "impact_charge_flux,impact_volume,impact_volume_flux,sticking_count,sticking_flux,"// &
-      "sticking_charge,sticking_charge_flux,sticking_volume,sticking_volume_flux"
+      "sticking_charge,sticking_charge_flux,sticking_volume,sticking_volume_flux,"// &
+      "mean_impact_velocity,mean_impact_charge"
     do face = 1, 6
       area = boundary_area(domain_lower, domain_upper, face)
-      write (unit, "(I0,',',A,12(',',ES24.16))") &
-        face, boundary_name(face), &
+      write (unit, "(I0,',',I0,',',A,14(',',ES24.16))") &
+        face - 1, 0, boundary_name(face), &
         impact_count(face), impact_count(face) / area, &
         impact_charge(face), impact_charge(face) / area, &
         impact_volume(face), impact_volume(face) / area, &
         impact_count(face), impact_count(face) / area, &
         impact_charge(face), impact_charge(face) / area, &
-        impact_volume(face), impact_volume(face) / area
+        impact_volume(face), impact_volume(face) / area, &
+        0.0_dp, safe_mean(impact_charge(face), impact_count(face))
     end do
     close (unit)
   end subroutine write_accumulation_csv
@@ -1512,25 +1559,63 @@ contains
     integer :: face
     real(dp) :: area
     character(len=32) :: name
+    integer :: size_index
+    real(dp) :: mean_speed
+    real(dp) :: mean_charge
 
     open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "face_id,face_name,impact_count,impact_flux,impact_charge,"// &
+    write (unit, "(A)") "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,"// &
       "impact_charge_flux,impact_volume,impact_volume_flux,sticking_count,sticking_flux,"// &
-      "sticking_charge,sticking_charge_flux,sticking_volume,sticking_volume_flux"
+      "sticking_charge,sticking_charge_flux,sticking_volume,sticking_volume_flux,"// &
+      "mean_impact_velocity,mean_impact_charge"
     do face = 1, surface%nfaces
       area = max(surface%face_area(face), tiny(1.0_dp))
       write (name, "('surface_',I0)") surface%face_id(face)
-      write (unit, "(I0,',',A,12(',',ES24.16))") &
-        surface%face_id(face), trim(name), &
-        surface%impact_count(face), surface%impact_count(face) / area, &
-        surface%impact_charge(face), surface%impact_charge(face) / area, &
-        surface%impact_volume(face), surface%impact_volume(face) / area, &
-        surface%impact_count(face), surface%impact_count(face) / area, &
-        surface%impact_charge(face), surface%impact_charge(face) / area, &
-        surface%impact_volume(face), surface%impact_volume(face) / area
+      do size_index = 1, surface%nsize
+        mean_speed = safe_mean(surface%impact_speed(face, size_index), surface%impact_count(face, size_index))
+        mean_charge = safe_mean(surface%impact_charge(face, size_index), surface%impact_count(face, size_index))
+        write (unit, "(I0,',',I0,',',A,14(',',ES24.16))") &
+          surface%face_id(face), size_index - 1, trim(name), &
+          surface%impact_count(face, size_index), surface%impact_count(face, size_index) / area, &
+          surface%impact_charge(face, size_index), surface%impact_charge(face, size_index) / area, &
+          surface%impact_volume(face, size_index), surface%impact_volume(face, size_index) / area, &
+          surface%impact_count(face, size_index), surface%impact_count(face, size_index) / area, &
+          surface%impact_charge(face, size_index), surface%impact_charge(face, size_index) / area, &
+          surface%impact_volume(face, size_index), surface%impact_volume(face, size_index) / area, &
+          mean_speed, mean_charge
+      end do
     end do
     close (unit)
   end subroutine write_surface_accumulation_csv
+
+  subroutine write_surface_source_sink_csv(path, surface)
+    character(len=*), intent(in) :: path
+    type(t_SurfaceMesh), intent(in) :: surface
+    integer :: unit
+    integer :: source
+    integer :: sink
+
+    open (newunit=unit, file=path, status="replace", action="write")
+    write (unit, "(A)") "source_face,sink_face,count"
+    do source = 1, surface%nfaces
+      do sink = 1, surface%nfaces
+        write (unit, "(I0,',',I0,',',ES24.16)") &
+          surface%face_id(source), surface%face_id(sink), surface%source_to_sink(source, sink)
+      end do
+    end do
+    close (unit)
+  end subroutine write_surface_source_sink_csv
+
+  real(dp) function safe_mean(total, weight) result(mean)
+    real(dp), intent(in) :: total
+    real(dp), intent(in) :: weight
+
+    if (weight > 0.0_dp) then
+      mean = total / weight
+    else
+      mean = 0.0_dp
+    end if
+  end function safe_mean
 
   real(dp) function boundary_area(domain_lower, domain_upper, face) result(area)
     real(dp), intent(in) :: domain_lower(3)

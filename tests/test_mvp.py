@@ -1029,10 +1029,16 @@ layout = "split"
                 encoding="utf-8",
             )
             (source / "accumulation_map.csv").write_text(
-                "face_id,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
+                "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
                 "impact_volume,impact_volume_flux,sticking_count,sticking_flux,sticking_charge,"
-                "sticking_charge_flux,sticking_volume,sticking_volume_flux\n"
-                "1,x_min,0,0,0,0,0,0,0,0,0,0,0,0\n",
+                "sticking_charge_flux,sticking_volume,sticking_volume_flux,"
+                "mean_impact_velocity,mean_impact_charge\n"
+                "0,2,x_min,3.0,3.0,6.0,6.0,9.0,9.0,3.0,3.0,6.0,6.0,9.0,9.0,4.0,2.0\n",
+                encoding="utf-8",
+            )
+            (source / "source_to_sink_matrix.csv").write_text(
+                "source_face,sink_face,count\n"
+                "7,0,3.0\n",
                 encoding="utf-8",
             )
             (source / "drift_diagnostics.txt").write_text(
@@ -1049,6 +1055,12 @@ layout = "split"
                 self.assertEqual(handle["dust_volume_flux/Vx"].shape, (1, 1, 1))
             with h5py.File(output / "accumulation_map.h5", "r") as handle:
                 self.assertEqual(handle["surface_accumulation/generated_count"].shape, (8, 3))
+                self.assertEqual(handle["surface_accumulation/impact_count"].shape, (1, 3))
+                self.assertEqual(float(handle["surface_accumulation/impact_count"][0, 2]), 3.0)
+                self.assertEqual(float(handle["surface_accumulation/mean_impact_velocity"][0, 2]), 4.0)
+                self.assertEqual(float(handle["surface_accumulation/mean_impact_charge"][0, 2]), 2.0)
+                self.assertEqual(handle["surface_accumulation/source_to_sink_matrix"].shape, (8, 1))
+                self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][7, 0]), 3.0)
             with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
                 self.assertEqual(float(handle["diagnostics/escape_boundary_count"][0]), 3.0)
 

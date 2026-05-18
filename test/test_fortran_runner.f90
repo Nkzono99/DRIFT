@@ -22,6 +22,7 @@ program test_fortran_runner
   logical :: found_accumulation_header
   logical :: found_impact_rate
   logical :: found_sticking_boundary
+  logical :: found_source_sink_matrix
   integer :: flux_lines
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
@@ -130,7 +131,10 @@ program test_fortran_runner
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
-    if (index(line, "sticking_volume_flux") > 0) found_accumulation_header = .true.
+    if (index(line, "size_bin") > 0 .and. index(line, "sticking_volume_flux") > 0 .and. &
+        index(line, "mean_impact_velocity") > 0) then
+      found_accumulation_header = .true.
+    end if
   end do
   close (unit)
   call assert_true("accumulation csv header", found_accumulation_header)
@@ -356,6 +360,18 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("surface table collision accumulation", found_surface_collision)
+
+  open (newunit=unit, file="build/drift-surface-output/source_to_sink_matrix.csv", status="old", action="read")
+  found_source_sink_matrix = .false.
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "0,0") == 1 .and. index(line, "1.0000000000000000E+00") > 0) then
+      found_source_sink_matrix = .true.
+    end if
+  end do
+  close (unit)
+  call assert_true("surface source-to-sink matrix", found_source_sink_matrix)
 
   open (newunit=unit, file=photo_path, status="replace", action="write")
   write (unit, "(A)") "[time]"

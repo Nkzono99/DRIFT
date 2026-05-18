@@ -86,8 +86,9 @@ solid volume fraction、個数/電荷/体積 flux を cell ごとに書きます
 count / charge / volume として、domain 境界面で stick した dust の
 count / charge / volume は `accumulation_map.csv` に保存します。
 `collision.surface_table` がある場合は、地形 surface face ごとの stick 蓄積を
-`accumulation_map.csv` に保存します。未指定時は 6 つの domain 境界面を
-face とする暫定出力です。
+`accumulation_map.csv` に `face_id` / `size_bin` ごとに保存し、
+`mean_impact_velocity`、`mean_impact_charge`、`source_to_sink_matrix.csv` も
+出します。未指定時は 6 つの domain 境界面を face とする暫定出力です。
 `[dust] size_bins` / `radius_edges` / `size_weights` と
 `radius_sampling = "bin_center" | "uniform" | "log_uniform"` を指定すると、
 連続生成される各マクロ粒子の半径をサンプリングし、密度から質量を再計算して
@@ -120,6 +121,10 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `drift convert-fortran-output` は Fortran runner の CSV/text 出力を
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
 `drift_diagnostics.h5` または combined `dust_output.h5` に変換します。
+Fortran raw 出力の `accumulation_map.csv` に `size_bin` がある場合は、
+`surface_accumulation/*` を SPEC と同じ `[face, size_bin]` 配列として保存し、
+`source_to_sink_matrix.csv` があれば `/surface_accumulation/source_to_sink_matrix`
+へ渡します。
 
 ```bash
 fpm run drift_run -- configs/example_drift.toml

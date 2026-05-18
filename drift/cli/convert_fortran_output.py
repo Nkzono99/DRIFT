@@ -125,6 +125,7 @@ def _write_flux(handle: Any, path: Path) -> None:
 def _write_accumulation(group: Any, source: Path) -> None:
     generated = _read_csv(source / "generated_dust.csv")
     accumulation = _read_csv(source / "accumulation_map.csv")
+    source_sink = _read_csv(source / "source_to_sink_matrix.csv")
     for name in [
         "generated_count",
         "generated_flux",
@@ -148,11 +149,17 @@ def _write_accumulation(group: Any, source: Path) -> None:
         "sticking_volume",
         "sticking_volume_flux",
     ]:
-        group.create_dataset(name, data=_accumulation_vector(accumulation, name))
-    nface = max(1, _accumulation_vector(accumulation, "impact_count").size)
-    group.create_dataset("mean_impact_velocity", data=np.zeros((nface, 3), dtype=np.float64))
-    group.create_dataset("mean_impact_charge", data=np.zeros(nface, dtype=np.float64))
-    group.create_dataset("source_to_sink_matrix", data=np.zeros((1, nface), dtype=np.float64))
+        group.create_dataset(name, data=_accumulation_matrix(accumulation, name))
+    impact_count = _accumulation_matrix(accumulation, "impact_count")
+    group.create_dataset(
+        "mean_impact_velocity",
+        data=_accumulation_matrix(accumulation, "mean_impact_velocity", like=impact_count),
+    )
+    group.create_dataset(
+        "mean_impact_charge",
+        data=_accumulation_matrix(accumulation, "mean_impact_charge", like=impact_count),
+    )
+    group.create_dataset("source_to_sink_matrix", data=_source_sink_matrix(source_sink, impact_count.shape[0]))
 
 
 def _write_diagnostics(group: Any, path: Path) -> None:
@@ -220,10 +227,44 @@ def _generated_matrix(data: np.ndarray, name: str) -> np.ndarray:
     return out
 
 
-def _accumulation_vector(data: np.ndarray, name: str) -> np.ndarray:
+def _accumulation_matrix(data: np.ndarray, name: str, like: np.ndarray | None = None) -> np.ndarray:
     if data.size == 0 or data.dtype.names is None or name not in data.dtype.names:
-        return np.zeros(0, dtype=np.float64)
-    return np.asarray(data[name], dtype=np.float64)
+        if like is not None:
+            return np.zeros_like(like, dtype=np.float64)
+        return np.zeros((0, 0), dtype=np.float64)
+    if "size_bin" not in data.dtype.names:
+        return np.asarray(data[name], dtype=np.float64)[:, None]
+
+    face_ids = np.asarray(data["face_id"], dtype=np.int64)
+    size_bins = np.asarray(data["size_bin"], dtype=np.int64)
+    nface = int(np.max(face_ids)) + 1 if face_ids.size else 0
+    nsize = int(np.max(size_bins)) + 1 if size_bins.size else 0
+    out = np.zeros((nface, nsize), dtype=np.float64)
+    for row in data:
+        face = int(row["face_id"])
+        size = int(row["size_bin"])
+        if face >= 0 and size >= 0:
+            out[face, size] = float(row[name])
+    return out
+
+
+def _source_sink_matrix(data: np.ndarray, nface: int) -> np.ndarray:
+    if data.size == 0 or data.dtype.names is None:
+        return np.zeros((0, nface), dtype=np.float64)
+    required = {"source_face", "sink_face", "count"}
+    if not required.issubset(set(data.dtype.names)):
+        return np.zeros((0, nface), dtype=np.float64)
+    source_faces = np.asarray(data["source_face"], dtype=np.int64)
+    sink_faces = np.asarray(data["sink_face"], dtype=np.int64)
+    nsource = int(np.max(source_faces)) + 1 if source_faces.size else 0
+    nsink = max(nface, int(np.max(sink_faces)) + 1 if sink_faces.size else 0)
+    out = np.zeros((nsource, nsink), dtype=np.float64)
+    for row in data:
+        source = int(row["source_face"])
+        sink = int(row["sink_face"])
+        if source >= 0 and sink >= 0:
+            out[source, sink] = float(row["count"])
+    return out
 
 
 def _read_diagnostics(path: Path) -> dict[str, np.ndarray | float]:

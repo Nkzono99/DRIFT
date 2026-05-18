@@ -354,6 +354,10 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 | `--vdist-targets` | `"surface"` | `grid`, `surface`, `both`。 |
 | `--run-vdist` | `false` | runlist を実行し LUT import まで進める。 |
 | `[charging] surface_charging_lut` | 未設定 | BEACH release gate 用の surface LUT。 |
+| `[vdist_velocity_range] enabled` | `false` | target JSON に energy-bound speed range を追加。 |
+| `[vdist_velocity_range] reference` | `"z_upper"` | 既知速度分布を置く境界。`z_upper`, `z_lower`, `domain`。 |
+| `[vdist_velocity_range] reference_phi_mode` | `"accelerating_extreme"` | 種ごとの加速側 phi extreme を使う。`mean`, `min`, `max` も可。 |
+| `[[vdist_velocity_range.species]]` | 未設定 | `name`, `charge`, `mass`, `speed_quantile` と margin。 |
 | `[beach_cases] representative_count` / `--beach-representative-count` | 未設定 | BEACH を実行する代表 surface face 数。 |
 | `[beach_cases] assignment_neighbors` | `3` | 非代表 face に割り当てる近傍代表 case 数。 |
 | `[beach_cases] assignment_sigma` | 自動 | 距離重み `exp(-(d/sigma)^2)` の scale。 |

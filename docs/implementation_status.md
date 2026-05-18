@@ -21,6 +21,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | vdist grid current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets grid` |
 | vdist surface current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets surface` |
 | grid/surface split vdist prepare | 実装済み | `drift prepare --vdist-targets both` |
+| vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernel --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Python trajectory MVP | 実装済み | `drift run` |

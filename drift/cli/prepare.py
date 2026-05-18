@@ -11,7 +11,7 @@ from drift.cli.build_finbound_table import build_finbound_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.build_surface_table import build_surface_table
-from drift.cli.build_vdist_jobs import build_vdist_jobs
+from drift.cli.build_vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
 from drift.cli.build_vdist_runlist import build_vdist_runlist
 from drift.cli.collect_vdist_currents import collect_vdist_currents
 from drift.cli.import_vdist_currents import import_vdist_currents
@@ -56,6 +56,7 @@ def prepare_phase(
     beach_cases = _section(config, "beach_cases")
     prepare = _section(config, "prepare")
     vdist = _section(config, "vdist")
+    vdist_velocity_range = _section(config, "vdist_velocity_range")
 
     emses_dir = _resolve_optional(mpiemses_output, base_dir) or _resolve_optional(
         mpiemses.get("output_directory"),
@@ -103,6 +104,7 @@ def prepare_phase(
         vdist_workdir = str(vdist.get("workdir"))
     if vdist_psi_grid is None:
         vdist_psi_grid = _float_list(vdist.get("psi_grid", vdist.get("psi")))
+    vdist_velocity_range_config = velocity_range_config_from_mapping(vdist_velocity_range)
     if beach_representative_count is None:
         beach_representative_count = _optional_int(
             beach_cases.get(
@@ -257,6 +259,7 @@ def prepare_phase(
                     vdist_command_template=vdist_command_template,
                     vdist_workdir=vdist_workdir,
                     vdist_psi_grid=vdist_psi_grid,
+                    vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
                 )
@@ -280,6 +283,7 @@ def prepare_phase(
                     vdist_command_template=vdist_command_template,
                     vdist_workdir=vdist_workdir,
                     vdist_psi_grid=vdist_psi_grid,
+                    vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
                 )
@@ -314,6 +318,7 @@ def prepare_phase(
                     field_path=str(field_for_tables),
                     output_path=str(output / "vdist_jobs.csv"),
                     targets=vdist_targets,
+                    velocity_range_config=vdist_velocity_range_config,
                 )
                 _last_step(manifest)["status"] = "done"
             _record_step(
@@ -661,6 +666,7 @@ def _prepare_vdist_target(
     vdist_command_template: str | None,
     vdist_workdir: str | None,
     vdist_psi_grid: list[float] | None,
+    vdist_velocity_range_config: Any,
     execute: bool,
     run_vdist: bool,
 ) -> None:
@@ -678,6 +684,7 @@ def _prepare_vdist_target(
             field_path=str(field_for_tables),
             output_path=str(jobs_path),
             targets=target,
+            velocity_range_config=vdist_velocity_range_config,
         )
         _last_step(manifest)["status"] = "done"
 

@@ -24,7 +24,7 @@ from drift.cli.build_field_table import build_field_table
 from drift.cli.build_finbound_table import build_finbound_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
-from drift.cli.build_vdist_jobs import build_vdist_jobs
+from drift.cli.build_vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
 from drift.cli.build_vdist_runlist import build_vdist_runlist
 from drift.cli.collect_vdist_currents import collect_vdist_currents
 from drift.cli.convert_fortran_output import convert_fortran_output
@@ -420,6 +420,61 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(first_payload["target"]["target_kind"], "surface")
         self.assertEqual(first_payload["psi_grid"], [-1.0, 0.0, 1.0])
 
+    def test_build_vdist_jobs_adds_energy_bound_velocity_range(self) -> None:
+        surface = make_surface()
+        x = np.array([-1.0, 1.0], dtype=np.float64)
+        y = np.array([-1.0, 1.0], dtype=np.float64)
+        z = np.array([0.0, 1.0], dtype=np.float64)
+        phi = np.zeros((2, 2, 2), dtype=np.float64)
+        phi[:, :, 1] = 10.0
+        field = FieldSnapshot.from_arrays(
+            x=x,
+            y=y,
+            z=z,
+            phi=phi,
+            electric_x=np.zeros_like(phi),
+            electric_y=np.zeros_like(phi),
+            electric_z=np.zeros_like(phi),
+            surface=surface,
+        )
+        velocity_config = velocity_range_config_from_mapping(
+            {
+                "enabled": True,
+                "reference": "z_upper",
+                "margin_fraction": 0.1,
+                "margin_speed": 1.0,
+                "species": [
+                    {
+                        "name": "test_ion",
+                        "charge": 1.0,
+                        "mass": 2.0,
+                        "speed_quantile": 3.0,
+                    }
+                ],
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="surface",
+                velocity_range_config=velocity_config,
+            )
+            build_vdist_runlist(jobs_path=str(jobs_path), output_path=str(runlist_path))
+            payload = json.loads((tmp_path / "vdist_work" / "job_000000" / "input.json").read_text(encoding="utf-8"))
+
+        species = payload["target"]["velocity_range"]["species"][0]
+        expected_speed_max = np.sqrt(19.0) * 1.1 + 1.0
+        self.assertEqual(species["name"], "test_ion")
+        self.assertEqual(species["reference_phi"], 10.0)
+        self.assertEqual(species["target_phi"], 0.0)
+        self.assertAlmostEqual(species["speed_max"], expected_speed_max)
+
     def test_collect_vdist_currents_from_runlist_outputs(self) -> None:
         field = make_field(surface=make_surface())
         with tempfile.TemporaryDirectory() as tmp:
@@ -640,7 +695,24 @@ zssurf = 0.0
             config_path = tmp_path / "drift.toml"
             output_path = tmp_path / "prepare"
             field.write(field_path)
-            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            config_path.write_text(
+                """
+[run]
+n_particles = 8
+
+[vdist_velocity_range]
+enabled = true
+reference = "z_upper"
+margin_fraction = 0.0
+
+[[vdist_velocity_range.species]]
+name = "test"
+charge = 1.0
+mass = 1.0
+speed_quantile = 2.0
+""",
+                encoding="utf-8",
+            )
             manifest = prepare_phase(
                 config_path=str(config_path),
                 output_directory=str(output_path),
@@ -653,10 +725,14 @@ zssurf = 0.0
             self.assertTrue((output_path / "vdist_jobs.csv").exists())
             self.assertTrue((output_path / "vdist_runlist.csv").exists())
             self.assertTrue((output_path / "vdist_work" / "job_000000" / "input.json").exists())
+            first_payload = json.loads(
+                (output_path / "vdist_work" / "job_000000" / "input.json").read_text(encoding="utf-8")
+            )
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
             self.assertEqual(steps["build_vdist_jobs"], "done")
             self.assertEqual(steps["build_vdist_runlist"], "done")
             self.assertEqual(steps["build_charging_lut_with_vdist_solver"], "pending_external")
+            self.assertEqual(first_payload["target"]["velocity_range"]["species"][0]["name"], "test")
 
     def test_prepare_phase_can_run_vdist_chain(self) -> None:
         field = make_field(surface=make_surface())

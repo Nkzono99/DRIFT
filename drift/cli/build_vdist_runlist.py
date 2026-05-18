@@ -90,6 +90,9 @@ def _parse_row(row: dict[str, str]) -> dict[str, object]:
     parsed: dict[str, object] = {}
     for key, value in row.items():
         text = "" if value is None else str(value).strip()
+        if key == "velocity_range_json":
+            parsed["velocity_range"] = None if text == "" else json.loads(text)
+            continue
         if text == "":
             parsed[key] = None
             continue

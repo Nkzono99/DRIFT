@@ -201,6 +201,10 @@ vdist-solver-fortran 本体は確率密度 solver の API を返すため、電�
 `vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を prepare directory に
 生成します。`both` の場合は grid/surface それぞれの runlist/current/LUT に分かれます。
 `--run-vdist` には `[vdist] command_template` または `--vdist-command-template` が必要です。
+`[vdist_velocity_range]` を指定すると、prepare は `vdist_jobs.csv` の各 target に
+energy bound + quantile margin で推定した `velocity_range_json` を入れます。
+`build-vdist-runlist` はこれを target JSON の `velocity_range` として展開するため、
+外部 vdist wrapper は species ごとの `speed_min`, `speed_max` を読めます。
 `drift run-vdist-runlist` は runlist の `command` 列を job の `workdir` で実行し、
 `vdist_execution.csv` に return code を記録します。command が空の行は skip 扱いです。
 各 job の `output_csv` が揃ったら

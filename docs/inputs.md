@@ -162,6 +162,17 @@ return code log を残します。
 dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
 `drift prepare --execute --run-vdist` は同じ処理を prepare phase 内で続けて実行し、
 `vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を生成します。
+`[vdist_velocity_range]` を使うと、`vdist_work/job_*/input.json` の
+`target.velocity_range` に次を入れます。
+
+```text
+v_max = sqrt(max(0, v_q^2 + 2*q*(phi_ref - phi_target)/m))
+speed_max = v_max * (1 + margin_fraction) + margin_speed
+```
+
+`v_q` は既知境界速度分布の quantile speed です。`reference = "z_upper"` の場合、
+`reference_phi_mode = "accelerating_extreme"` は正電荷では上端面の最大 `phi`、負電荷では
+最小 `phi` を使い、速度範囲を保守的に広げます。
 `--vdist-targets both` では MPIEMSES3D grid ごとの current-phi LUT を
 `charging_lut.h5` に、BEACH surface face ごとの release 判定用 LUT を
 `surface_charging_lut.h5` に分けて生成します。field/current/release kernel は

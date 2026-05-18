@@ -145,6 +145,28 @@ psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
 # workdir = "vdist_work"
 
+[vdist_velocity_range]
+# Optional speed-range hint for vdist input JSON. The target speed bound is
+# propagated from a known boundary-distribution quantile by energy conservation:
+# 0.5*m*v^2 + q*phi = const, then expanded by margin_fraction/margin_speed.
+# enabled = true
+# reference = "z_upper"
+# reference_phi_mode = "accelerating_extreme"
+# margin_fraction = 0.2
+# margin_speed = 0.0
+#
+# [[vdist_velocity_range.species]]
+# name = "electron"
+# charge = -1.602176634e-19
+# mass = 9.1093837015e-31
+# speed_quantile = 2.0e6
+#
+# [[vdist_velocity_range.species]]
+# name = "proton"
+# charge = 1.602176634e-19
+# mass = 1.67262192369e-27
+# speed_quantile = 1.0e5
+
 [beach_cases]
 # Number of expensive BEACH representative surface cases selected by
 # drift prepare. Non-representative faces are assigned to these cases with

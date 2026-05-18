@@ -122,6 +122,49 @@ current_kernel_grid.h5
 そのまま解くと target 数が大きくなりやすいので、まず target catalog に必要な
 node/face を明示し、途中再開できる形にしておくのが重要です。
 
+## Velocity Range Planning
+
+初期実装では、既知境界速度分布の quantile speed と energy bound から、target ごとの
+速度範囲 hint を作ります。`drift.toml` では次を使います。
+
+```toml
+[vdist_velocity_range]
+enabled = true
+reference = "z_upper"
+reference_phi_mode = "accelerating_extreme"
+margin_fraction = 0.2
+margin_speed = 0.0
+
+[[vdist_velocity_range.species]]
+name = "electron"
+charge = -1.602176634e-19
+mass = 9.1093837015e-31
+speed_quantile = 2.0e6
+```
+
+target の速度上限は
+
+```text
+0.5*m*v^2 + q*phi = const
+v_max = sqrt(max(0, v_q^2 + 2*q*(phi_ref - phi_target)/m))
+speed_max = v_max * (1 + margin_fraction) + margin_speed
+```
+
+で見積もります。これは厳密な support ではなく、vdist solver が速度 grid を張るための
+保守的な hint です。`reference_phi_mode = "accelerating_extreme"` では、正電荷なら
+参照境界の最大 `phi`、負電荷なら最小 `phi` を使います。`build-vdist-runlist` はこの
+結果を target JSON の `velocity_range` に展開します。
+
+将来方針:
+
+- `plasma.toml` の boundary / periodic / surface 設定に基づき、z 層固定ではなく
+  参照境界を自動選択する。
+- 計算済みの `surface_velocity_distribution.h5` / grid velocity distribution から
+  support envelope を保存し、隣接 cell の速度範囲初期値として使う。
+- `(x, v) -> (x_boundary, v_boundary)` の characteristic map を cache し、分布そのものを
+  中間境界条件にせず、Liouville 写像の再利用で support refinement を行う。
+- velocity range の端に分布質量が残る target だけを adaptive に再計算する。
+
 ## Release Kernel
 
 BEACH は 1 case あたり数百 core で数時間かかる想定なので、全 surface face または

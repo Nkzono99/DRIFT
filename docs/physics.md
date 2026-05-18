@@ -55,3 +55,20 @@ dQ/dt = (Q_eq(x) - Q) / tau_Q(x)
 
 `tau_Q` が無い、または `tau_Q <= 0` の場合は equilibrium と同じ扱いに
 フォールバックします。
+
+## 追加力
+
+Python MVP の `drift run` では `[forces] electrostatic = false` で `Q E`
+を切れます。`[forces] polarization = true` の場合は導体球近似として
+
+```text
+F_pol = 2*pi*eps0*a^3*f_pol*grad(|E|^2)
+```
+
+を有限差分で評価して加速度へ足します。`f_pol` は
+`[forces] polarization_factor` で指定し、既定は 1 です。差分幅は
+`[forces] polarization_step` で指定でき、未指定時は field grid spacing から
+推定します。
+
+`image_force`, `ion_drag`, `near_surface` / `near_surface_correction` はまだ
+物理式と必要入力を固定していないため、true 指定時は明示的にエラーにします。

@@ -10,7 +10,7 @@ from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import LaunchBatch
 from drift.surface.impact import ImpactEvent
 from drift.surface.signed_distance import first_surface_intersection
-from drift.trajectory.forces import acceleration
+from drift.trajectory.forces import acceleration, polarization_acceleration
 
 
 STATUS_ACTIVE = "active"
@@ -31,6 +31,10 @@ class TrajectoryRunConfig:
     charging_mode: str = "equilibrium"
     collision_mode: str = "stick"
     explicit_photoelectron_charging: bool = False
+    electrostatic: bool = True
+    polarization: bool = False
+    polarization_factor: float = 1.0
+    polarization_step: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -146,7 +150,15 @@ def run_particle(
         record(t, node)
         for step in range(1, max_steps + 1):
             e0 = field.electric_field_at(x)
-            a0 = acceleration(electric_field=e0, charge=q, mass=mass, gravity=config.gravity)
+            a0 = _particle_acceleration(
+                field=field,
+                position=x,
+                electric_field=e0,
+                charge=q,
+                mass=mass,
+                radius=radius,
+                config=config,
+            )
             old_x = x.copy()
             old_v = v.copy()
             new_x = x + v * dt + 0.5 * a0 * dt * dt
@@ -194,7 +206,15 @@ def run_particle(
                 explicit_photoelectron_charging=config.explicit_photoelectron_charging,
             )
             e1 = field.electric_field_at(x)
-            a1 = acceleration(electric_field=e1, charge=q, mass=mass, gravity=config.gravity)
+            a1 = _particle_acceleration(
+                field=field,
+                position=x,
+                electric_field=e1,
+                charge=q,
+                mass=mass,
+                radius=radius,
+                config=config,
+            )
             v = old_v + 0.5 * (a0 + a1) * dt
 
             if step % record_interval == 0:
@@ -226,6 +246,36 @@ def run_particle(
         psi=np.asarray(psis, dtype=np.float64),
         cell_id=np.asarray(cell_ids, dtype=np.int64),
         impact=impact,
+    )
+
+
+def _particle_acceleration(
+    *,
+    field: FieldSnapshot,
+    position: np.ndarray,
+    electric_field: np.ndarray,
+    charge: float,
+    mass: float,
+    radius: float,
+    config: TrajectoryRunConfig,
+) -> np.ndarray:
+    extra = np.zeros(3, dtype=np.float64)
+    if config.polarization:
+        extra = extra + polarization_acceleration(
+            field=field,
+            position=position,
+            radius=radius,
+            mass=mass,
+            factor=config.polarization_factor,
+            step=config.polarization_step,
+        )
+    return acceleration(
+        electric_field=electric_field,
+        charge=charge,
+        mass=mass,
+        gravity=config.gravity,
+        electrostatic=config.electrostatic,
+        extra_acceleration=extra,
     )
 
 

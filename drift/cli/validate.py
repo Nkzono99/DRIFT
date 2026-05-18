@@ -23,6 +23,7 @@ from drift.io.hdf5_schema import (
 from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
+from drift.trajectory.forces import polarization_acceleration
 from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
 
 
@@ -332,6 +333,32 @@ def validate_charge_relaxation() -> None:
     np.testing.assert_allclose(result.charge[-1], q_eq * (1.0 - np.exp(-0.5)), rtol=0.0, atol=1.0e-24)
 
 
+def validate_polarization_force() -> None:
+    x = np.linspace(0.0, 2.0, 5)
+    electric_x = x[:, None, None]
+    field = FieldSnapshot.from_arrays(
+        x=x,
+        y=[0.0],
+        z=[0.0],
+        phi=np.zeros((5, 1, 1), dtype=np.float64),
+        electric_x=electric_x,
+        electric_y=np.zeros((5, 1, 1), dtype=np.float64),
+        electric_z=np.zeros((5, 1, 1), dtype=np.float64),
+        surface=SurfaceMesh.empty(),
+    )
+    radius = 2.0
+    mass = 4.0
+    actual = polarization_acceleration(
+        field=field,
+        position=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+        radius=radius,
+        mass=mass,
+        step=0.25,
+    )
+    expected = 2.0 * np.pi * EPSILON_0 * radius**3 * 2.0 / mass
+    np.testing.assert_allclose(actual, [expected, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
+
+
 def validate_source_scaling() -> None:
     field = _surface_field()
     kernel = ReleaseKernel.from_arrays(
@@ -637,6 +664,7 @@ VALIDATION_CASES = {
     "surface_collision": validate_surface_collision,
     "charging_equilibrium": validate_charging_equilibrium,
     "charge_relaxation": validate_charge_relaxation,
+    "polarization_force": validate_polarization_force,
     "source_scaling": validate_source_scaling,
     "flux_conservation": validate_flux_conservation,
     "accumulation_map": validate_accumulation_map,
@@ -669,6 +697,7 @@ __all__ = [
     "validate_charge_relaxation",
     "validate_flux_conservation",
     "validate_hdf5_schema",
+    "validate_polarization_force",
     "validate_release_sampling",
     "validate_source_scaling",
     "validate_surface_collision",

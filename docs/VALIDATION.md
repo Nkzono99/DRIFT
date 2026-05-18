@@ -10,6 +10,7 @@ Initial targets:
   (`python -m drift.cli validate --case uniform_field`).
 - Charging equilibrium from analytic OML-like lookup tables.
 - Charge relaxation against the analytic one-step exponential update.
+- Polarization force against an analytic `grad(|E|^2)` field.
 - Release-kernel face, velocity, direction, and charge sampling probabilities.
 - Flux conservation for steady sources.
 - Accumulation map conservation against the impact diagnostics.
@@ -29,6 +30,7 @@ python -m drift.cli validate --case charging_equilibrium
 python -m drift.cli validate --case release_sampling
 python -m drift.cli validate --case surface_collision
 python -m drift.cli validate --case charge_relaxation
+python -m drift.cli validate --case polarization_force
 python -m drift.cli validate --case source_scaling
 python -m drift.cli validate --case flux_conservation
 python -m drift.cli validate --case accumulation_map

@@ -60,9 +60,16 @@ explicit_charging = false
 [forces]
 electrostatic = true
 gravity = true
+# Python trajectory supports the conducting-sphere polarization force
+# F_pol = 2*pi*eps0*a^3*polarization_factor*grad(|E|^2).
 polarization = false
+# polarization_factor = 1.0
+# polarization_step = 1.0
+# image_force, ion_drag, and near_surface are not implemented yet and fail fast
+# if set true in the Python runner.
 image_force = false
 ion_drag = false
+near_surface = false
 
 [collision]
 mode = "stick"

@@ -55,6 +55,7 @@ from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import segment_triangle_intersection
+from drift.trajectory.forces import polarization_acceleration
 from drift.trajectory.integrator import STATUS_ESCAPED, STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
 
 
@@ -1057,6 +1058,64 @@ class ChargingTests(unittest.TestCase):
         self.assertFalse(model.is_illuminated(np.array([0.0, 0.0, 0.5]), surface))
 
 
+class TrajectoryForceTests(unittest.TestCase):
+    def test_polarization_acceleration_uses_electric_energy_gradient(self) -> None:
+        x = np.linspace(0.0, 2.0, 5)
+        y = np.array([0.0])
+        z = np.array([0.0])
+        electric_x = x[:, None, None]
+        field = FieldSnapshot.from_arrays(
+            x=x,
+            y=y,
+            z=z,
+            phi=np.zeros((5, 1, 1), dtype=np.float64),
+            electric_x=electric_x,
+            electric_y=np.zeros((5, 1, 1), dtype=np.float64),
+            electric_z=np.zeros((5, 1, 1), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+        )
+
+        acceleration = polarization_acceleration(
+            field=field,
+            position=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+            radius=2.0,
+            mass=4.0,
+            step=0.25,
+        )
+
+        expected = 2.0 * np.pi * EPSILON_0 * 2.0**3 * 2.0 / 4.0
+        np.testing.assert_allclose(acceleration, [expected, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
+
+    def test_trajectory_can_disable_electrostatic_force(self) -> None:
+        field = make_field(electric=(10.0, 0.0, 0.0), surface=SurfaceMesh.empty())
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+            velocity=np.zeros(3, dtype=np.float64),
+            initial_charge=1.0,
+            radius=1.0e-6,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.1,
+                max_steps=1,
+                max_time=0.1,
+                gravity=np.zeros(3, dtype=np.float64),
+                charging_mode="explicit",
+                electrostatic=False,
+            ),
+        )
+
+        np.testing.assert_allclose(result.velocity[-1], [0.0, 0.0, 0.0])
+        np.testing.assert_allclose(result.position[-1], [0.0, 0.0, 1.0])
+
+
 class BeachHistoryTests(unittest.TestCase):
     def test_beach_charge_history_schema_validation(self) -> None:
         history = BeachChargeHistory.from_arrays(
@@ -1811,6 +1870,26 @@ class TrajectoryBoundaryTests(unittest.TestCase):
 
 
 class CliRunTests(unittest.TestCase):
+    def test_run_rejects_unimplemented_force_options(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "drift.toml"
+            config_path.write_text(
+                """
+[forces]
+image_force = true
+""",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, r"image_force"):
+                run_simulation(
+                    field_path=str(Path(tmp) / "missing_field.h5"),
+                    charging_lut_path=str(Path(tmp) / "missing_lut.h5"),
+                    release_kernel_path=str(Path(tmp) / "missing_release.h5"),
+                    config_path=str(config_path),
+                    output_path=str(Path(tmp) / "dust_output.h5"),
+                )
+
     def test_run_writes_spec_groups(self) -> None:
         field = make_field()
         lut = make_zero_charge_lut(field)
@@ -1972,6 +2051,7 @@ J0 = 1.0
             "surface_collision",
             "charging_equilibrium",
             "charge_relaxation",
+            "polarization_force",
             "source_scaling",
             "flux_conservation",
             "accumulation_map",

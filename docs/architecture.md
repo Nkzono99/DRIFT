@@ -54,4 +54,5 @@ Python 側では MVP として `FieldSnapshot`, `ChargingLUT`, `ReleaseKernel`,
 `BeachChargeHistory` の読み込みと target 総電荷計算、格子 flux の簡易蓄積、
 `tau_Q` を使う charge relaxation も入っています。BEACH の z-sweep と
 Monte Carlo release kernel 生成も Python 後処理として実装済みです。
-追加力は未実装です。
+追加力は Python 側で polarization force だけ初期実装済みです。
+image force、ion drag、near-surface correction は未実装です。

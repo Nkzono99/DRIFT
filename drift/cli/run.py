@@ -41,6 +41,25 @@ def _gravity(config: dict[str, Any]) -> np.ndarray:
     return np.asarray(gravity.get("acceleration", [0.0, 0.0, -1.62]), dtype=np.float64)
 
 
+def _force_options(config: dict[str, Any]) -> dict[str, Any]:
+    forces = _section(config, "forces")
+    unsupported = [
+        name
+        for name in ("image_force", "ion_drag", "near_surface", "near_surface_correction")
+        if bool(forces.get(name, False))
+    ]
+    if unsupported:
+        names = ", ".join(f"[forces].{name}" for name in unsupported)
+        raise ValueError(f"{names} are not implemented yet")
+    step = forces.get("polarization_step")
+    return {
+        "electrostatic": bool(forces.get("electrostatic", True)),
+        "polarization": bool(forces.get("polarization", False)),
+        "polarization_factor": float(forces.get("polarization_factor", 1.0)),
+        "polarization_step": None if step is None else float(step),
+    }
+
+
 def run_simulation(
     *,
     field_path: str,
@@ -59,6 +78,7 @@ def run_simulation(
     source_config = _section(config, "source")
     output_config = _section(config, "output")
     collision_config = _section(config, "collision")
+    force_options = _force_options(config)
 
     n_particles = int(n_particles_override or run_config.get("n_particles", 1))
     seed = int(run_config.get("random_seed", 0))
@@ -101,6 +121,7 @@ def run_simulation(
         charging_mode=str(charging_config.get("mode", "equilibrium")),
         collision_mode=str(collision_config.get("mode", "stick")),
         explicit_photoelectron_charging=bool(photo_config.get("explicit_charging", False)),
+        **force_options,
     )
     trajectories = run_batch(
         launch_batch,

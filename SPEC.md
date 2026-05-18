@@ -1282,6 +1282,12 @@ drift inspect-charging-lut \
   --output charging_lut_summary.json
 ```
 
+同じ流れは `drift prepare --execute --run-vdist` でも実行できる。`drift.toml` の
+`[vdist] command_template` または CLI の `--vdist-command-template` で、各 target の
+`output_csv` に `psi,j_e,j_i` を含む current table を書く外部 wrapper を指定する。
+成功時は prepare directory に `vdist_execution.csv`, `vdist_currents.csv`,
+`charging_lut.h5` を生成し、`prepare_manifest.json` に各 step を記録する。
+
 ---
 
 ### 12.4 解析

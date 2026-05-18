@@ -166,6 +166,11 @@ vdist-solver-fortran で current-phi/charging LUT を作る候補点を記録し
 `{output_csv}`, `{target_id}` などを展開した実行コマンドを各行へ保存します。
 vdist-solver-fortran 本体は確率密度 solver の API を返すため、電位掃引と
 電流積分を行う外部ラッパー側で `output_csv` に current table を書く想定です。
+`drift prepare --execute --run-vdist` は、その command template から
+`run-vdist-runlist`, `collect-vdist-currents`, `import-vdist-currents` を続けて実行し、
+`vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を prepare directory に
+生成します。`--run-vdist` には `[vdist] command_template` または
+`--vdist-command-template` が必要です。
 `drift run-vdist-runlist` は runlist の `command` 列を job の `workdir` で実行し、
 `vdist_execution.csv` に return code を記録します。command が空の行は skip 扱いです。
 各 job の `output_csv` が揃ったら
@@ -181,8 +186,8 @@ JSON と stdout に出します。
 可能な MPIEMSES3D output import を manifest に含めます。`--beach` と
 `--release-config` を渡すと、BEACH charge history から `release_kernel.h5`
 を生成し、そのまま launch table へつなげます。vdist-solver や BEACH 本体の
-実行は外部 pending step として記録し、生成済み product を渡して次段へ進める
-設計です。
+実行は、DRIFT 側の command template で実行できる部分を除き、外部 pending step
+として記録し、生成済み product を渡して次段へ進める設計です。
 `drift inspect-prepare --input prepare/prepare_manifest.json` は manifest の
 step 数、status 別の件数、pending/missing step、主要出力ファイルの存在確認を
 JSON と stdout に出します。

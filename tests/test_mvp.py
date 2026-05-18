@@ -504,6 +504,47 @@ density = 3000.0
             self.assertEqual(steps["build_vdist_runlist"], "done")
             self.assertEqual(steps["build_charging_lut_with_vdist_solver"], "pending_external")
 
+    def test_prepare_phase_can_run_vdist_chain(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            writer_path = tmp_path / "write_currents.py"
+            field.write(field_path)
+            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            writer_path.write_text(
+                "from pathlib import Path\n"
+                "import sys\n"
+                "Path(sys.argv[1]).write_text("
+                "'psi,j_e,j_i,tau_Q,psi_eq\\n"
+                "-1.0,-2.0,1.0,0.5,0.0\\n"
+                "0.0,-1.0,1.0,0.5,0.0\\n', "
+                "encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                execute=True,
+                run_vdist=True,
+                vdist_targets="surface",
+                vdist_command_template=f"python3.11 {writer_path} {{output_csv_q}}",
+                vdist_psi_grid=[-1.0, 0.0],
+            )
+            lut = ChargingLUT.read(output_path / "charging_lut.h5")
+            steps = {step["name"]: step["status"] for step in manifest["steps"]}
+            self.assertTrue((output_path / "vdist_execution.csv").exists())
+            self.assertTrue((output_path / "vdist_currents.csv").exists())
+            self.assertEqual(lut.node_count, field.surface.nfaces)
+            self.assertEqual(steps["run_vdist_runlist"], "done")
+            self.assertEqual(steps["collect_vdist_currents"], "done")
+            self.assertEqual(steps["import_vdist_currents"], "done")
+            self.assertNotIn("build_charging_lut_with_vdist_solver", steps)
+            self.assertEqual(manifest["inputs"]["charging_lut"], str(output_path / "charging_lut.h5"))
+
     def test_prepare_phase_can_build_release_kernel_from_beach(self) -> None:
         field = make_field(surface=make_surface())
         lut = make_zero_charge_lut(field)

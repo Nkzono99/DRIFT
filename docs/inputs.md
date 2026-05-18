@@ -115,6 +115,8 @@ CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で 
 return code log を残します。
 各 job の `output_csv` は `drift collect-vdist-currents` で `node = job_id` の
 dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
+`drift prepare --execute --run-vdist` は同じ処理を prepare phase 内で続けて実行し、
+`vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を生成します。
 `drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
 HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
 Fortran CSV に `source_time` と `size_bin` がある場合は、それぞれ

@@ -99,7 +99,9 @@ velocity = [0.0, 0.0, 0.0]
 
 [vdist]
 # prepare phase can turn vdist_jobs.csv into per-target JSON input files and
-# an optional command runlist for an external vdist/current wrapper.
+# an optional command runlist for an external vdist/current wrapper. With
+# drift prepare --execute --run-vdist, the runlist is executed and imported as
+# charging_lut.h5 when the wrapper writes psi,j_e,j_i CSV rows.
 psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
 # workdir = "vdist_work"

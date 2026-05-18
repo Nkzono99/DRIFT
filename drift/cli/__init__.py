@@ -159,6 +159,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     prepare.add_argument("--vdist-workdir", required=False)
     prepare.add_argument("--vdist-psi", type=float, action="append", default=None)
     prepare.add_argument("--execute", action="store_true")
+    prepare.add_argument("--run-vdist", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
 
     inspect_prepare = subparsers.add_parser("inspect-prepare")

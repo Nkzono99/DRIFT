@@ -11,7 +11,10 @@ from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.build_vdist_jobs import build_vdist_jobs
 from drift.cli.build_vdist_runlist import build_vdist_runlist
+from drift.cli.collect_vdist_currents import collect_vdist_currents
+from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.run import _load_toml, _section
+from drift.cli.run_vdist_runlist import run_vdist_runlist
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 
 
@@ -31,6 +34,7 @@ def prepare_phase(
     vdist_workdir: Optional[str] = None,
     vdist_psi_grid: Optional[list[float]] = None,
     execute: bool = False,
+    run_vdist: bool = False,
     n_particles: Optional[int] = None,
 ) -> dict[str, Any]:
     config_file = Path(config_path).resolve()
@@ -89,6 +93,7 @@ def prepare_phase(
         "version": "0.1.0-dev",
         "config": str(config_file),
         "execute": bool(execute),
+        "run_vdist": bool(run_vdist),
         "inputs": {
             "mpiemses_output": _string_or_none(emses_dir),
             "plasma_toml": _string_or_none(plasma),
@@ -106,6 +111,9 @@ def prepare_phase(
             "vdist_jobs": str(output / "vdist_jobs.csv"),
             "vdist_runlist": str(output / "vdist_runlist.csv"),
             "vdist_workdir": str(_vdist_workdir_for_manifest(output, vdist_workdir)),
+            "vdist_execution": str(output / "vdist_execution.csv"),
+            "vdist_currents": str(output / "vdist_currents.csv"),
+            "charging_lut": str(output / "charging_lut.h5") if charging_lut is None else str(charging_lut),
             "charging_table": str(output / "charging_table.csv"),
             "launch_table": str(output / "launch_table.csv"),
             "manifest": str(output / "prepare_manifest.json"),
@@ -197,14 +205,72 @@ def prepare_phase(
                     psi_grid=vdist_psi_grid,
                 )
                 _last_step(manifest)["status"] = "done"
-        _record_step(
-            manifest,
-            name="build_charging_lut_with_vdist_solver",
-            status="pending_external",
-            inputs={"field_snapshot": field_for_tables, "plasma_toml": plasma},
-            outputs={"charging_lut": "charging_lut.h5"},
-            notes="Run vdist-solver-fortran/current-phi workflow per grid or surface cell, then provide charging_lut.h5.",
-        )
+            if execute and run_vdist:
+                if vdist_command_template is None or str(vdist_command_template).strip() == "":
+                    raise ValueError("prepare --run-vdist requires [vdist] command_template or --vdist-command-template")
+                _record_step(
+                    manifest,
+                    name="run_vdist_runlist",
+                    status="running",
+                    inputs={"vdist_runlist": output / "vdist_runlist.csv"},
+                    outputs={"vdist_execution": output / "vdist_execution.csv"},
+                    notes="Runs the command column for each vdist target in its workdir.",
+                )
+                run_vdist_runlist(
+                    runlist_path=str(output / "vdist_runlist.csv"),
+                    log_path=str(output / "vdist_execution.csv"),
+                )
+                _last_step(manifest)["status"] = "done"
+                _record_step(
+                    manifest,
+                    name="collect_vdist_currents",
+                    status="running",
+                    inputs={"vdist_runlist": output / "vdist_runlist.csv"},
+                    outputs={"vdist_currents": output / "vdist_currents.csv"},
+                    notes="Collects per-target vdist current CSV files into a dense node/psi table.",
+                )
+                collect_vdist_currents(
+                    runlist_path=str(output / "vdist_runlist.csv"),
+                    output_path=str(output / "vdist_currents.csv"),
+                )
+                _last_step(manifest)["status"] = "done"
+                _record_step(
+                    manifest,
+                    name="import_vdist_currents",
+                    status="running",
+                    inputs={"vdist_currents": output / "vdist_currents.csv"},
+                    outputs={"charging_lut": output / "charging_lut.h5"},
+                    notes="Converts collected vdist current-density sweeps into canonical charging_lut.h5.",
+                )
+                import_vdist_currents(
+                    input_path=str(output / "vdist_currents.csv"),
+                    output_path=str(output / "charging_lut.h5"),
+                )
+                charging_lut = output / "charging_lut.h5"
+                manifest["inputs"]["charging_lut"] = str(charging_lut)
+                manifest["outputs"]["charging_lut"] = str(charging_lut)
+                _last_step(manifest)["status"] = "done"
+            else:
+                _record_step(
+                    manifest,
+                    name="build_charging_lut_with_vdist_solver",
+                    status="pending_external",
+                    inputs={"field_snapshot": field_for_tables, "plasma_toml": plasma},
+                    outputs={"charging_lut": output / "charging_lut.h5"},
+                    notes=(
+                        "Run vdist-solver-fortran/current-phi workflow per grid or surface cell, "
+                        "or use prepare --execute --run-vdist with a command_template."
+                    ),
+                )
+        else:
+            _record_step(
+                manifest,
+                name="build_charging_lut_with_vdist_solver",
+                status="pending_external",
+                inputs={"field_snapshot": field_for_tables, "plasma_toml": plasma},
+                outputs={"charging_lut": output / "charging_lut.h5"},
+                notes="Provide a field snapshot before running vdist-solver-fortran/current-phi workflow.",
+            )
 
     can_build_release_from_beach = (
         release_kernel is None
@@ -371,6 +437,7 @@ def main(args: Any) -> int:
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
         execute=args.execute,
+        run_vdist=args.run_vdist,
         n_particles=args.n_particles,
     )
     print(f"wrote {manifest['outputs']['manifest']}")

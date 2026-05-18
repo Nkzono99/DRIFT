@@ -42,6 +42,11 @@ drift build-release-kernel \
 drift build-field-table \
   --field field_snapshot.h5 \
   --output field_table.csv
+drift build-charging-table \
+  --field field_snapshot.h5 \
+  --charging-lut charging_lut.h5 \
+  --release-kernel release_kernel.h5 \
+  --output charging_table.csv
 drift build-launch-table \
   --field field_snapshot.h5 \
   --release-kernel release_kernel.h5 \
@@ -86,6 +91,10 @@ Fortran runner が順に注入します。`weight_rate` は Fortran 側で `dt` 
 `Ex/Ey/Ez` を Fortran runner が三線形補間して使います。これは HDF5 直読みを
 入れるまでの橋渡しで、Yee 格子の成分 offset は Python 側の table 生成時に
 反映されます。
+`charging.charging_table = "charging_table.csv"` を指定すると、
+`drift build-charging-table` が `charging_lut.h5` から生成した
+`Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が読み、
+`[charging] mode = "equilibrium"` または `"relaxation"` で粒子電荷を更新します。
 `drift convert-fortran-output` は Fortran runner の CSV/text 出力を
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
 `drift_diagnostics.h5` または combined `dust_output.h5` に変換します。

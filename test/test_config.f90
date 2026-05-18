@@ -36,6 +36,9 @@ program test_config
   write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "mass = 4.0"
   write (unit, "(A)") "charge = 5.0"
+  write (unit, "(A)") "[charging]"
+  write (unit, "(A)") "mode = ""relaxation"""
+  write (unit, "(A)") "charging_table = ""charging_table.csv"""
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 8.0"
   write (unit, "(A)") "macro_particles_per_step = 4"
@@ -76,6 +79,8 @@ program test_config
   call assert_close("dust size weight", config%dust_size_weights(2), 3.0_dp)
   call assert_close("dust mass", config%dust_mass, 4.0_dp)
   call assert_close("dust charge", config%dust_charge, 5.0_dp)
+  call assert_true("charging mode parsed", trim(config%charging_mode) == "relaxation")
+  call assert_true("charging table parsed", trim(config%charging_table) == "charging_table.csv")
   call assert_close("source flux", config%source_flux, 8.0_dp)
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
   call assert_close_vec("source position", config%source_position, [0.0_dp, 1.0_dp, 2.0_dp])

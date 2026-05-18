@@ -10,6 +10,7 @@ import numpy as np
 
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
+from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.convert_fortran_output import convert_fortran_output
@@ -529,6 +530,42 @@ J0 = 2.0
         self.assertEqual(int(first[-2]), 0)
         self.assertEqual(int(first[-1]), 0)
         self.assertGreater(float(first[9]), 0.0)
+
+    def test_build_charging_table_from_lut(self) -> None:
+        field = make_field()
+        lut = ChargingLUT.from_arrays(
+            psi_grid=[-1.0, 0.0, 1.0],
+            j_e=np.tile([-1.0, 0.0, 1.0], (int(np.prod(field.shape)), 1)),
+            j_i=np.zeros((int(np.prod(field.shape)), 3), dtype=np.float64),
+            tau_q=np.full((int(np.prod(field.shape)), 1), 2.5, dtype=np.float64),
+        )
+        kernel = ReleaseKernel.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            radius=[1.0e-6],
+            velocity=DistributionSpec.constant(0.0),
+            charge=DistributionSpec.constant(0.0),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            lut_path = tmp_path / "charging_lut.h5"
+            kernel_path = tmp_path / "release_kernel.h5"
+            output_path = tmp_path / "charging_table.csv"
+            field.write(field_path)
+            lut.write(lut_path)
+            kernel.write(kernel_path)
+            build_charging_table(
+                field_path=str(field_path),
+                charging_lut_path=str(lut_path),
+                release_kernel_path=str(kernel_path),
+                output_path=str(output_path),
+            )
+            lines = output_path.read_text(encoding="utf-8").strip().splitlines()
+        self.assertEqual(lines[0], "node,i,j,k,x,y,z,size_bin,radius,Q_eq,psi_eq,tau_Q")
+        self.assertEqual(len(lines), int(np.prod(field.shape)) + 1)
+        self.assertIn("2.5000000000000000e+00", lines[1])
 
     def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
         field = make_field()

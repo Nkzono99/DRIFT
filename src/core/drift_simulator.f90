@@ -62,6 +62,17 @@ module drift_simulator
     real(dp), allocatable :: electric_z(:)
   end type t_FieldGrid
 
+  type :: t_ChargingTable
+    logical :: enabled = .false.
+    integer :: shape(3) = [0, 0, 0]
+    integer :: nsize = 0
+    real(dp) :: lower(3) = 0.0_dp
+    real(dp) :: spacing(3) = 1.0_dp
+    real(dp), allocatable :: q_eq(:)
+    real(dp), allocatable :: psi_eq(:)
+    real(dp), allocatable :: tau_q(:)
+  end type t_ChargingTable
+
   type :: t_GenerationAccumulator
     integer :: count = 0
     integer :: capacity = 0
@@ -117,6 +128,7 @@ contains
     type(t_FluxAccumulator) :: flux
     type(t_LaunchTable) :: launch_table
     type(t_FieldGrid) :: field_grid
+    type(t_ChargingTable) :: charging_table
     type(t_GenerationAccumulator) :: generation
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
@@ -128,6 +140,7 @@ contains
     call initialize_random_seed(config%random_seed)
     call read_launch_table(trim(config%source_launch_table), launch_table)
     call read_field_grid(trim(config%field_table), field_grid)
+    call read_charging_table(trim(config%charging_table), charging_table)
     call initialize_flux_accumulator(flux, config)
     max_particles = configured_max_particles(config, launch_table)
     allocate (particles(max_particles))
@@ -175,7 +188,7 @@ contains
 
       call advance_active_particles( &
         particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
-        field_grid, &
+        field_grid, charging_table, trim(config%charging_mode), &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
         escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -512,6 +525,107 @@ contains
     end do
   end subroutine update_field_spacing
 
+  subroutine read_charging_table(path, table)
+    character(len=*), intent(in) :: path
+    type(t_ChargingTable), intent(inout) :: table
+    integer :: unit
+    integer :: ios
+    integer :: node
+    integer :: index3(3)
+    integer :: size_index
+    integer :: cell
+    integer :: slot
+    real(dp) :: position(3)
+    real(dp) :: radius
+    real(dp) :: q_eq
+    real(dp) :: psi_eq
+    real(dp) :: tau_q
+    character(len=1024) :: line
+
+    table%enabled = .false.
+    table%shape = [0, 0, 0]
+    table%nsize = 0
+    table%lower = huge(1.0_dp)
+    table%spacing = 0.0_dp
+    if (len_trim(path) == 0) return
+
+    open (newunit=unit, file=trim(path), status="old", action="read", iostat=ios)
+    if (ios /= 0) error stop "failed to open charging.charging_table"
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) error stop "charging.charging_table is empty"
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (.not. is_launch_data_line(line)) cycle
+      call parse_charging_table_row(line, node, index3, position, size_index, radius, q_eq, psi_eq, tau_q)
+      table%shape = max(table%shape, index3)
+      table%nsize = max(table%nsize, size_index)
+      table%lower = min(table%lower, position)
+    end do
+    if (any(table%shape <= 0) .or. table%nsize <= 0) error stop "charging.charging_table has no data rows"
+
+    allocate ( &
+      table%q_eq(product(table%shape) * table%nsize), &
+      table%psi_eq(product(table%shape) * table%nsize), &
+      table%tau_q(product(table%shape) * table%nsize) &
+    )
+    table%q_eq = 0.0_dp
+    table%psi_eq = 0.0_dp
+    table%tau_q = 0.0_dp
+
+    rewind (unit)
+    read (unit, "(A)", iostat=ios) line
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (.not. is_launch_data_line(line)) cycle
+      call parse_charging_table_row(line, node, index3, position, size_index, radius, q_eq, psi_eq, tau_q)
+      call update_charging_spacing(table, index3, position)
+      cell = index3(1) + (index3(2) - 1) * table%shape(1) + &
+        (index3(3) - 1) * table%shape(1) * table%shape(2)
+      slot = cell + (size_index - 1) * product(table%shape)
+      table%q_eq(slot) = q_eq
+      table%psi_eq(slot) = psi_eq
+      table%tau_q(slot) = tau_q
+    end do
+    close (unit)
+    where (table%spacing <= 0.0_dp) table%spacing = 1.0_dp
+    table%enabled = .true.
+  end subroutine read_charging_table
+
+  subroutine parse_charging_table_row(line, node, index3, position, size_index, radius, q_eq, psi_eq, tau_q)
+    character(len=*), intent(in) :: line
+    integer, intent(out) :: node
+    integer, intent(out) :: index3(3)
+    real(dp), intent(out) :: position(3)
+    integer, intent(out) :: size_index
+    real(dp), intent(out) :: radius
+    real(dp), intent(out) :: q_eq
+    real(dp), intent(out) :: psi_eq
+    real(dp), intent(out) :: tau_q
+    integer :: ios
+
+    read (line, *, iostat=ios) &
+      node, index3(1), index3(2), index3(3), position(1), position(2), position(3), &
+      size_index, radius, q_eq, psi_eq, tau_q
+    if (ios /= 0) error stop "failed to parse charging.charging_table row"
+    index3 = index3 + 1
+    size_index = size_index + 1
+  end subroutine parse_charging_table_row
+
+  subroutine update_charging_spacing(table, index3, position)
+    type(t_ChargingTable), intent(inout) :: table
+    integer, intent(in) :: index3(3)
+    real(dp), intent(in) :: position(3)
+    integer :: axis
+
+    do axis = 1, 3
+      if (index3(axis) == 2 .and. table%spacing(axis) <= 0.0_dp) then
+        table%spacing(axis) = position(axis) - table%lower(axis)
+      end if
+    end do
+  end subroutine update_charging_spacing
+
   subroutine initialize_random_seed(seed)
     integer, intent(in) :: seed
     integer, allocatable :: seed_values(:)
@@ -672,7 +786,7 @@ contains
 
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, particle_parallel, &
-    field_grid, &
+    field_grid, charging_table, charging_mode, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -685,6 +799,8 @@ contains
     real(dp), intent(in) :: dt
     logical, intent(in) :: particle_parallel
     type(t_FieldGrid), intent(in) :: field_grid
+    type(t_ChargingTable), intent(in) :: charging_table
+    character(len=*), intent(in) :: charging_mode
     logical, intent(in) :: domain_configured
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
@@ -703,7 +819,8 @@ contains
     real(dp) :: old_position(3)
 
     !$omp parallel do default(none) &
-    !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, domain_configured, domain_lower, &
+    !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
+    !$omp& charging_mode, domain_configured, domain_lower, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
@@ -711,6 +828,7 @@ contains
     do iparticle = 1, particle_count
       if (particles(iparticle)%status == 0) then
         old_position = particles(iparticle)%position
+        call update_particle_charge(particles(iparticle), charging_table, charging_mode, dt)
         call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt)
         call accumulate_flux_segment(flux, old_position, particles(iparticle), dt, periodic_axes)
         if (domain_configured) then
@@ -744,6 +862,62 @@ contains
     end do
     !$omp end parallel do
   end subroutine advance_active_particles
+
+  subroutine update_particle_charge(particle, charging_table, charging_mode, dt)
+    type(t_DustParticle), intent(inout) :: particle
+    type(t_ChargingTable), intent(in) :: charging_table
+    character(len=*), intent(in) :: charging_mode
+    real(dp), intent(in) :: dt
+    real(dp) :: q_eq
+    real(dp) :: tau_q
+    character(len=32) :: mode
+
+    if (.not. charging_table%enabled) return
+    mode = trim(charging_mode)
+    if (mode == "fixed" .or. mode == "constant") return
+
+    call charging_values_at(charging_table, particle%position, particle%size_bin, q_eq, tau_q)
+    if (mode == "equilibrium") then
+      particle%charge = q_eq
+    else if (mode == "relaxation") then
+      if (tau_q <= 0.0_dp) then
+        particle%charge = q_eq
+      else
+        particle%charge = q_eq + (particle%charge - q_eq) * exp(-max(0.0_dp, dt) / tau_q)
+      end if
+    end if
+  end subroutine update_particle_charge
+
+  subroutine charging_values_at(charging_table, position, size_bin, q_eq, tau_q)
+    type(t_ChargingTable), intent(in) :: charging_table
+    real(dp), intent(in) :: position(3)
+    integer, intent(in) :: size_bin
+    real(dp), intent(out) :: q_eq
+    real(dp), intent(out) :: tau_q
+    integer :: index3(3)
+    integer :: axis
+    integer :: cell
+    integer :: size_index
+    integer :: slot
+    real(dp) :: coord
+
+    do axis = 1, 3
+      if (charging_table%shape(axis) <= 1 .or. charging_table%spacing(axis) <= 0.0_dp) then
+        index3(axis) = 1
+      else
+        coord = (position(axis) - charging_table%lower(axis)) / charging_table%spacing(axis)
+        index3(axis) = int(nint(coord)) + 1
+        index3(axis) = max(1, min(charging_table%shape(axis), index3(axis)))
+      end if
+    end do
+
+    size_index = max(1, min(charging_table%nsize, size_bin + 1))
+    cell = index3(1) + (index3(2) - 1) * charging_table%shape(1) + &
+      (index3(3) - 1) * charging_table%shape(1) * charging_table%shape(2)
+    slot = cell + (size_index - 1) * product(charging_table%shape)
+    q_eq = charging_table%q_eq(slot)
+    tau_q = charging_table%tau_q(slot)
+  end subroutine charging_values_at
 
   subroutine advance_particle_with_runtime_field(particle, uniform_field, field_grid, gravity, dt)
     type(t_DustParticle), intent(inout) :: particle

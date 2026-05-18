@@ -1,6 +1,8 @@
 """I/O adapters for DRIFT canonical products."""
 
 from .charging_lut import ChargingLUT
+from .charging_table import HEADER as CHARGING_TABLE_HEADER
+from .charging_table import write_charging_table
 from .beach_history import BeachChargeHistory
 from .field_snapshot import FieldSnapshot
 from .field_table import HEADER as FIELD_TABLE_HEADER
@@ -12,6 +14,7 @@ from .release_kernel import DistributionSpec, LaunchBatch, ReleaseKernel
 
 __all__ = [
     "BeachChargeHistory",
+    "CHARGING_TABLE_HEADER",
     "ChargingLUT",
     "DistributionSpec",
     "FIELD_TABLE_HEADER",
@@ -22,6 +25,7 @@ __all__ = [
     "ReleaseKernel",
     "import_plasma_toml_boundaries",
     "load_mpiemses_field_snapshot",
+    "write_charging_table",
     "write_field_table",
     "write_launch_table",
 ]

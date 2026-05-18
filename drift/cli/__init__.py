@@ -19,6 +19,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     field_table.add_argument("--field", required=True)
     field_table.add_argument("--output", required=True)
 
+    charging_table = subparsers.add_parser("build-charging-table")
+    charging_table.add_argument("--field", required=True)
+    charging_table.add_argument("--charging-lut", required=True)
+    charging_table.add_argument("--release-kernel", required=True)
+    charging_table.add_argument("--output", required=True)
+
     launch_table = subparsers.add_parser("build-launch-table")
     launch_table.add_argument("--field", required=True)
     launch_table.add_argument("--release-kernel", required=True)
@@ -70,6 +76,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_release_kernel import main as command_main
     elif args.command == "build-field-table":
         from .build_field_table import main as command_main
+    elif args.command == "build-charging-table":
+        from .build_charging_table import main as command_main
     elif args.command == "build-launch-table":
         from .build_launch_table import main as command_main
     elif args.command == "run":

@@ -31,6 +31,8 @@ module drift_config
     real(dp) :: dust_density = 0.0_dp
     real(dp) :: dust_mass = 1.0_dp
     real(dp) :: dust_charge = 0.0_dp
+    character(len=256) :: charging_mode = "fixed"
+    character(len=256) :: charging_table = ""
     real(dp) :: source_flux = 0.0_dp
     integer :: macro_particles_per_step = 0
     integer :: source_start_step = 0
@@ -149,6 +151,10 @@ contains
       config%dust_mass_configured = .true.
     case ("dust.charge")
       call parse_real(value, config%dust_charge)
+    case ("charging.mode")
+      call parse_string(value, config%charging_mode)
+    case ("charging.charging_table")
+      call parse_string(value, config%charging_table)
     case ("source.flux", "source.emission_rate", "source.J0", "source.j0")
       call parse_real(value, config%source_flux)
     case ("source.macro_particles_per_step")

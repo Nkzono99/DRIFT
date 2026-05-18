@@ -69,6 +69,10 @@ count と charge を診断に出します。`[domain] grid_shape` を指定す�
 `fields.field_table` に CSV を指定すると、Python の `drift build-field-table` で
 `field_snapshot.h5` からサンプルした格子電場を Fortran runner が三線形補間して
 使います。
+`charging.charging_table` に CSV を指定すると、Python の
+`drift build-charging-table` で `charging_lut.h5` からサンプルした
+`Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が使い、`equilibrium` または
+`relaxation` 帯電を行います。
 `drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
 HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
 この Fortran 蓄積出力は、地形 mesh 接続前の 6 境界面ベースの暫定形式です。

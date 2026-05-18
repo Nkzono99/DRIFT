@@ -1272,6 +1272,10 @@ drift collect-vdist-currents \
 drift import-vdist-currents \
   --input vdist_currents.csv \
   --output charging_lut.h5
+
+drift inspect-charging-lut \
+  --input charging_lut.h5 \
+  --output charging_lut_summary.json
 ```
 
 ---

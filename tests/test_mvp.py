@@ -22,6 +22,7 @@ from drift.cli.build_vdist_runlist import build_vdist_runlist
 from drift.cli.collect_vdist_currents import collect_vdist_currents
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.import_vdist_currents import import_vdist_currents
+from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
@@ -257,8 +258,15 @@ class FieldSnapshotTests(unittest.TestCase):
             )
             import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
             validate_charging_lut_schema(lut_path)
+            summary_path = tmp_path / "charging_lut_summary.json"
+            summary = inspect_charging_lut(input_path=str(lut_path), output_path=str(summary_path))
+            summary_written = summary_path.exists()
             lut = ChargingLUT.read(lut_path)
         self.assertEqual(lut.node_count, 2)
+        self.assertEqual(summary["node_count"], 2)
+        self.assertEqual(summary["psi_count"], 3)
+        self.assertTrue(summary["has_tau_Q"])
+        self.assertTrue(summary_written)
         np.testing.assert_allclose(lut.psi_grid, [-1.0, 0.0, 1.0])
         np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0, -1.0])
         np.testing.assert_allclose(lut.tau_q, [0.5, 1.5])

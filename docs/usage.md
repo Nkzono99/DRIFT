@@ -66,6 +66,9 @@ drift run-vdist-runlist \
 drift collect-vdist-currents \
   --runlist vdist_runlist.csv \
   --output vdist_currents.csv
+drift inspect-charging-lut \
+  --input charging_lut.h5 \
+  --output charging_lut_summary.json
 drift build-charging-table \
   --field field_snapshot.h5 \
   --charging-lut charging_lut.h5 \
@@ -164,6 +167,9 @@ vdist-solver-fortran 本体は確率密度 solver の API を返すため、電�
 外部 vdist 結果が `node` または `target_id`, `psi`, `j_e`, `j_i` の CSV として
 揃ったら、`drift import-vdist-currents --input vdist_currents.csv --output charging_lut.h5`
 で canonical `charging_lut.h5` に変換できます。
+`drift inspect-charging-lut` は `charging_lut.h5` の node 数、psi grid 範囲、
+電子/イオン/正味電流密度の範囲、`tau_Q` / `psi_eq` / 統計誤差の有無を
+JSON と stdout に出します。
 `--mpiemses-output` と `--plasma-toml` を渡すと DRIFT 側で
 可能な MPIEMSES3D output import を manifest に含めます。`--beach` と
 `--release-config` を渡すと、BEACH charge history から `release_kernel.h5`

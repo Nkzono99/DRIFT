@@ -61,6 +61,13 @@ drift run \
   --release-kernel release_kernel.h5 \
   --config configs/example_drift.toml \
   --output dust_output.h5
+drift run-fortran-pipeline \
+  --config configs/example_drift.toml \
+  --field field_snapshot.h5 \
+  --charging-lut charging_lut.h5 \
+  --release-kernel release_kernel.h5 \
+  --output drift_output_h5 \
+  --layout split
 drift convert-fortran-output \
   --input-directory drift_output \
   --output drift_output_h5 \
@@ -105,6 +112,11 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `drift build-charging-table` が `charging_lut.h5` から生成した
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が読み、
 `[charging] mode = "equilibrium"` または `"relaxation"` で粒子電荷を更新します。
+`drift run-fortran-pipeline` は、`field_snapshot.h5`, `release_kernel.h5`,
+`charging_lut.h5` からこれらの CSV bridge table を staging directory に生成し、
+生成済み `drift.toml` で Fortran runner を実行したあと、CSV/text 出力を HDF5 に
+変換します。`drift.toml` 側では `[fields] field_snapshot`,
+`[source] release_kernel`, `[charging] charging_lut` からも入力パスを拾えます。
 `drift convert-fortran-output` は Fortran runner の CSV/text 出力を
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
 `drift_diagnostics.h5` または combined `dust_output.h5` に変換します。

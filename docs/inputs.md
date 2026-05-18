@@ -80,6 +80,10 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `drift build-charging-table` で `charging_lut.h5` からサンプルした
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が使い、`equilibrium` または
 `relaxation` 帯電を行います。
+`drift run-fortran-pipeline` を使う場合は、`[fields] field_snapshot`,
+`[source] release_kernel`, `[charging] charging_lut` から Python 側がこれらの
+CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で runner を
+実行してから HDF5 product へ変換します。
 `drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
 HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
 この Fortran 蓄積出力は、地形 mesh 接続前の 6 境界面ベースの暫定形式です。

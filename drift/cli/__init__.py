@@ -49,6 +49,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run_fortran.add_argument("--config", default="drift.toml")
     run_fortran.add_argument("--executable", required=False)
 
+    run_fortran_pipeline = subparsers.add_parser("run-fortran-pipeline")
+    run_fortran_pipeline.add_argument("--config", required=True)
+    run_fortran_pipeline.add_argument("--output", required=True)
+    run_fortran_pipeline.add_argument("--field", required=False)
+    run_fortran_pipeline.add_argument("--charging-lut", required=False)
+    run_fortran_pipeline.add_argument("--release-kernel", required=False)
+    run_fortran_pipeline.add_argument("--raw-output", required=False)
+    run_fortran_pipeline.add_argument("--staging", required=False)
+    run_fortran_pipeline.add_argument("--executable", required=False)
+    run_fortran_pipeline.add_argument("--layout", choices=["auto", "split", "combined"], default="auto")
+    run_fortran_pipeline.add_argument("--n-particles", type=int, default=None)
+
     convert_fortran = subparsers.add_parser("convert-fortran-output")
     convert_fortran.add_argument("--input-directory", required=True)
     convert_fortran.add_argument("--output", required=True)
@@ -90,6 +102,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .run import main as command_main
     elif args.command == "run-fortran":
         from .run_fortran import main as command_main
+    elif args.command == "run-fortran-pipeline":
+        from .run_fortran_pipeline import main as command_main
     elif args.command == "convert-fortran-output":
         from .convert_fortran_output import main as command_main
     elif args.command == "analyze":

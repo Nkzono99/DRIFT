@@ -1358,6 +1358,7 @@ gravity = true
 polarization = false
 image_force = false
 ion_drag = false
+near_surface = false
 
 [ion_drag]
 ion_density = 1.0e6
@@ -1365,6 +1366,11 @@ ion_velocity = [0.0, 0.0, 0.0]
 ion_mass_amu = 1.007276466621
 coefficient = 1.0
 thermal_speed = 0.0
+
+[near_surface]
+debye_length = 1.0e-3
+cutoff_distance = 0.0
+factor = 1.0
 
 [collision]
 mode = "stick"
@@ -1548,7 +1554,7 @@ steady source に対して、
 - polarization force
 - image force correction
 - ion drag (Python MVP: uniform ion-flow momentum-flux model)
-- near-surface correction
+- near-surface correction (Python MVP: local charged-plane surface correction)
 ```
 
 ---

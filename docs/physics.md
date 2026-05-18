@@ -94,8 +94,18 @@ F_ion = C_i*pi*a^2*n_i*m_i*sqrt(|u_i-v|^2+v_th^2)*(u_i-v)
 `ion_mass_amu`、`C_i` は `coefficient`、`v_th` は `thermal_speed` です。
 これは格子プラズマ量や Coulomb focusing をまだ含まない MVP 近似です。
 
-`near_surface` / `near_surface_correction` はまだ物理式と必要入力を
-固定していないため、Python runner でも true 指定時は明示的にエラーにします。
+`[forces] near_surface = true` または `near_surface_correction = true` の場合は、
+最近傍 surface triangle の `surface_charge_density` を局所 charged plane とみなし、
+
+```text
+E_near = f_ns * sigma_s / (2*eps0) * exp(-d/lambda_D) * n_side
+F_near = Q * E_near
+```
+
+を足します。`lambda_D` は `[near_surface] debye_length` で、未指定なら
+`cutoff_distance` を指定して有限範囲だけに制限します。これは曲率や複雑形状の
+厳密解ではなく、surface charge density を使う MVP 近似です。
+
 Fortran runner は現時点で `Q E + m g` のみを実装しています。
 `[forces] gravity = false` は重力を 0 にしますが、`electrostatic = false`、
 `polarization = true`、`image_force = true`、`ion_drag = true`、

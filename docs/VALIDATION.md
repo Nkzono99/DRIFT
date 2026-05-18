@@ -13,6 +13,7 @@ Initial targets:
 - Polarization force against an analytic `grad(|E|^2)` field.
 - Image force against the analytic grounded-plane distance law.
 - Ion drag force against the MVP uniform ion-flow momentum-flux law.
+- Near-surface correction against the MVP locally charged-plane field law.
 - Release-kernel face, velocity, direction, and charge sampling probabilities.
 - Flux conservation for steady sources.
 - Accumulation map conservation against the impact diagnostics.
@@ -37,6 +38,7 @@ python -m drift.cli validate --case charge_relaxation
 python -m drift.cli validate --case polarization_force
 python -m drift.cli validate --case image_force
 python -m drift.cli validate --case ion_drag_force
+python -m drift.cli validate --case near_surface_correction
 python -m drift.cli validate --case source_scaling
 python -m drift.cli validate --case flux_conservation
 python -m drift.cli validate --case accumulation_map

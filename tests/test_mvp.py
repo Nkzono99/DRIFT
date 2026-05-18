@@ -55,7 +55,12 @@ from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import nearest_surface_point, segment_triangle_intersection
-from drift.trajectory.forces import image_force_acceleration, ion_drag_acceleration, polarization_acceleration
+from drift.trajectory.forces import (
+    image_force_acceleration,
+    ion_drag_acceleration,
+    near_surface_acceleration,
+    polarization_acceleration,
+)
 from drift.trajectory.integrator import STATUS_ESCAPED, STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
 
 
@@ -71,6 +76,18 @@ def make_surface() -> SurfaceMesh:
     )
     faces = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
     return SurfaceMesh.from_arrays(vertices=vertices, faces=faces)
+
+
+def make_charged_surface(surface_charge_density: float) -> SurfaceMesh:
+    surface = make_surface()
+    return SurfaceMesh.from_arrays(
+        vertices=surface.vertices,
+        faces=surface.faces,
+        face_center=surface.face_center,
+        face_area=surface.face_area,
+        face_normal=surface.face_normal,
+        surface_charge_density=np.full(surface.nfaces, surface_charge_density, dtype=np.float64),
+    )
 
 
 def make_field(electric=(0.0, 0.0, 0.0), surface=None) -> FieldSnapshot:
@@ -1124,6 +1141,19 @@ class TrajectoryForceTests(unittest.TestCase):
         expected_x = 0.5 * np.pi * 2.0**2 * 3.0 * 7.0 * 5.0 * 3.0 / 5.0
         np.testing.assert_allclose(acceleration, [expected_x, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
 
+    def test_near_surface_acceleration_uses_local_charged_plane(self) -> None:
+        surface = make_charged_surface(surface_charge_density=2.0 * EPSILON_0)
+        acceleration = near_surface_acceleration(
+            surface=surface,
+            position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
+            charge=3.0,
+            mass=6.0,
+            debye_length=1.0,
+        )
+
+        expected_z = 0.5 * np.exp(-0.5)
+        np.testing.assert_allclose(acceleration, [0.0, 0.0, expected_z], rtol=1.0e-12, atol=0.0)
+
     def test_trajectory_can_disable_electrostatic_force(self) -> None:
         field = make_field(electric=(10.0, 0.0, 0.0), surface=SurfaceMesh.empty())
         lut = make_zero_charge_lut(field)
@@ -1215,6 +1245,37 @@ class TrajectoryForceTests(unittest.TestCase):
 
         self.assertGreater(float(result.velocity[-1, 0]), 0.0)
         self.assertGreater(float(result.position[-1, 0]), 0.0)
+
+    def test_trajectory_near_surface_correction_moves_charged_particle_from_surface(self) -> None:
+        field = make_field(surface=make_charged_surface(surface_charge_density=2.0 * EPSILON_0))
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
+            velocity=np.zeros(3, dtype=np.float64),
+            initial_charge=1.0,
+            radius=1.0e-6,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.1,
+                max_steps=1,
+                max_time=0.1,
+                gravity=np.zeros(3, dtype=np.float64),
+                charging_mode="explicit",
+                electrostatic=False,
+                near_surface=True,
+                near_surface_debye_length=1.0,
+            ),
+        )
+
+        self.assertGreater(float(result.velocity[-1, 2]), 0.0)
+        self.assertGreater(float(result.position[-1, 2]), 0.5)
 
 
 class BeachHistoryTests(unittest.TestCase):
@@ -1994,7 +2055,24 @@ class CliRunTests(unittest.TestCase):
         self.assertAlmostEqual(options["ion_drag_coefficient"], 0.5)
         self.assertAlmostEqual(options["ion_drag_thermal_speed"], 4.0)
 
-    def test_run_rejects_unimplemented_near_surface_force_options(self) -> None:
+    def test_run_parses_near_surface_force_options(self) -> None:
+        options = _force_options(
+            {
+                "forces": {"near_surface": True},
+                "near_surface": {
+                    "debye_length": 0.25,
+                    "cutoff_distance": 0.5,
+                    "factor": 2.0,
+                },
+            }
+        )
+
+        self.assertTrue(options["near_surface"])
+        self.assertAlmostEqual(options["near_surface_debye_length"], 0.25)
+        self.assertAlmostEqual(options["near_surface_cutoff_distance"], 0.5)
+        self.assertAlmostEqual(options["near_surface_factor"], 2.0)
+
+    def test_run_rejects_near_surface_without_length_scale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "drift.toml"
             config_path.write_text(
@@ -2178,6 +2256,7 @@ J0 = 1.0
             "polarization_force",
             "image_force",
             "ion_drag_force",
+            "near_surface_correction",
             "source_scaling",
             "flux_conservation",
             "accumulation_map",

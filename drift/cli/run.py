@@ -43,14 +43,6 @@ def _gravity(config: dict[str, Any]) -> np.ndarray:
 
 def _force_options(config: dict[str, Any]) -> dict[str, Any]:
     forces = _section(config, "forces")
-    unsupported = [
-        name
-        for name in ("near_surface", "near_surface_correction")
-        if bool(forces.get(name, False))
-    ]
-    if unsupported:
-        names = ", ".join(f"[forces].{name}" for name in unsupported)
-        raise ValueError(f"{names} are not implemented yet")
     step = forces.get("polarization_step")
     ion_drag_config = _section(config, "ion_drag")
     ion_drag = bool(forces.get("ion_drag", ion_drag_config.get("enabled", False)))
@@ -71,6 +63,30 @@ def _force_options(config: dict[str, Any]) -> dict[str, Any]:
         ion_drag_ion_mass = _ion_mass_from_amu(forces, ion_drag_config)
     if ion_drag and ion_drag_ion_mass <= 0.0:
         raise ValueError("[ion_drag].ion_mass must be positive when [forces].ion_drag is true")
+    near_surface_config = _section(config, "near_surface")
+    near_surface = bool(
+        forces.get(
+            "near_surface",
+            forces.get("near_surface_correction", near_surface_config.get("enabled", False)),
+        )
+    )
+    near_surface_debye_length = _option_float(
+        forces,
+        near_surface_config,
+        ("near_surface_debye_length", "debye_length"),
+        default=0.0,
+    )
+    near_surface_cutoff_distance = _option_float(
+        forces,
+        near_surface_config,
+        ("near_surface_cutoff_distance", "cutoff_distance"),
+        default=0.0,
+    )
+    if near_surface and near_surface_debye_length <= 0.0 and near_surface_cutoff_distance <= 0.0:
+        raise ValueError(
+            "[near_surface].debye_length or [near_surface].cutoff_distance must be positive "
+            "when [forces].near_surface is true"
+        )
     return {
         "electrostatic": bool(forces.get("electrostatic", True)),
         "polarization": bool(forces.get("polarization", False)),
@@ -100,6 +116,15 @@ def _force_options(config: dict[str, Any]) -> dict[str, Any]:
             ("ion_drag_thermal_speed", "thermal_speed"),
             default=0.0,
         ),
+        "near_surface": near_surface,
+        "near_surface_factor": _option_float(
+            forces,
+            near_surface_config,
+            ("near_surface_factor", "factor"),
+            default=1.0,
+        ),
+        "near_surface_debye_length": near_surface_debye_length,
+        "near_surface_cutoff_distance": near_surface_cutoff_distance,
     }
 
 

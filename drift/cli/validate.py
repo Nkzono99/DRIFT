@@ -29,7 +29,12 @@ from drift.io.hdf5_schema import (
 from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
-from drift.trajectory.forces import image_force_acceleration, ion_drag_acceleration, polarization_acceleration
+from drift.trajectory.forces import (
+    image_force_acceleration,
+    ion_drag_acceleration,
+    near_surface_acceleration,
+    polarization_acceleration,
+)
 from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
 
 
@@ -60,6 +65,18 @@ def _flat_surface() -> SurfaceMesh:
             dtype=np.float64,
         ),
         faces=np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64),
+    )
+
+
+def _charged_flat_surface(surface_charge_density: float) -> SurfaceMesh:
+    surface = _flat_surface()
+    return SurfaceMesh.from_arrays(
+        vertices=surface.vertices,
+        faces=surface.faces,
+        face_center=surface.face_center,
+        face_area=surface.face_area,
+        face_normal=surface.face_normal,
+        surface_charge_density=np.full(surface.nfaces, surface_charge_density, dtype=np.float64),
     )
 
 
@@ -402,6 +419,19 @@ def validate_ion_drag_force() -> None:
     effective_speed = np.sqrt(relative_speed**2 + 4.0**2)
     expected_x = 0.5 * np.pi * 2.0**2 * 3.0 * 7.0 * effective_speed * relative_speed / 5.0
     np.testing.assert_allclose(actual, [expected_x, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
+
+
+def validate_near_surface_correction() -> None:
+    surface = _charged_flat_surface(2.0 * EPSILON_0)
+    actual = near_surface_acceleration(
+        surface=surface,
+        position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
+        charge=3.0,
+        mass=6.0,
+        debye_length=1.0,
+    )
+    expected_z = 0.5 * np.exp(-0.5)
+    np.testing.assert_allclose(actual, [0.0, 0.0, expected_z], rtol=1.0e-12, atol=0.0)
 
 
 def validate_source_scaling() -> None:
@@ -835,6 +865,7 @@ VALIDATION_CASES = {
     "polarization_force": validate_polarization_force,
     "image_force": validate_image_force,
     "ion_drag_force": validate_ion_drag_force,
+    "near_surface_correction": validate_near_surface_correction,
     "source_scaling": validate_source_scaling,
     "flux_conservation": validate_flux_conservation,
     "accumulation_map": validate_accumulation_map,
@@ -870,6 +901,7 @@ __all__ = [
     "validate_hdf5_schema",
     "validate_image_force",
     "validate_ion_drag_force",
+    "validate_near_surface_correction",
     "validate_polarization_force",
     "validate_prepare_pipeline",
     "validate_release_sampling",

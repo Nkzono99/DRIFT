@@ -14,6 +14,7 @@ from drift.trajectory.forces import (
     acceleration,
     image_force_acceleration,
     ion_drag_acceleration,
+    near_surface_acceleration,
     polarization_acceleration,
 )
 
@@ -49,6 +50,10 @@ class TrajectoryRunConfig:
     ion_drag_velocity: Optional[np.ndarray] = None
     ion_drag_coefficient: float = 1.0
     ion_drag_thermal_speed: float = 0.0
+    near_surface: bool = False
+    near_surface_factor: float = 1.0
+    near_surface_debye_length: float = 0.0
+    near_surface_cutoff_distance: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -310,6 +315,16 @@ def _particle_acceleration(
             ion_mass=config.ion_drag_ion_mass,
             coefficient=config.ion_drag_coefficient,
             thermal_speed=config.ion_drag_thermal_speed,
+        )
+    if config.near_surface:
+        extra = extra + near_surface_acceleration(
+            surface=field.surface,
+            position=position,
+            charge=charge,
+            mass=mass,
+            factor=config.near_surface_factor,
+            debye_length=config.near_surface_debye_length,
+            cutoff_distance=config.near_surface_cutoff_distance,
         )
     return acceleration(
         electric_field=electric_field,

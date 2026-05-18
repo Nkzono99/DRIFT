@@ -76,7 +76,9 @@ image_force = false
 # parameters below are supplied. Fortran runner still fails fast if ion_drag is
 # true.
 ion_drag = false
-# near_surface is not implemented yet and fails fast if set true.
+# Python trajectory supports MVP near-surface correction from surface charge
+# density when [near_surface] supplies a Debye length or cutoff distance.
+# Fortran runner still fails fast if near_surface is true.
 near_surface = false
 
 [ion_drag]
@@ -85,6 +87,11 @@ ion_velocity = [0.0, 0.0, 0.0]
 ion_mass_amu = 1.007276466621
 coefficient = 1.0
 thermal_speed = 0.0
+
+[near_surface]
+debye_length = 1.0e-3
+cutoff_distance = 0.0
+factor = 1.0
 
 [collision]
 mode = "stick"

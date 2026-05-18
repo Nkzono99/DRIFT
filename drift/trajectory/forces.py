@@ -107,6 +107,47 @@ def ion_drag_acceleration(
     return force / float(mass)
 
 
+def near_surface_acceleration(
+    *,
+    surface: object,
+    position: np.ndarray,
+    charge: float,
+    mass: float,
+    factor: float = 1.0,
+    debye_length: float = 0.0,
+    cutoff_distance: float = 0.0,
+) -> np.ndarray:
+    if mass <= 0.0:
+        raise ValueError("particle mass must be positive")
+    if charge == 0.0 or factor == 0.0:
+        return np.zeros(3, dtype=np.float64)
+    proximity = nearest_surface_point(surface, np.asarray(position, dtype=np.float64))
+    if proximity is None:
+        return np.zeros(3, dtype=np.float64)
+    distance = float(proximity.distance)
+    cutoff = float(cutoff_distance)
+    if cutoff > 0.0 and distance > cutoff:
+        return np.zeros(3, dtype=np.float64)
+    sigma_values = np.asarray(getattr(surface, "surface_charge_density"), dtype=np.float64)
+    if proximity.face < 0 or proximity.face >= sigma_values.size:
+        return np.zeros(3, dtype=np.float64)
+    sigma = float(sigma_values[proximity.face])
+    if sigma == 0.0:
+        return np.zeros(3, dtype=np.float64)
+    normal = np.asarray(proximity.normal, dtype=np.float64)
+    norm = float(np.linalg.norm(normal))
+    if norm <= 0.0:
+        return np.zeros(3, dtype=np.float64)
+    normal = normal / norm
+    side = float(np.dot(proximity.vector, normal))
+    direction = normal if side >= 0.0 else -normal
+    screening = 1.0
+    if debye_length > 0.0:
+        screening = float(np.exp(-distance / float(debye_length)))
+    electric_field = float(factor) * sigma * screening * direction / (2.0 * EPSILON_0)
+    return float(charge) * electric_field / float(mass)
+
+
 def electric_energy_density_gradient(
     *,
     field: object,
@@ -149,5 +190,6 @@ __all__ = [
     "electric_energy_density_gradient",
     "image_force_acceleration",
     "ion_drag_acceleration",
+    "near_surface_acceleration",
     "polarization_acceleration",
 ]

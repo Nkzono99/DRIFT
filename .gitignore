@@ -19,3 +19,5 @@ include/
 lib/
 .local/
 fpm.toml.lock
+
+*.i90

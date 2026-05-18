@@ -5,6 +5,7 @@
 
 - [仕様ドラフト](../SPEC.md)
 - [使用方法](usage.md)
+- [実装状況](implementation_status.md)
 - [入力仕様](inputs.md)
 - [物理モデル](physics.md)
 - [実装モデル・パラメータリファレンス](implemented_models.md)

@@ -1,6 +1,7 @@
 module drift_simulator
   use drift_config, only: t_DriftConfig
   use drift_field, only: t_UniformField
+  use drift_finbound_collision, only: destroy_finbound_geometry, read_finbound_table, t_FinboundCollisionGeometry
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
@@ -77,6 +78,7 @@ contains
     type(t_FieldGrid) :: field_grid
     type(t_ChargingTable) :: charging_table
     type(t_SurfaceMesh) :: surface_mesh
+    type(t_FinboundCollisionGeometry) :: finbound_geometry
     type(t_GenerationAccumulator) :: generation
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
@@ -99,6 +101,7 @@ contains
     call read_charging_table(trim(config%charging_table), charging_table)
     size_bin_count = configured_size_bin_count(config, launch_table)
     call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, size_bin_count)
+    call read_finbound_table(trim(config%collision_finbound_table), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count)
     max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)
     allocate (particles(max_particles))
@@ -149,7 +152,7 @@ contains
       call advance_active_particles( &
         particles, particle_count, field, config%gravity, config%dt, config%surface_detection_substep, &
         config%particle_parallel, &
-        field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
+        field_grid, charging_table, trim(config%charging_mode), surface_mesh, finbound_geometry, &
         config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
         config%force_polarization, config%polarization_factor, config%polarization_step, &
         config%force_image, config%image_force_factor, config%image_force_min_distance, &
@@ -200,6 +203,7 @@ contains
     write (diagnostics_unit, "(A,I0)") "max_steps=", config%max_steps
     write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
     close (diagnostics_unit)
+    call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
 
   integer function configured_max_particles(config, launch_table, local_macro_particles_per_step) result(max_particles)

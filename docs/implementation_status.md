@@ -17,7 +17,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- | --- |
 | canonical HDF5 schema validation | 実装済み | `drift.io.hdf5_schema`, `drift validate --case hdf5_schema` |
 | MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
-| `plasma.toml` surface/periodic boundary import | 実装済み | EMSES grid coordinate の finbound-derived surface mesh |
+| `plasma.toml` finbound/surface/periodic import | 実装済み | EMSES grid coordinate の `finbound_table.csv` と派生 surface mesh |
 | vdist grid current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets grid` |
 | vdist surface current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets surface` |
 | grid/surface split vdist prepare | 実装済み | `drift prepare --vdist-targets both` |
@@ -30,7 +30,8 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran field bridge | 実装済み | `field_table.csv`, trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernel.h5` |
 | Fortran charging bridge | 実装済み | `charging_table.csv`, fixed/equilibrium/relaxation/photoemission |
-| Fortran surface bridge | 実装済み | `surface_table.csv`, accumulation/source-to-sink |
+| Fortran finbound collision bridge | 実装済み | `finbound_table.csv`, `finbound%check_collision` |
+| Fortran surface bridge | 実装済み | `surface_table.csv`, accumulation/source-to-sink/near-surface |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran parallel controls | 実装済み | OpenMP particle loop, rank/world-size based output split |
 | Fortran output conversion | 実装済み | `drift convert-fortran-output` |
@@ -43,7 +44,6 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
 | Fortran native HDF5 input/output | 未実装 | 当面は Python CSV bridge を正式経路にする。 |
-| direct `finbound` runtime predicate | 未実装 | 現状は MPIEMSES3D と同じ boundary type/parameter を surface mesh に変換して衝突判定する。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
@@ -59,6 +59,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_simulation_types` | runner 内部型 |
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
 | `drift_runtime_tables` | Python prepare が生成する CSV bridge の読み込み |
+| `drift_finbound_collision` | `finbound_table.csv` の読み込みと `finbound%check_collision` |
 | `drift_simulation_source` | 粒子注入、粒径 sampling、質量計算 |
 | `drift_simulation_particles` | active 粒子ループ |
 | `drift_simulation_fields` | 格子電場補間と charging table lookup |

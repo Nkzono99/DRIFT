@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
+from drift.cli.build_finbound_table import build_finbound_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.build_surface_table import build_surface_table
@@ -57,7 +58,11 @@ def prepare_phase(
         mpiemses.get("output_directory"),
         base_dir,
     )
-    plasma = _resolve_optional(plasma_toml, base_dir) or _resolve_optional(mpiemses.get("plasma_toml"), base_dir)
+    plasma = (
+        _resolve_optional(plasma_toml, base_dir)
+        or _resolve_optional(mpiemses.get("plasma_toml"), base_dir)
+        or _resolve_optional(fields.get("plasma_toml"), base_dir)
+    )
     field = _resolve_optional(field_path, base_dir) or _resolve_optional(fields.get("field_snapshot"), base_dir)
     charging_lut = (
         _resolve_optional(charging_lut_path, base_dir)
@@ -117,6 +122,7 @@ def prepare_phase(
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
             "release_kernel": str(generated_release if release_kernel is None else release_kernel),
             "field_table": str(output / "field_table.csv"),
+            "finbound_table": str(output / "finbound_table.csv"),
             "surface_table": str(output / "surface_table.csv"),
             "vdist_jobs": str(output / "vdist_jobs.csv"),
             "vdist_runlist": str(output / "vdist_runlist.csv"),
@@ -186,6 +192,23 @@ def prepare_phase(
             inputs={"field_snapshot": None, "mpiemses_output": emses_dir},
             outputs={"field_snapshot": generated_field},
         )
+
+    if plasma is not None:
+        _record_step(
+            manifest,
+            name="build_finbound_table",
+            status=_run_if(execute),
+            inputs={"plasma_toml": plasma, "field_snapshot": field_for_tables},
+            outputs={"finbound_table": output / "finbound_table.csv"},
+            notes="Primary Fortran collision product in EMSES grid coordinates; surface_table remains a derived mesh.",
+        )
+        if execute:
+            build_finbound_table(
+                plasma_toml=str(plasma),
+                field_path=None if field_for_tables is None else str(field_for_tables),
+                output_path=str(output / "finbound_table.csv"),
+            )
+            _last_step(manifest)["status"] = "done"
 
     if vdist_target_mode == "both" and (charging_lut is None or surface_charging_lut is None):
         if field_for_tables is not None:

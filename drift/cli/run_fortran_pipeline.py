@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
+from drift.cli.build_finbound_table import build_finbound_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.convert_fortran_output import convert_fortran_output
@@ -50,10 +51,16 @@ def prepare_fortran_run(
     )
     staging.mkdir(parents=True, exist_ok=True)
 
-    field = _resolve_optional(field_path, base_dir) or _resolve_optional(
-        _section(config, "fields").get("field_snapshot"),
-        base_dir,
+    fields = _section(config, "fields")
+    mpiemses = _section(config, "mpiemses")
+    collision = _section(config, "collision")
+    field = _resolve_optional(field_path, base_dir) or _resolve_optional(fields.get("field_snapshot"), base_dir)
+    plasma = (
+        _resolve_optional(mpiemses.get("plasma_toml"), base_dir)
+        or _resolve_optional(fields.get("plasma_toml"), base_dir)
+        or _resolve_optional(collision.get("plasma_toml"), base_dir)
     )
+    finbound_table_config = _resolve_optional(collision.get("finbound_table"), base_dir)
     charging = _section(config, "charging")
     source = _section(config, "source")
     release = _section(config, "release")
@@ -79,6 +86,16 @@ def prepare_fortran_run(
         build_surface_table(field_path=str(field), output_path=str(surface_table))
         overrides.setdefault("fields", {})["field_table"] = str(field_table)
         overrides.setdefault("collision", {})["surface_table"] = str(surface_table)
+    if finbound_table_config is not None:
+        overrides.setdefault("collision", {})["finbound_table"] = str(finbound_table_config)
+    elif plasma is not None:
+        finbound_table = staging / "finbound_table.csv"
+        build_finbound_table(
+            plasma_toml=str(plasma),
+            field_path=None if field is None else str(field),
+            output_path=str(finbound_table),
+        )
+        overrides.setdefault("collision", {})["finbound_table"] = str(finbound_table)
     if field is not None and release_kernel is not None:
         validate_release_kernel_schema(release_kernel)
         launch_table = staging / "launch_table.csv"

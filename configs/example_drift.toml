@@ -101,7 +101,10 @@ mode = "stick"
 record_impact_velocity = true
 # Equivalent location for surface_detection_substep if you prefer collision-local settings.
 # surface_detection_substep = 1.0e-5
-# Optional bridge for the current Fortran runner:
+# Primary EMSES-grid collision bridge for the Fortran runner:
+# drift build-finbound-table --plasma-toml plasma.toml --field field_snapshot.h5 --output finbound_table.csv
+# finbound_table = "finbound_table.csv"
+# Optional derived mesh bridge for accumulation, near-surface/image/photoemission, and visualization:
 # drift build-surface-table --field field_snapshot.h5 --output surface_table.csv
 # surface_table = "surface_table.csv"
 

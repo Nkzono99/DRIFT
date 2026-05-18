@@ -29,16 +29,21 @@ Lorentz 項へ使います。無い場合はゼロ磁場です。`drift.toml` �
 は一様磁場として Python MVP と Fortran runner の両方で加算されます。
 `plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
 `[[ptcond.boundaries]]` からは MPIEMSES3D の finbound boundary registry に
-合わせて surface mesh を作ります。座標は EMSES の grid coordinate のまま使い、
+合わせて 2 種類の product を作ります。一次 product は
+`finbound_table.csv` で、EMSES の grid coordinate のまま finbound primitive を
+保持し、Fortran runner が `finbound%check_collision` で直接使います。
+派生 product は `field_snapshot.h5` 内の surface mesh と `surface_table.csv` で、
+蓄積 map、source-to-sink、image/near-surface、photoemission、可視化に使います。
 `nx/ny/nz` は `0..nx`, `0..ny`, `0..nz` の domain、`zssurf` や hole/object の
 座標も同じ grid index として扱います。対応済みの surface/object は
 `flat-surface`, `rectangle-hole`, `dent-rectangle-hole`, `cylinder-hole`,
 `hyperboloid-hole`, `ellipsoid-hole`, `plane-with-circle-hole`, `rectangle`,
 `rectangle-corners`, `cuboid`, `sphere`, `circle*`, `cylinder*`,
 `open-cylinder*`, `disk*`, `plane-with-circle*` です。DRIFT は
-MPIEMSES3D と同じ形状パラメータを読みますが、衝突判定・raycast・可視化には
-三角形 mesh に変換した表面を使います。そのため curved surface と
-`plane-with-circle*` の無限平面は mesh 分解に依存する近似です。
+MPIEMSES3D と同じ形状パラメータを読みます。curved surface や
+`plane-with-circle*` は可視化・蓄積用 mesh では分解近似になりますが、
+Fortran runner の衝突判定は `finbound_table.csv` が指定されていれば
+mesh 近似ではなく finbound primitive を使います。
 finbound boundary が無い場合は Format v2 の
 `[[ptcond.objects]]` を fallback として読み、`geotype = 0/1` の直方体、
 `2` の円柱、`3` の球を surface mesh に変換します。
@@ -126,9 +131,13 @@ rankごとのCSVを合算してHDF5 productへ変換します。
 `fields.field_table` に CSV を指定すると、Python の `drift build-field-table` で
 `field_snapshot.h5` からサンプルした格子電場を Fortran runner が三線形補間して
 使います。
+`collision.finbound_table` に CSV を指定すると、Python の `drift build-finbound-table`
+で `plasma.toml` から書き出した EMSES grid 座標の finbound primitive を
+Fortran runner が読み、`finbound%check_collision` を一次衝突判定に使います。
 `collision.surface_table` に CSV を指定すると、Python の `drift build-surface-table`
-で `field_snapshot.h5` から書き出した surface triangles を Fortran runner が読み、
-軌道 segment との交差を stick 衝突として扱います。
+で `field_snapshot.h5` から書き出した surface triangles を Fortran runner が読みます。
+`finbound_table` がある場合は impact face への写像と surface physics 用、
+無い場合は従来互換の mesh 衝突判定用です。
 `field_snapshot.h5` が `drift import-mpiemses` または `prepare --execute` で
 作られている場合、この table の座標は MPIEMSES3D と同じ grid coordinate です。
 surface table に保存された `illumination_flag` と `solar_incidence_angle` は
@@ -155,7 +164,10 @@ dense な current table に集約し、`drift import-vdist-currents` へ渡せ�
 `vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を生成します。
 `--vdist-targets both` では MPIEMSES3D grid ごとの current-phi LUT を
 `charging_lut.h5` に、BEACH surface face ごとの release 判定用 LUT を
-`surface_charging_lut.h5` に分けて生成します。`[charging] surface_charging_lut`
+`surface_charging_lut.h5` に分けて生成します。field/current/release kernel は
+EMSES grid 座標の node/face index を保った product として扱い、Fortran runner へ
+渡すときだけ `field_table.csv`, `charging_table.csv`, `launch_table.csv`,
+`finbound_table.csv` へ bridge します。`[charging] surface_charging_lut`
 または `--surface-charging-lut` で既存の surface LUT を渡すと、
 `drift build-release-kernel --beach` の `Q_eq_release` と
 `release_allowed_by_charging_lut` は surface face index を使って評価されます。

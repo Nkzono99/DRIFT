@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 軌道積分 | velocity Verlet | semi-implicit Euler | `drift/trajectory/integrator.py`, `src/core/drift_simulation_particles.f90` |
 | 格子電磁場 | HDF5 `field_snapshot.h5` の E と任意 B を補間 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/core/drift_simulation_fields.f90` |
-| 表面衝突 | MPIEMSES3D finbound 定義から作った surface mesh、segment-triangle 交差、stick、曲線 step の substep 判定 | `surface_table.csv` の finbound-derived mesh、segment-triangle 交差、stick、segment substep 判定 | `drift/io/mpiemses.py`, `drift/surface/signed_distance.py`, `src/core/drift_simulation_geometry.f90`, `src/core/drift_simulation_particles.f90` |
+| 表面衝突 | MPIEMSES3D finbound 定義から作った surface mesh、segment-triangle 交差、stick、曲線 step の substep 判定 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/core/drift_finbound_collision.f90`, `src/core/drift_simulation_particles.f90` |
 | 帯電 | equilibrium, relaxation, explicit photoelectron | fixed, equilibrium, relaxation, explicit photoelectron | `drift/charging/equilibrium.py`, `src/core/drift_simulation_forces.f90` |
 | 追加力 | polarization, image, ion drag, near-surface | polarization, image, ion drag, near-surface | `drift/trajectory/forces.py`, `src/core/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/launch/`, `drift/cli/build_release_kernel.py` |
@@ -78,8 +78,10 @@ Fortran runner の出力間隔は `output_interval` で、各 snapshot は
 `field_snapshot.h5` は格子座標、電場、任意の磁場、任意の surface mesh、表面電位、
 表面電荷密度、周期軸などを持つ canonical product です。Python はこの product を
 直接補間します。`Bx/By/Bz` が無い product はゼロ磁場として扱います。Fortran runner は
-`field_table.csv` と `surface_table.csv` を読み、磁場は `[fields] magnetic` の一様値を
-使います。
+`field_table.csv`、`finbound_table.csv`、`surface_table.csv` を読み、磁場は
+`[fields] magnetic` の一様値を使います。`finbound_table.csv` は一次衝突判定、
+`surface_table.csv` は face 別蓄積、source-to-sink、image/near-surface、
+photoemission、可視化用です。
 
 MPIEMSES3D import では `ex/ey/ez/phisp/rho` と `rhobkac*` を読みます。`rho` と
 `rhobkac*` が揃う場合は、
@@ -109,13 +111,15 @@ metadata に保存します。`plasma.toml` から `periodic_axes` と surface g
 | `plane-with-circle-hole` | `plane_with_circle_hole_*` と `nx/ny` 中心から上下の穴あき平面と円筒側面を作る。 |
 | `plane-with-circle*` | MPIEMSES3D では無限平面。DRIFT の mesh では domain で切った円形開口付き平面として近似。 |
 
-表面幾何では `closest_point_on_triangle` で最近傍点を求め、`segment_triangle_intersection`
-で衝突を判定します。最近傍点は image force と near-surface correction でも使います。
+表面幾何では `closest_point_on_triangle` で最近傍点を求め、`surface_table.csv` のみの
+legacy 経路では `segment_triangle_intersection` で衝突を判定します。最近傍点は
+image force と near-surface correction、finbound hit から蓄積 face への写像にも使います。
 MPIEMSES3D 本体は `finbound` の `check_collision(p_cur,p_end)` を各 boundary に
 適用して最小 `t` を採ります。DRIFT は同じ grid 座標・同じ boundary type/parameter
-を Python prepare/import で surface mesh に変換し、Python MVP と Fortran runner の
-両方でその mesh に対する最初の segment 交差を採用します。`finbound` ライブラリを
-Fortran runner に直接リンクする経路は未実装です。
+を Python prepare/import で `finbound_table.csv` に正規化し、Fortran runner では
+`t_BoundaryList%check_collision` を直接呼びます。hit 位置は `start + t*(finish-start)`
+で再計算します。`surface_table.csv` が同時にある場合だけ最近傍 face に写像して
+face 別蓄積と source-to-sink を更新します。
 
 ## 帯電モデル
 
@@ -316,6 +320,7 @@ release when W_elec(t, a) >= W_barrier(a)
 ```text
 MPIEMSES3D output + plasma.toml -> field_snapshot.h5
 field_snapshot.h5 -> field_table.csv, surface_table.csv
+plasma.toml -> finbound_table.csv
 field_snapshot.h5 + psi_grid -> vdist_jobs.csv
 vdist_jobs.csv + command_template -> vdist_runlist.csv
 vdist output_csv -> vdist_currents.csv -> charging_lut.h5
@@ -360,7 +365,8 @@ Fortran runner の canonical HDF5 直接入出力が入るまで、次の CSV br
 | CSV | 生成 CLI | Fortran での用途 |
 | --- | --- | --- |
 | `field_table.csv` | `drift build-field-table` | 三線形補間する `Ex,Ey,Ez`。 |
-| `surface_table.csv` | `drift build-surface-table` | 衝突、image/near-surface、photoemission。 |
+| `finbound_table.csv` | `drift build-finbound-table` | `finbound%check_collision` による一次衝突判定。 |
+| `surface_table.csv` | `drift build-surface-table` | face 別蓄積、source-to-sink、image/near-surface、photoemission。`finbound_table` が無い場合は legacy 衝突判定。 |
 | `charging_table.csv` | `drift build-charging-table` | `Q_eq`, `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | release kernel 由来の発射条件。 |
 

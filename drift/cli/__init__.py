@@ -23,6 +23,11 @@ def build_parser() -> argparse.ArgumentParser:
     surface_table.add_argument("--field", required=True)
     surface_table.add_argument("--output", required=True)
 
+    finbound_table = subparsers.add_parser("build-finbound-table")
+    finbound_table.add_argument("--plasma-toml", required=True)
+    finbound_table.add_argument("--field", required=False)
+    finbound_table.add_argument("--output", required=True)
+
     charging_table = subparsers.add_parser("build-charging-table")
     charging_table.add_argument("--field", required=True)
     charging_table.add_argument("--charging-lut", required=True)
@@ -193,6 +198,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_field_table import main as command_main
     elif args.command == "build-surface-table":
         from .build_surface_table import main as command_main
+    elif args.command == "build-finbound-table":
+        from .build_finbound_table import main as command_main
     elif args.command == "build-charging-table":
         from .build_charging_table import main as command_main
     elif args.command == "build-launch-table":

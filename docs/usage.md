@@ -121,10 +121,13 @@ solid volume fraction、個数/電荷/体積 flux を `cell,size_bin` ごとに�
 生成量は `generated_dust.csv` に `source_face` / `size_bin` ごとの
 count / charge / volume と面積あたり flux として、domain 境界面で stick した dust の
 count / charge / volume は `accumulation_map.csv` に保存します。
-`collision.surface_table` がある場合は、地形 surface face ごとの stick 蓄積を
-`accumulation_map.csv` に `face_id` / `size_bin` ごとに保存し、
-`mean_impact_velocity`、`mean_impact_charge`、`source_to_sink_matrix.csv` も
-出します。未指定時は 6 つの domain 境界面を face とする暫定出力です。
+`collision.finbound_table` がある場合は、EMSES grid 座標の finbound primitive を
+Fortran runner が `finbound%check_collision` で直接判定します。`collision.surface_table`
+もある場合は、impact 位置を最近傍 surface face に写像し、地形 surface face ごとの
+stick 蓄積を `accumulation_map.csv` に `face_id` / `size_bin` ごとに保存します。
+`surface_table` 未指定時も finbound 衝突は `total_impact_rate` に入りますが、
+face 別蓄積と source-to-sink は出ません。どちらも未指定時は 6 つの domain 境界面を
+face とする暫定出力です。
 `[dust] size_bins` / `radius_edges` / `size_weights` と
 `radius_sampling = "bin_center" | "uniform" | "log_uniform"` を指定すると、
 連続生成される各マクロ粒子の半径をサンプリングし、密度から質量を再計算して
@@ -152,9 +155,15 @@ Fortran runner が順に注入します。`weight_rate` は Fortran 側で `dt` 
 `Ex/Ey/Ez` を Fortran runner が三線形補間して使います。これは HDF5 直読みを
 入れるまでの橋渡しで、Yee 格子の成分 offset は Python 側の table 生成時に
 反映されます。
+`collision.finbound_table = "finbound_table.csv"` を指定すると、
+`drift build-finbound-table` が `plasma.toml` から正規化した EMSES grid 座標の
+finbound primitive を Fortran runner に渡し、`finbound%check_collision` を
+一次衝突判定に使います。
 `collision.surface_table = "surface_table.csv"` を指定すると、
 `drift build-surface-table` が `field_snapshot.h5` の surface triangles を
-Fortran runner に渡し、segment-triangle 交差を `stick` 衝突として扱います。
+Fortran runner に渡します。`finbound_table` がある場合は蓄積・image/near-surface・
+photoemission・可視化用の派生 mesh として使い、無い場合は従来通り
+segment-triangle 交差を `stick` 衝突として扱います。
 同じ surface table の `illumination_flag` と `solar_incidence_angle` は、
 Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `dQ = dt * current_density * pi*a^2*cos(theta)` を加えます。
@@ -167,10 +176,12 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 生成済み `drift.toml` で Fortran runner を実行したあと、CSV/text 出力を HDF5 に
 変換します。`drift.toml` 側では `[fields] field_snapshot`,
 `[source] release_kernel`, `[charging] charging_lut` からも入力パスを拾えます。
+`[fields] plasma_toml` または `[mpiemses] plasma_toml` がある場合は
+`finbound_table.csv` も staging し、`collision.finbound_table` を上書きします。
 `drift prepare --config drift.toml --output prepare/` は prepare phase の
 `prepare_manifest.json` を作ります。`--execute` を付け、`--field`,
 `--charging-lut`, `--release-kernel` が揃っていれば Fortran runner 用の
-`field_table.csv`, `surface_table.csv`, `launch_table.csv`, `charging_table.csv`
+`field_table.csv`, `finbound_table.csv`, `surface_table.csv`, `launch_table.csv`, `charging_table.csv`
 まで生成します。`charging_lut.h5` がまだ無い場合は、`--vdist-targets`
 (`grid`, `surface`, `both`) に従って `vdist_jobs.csv` を作り、外部
 vdist-solver-fortran で current-phi/charging LUT を作る候補点を記録します。

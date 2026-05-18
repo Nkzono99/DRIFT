@@ -40,6 +40,22 @@ class MpiemsesBoundaryImport:
     unsupported: tuple[str, ...] = ()
 
 
+FINBOUND_TABLE_HEADER = "primitive_id,type,tag," + ",".join(f"p{index}" for index in range(12))
+
+
+@dataclass(frozen=True)
+class FinboundPrimitive:
+    kind: str
+    tag: int
+    params: tuple[float, ...]
+
+    def row(self, primitive_id: int) -> str:
+        values = list(self.params[:12])
+        values.extend([0.0] * (12 - len(values)))
+        payload = ",".join(f"{value:.17g}" for value in values)
+        return f"{primitive_id},{self.kind},{self.tag},{payload}"
+
+
 def load_mpiemses_field_snapshot(
     *,
     output_directory: Union[str, Path],
@@ -174,6 +190,53 @@ def import_plasma_toml_boundaries(
         periodic_axes=tuple(bool(v) for v in boundary_modes[3]),
         unsupported=tuple(unsupported),
     )
+
+
+def import_plasma_toml_finbound_primitives(
+    path: Union[str, Path],
+    *,
+    domain_shape: Optional[tuple[int, int, int]] = None,
+) -> tuple[FinboundPrimitive, ...]:
+    data = _load_toml(path)
+    ptcond = data.get("ptcond", {})
+    if not isinstance(ptcond, dict):
+        ptcond = {}
+
+    tmgrid = data.get("tmgrid", {}) if isinstance(data.get("tmgrid", {}), dict) else {}
+    nx = int(tmgrid.get("nx", domain_shape[0] - 1 if domain_shape else 1))
+    ny = int(tmgrid.get("ny", domain_shape[1] - 1 if domain_shape else 1))
+    nz = int(tmgrid.get("nz", domain_shape[2] - 1 if domain_shape else 1))
+    domain = (float(nx), float(ny), float(nz))
+
+    entries, _ = _boundary_entries(ptcond)
+    primitives: list[FinboundPrimitive] = []
+    for index, entry in enumerate(entries):
+        btype = str(entry.get("type", entry.get("boundary_type", "none"))).strip()
+        if not btype or btype == "none":
+            continue
+        primitives.extend(_finbound_primitives_for_boundary(btype, entry, ptcond, index, domain))
+
+    if not entries:
+        for entry in _object_entries(ptcond):
+            primitives.extend(_finbound_primitives_for_object(entry))
+
+    return tuple(primitives)
+
+
+def write_finbound_table(
+    path: Union[str, Path],
+    plasma_toml: Union[str, Path],
+    *,
+    domain_shape: Optional[tuple[int, int, int]] = None,
+) -> int:
+    primitives = import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=domain_shape)
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(FINBOUND_TABLE_HEADER + "\n")
+        for primitive_id, primitive in enumerate(primitives):
+            handle.write(primitive.row(primitive_id) + "\n")
+    return len(primitives)
 
 
 def _boundary_modes(data: dict) -> tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray], np.ndarray]:
@@ -430,6 +493,131 @@ def _mesh_for_boundary(
     return None
 
 
+def _finbound_primitives_for_object(entry: dict) -> list[FinboundPrimitive]:
+    try:
+        geotype = int(entry.get("geotype", -1))
+    except (TypeError, ValueError):
+        return []
+    tag = int(entry.get("tag", entry.get("object_id", 0)))
+    if geotype in {0, 1}:
+        shape = [
+            entry.get("xlpc"),
+            entry.get("xupc"),
+            entry.get("ylpc"),
+            entry.get("yupc"),
+            entry.get("zlpc"),
+            entry.get("zupc"),
+        ]
+        if any(value is None for value in shape):
+            return []
+        return _rectangle_or_box_primitives(shape, tag)
+    if geotype == 2:
+        align = int(entry.get("bdyalign", 3))
+        radius = entry.get("bdyradius")
+        edge = entry.get("bdyedge")
+        coord = entry.get("bdycoord")
+        if radius is None or edge is None or coord is None:
+            return []
+        edge_values = [float(value) for value in edge]
+        coord_values = [float(value) for value in coord]
+        if len(edge_values) < 2 or len(coord_values) < 2:
+            return []
+        lower = min(edge_values[0], edge_values[1])
+        upper = max(edge_values[0], edge_values[1])
+        height = upper - lower
+        if align == 1:
+            origin = [lower, coord_values[0], coord_values[1]]
+            axis = "x"
+        elif align == 2:
+            origin = [coord_values[0], lower, coord_values[1]]
+            axis = "y"
+        else:
+            origin = [coord_values[0], coord_values[1], lower]
+            axis = "z"
+        return _cylinder_primitives(origin, float(radius), height, axis, tag, open_side=False)
+    if geotype == 3:
+        center = entry.get("bdycoord")
+        radius = entry.get("bdyradius")
+        if center is None or radius is None:
+            return []
+        return [_primitive("sphere", tag, [*_vector3(center), float(radius)])]
+    return []
+
+
+def _finbound_primitives_for_boundary(
+    btype: str,
+    entry: dict,
+    ptcond: dict,
+    index: int,
+    domain: tuple[float, float, float],
+) -> list[FinboundPrimitive]:
+    tag = int(entry.get("tag", entry.get("material_tag", index)))
+    if btype == "flat-surface":
+        z = float(_entry_value(entry, ptcond, "zssurf", index, 0.0))
+        return [_axis_rectangle_primitive("z", [0.0, 0.0, z], domain[0], domain[1], tag)]
+    if btype in {
+        "rectangle-hole",
+        "dent-rectangle-hole",
+        "cylinder-hole",
+        "hyperboloid-hole",
+        "ellipsoid-hole",
+    }:
+        return _legacy_hole_primitives(btype, entry, ptcond, domain, tag)
+    if btype == "plane-with-circle-hole":
+        return _plane_with_circle_hole_primitives(entry, ptcond, index, domain, tag)
+    if btype == "rectangle":
+        shape = _entry_value(entry, ptcond, "rectangle_shape", index, None)
+        return [] if shape is None else _rectangle_primitives(shape, tag)
+    if btype == "rectangle-corners":
+        corners = _entry_value(entry, ptcond, "rectangle_corners", index, None)
+        return [] if corners is None else _quad_primitives(corners, tag)
+    if btype == "cuboid":
+        shape = _entry_value(entry, ptcond, "cuboid_shape", index, None)
+        return [] if shape is None else _box_primitives(shape, tag)
+    if btype == "sphere":
+        center = _entry_value(entry, ptcond, "sphere_origin", index, None)
+        radius = _entry_value(entry, ptcond, "sphere_radius", index, None)
+        if center is None or radius is None:
+            return []
+        return [_primitive("sphere", tag, [*_vector3(center), float(radius)])]
+    if btype.startswith("cylinder") or btype.startswith("open-cylinder"):
+        origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
+        radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
+        height = _entry_value(entry, ptcond, "cylinder_height", index, None)
+        if origin is None or radius is None or height is None:
+            return []
+        axis = _axis_suffix(btype)
+        return _cylinder_primitives(
+            origin,
+            float(radius),
+            float(height),
+            axis,
+            tag,
+            open_side=btype.startswith("open-"),
+        )
+    if btype.startswith("disk") and btype[-1] in {"x", "y", "z"}:
+        origin = _entry_value(entry, ptcond, "disk_origin", index, None)
+        height = _entry_value(entry, ptcond, "disk_height", index, None)
+        radius = _entry_value(entry, ptcond, "disk_radius", index, None)
+        inner_radius = _entry_value(entry, ptcond, "disk_inner_radius", index, 0.0)
+        if origin is None or height is None or radius is None or inner_radius is None:
+            return []
+        return _annular_disk_primitives(origin, float(height), float(radius), float(inner_radius), btype[-1], tag)
+    if btype.startswith("circle") and btype[-1] in {"x", "y", "z"}:
+        center = _entry_value(entry, ptcond, "circle_origin", index, None)
+        radius = _entry_value(entry, ptcond, "circle_radius", index, None)
+        if center is None or radius is None:
+            return []
+        return [_primitive(f"circle_{btype[-1]}", tag, [*_vector3(center), float(radius)])]
+    if btype.startswith("plane-with-circle") and btype[-1] in {"x", "y", "z"}:
+        origin = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
+        radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
+        if origin is None or radius is None:
+            return []
+        return [_primitive(f"plane_circle_hole_{btype[-1]}", tag, [*_vector3(origin), float(radius)])]
+    return []
+
+
 def _object_cylinder_mesh(align: int, radius: float, edge: object, coord: object) -> Optional[SurfaceMesh]:
     edge_values = [float(value) for value in edge]
     coord_values = [float(value) for value in coord]
@@ -514,6 +702,102 @@ def _rectangle_mesh(shape: object) -> SurfaceMesh:
     if any(0.0 < width <= 1.0e-12 for width in widths):
         raise ValueError("rectangle_shape non-flat widths must be positive")
     return _rectangle_plane(values)
+
+
+def _primitive(kind: str, tag: int, params: Iterable[float]) -> FinboundPrimitive:
+    return FinboundPrimitive(kind=kind, tag=int(tag), params=tuple(float(value) for value in params))
+
+
+def _vector3(value: object) -> list[float]:
+    values = [float(item) for item in value]  # type: ignore[arg-type]
+    if len(values) < 3:
+        raise ValueError("finbound primitive origin must have three coordinates")
+    return values[:3]
+
+
+def _axis_suffix(name: str) -> str:
+    axis = name[-1]
+    if axis not in {"x", "y", "z"}:
+        raise ValueError(f"unsupported finbound axis suffix in {name!r}")
+    return axis
+
+
+def _rectangle_primitives(shape: object, tag: int) -> list[FinboundPrimitive]:
+    values = [float(v) for v in shape]
+    widths = [values[1] - values[0], values[3] - values[2], values[5] - values[4]]
+    if any(width < 0.0 for width in widths):
+        raise ValueError("rectangle_shape upper bounds must be greater than or equal to lower bounds")
+    if sum(abs(width) <= 1.0e-12 for width in widths) != 1:
+        raise ValueError("rectangle_shape must have exactly one zero-thickness axis")
+    return _rectangle_shape_primitive(values, tag)
+
+
+def _rectangle_or_box_primitives(shape: object, tag: int) -> list[FinboundPrimitive]:
+    values = [float(v) for v in shape]
+    if _is_degenerate(values):
+        return _rectangle_shape_primitive(values, tag)
+    return _box_primitives(values, tag)
+
+
+def _rectangle_shape_primitive(shape: object, tag: int) -> list[FinboundPrimitive]:
+    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
+    if abs(zmax - zmin) <= 1.0e-12:
+        return [_axis_rectangle_primitive("z", [xmin, ymin, zmin], xmax - xmin, ymax - ymin, tag)]
+    if abs(xmax - xmin) <= 1.0e-12:
+        return [_axis_rectangle_primitive("x", [xmin, ymin, zmin], ymax - ymin, zmax - zmin, tag)]
+    return [_axis_rectangle_primitive("y", [xmin, ymin, zmin], zmax - zmin, xmax - xmin, tag)]
+
+
+def _axis_rectangle_primitive(axis: str, origin: object, w1: float, w2: float, tag: int) -> FinboundPrimitive:
+    if w1 <= 0.0 or w2 <= 0.0:
+        raise ValueError("rectangle widths must be positive")
+    return _primitive(f"rectangle_{axis}", tag, [*_vector3(origin), float(w1), float(w2)])
+
+
+def _cylinder_primitives(
+    origin: object,
+    radius: float,
+    height: float,
+    axis: str,
+    tag: int,
+    *,
+    open_side: bool,
+) -> list[FinboundPrimitive]:
+    origin_array = np.asarray(origin, dtype=np.float64)
+    if radius <= 0.0:
+        raise ValueError("cylinder_radius must be positive")
+    if height <= 0.0:
+        raise ValueError("cylinder_height must be positive")
+    primitives = [_primitive(f"cylinder_{axis}", tag, [*_vector3(origin_array), radius, height])]
+    if not open_side:
+        upper = np.asarray(_axis_point(origin_array, 0.0, 0.0, height, axis), dtype=np.float64)
+        primitives.append(_primitive(f"circle_{axis}", tag, [*_vector3(origin_array), radius]))
+        primitives.append(_primitive(f"circle_{axis}", tag, [*_vector3(upper), radius]))
+    return primitives
+
+
+def _box_primitives(shape: object, tag: int) -> list[FinboundPrimitive]:
+    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
+    return [
+        _axis_rectangle_primitive("z", [xmin, ymin, zmin], xmax - xmin, ymax - ymin, tag),
+        _axis_rectangle_primitive("z", [xmin, ymin, zmax], xmax - xmin, ymax - ymin, tag),
+        _axis_rectangle_primitive("x", [xmin, ymin, zmin], ymax - ymin, zmax - zmin, tag),
+        _axis_rectangle_primitive("x", [xmax, ymin, zmin], ymax - ymin, zmax - zmin, tag),
+        _axis_rectangle_primitive("y", [xmin, ymin, zmin], zmax - zmin, xmax - xmin, tag),
+        _axis_rectangle_primitive("y", [xmin, ymax, zmin], zmax - zmin, xmax - xmin, tag),
+    ]
+
+
+def _quad_primitives(corners: object, tag: int) -> list[FinboundPrimitive]:
+    array = np.asarray(corners, dtype=np.float64)
+    if array.shape == (3, 4):
+        array = array.T
+    if array.shape != (4, 3):
+        raise ValueError("rectangle_corners must have shape (3,4) or (4,3)")
+    return [
+        _primitive("triangle", tag, array[[0, 1, 2], :].reshape(-1).tolist()),
+        _primitive("triangle", tag, array[[0, 2, 3], :].reshape(-1).tolist()),
+    ]
 
 
 def _rectangle_or_box(shape: object) -> SurfaceMesh:
@@ -660,6 +944,184 @@ def _legacy_hole_surface_mesh(
         rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
         return _ellipsoid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain)
     return None
+
+
+def _legacy_hole_primitives(
+    btype: str,
+    entry: dict,
+    ptcond: dict,
+    domain: tuple[float, float, float],
+    tag: int,
+) -> list[FinboundPrimitive]:
+    extent = _legacy_hole_extent(entry, ptcond)
+    if extent is None:
+        return []
+    xl, xu, yl, yu, zl, zu = extent
+    if btype == "rectangle-hole":
+        return _rectangle_hole_primitives(xl, xu, yl, yu, zl, zu, domain, tag)
+    if btype == "dent-rectangle-hole":
+        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        return _dent_rectangle_hole_primitives(xl, xu, yl, yu, zl, zu, rcurv, domain, tag)
+    if btype == "cylinder-hole":
+        return _cylinder_hole_primitives(xl, xu, yl, yu, zl, zu, tag)
+    if btype == "hyperboloid-hole":
+        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        return _hyperboloid_hole_primitives(xl, xu, yl, yu, zl, zu, rcurv, tag)
+    if btype == "ellipsoid-hole":
+        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        return _ellipsoid_hole_primitives(xl, xu, yl, yu, zl, zu, rcurv, tag)
+    return []
+
+
+def _rectangle_hole_primitives(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    domain: tuple[float, float, float],
+    tag: int,
+) -> list[FinboundPrimitive]:
+    wx, wy, wz = xu - xl, yu - yl, zu - zl
+    return [
+        _axis_rectangle_primitive("z", [xl, yl, zl], wx, wy, tag),
+        _axis_rectangle_primitive("x", [xl, yl, zl], wy, wz, tag),
+        _axis_rectangle_primitive("y", [xl, yl, zl], wz, wx, tag),
+        _axis_rectangle_primitive("x", [xu, yl, zl], wy, wz, tag),
+        _axis_rectangle_primitive("y", [xl, yu, zl], wz, wx, tag),
+        *_cap_with_rectangle_hole_primitives(xl, xu, yl, yu, zu, domain, tag),
+    ]
+
+
+def _cap_with_rectangle_hole_primitives(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    z: float,
+    domain: tuple[float, float, float],
+    tag: int,
+) -> list[FinboundPrimitive]:
+    shapes = [
+        [0.0, domain[0], 0.0, yl, z, z],
+        [0.0, xl, yl, yu, z, z],
+        [xu, domain[0], yl, yu, z, z],
+        [0.0, domain[0], yu, domain[1], z, z],
+    ]
+    primitives: list[FinboundPrimitive] = []
+    for shape in shapes:
+        try:
+            primitives.extend(_rectangle_shape_primitive(shape, tag))
+        except ValueError:
+            continue
+    return primitives
+
+
+def _dent_rectangle_hole_primitives(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    rcurv: float,
+    domain: tuple[float, float, float],
+    tag: int,
+) -> list[FinboundPrimitive]:
+    if rcurv <= 0.0:
+        raise ValueError("rcurv must be positive for dent-rectangle-hole")
+    wx, wy, wz = xu - xl, yu - yl, zu - zl
+    xmidl = 0.5 * (xl + xu) - 0.5 * wx * rcurv
+    xmidu = xmidl + wx * rcurv
+    ymidl = 0.5 * (yl + yu) - 0.5 * wy * rcurv
+    ymidu = ymidl + wy * rcurv
+    zmid = zl + 0.5 * wz
+    quads = [
+        [[xl, yu, zu], [xmidl, ymidu, zmid], [xmidl, ymidl, zmid], [xl, yl, zu]],
+        [[xl, yl, zu], [xmidl, ymidl, zmid], [xmidu, ymidl, zmid], [xu, yl, zu]],
+        [[xu, yl, zu], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zu]],
+        [[xu, yu, zu], [xmidu, ymidu, zmid], [xmidl, ymidu, zmid], [xl, yu, zu]],
+        [[xl, yu, zl], [xmidl, ymidu, zmid], [xmidl, ymidl, zmid], [xl, yl, zl]],
+        [[xl, yl, zl], [xmidl, ymidl, zmid], [xmidu, ymidl, zmid], [xu, yl, zl]],
+        [[xu, yl, zl], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zl]],
+        [[xu, yu, zl], [xmidu, ymidu, zmid], [xmidl, ymidu, zmid], [xl, yu, zl]],
+    ]
+    primitives = [_axis_rectangle_primitive("z", [xl, yl, zl], wx, wy, tag)]
+    for quad in quads:
+        primitives.extend(_quad_primitives(quad, tag))
+    primitives.extend(_cap_with_rectangle_hole_primitives(xl, xu, yl, yu, zu, domain, tag))
+    return primitives
+
+
+def _cylinder_hole_primitives(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    tag: int,
+) -> list[FinboundPrimitive]:
+    center = [0.5 * (xl + xu), 0.5 * (yl + yu), zl]
+    radius = 0.5 * (xu - xl)
+    height = zu - zl
+    top = [center[0], center[1], zu]
+    return [
+        _primitive("plane_circle_hole_z", tag, [*top, radius]),
+        _primitive("cylinder_z", tag, [*center, radius, height]),
+        _primitive("circle_z", tag, [*center, radius]),
+    ]
+
+
+def _hyperboloid_hole_primitives(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    rcurv: float,
+    tag: int,
+) -> list[FinboundPrimitive]:
+    if rcurv <= 0.0:
+        raise ValueError("rcurv must be positive for hyperboloid-hole")
+    center = [0.5 * (xl + xu), 0.5 * (yl + yu), 0.5 * (zl + zu)]
+    bottom = [center[0], center[1], zl]
+    top = [center[0], center[1], zu]
+    max_radius = 0.5 * (xu - xl)
+    min_radius = rcurv * max_radius
+    height = zu - zl
+    return [
+        _primitive("plane_circle_hole_z", tag, [*top, max_radius]),
+        _primitive("hyperboloid_z", tag, [*center, max_radius, min_radius, height]),
+        _primitive("circle_z", tag, [*bottom, max_radius]),
+    ]
+
+
+def _ellipsoid_hole_primitives(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    rcurv: float,
+    tag: int,
+) -> list[FinboundPrimitive]:
+    if rcurv <= 0.0:
+        raise ValueError("rcurv must be positive for ellipsoid-hole")
+    center = [0.5 * (xl + xu), 0.5 * (yl + yu), 0.5 * (zl + zu)]
+    bottom = [center[0], center[1], zl]
+    top = [center[0], center[1], zu]
+    min_radius = 0.5 * (xu - xl)
+    max_radius = rcurv * min_radius
+    height = zu - zl
+    return [
+        _primitive("plane_circle_hole_z", tag, [*top, min_radius]),
+        _primitive("ellipsoid_z", tag, [*center, min_radius, max_radius, height]),
+        _primitive("circle_z", tag, [*bottom, min_radius]),
+    ]
 
 
 def _rectangle_hole_mesh(
@@ -1000,6 +1462,32 @@ def _annular_disk_mesh(
     return _combine_meshes(pieces)
 
 
+def _annular_disk_primitives(
+    origin: object,
+    height: float,
+    outer_radius: float,
+    inner_radius: float,
+    axis: str,
+    tag: int,
+) -> list[FinboundPrimitive]:
+    origin_array = np.asarray(origin, dtype=np.float64)
+    if height <= 0.0:
+        raise ValueError("disk_height must be positive")
+    if outer_radius <= 0.0:
+        raise ValueError("disk_radius must be positive")
+    if inner_radius < 0.0 or inner_radius >= outer_radius:
+        raise ValueError("disk_inner_radius must be non-negative and smaller than disk_radius")
+    upper = np.asarray(_axis_point(origin_array, 0.0, 0.0, height, axis), dtype=np.float64)
+    primitives = [
+        _primitive(f"cylinder_{axis}", tag, [*_vector3(origin_array), outer_radius, height]),
+        _primitive(f"donut_{axis}", tag, [*_vector3(origin_array), outer_radius, inner_radius]),
+        _primitive(f"donut_{axis}", tag, [*_vector3(upper), outer_radius, inner_radius]),
+    ]
+    if inner_radius > 1.0e-12:
+        primitives.append(_primitive(f"cylinder_{axis}", tag, [*_vector3(origin_array), inner_radius, height]))
+    return primitives
+
+
 def _plane_with_circle_mesh(
     origin: object,
     radius: float,
@@ -1039,6 +1527,32 @@ def _plane_with_circle_mesh(
         faces.append([inner_a, outer_a, outer_b])
         faces.append([inner_a, outer_b, inner_b])
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+
+
+def _plane_with_circle_hole_primitives(
+    entry: dict,
+    ptcond: dict,
+    index: int,
+    domain: tuple[float, float, float],
+    tag: int,
+) -> list[FinboundPrimitive]:
+    zlower = _entry_value(entry, ptcond, "plane_with_circle_hole_zlower", index, None)
+    height = _entry_value(entry, ptcond, "plane_with_circle_hole_height", index, None)
+    radius = _entry_value(entry, ptcond, "plane_with_circle_hole_radius", index, None)
+    if zlower is None or height is None or radius is None:
+        return []
+    zlower = float(zlower)
+    height = float(height)
+    radius = float(radius)
+    if height <= 0.0 or radius <= 0.0:
+        raise ValueError("plane-with-circle-hole height and radius must be positive")
+    lower = [0.5 * domain[0], 0.5 * domain[1], zlower]
+    upper = [lower[0], lower[1], zlower + height]
+    return [
+        _primitive("plane_circle_hole_z", tag, [*upper, radius]),
+        _primitive("cylinder_z", tag, [*lower, radius, height]),
+        _primitive("plane_circle_hole_z", tag, [*lower, radius]),
+    ]
 
 
 def _plane_with_circle_hole_surface_mesh(
@@ -1122,7 +1636,11 @@ def _combine_meshes(meshes: list[SurfaceMesh]) -> SurfaceMesh:
 
 
 __all__ = [
+    "FINBOUND_TABLE_HEADER",
+    "FinboundPrimitive",
     "MpiemsesBoundaryImport",
+    "import_plasma_toml_finbound_primitives",
     "import_plasma_toml_boundaries",
     "load_mpiemses_field_snapshot",
+    "write_finbound_table",
 ]

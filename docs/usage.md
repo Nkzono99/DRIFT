@@ -212,6 +212,9 @@ MPIEMSES3D の総電場 `ex00_*.h5`, `ey00_*.h5`, `ez00_*.h5` をそのまま使
 `plasma.toml` を渡すと `[ptcond] boundary_type` / `boundary_types` /
 `[[ptcond.boundaries]]` から地形メッシュを作り、raycast 光電子設定があれば
 照射フラグと入射角も面に付与します。
+これらの finbound boundary が無い場合は、Format v2 の `[[ptcond.objects]]` から
+`geotype = 0/1` の直方体、`2` の円柱、`3` の球を暫定 surface mesh として
+import します。
 `[system] field_boundary_mode` / `nfbnd` 由来の周期軸は `periodic_axes` として
 保存され、Python MVP の trajectory integrator では周期軸だけ外へ出た粒子を
 反対側へ wrap し、非周期軸へ出た粒子だけを escaped として記録します。

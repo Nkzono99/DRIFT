@@ -25,7 +25,9 @@ wrap、非周期軸方向の domain exit は escape として扱います。
 `plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
 `[[ptcond.boundaries]]` からは `flat-surface`, `rectangle`, `cuboid`,
 `sphere`, `circle*`, `cylinder*`, `open-cylinder*` を初期対応として
-surface mesh に変換します。
+surface mesh に変換します。finbound boundary が無い場合は Format v2 の
+`[[ptcond.objects]]` を fallback として読み、`geotype = 0/1` の直方体、
+`2` の円柱、`3` の球を surface mesh に変換します。
 
 - simulation: 時間刻み、最大 step、出力間隔、再スタート設定。
 - dust: 半径、密度、質量、電荷、サイズ分布、放出分布。

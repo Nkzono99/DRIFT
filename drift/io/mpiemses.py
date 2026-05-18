@@ -154,6 +154,16 @@ def import_plasma_toml_boundaries(
             continue
         meshes.append(mesh)
 
+    if not entries:
+        for index, entry in enumerate(_object_entries(ptcond)):
+            otype = _object_type_name(entry)
+            boundary_types.append(otype)
+            mesh = _mesh_for_object(entry)
+            if mesh is None:
+                unsupported.append(otype)
+                continue
+            meshes.append(mesh)
+
     return MpiemsesBoundaryImport(
         surface=_combine_meshes(meshes),
         boundary_type=boundary_type,
@@ -282,6 +292,73 @@ def _boundary_entries(ptcond: dict) -> tuple[list[dict], str]:
     return [{"type": boundary_type}], boundary_type
 
 
+def _object_entries(ptcond: dict) -> list[dict]:
+    objects = ptcond.get("objects", [])
+    if not isinstance(objects, list):
+        return []
+    groups = ptcond.get("object_groups", {})
+    entries = []
+    for raw in objects:
+        if not isinstance(raw, dict):
+            continue
+        merged = {}
+        group_id = raw.get("group_id")
+        if isinstance(groups, dict) and isinstance(group_id, str) and isinstance(groups.get(group_id), dict):
+            merged.update(groups[group_id])
+        merged.update(raw)
+        merged.pop("group_id", None)
+        entries.append(merged)
+    return entries
+
+
+def _object_type_name(entry: dict) -> str:
+    try:
+        geotype = int(entry.get("geotype", -1))
+    except (TypeError, ValueError):
+        geotype = -1
+    if geotype in {0, 1}:
+        return "object:box"
+    if geotype == 2:
+        return "object:cylinder"
+    if geotype == 3:
+        return "object:sphere"
+    return f"object:geotype-{geotype}"
+
+
+def _mesh_for_object(entry: dict) -> Optional[SurfaceMesh]:
+    try:
+        geotype = int(entry.get("geotype", -1))
+    except (TypeError, ValueError):
+        return None
+    if geotype in {0, 1}:
+        shape = [
+            entry.get("xlpc"),
+            entry.get("xupc"),
+            entry.get("ylpc"),
+            entry.get("yupc"),
+            entry.get("zlpc"),
+            entry.get("zupc"),
+        ]
+        if any(value is None for value in shape):
+            return None
+        return _rectangle_or_box(shape)
+    if geotype == 2:
+        align = int(entry.get("bdyalign", 3))
+        radius = entry.get("bdyradius")
+        edge = entry.get("bdyedge")
+        coord = entry.get("bdycoord")
+        if radius is None or edge is None or coord is None:
+            return None
+        return _object_cylinder_mesh(align, float(radius), edge, coord)
+    if geotype == 3:
+        center = entry.get("bdycoord")
+        radius = entry.get("bdyradius")
+        if center is None or radius is None:
+            return None
+        return _sphere_mesh(center, float(radius))
+    return None
+
+
 def _mesh_for_boundary(
     btype: str,
     entry: dict,
@@ -322,6 +399,26 @@ def _mesh_for_boundary(
             return None
         return _disk_mesh(center, float(radius), btype[-1])
     return None
+
+
+def _object_cylinder_mesh(align: int, radius: float, edge: object, coord: object) -> Optional[SurfaceMesh]:
+    edge_values = [float(value) for value in edge]
+    coord_values = [float(value) for value in coord]
+    if len(edge_values) < 2 or len(coord_values) < 2:
+        return None
+    lower = min(edge_values[0], edge_values[1])
+    upper = max(edge_values[0], edge_values[1])
+    height = upper - lower
+    if align == 1:
+        origin = [lower, coord_values[0], coord_values[1]]
+        axis = "x"
+    elif align == 2:
+        origin = [coord_values[0], lower, coord_values[1]]
+        axis = "y"
+    else:
+        origin = [coord_values[0], coord_values[1], lower]
+        axis = "z"
+    return _cylinder_mesh(origin, radius, height, axis)
 
 
 def _entry_value(entry: dict, ptcond: dict, key: str, index: int, default: object = None) -> object:

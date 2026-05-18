@@ -651,6 +651,42 @@ peel_factor = 0.25
 
 
 class MpiemsesImportTests(unittest.TestCase):
+    def test_import_plasma_toml_objects_when_no_finbound_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text(
+                """
+[ptcond.object_groups.probe]
+geotype = 3
+bdyradius = 2.0
+
+[ptcond]
+boundary_type = "none"
+
+[[ptcond.objects]]
+group_id = "probe"
+bdycoord = [1.0, 2.0, 3.0]
+
+[[ptcond.objects]]
+geotype = 0
+xlpc = 10.0
+xupc = 12.0
+ylpc = 20.0
+yupc = 22.0
+zlpc = 30.0
+zupc = 32.0
+""",
+                encoding="utf-8",
+            )
+
+            imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=(16, 16, 16))
+
+        self.assertEqual(imported.boundary_types, ("object:sphere", "object:box"))
+        self.assertEqual(imported.unsupported, ())
+        self.assertGreater(imported.surface.nfaces, 12)
+        np.testing.assert_allclose(np.max(imported.surface.vertices[:, 2]), 32.0)
+
     def test_import_plasma_toml_boundaries_and_charge_components(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

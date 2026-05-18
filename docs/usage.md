@@ -62,6 +62,10 @@ triangle surface collision、stick model、trajectory / accumulation /
 diagnostics の HDF5 出力です。`drift analyze` は現時点では
 `diagnostics` group を `summary.txt` に書き出す最小実装です。
 
+飛翔中帯電は `[charging] mode = "equilibrium"` と
+`[charging] mode = "relaxation"` に対応しています。`relaxation` は
+`charging_lut.h5` の `tau_Q` を使い、`dQ/dt=(Q_eq-Q)/tau_Q` で更新します。
+
 `configs/example_drift.toml` の `[output] layout = "split"`、または
 `--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,

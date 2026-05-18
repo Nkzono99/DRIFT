@@ -13,6 +13,8 @@ size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
 density = 3000.0
 
 [charging]
+# "equilibrium" sets Q=Q_eq(x) each step. "relaxation" evolves
+# dQ/dt=(Q_eq-Q)/tau_Q when charging_lut.h5 provides tau_Q.
 mode = "equilibrium"
 capacitance = "isolated_sphere"
 use_photoemission = true

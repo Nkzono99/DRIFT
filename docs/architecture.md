@@ -40,6 +40,6 @@ Python は入出力、ワークフロー、可視化、外部データ接続の�
 
 Python 側では MVP として `FieldSnapshot`, `ChargingLUT`, `ReleaseKernel`,
 `EquilibriumChargingModel`, `run_batch`, `write_dust_output` を実装しています。
-`BeachChargeHistory` の読み込みと target 総電荷計算、格子 flux の簡易蓄積も
-入っています。BEACH の z-sweep、Monte Carlo release kernel 生成、高度な帯電・
-追加力は未実装です。
+`BeachChargeHistory` の読み込みと target 総電荷計算、格子 flux の簡易蓄積、
+`tau_Q` を使う charge relaxation も入っています。BEACH の z-sweep、
+Monte Carlo release kernel 生成、追加力は未実装です。

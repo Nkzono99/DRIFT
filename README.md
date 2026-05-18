@@ -17,7 +17,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - Python MVP:
   - `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` の読み書き
   - release kernel sampling
-  - 定常帯電 `Q_eq(x)` と `Q E + m g` による trajectory integration
+  - 定常帯電 `Q_eq(x)`、`tau_Q` relaxation、`Q E + m g` による trajectory integration
   - triangle surface collision と stick model
   - `dust_output.h5` または SPEC 名の分割 HDF5 への trajectory / flux /
     accumulation / diagnostics 出力

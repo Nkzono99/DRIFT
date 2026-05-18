@@ -92,6 +92,7 @@ def run_simulation(
         max_time=max_time,
         gravity=_gravity(config),
         record_interval=record_interval,
+        charging_mode=str(charging_config.get("mode", "equilibrium")),
     )
     trajectories = run_batch(
         launch_batch,

@@ -147,5 +147,15 @@ class ChargingLUT:
         )
         return 4.0 * np.pi * EPSILON_0 * float(radius) * psi, psi
 
+    def relaxation_time(self, node_index: int, *, size_bin: int = 0) -> float:
+        if self.tau_q is None:
+            return 0.0
+        node = int(np.clip(node_index, 0, self.node_count - 1))
+        if self.tau_q.ndim == 1:
+            return float(self.tau_q[node])
+        if self.tau_q.ndim == 2:
+            return float(self.tau_q[node, int(np.clip(size_bin, 0, self.tau_q.shape[1] - 1))])
+        raise ValueError("tau_Q must have shape (node,) or (node, size_bin)")
+
 
 __all__ = ["ChargingLUT", "EPSILON_0"]

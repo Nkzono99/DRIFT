@@ -12,6 +12,7 @@ from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
 from drift.io.charging_lut import ChargingLUT
+from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
@@ -81,6 +82,43 @@ class ChargingTests(unittest.TestCase):
         charge, psi = lut.equilibrium_charge(0, 1.0e-6)
         self.assertAlmostEqual(psi, 0.0)
         self.assertAlmostEqual(charge, 0.0)
+
+    def test_relaxation_mode_uses_tau_q(self) -> None:
+        field = make_field()
+        node_count = int(np.prod(field.shape))
+        radius = 1.0e-6
+        psi_eq = 2.0
+        lut = ChargingLUT.from_arrays(
+            psi_grid=[psi_eq],
+            j_e=np.zeros((node_count, 1), dtype=np.float64),
+            j_i=np.zeros((node_count, 1), dtype=np.float64),
+            psi_eq=np.full((node_count, 1), psi_eq, dtype=np.float64),
+            tau_q=np.full((node_count, 1), 1.0, dtype=np.float64),
+        )
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.0, 0.0, 1.0]),
+            velocity=np.array([0.0, 0.0, 0.0]),
+            initial_charge=0.0,
+            radius=radius,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.5,
+                max_steps=1,
+                max_time=0.5,
+                gravity=np.array([0.0, 0.0, 0.0]),
+                charging_mode="relaxation",
+            ),
+        )
+        q_eq = 4.0 * np.pi * EPSILON_0 * radius * psi_eq
+        self.assertAlmostEqual(result.charge[0], 0.0)
+        self.assertAlmostEqual(result.charge[-1], q_eq * (1.0 - np.exp(-0.5)))
 
 
 class BeachHistoryTests(unittest.TestCase):

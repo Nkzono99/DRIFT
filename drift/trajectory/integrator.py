@@ -5,7 +5,7 @@ from typing import Optional
 
 import numpy as np
 
-from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.charging.equilibrium import EquilibriumChargingModel, isolated_sphere_psi
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import LaunchBatch
 from drift.surface.impact import ImpactEvent
@@ -28,6 +28,7 @@ class TrajectoryRunConfig:
     gravity: np.ndarray
     record_interval: int = 1
     escape_on_domain_exit: bool = True
+    charging_mode: str = "equilibrium"
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,9 @@ def run_particle(
     v = np.asarray(velocity, dtype=np.float64).copy()
     q = float(initial_charge)
     psi = 0.0
+    charging_mode = str(config.charging_mode).lower()
+    if charging_mode not in {"equilibrium", "relaxation"}:
+        raise ValueError("charging_mode must be 'equilibrium' or 'relaxation'")
 
     times: list[float] = []
     positions: list[np.ndarray] = []
@@ -130,7 +134,10 @@ def run_particle(
     t = 0.0
     try:
         node = field.nearest_grid_node_index(x)
-        q, psi = charging_model.charge_at(x, radius, size_bin=size_bin, source_face=source_face)
+        if charging_mode == "equilibrium":
+            q, psi = charging_model.charge_at(x, radius, size_bin=size_bin, source_face=source_face)
+        else:
+            psi = isolated_sphere_psi(q, radius)
         record(t, node)
         for step in range(1, max_steps + 1):
             e0 = field.electric_field_at(x)
@@ -145,7 +152,16 @@ def run_particle(
                 x = hit.position.copy()
                 v = old_v + hit.fraction * dt * a0
                 t = t + hit.fraction * dt
-                q, psi = charging_model.charge_at(x, radius, size_bin=size_bin, source_face=source_face)
+                q, psi = _advance_charge(
+                    current_charge=q,
+                    position=x,
+                    radius=radius,
+                    size_bin=size_bin,
+                    source_face=source_face,
+                    elapsed=hit.fraction * dt,
+                    charging_model=charging_model,
+                    mode=charging_mode,
+                )
                 impact = ImpactEvent(face=hit.face, position=x.copy(), velocity=v.copy(), charge=q)
                 status = STATUS_STUCK
                 record(t, field.nearest_grid_node_index(x))
@@ -159,7 +175,16 @@ def run_particle(
                 record(t, -1)
                 break
 
-            q, psi = charging_model.charge_at(x, radius, size_bin=size_bin, source_face=source_face)
+            q, psi = _advance_charge(
+                current_charge=q,
+                position=x,
+                radius=radius,
+                size_bin=size_bin,
+                source_face=source_face,
+                elapsed=dt,
+                charging_model=charging_model,
+                mode=charging_mode,
+            )
             e1 = field.electric_field_at(x)
             a1 = acceleration(electric_field=e1, charge=q, mass=mass, gravity=config.gravity)
             v = old_v + 0.5 * (a0 + a1) * dt
@@ -194,6 +219,28 @@ def run_particle(
         cell_id=np.asarray(cell_ids, dtype=np.int64),
         impact=impact,
     )
+
+
+def _advance_charge(
+    *,
+    current_charge: float,
+    position: np.ndarray,
+    radius: float,
+    size_bin: int,
+    source_face: int,
+    elapsed: float,
+    charging_model: EquilibriumChargingModel,
+    mode: str,
+) -> tuple[float, float]:
+    q_eq, psi_eq = charging_model.charge_at(position, radius, size_bin=size_bin, source_face=source_face)
+    if mode == "equilibrium":
+        return q_eq, psi_eq
+
+    tau_q = charging_model.relaxation_time_at(position, size_bin=size_bin, source_face=source_face)
+    if tau_q <= 0.0:
+        return q_eq, psi_eq
+    q = q_eq + (float(current_charge) - q_eq) * np.exp(-max(0.0, float(elapsed)) / tau_q)
+    return float(q), isolated_sphere_psi(q, radius)
 
 
 __all__ = [

@@ -6,7 +6,7 @@ from typing import Optional
 import numpy as np
 
 from drift.charging.photoemission import photoemission_current
-from drift.io.charging_lut import ChargingLUT
+from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
 
 
@@ -56,5 +56,30 @@ class EquilibriumChargingModel:
             photoemission_current=photo_current,
         )
 
+    def relaxation_time_at(
+        self,
+        position: np.ndarray,
+        *,
+        size_bin: int = 0,
+        source_face: Optional[int] = None,
+    ) -> float:
+        node = self._node_for(position, source_face=source_face)
+        return self.lut.relaxation_time(node, size_bin=size_bin)
 
-__all__ = ["EquilibriumChargingModel"]
+    def _node_for(self, position: np.ndarray, *, source_face: Optional[int] = None) -> int:
+        node = self.field.nearest_grid_node_index(position)
+        if self.lut.node_count == int(np.prod(self.field.shape)):
+            return node
+        if source_face is None:
+            return min(node, self.lut.node_count - 1)
+        return min(max(int(source_face), 0), self.lut.node_count - 1)
+
+
+def isolated_sphere_psi(charge: float, radius: float) -> float:
+    capacitance = 4.0 * np.pi * EPSILON_0 * float(radius)
+    if capacitance <= 0.0:
+        return 0.0
+    return float(charge) / capacitance
+
+
+__all__ = ["EquilibriumChargingModel", "isolated_sphere_psi"]

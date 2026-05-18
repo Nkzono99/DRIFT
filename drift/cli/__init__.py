@@ -101,6 +101,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     import_vdist.add_argument("--input", required=True)
     import_vdist.add_argument("--output", required=True)
 
+    collect_vdist = subparsers.add_parser("collect-vdist-currents")
+    collect_vdist.add_argument("--runlist", required=True)
+    collect_vdist.add_argument("--output", required=True)
+    collect_vdist.add_argument("--allow-missing", action="store_true")
+
     prepare = subparsers.add_parser("prepare")
     prepare.add_argument("--config", required=True)
     prepare.add_argument("--output", required=True)
@@ -157,6 +162,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .import_mpiemses import main as command_main
     elif args.command == "import-vdist-currents":
         from .import_vdist_currents import main as command_main
+    elif args.command == "collect-vdist-currents":
+        from .collect_vdist_currents import main as command_main
     elif args.command == "prepare":
         from .prepare import main as command_main
     elif args.command == "validate":

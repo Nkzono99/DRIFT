@@ -18,6 +18,7 @@ from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.build_vdist_jobs import build_vdist_jobs
 from drift.cli.build_vdist_runlist import build_vdist_runlist
+from drift.cli.collect_vdist_currents import collect_vdist_currents
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
@@ -255,6 +256,38 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertIn("--target 0", rows[1])
         self.assertEqual(first_payload["target"]["target_kind"], "surface")
         self.assertEqual(first_payload["psi_grid"], [-1.0, 0.0, 1.0])
+
+    def test_collect_vdist_currents_from_runlist_outputs(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="surface")
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                psi_grid=[-1.0, 0.0],
+            )
+            for job_id in range(2):
+                current_path = tmp_path / "vdist_work" / f"job_{job_id:06d}" / "currents.csv"
+                current_path.write_text(
+                    "psi,j_e,j_i,tau_Q,psi_eq\n"
+                    f"-1.0,{-2.0 - job_id},1.0,0.5,0.0\n"
+                    f"0.0,{-1.0 - job_id},1.0,0.5,0.0\n",
+                    encoding="utf-8",
+                )
+            collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
+            import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+            collected_text = currents_path.read_text(encoding="utf-8")
+            lut = ChargingLUT.read(lut_path)
+        self.assertIn("node,job_id,target_kind,target_id,psi,j_e,j_i", collected_text)
+        self.assertEqual(lut.node_count, 2)
+        np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0])
 
     def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())

@@ -1252,6 +1252,10 @@ drift build-vdist-runlist \
   --command-template "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}" \
   --output vdist_runlist.csv
 
+drift collect-vdist-currents \
+  --runlist vdist_runlist.csv \
+  --output vdist_currents.csv
+
 drift import-vdist-currents \
   --input vdist_currents.csv \
   --output charging_lut.h5

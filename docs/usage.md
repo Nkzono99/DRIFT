@@ -53,6 +53,9 @@ drift build-vdist-runlist \
   --jobs vdist_jobs.csv \
   --output vdist_runlist.csv \
   --psi -5.0 --psi 0.0 --psi 5.0
+drift collect-vdist-currents \
+  --runlist vdist_runlist.csv \
+  --output vdist_currents.csv
 drift build-charging-table \
   --field field_snapshot.h5 \
   --charging-lut charging_lut.h5 \
@@ -138,6 +141,9 @@ vdist-solver-fortran で current-phi/charging LUT を作る候補点を記録し
 `{output_csv}`, `{target_id}` などを展開した実行コマンドを各行へ保存します。
 vdist-solver-fortran 本体は確率密度 solver の API を返すため、電位掃引と
 電流積分を行う外部ラッパー側で `output_csv` に current table を書く想定です。
+各 job の `output_csv` が揃ったら
+`drift collect-vdist-currents --runlist vdist_runlist.csv --output vdist_currents.csv`
+で `node = job_id` の dense な current table に集約できます。
 外部 vdist 結果が `node` または `target_id`, `psi`, `j_e`, `j_i` の CSV として
 揃ったら、`drift import-vdist-currents --input vdist_currents.csv --output charging_lut.h5`
 で canonical `charging_lut.h5` に変換できます。

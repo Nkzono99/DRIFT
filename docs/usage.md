@@ -59,6 +59,12 @@ python -m drift.cli run \
   --output dust_output.h5
 ```
 
+実装済み検証ケースはまとめて実行できます。
+
+```bash
+python -m drift.cli validate --case all
+```
+
 実装済みの範囲は、定常帯電 `Q_eq(x)`、`Q E + m g` の trajectory integration、
 triangle surface collision、stick model、trajectory / accumulation /
 diagnostics の HDF5 出力です。`drift analyze` は現時点では

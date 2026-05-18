@@ -7,8 +7,9 @@ import numpy as np
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
-from drift.trajectory.integrator import STATUS_TERMINATED, TrajectoryRunConfig, run_particle
+from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
 
 
 def _uniform_field_snapshot(electric: np.ndarray) -> FieldSnapshot:
@@ -23,6 +24,47 @@ def _uniform_field_snapshot(electric: np.ndarray) -> FieldSnapshot:
         electric_y=np.full(shape, electric[1], dtype=np.float64),
         electric_z=np.full(shape, electric[2], dtype=np.float64),
         surface=SurfaceMesh.empty(),
+    )
+
+
+def _flat_surface() -> SurfaceMesh:
+    return SurfaceMesh.from_arrays(
+        vertices=np.array(
+            [
+                [-1.0, -1.0, 0.0],
+                [1.0, -1.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [-1.0, 1.0, 0.0],
+            ],
+            dtype=np.float64,
+        ),
+        faces=np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64),
+    )
+
+
+def _surface_field() -> FieldSnapshot:
+    axis = np.linspace(-1.0, 1.0, 3)
+    z = np.linspace(0.0, 2.0, 3)
+    shape = (axis.size, axis.size, z.size)
+    return FieldSnapshot.from_arrays(
+        x=axis,
+        y=axis,
+        z=z,
+        phi=np.zeros(shape, dtype=np.float64),
+        electric_x=np.zeros(shape, dtype=np.float64),
+        electric_y=np.zeros(shape, dtype=np.float64),
+        electric_z=np.zeros(shape, dtype=np.float64),
+        surface=_flat_surface(),
+    )
+
+
+def _zero_charge_lut(field: FieldSnapshot) -> ChargingLUT:
+    node_count = int(np.prod(field.shape))
+    psi = np.array([-1.0, 0.0, 1.0], dtype=np.float64)
+    return ChargingLUT.from_arrays(
+        psi_grid=psi,
+        j_e=np.tile(psi, (node_count, 1)),
+        j_i=np.zeros((node_count, psi.size), dtype=np.float64),
     )
 
 
@@ -73,12 +115,147 @@ def validate_uniform_field() -> None:
     np.testing.assert_allclose(result.velocity[-1], expected_velocity, rtol=0.0, atol=1.0e-12)
 
 
+def validate_release_sampling() -> None:
+    field = _surface_field()
+    kernel = ReleaseKernel.from_arrays(
+        face_id=[0, 1],
+        size_bin=[0],
+        j_emit=np.array([[1.0], [3.0]], dtype=np.float64),
+        launch_height=np.array([[0.1], [0.1]], dtype=np.float64),
+        radius=[1.0e-6],
+        velocity=DistributionSpec.constant(0.0),
+        charge=DistributionSpec.constant(0.0),
+    )
+    batch = kernel.sample_launches(
+        field,
+        n_particles=6000,
+        rng=np.random.default_rng(123),
+        dust_density=3000.0,
+    )
+    fraction_face_1 = float(np.mean(batch.source_face == 1))
+    if not 0.72 < fraction_face_1 < 0.78:
+        raise AssertionError(f"unexpected face sampling fraction: {fraction_face_1}")
+
+
+def validate_surface_collision() -> None:
+    field = _surface_field()
+    lut = _zero_charge_lut(field)
+    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+    result = run_particle(
+        particle_id=0,
+        position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+        velocity=np.array([0.0, 0.0, 0.0], dtype=np.float64),
+        initial_charge=0.0,
+        radius=1.0e-6,
+        mass=1.0,
+        weight=1.0,
+        source_face=-1,
+        size_bin=0,
+        field=field,
+        charging_model=model,
+        config=TrajectoryRunConfig(
+            dt=0.05,
+            max_steps=100,
+            max_time=5.0,
+            gravity=np.array([0.0, 0.0, -1.0], dtype=np.float64),
+        ),
+    )
+    if result.status != STATUS_STUCK or result.impact is None:
+        raise AssertionError(f"expected stuck impact, got {result.status}")
+
+
+def validate_charge_relaxation() -> None:
+    field = _surface_field()
+    node_count = int(np.prod(field.shape))
+    radius = 1.0e-6
+    psi_eq = 2.0
+    lut = ChargingLUT.from_arrays(
+        psi_grid=[psi_eq],
+        j_e=np.zeros((node_count, 1), dtype=np.float64),
+        j_i=np.zeros((node_count, 1), dtype=np.float64),
+        psi_eq=np.full((node_count, 1), psi_eq, dtype=np.float64),
+        tau_q=np.full((node_count, 1), 1.0, dtype=np.float64),
+    )
+    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+    result = run_particle(
+        particle_id=0,
+        position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+        velocity=np.array([0.0, 0.0, 0.0], dtype=np.float64),
+        initial_charge=0.0,
+        radius=radius,
+        mass=1.0,
+        weight=1.0,
+        source_face=-1,
+        size_bin=0,
+        field=field,
+        charging_model=model,
+        config=TrajectoryRunConfig(
+            dt=0.5,
+            max_steps=1,
+            max_time=0.5,
+            gravity=np.zeros(3, dtype=np.float64),
+            charging_mode="relaxation",
+        ),
+    )
+    q_eq = 4.0 * np.pi * EPSILON_0 * radius * psi_eq
+    np.testing.assert_allclose(result.charge[-1], q_eq * (1.0 - np.exp(-0.5)), rtol=0.0, atol=1.0e-24)
+
+
+def validate_source_scaling() -> None:
+    field = _surface_field()
+    kernel = ReleaseKernel.from_arrays(
+        face_id=[0],
+        size_bin=[0],
+        j_emit=np.array([[1.0]], dtype=np.float64),
+        launch_height=np.array([[0.1]], dtype=np.float64),
+        radius=[1.0e-6],
+    )
+    batch1 = kernel.sample_launches(
+        field,
+        n_particles=32,
+        rng=np.random.default_rng(1),
+        dust_density=3000.0,
+        source_scale=1.0,
+    )
+    batch5 = kernel.sample_launches(
+        field,
+        n_particles=32,
+        rng=np.random.default_rng(1),
+        dust_density=3000.0,
+        source_scale=5.0,
+    )
+    np.testing.assert_allclose(batch5.weight, 5.0 * batch1.weight, rtol=0.0, atol=1.0e-15)
+
+
+VALIDATION_CASES = {
+    "uniform_field": validate_uniform_field,
+    "release_sampling": validate_release_sampling,
+    "surface_collision": validate_surface_collision,
+    "charge_relaxation": validate_charge_relaxation,
+    "source_scaling": validate_source_scaling,
+}
+
+
 def main(args: Any) -> int:
-    if args.case != "uniform_field":
-        raise SystemExit(f"unknown validation case: {args.case}")
-    validate_uniform_field()
-    print("validation passed: uniform_field")
+    if args.case == "all":
+        cases = VALIDATION_CASES
+    else:
+        if args.case not in VALIDATION_CASES:
+            names = ", ".join(["all"] + sorted(VALIDATION_CASES))
+            raise SystemExit(f"unknown validation case: {args.case}; choose one of: {names}")
+        cases = {args.case: VALIDATION_CASES[args.case]}
+    for name, validator in cases.items():
+        validator()
+        print(f"validation passed: {name}")
     return 0
 
 
-__all__ = ["main", "validate_uniform_field"]
+__all__ = [
+    "VALIDATION_CASES",
+    "main",
+    "validate_charge_relaxation",
+    "validate_release_sampling",
+    "validate_source_scaling",
+    "validate_surface_collision",
+    "validate_uniform_field",
+]

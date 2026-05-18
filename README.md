@@ -38,7 +38,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 fpm test
 make
 python -c "from drift import Particle, advance_uniform; print('ok')"
-python -m drift.cli validate --case uniform_field
+python -m drift.cli validate --case all
 ```
 
 ```python

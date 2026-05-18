@@ -12,6 +12,7 @@ from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
 from drift.cli.build_release_kernel import build_simple_release_kernel
+from drift.cli.validate import VALIDATION_CASES
 from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
@@ -371,6 +372,17 @@ J0 = 1.0
             analysis_path = tmp_path / "analysis"
             analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path)))
             self.assertTrue((analysis_path / "summary.txt").exists())
+
+    def test_validation_cases_run(self) -> None:
+        for name in [
+            "uniform_field",
+            "release_sampling",
+            "surface_collision",
+            "charge_relaxation",
+            "source_scaling",
+        ]:
+            with self.subTest(name=name):
+                VALIDATION_CASES[name]()
 
     def test_run_writes_split_spec_files(self) -> None:
         field = make_field()

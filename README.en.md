@@ -34,7 +34,7 @@ Fortran core exposed to Python through a small wrapper.
 fpm test
 make
 python -c "from drift import Particle, advance_uniform; print('ok')"
-python -m drift.cli validate --case uniform_field
+python -m drift.cli validate --case all
 ```
 
 See [docs/development.md](docs/development.md) for the current development flow.

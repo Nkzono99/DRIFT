@@ -29,7 +29,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     analyze.add_argument("--output", required=True)
 
     validate = subparsers.add_parser("validate")
-    validate.add_argument("--case", default="uniform_field")
+    validate.add_argument(
+        "--case",
+        default="uniform_field",
+        help="validation case: uniform_field, release_sampling, surface_collision, charge_relaxation, source_scaling, or all",
+    )
     args = parser.parse_args(argv)
     if args.command == "build-release-kernel":
         from .build_release_kernel import main as command_main

@@ -10,3 +10,13 @@ Initial targets:
 - Charge relaxation against the analytic one-step exponential update.
 - Release-kernel sampling probabilities.
 - Flux conservation for steady sources.
+
+Implemented CLI validation cases:
+
+```bash
+python -m drift.cli validate --case all
+python -m drift.cli validate --case release_sampling
+python -m drift.cli validate --case surface_collision
+python -m drift.cli validate --case charge_relaxation
+python -m drift.cli validate --case source_scaling
+```

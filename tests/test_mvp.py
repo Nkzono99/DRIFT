@@ -25,6 +25,7 @@ from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
+from drift.cli.run_vdist_runlist import run_vdist_runlist
 from drift.cli.analyze import main as analyze_main
 from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.validate import VALIDATION_CASES
@@ -289,6 +290,37 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertIn("node,job_id,target_kind,target_id,psi,j_e,j_i", collected_text)
         self.assertEqual(lut.node_count, 2)
         np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0])
+
+    def test_run_vdist_runlist_executes_commands(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            log_path = tmp_path / "vdist_execution.csv"
+            currents_path = tmp_path / "vdist_currents.csv"
+            writer_path = tmp_path / "write_current.py"
+            writer_path.write_text(
+                "from pathlib import Path\n"
+                "import sys\n"
+                "Path(sys.argv[1]).write_text('psi,j_e,j_i\\n0.0,-1.0,1.0\\n', encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="surface")
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                command_template=f"python3.11 {writer_path} {{output_csv_q}}",
+                psi_grid=[0.0],
+            )
+            run_vdist_runlist(runlist_path=str(runlist_path), log_path=str(log_path))
+            collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
+            collected_text = currents_path.read_text(encoding="utf-8")
+            log_text = log_path.read_text(encoding="utf-8")
+        self.assertIn("return_code", log_text)
+        self.assertIn("0.0,-1.0,1.0", collected_text)
 
     def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())

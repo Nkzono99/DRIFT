@@ -32,7 +32,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
     `drift build-surface-table`, `drift build-charging-table`,
     `drift build-launch-table`, `drift build-vdist-jobs`,
     `drift build-vdist-runlist`, `drift collect-vdist-currents`,
-    `drift run`, `drift run-fortran`, `drift run-fortran-pipeline`, `drift convert-fortran-output`,
+    `drift run-vdist-runlist`, `drift run`, `drift run-fortran`,
+    `drift run-fortran-pipeline`, `drift convert-fortran-output`,
     `drift import-mpiemses`, `drift import-vdist-currents`, `drift prepare`, `drift plot-surface`,
     `drift validate`
   - `Drift(path)` による combined/split HDF5 output の Python 解析 accessor

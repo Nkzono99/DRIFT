@@ -49,6 +49,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     vdist_runlist.add_argument("--command-template", required=False)
     vdist_runlist.add_argument("--psi", type=float, action="append", default=None)
 
+    run_vdist = subparsers.add_parser("run-vdist-runlist")
+    run_vdist.add_argument("--runlist", required=True)
+    run_vdist.add_argument("--log", required=True)
+    run_vdist.add_argument("--dry-run", action="store_true")
+    run_vdist.add_argument("--keep-going", action="store_true")
+
     run = subparsers.add_parser("run")
     run.add_argument("--field", required=True)
     run.add_argument("--charging-lut", required=True)
@@ -157,6 +163,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_vdist_jobs import main as command_main
     elif args.command == "build-vdist-runlist":
         from .build_vdist_runlist import main as command_main
+    elif args.command == "run-vdist-runlist":
+        from .run_vdist_runlist import main as command_main
     elif args.command == "run":
         from .run import main as command_main
     elif args.command == "run-fortran":

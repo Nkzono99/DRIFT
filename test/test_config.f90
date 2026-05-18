@@ -28,6 +28,10 @@ program test_config
   write (unit, "(A)") "gravity = [0.0, 0.0, -9.8]"
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "radius = 2.0e-6"
+  write (unit, "(A)") "size_bins = [1.0e-6, 2.0e-6]"
+  write (unit, "(A)") "radius_edges = [0.5e-6, 1.5e-6, 2.5e-6]"
+  write (unit, "(A)") "size_weights = [1.0, 3.0]"
+  write (unit, "(A)") "radius_sampling = ""log_uniform"""
   write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "mass = 4.0"
   write (unit, "(A)") "charge = 5.0"
@@ -36,6 +40,8 @@ program test_config
   write (unit, "(A)") "macro_particles_per_step = 4"
   write (unit, "(A)") "position = [0.0, 1.0, 2.0]"
   write (unit, "(A)") "velocity = [3.0, 4.0, 5.0]"
+  write (unit, "(A)") "launch_table = ""launch_table.csv"""
+  write (unit, "(A)") "launch_table_repeat = false"
   write (unit, "(A)") "[domain]"
   write (unit, "(A)") "lower = [-1.0, -2.0, -3.0]"
   write (unit, "(A)") "upper = [1.0, 2.0, 3.0]"
@@ -58,12 +64,21 @@ program test_config
   call assert_equal_int("max_steps", config%max_steps, 3)
   call assert_equal_int("output_interval", config%output_interval, 2)
   call assert_close_vec("electric", config%electric_field, [1.0_dp, 2.0_dp, 3.0_dp])
-  call assert_close("dust radius", config%dust_radius, 2.0e-6_dp)
+  call assert_close("dust radius", config%dust_radius, 1.0e-6_dp)
+  call assert_true("dust radius bins parsed", allocated(config%dust_radius_bins))
+  call assert_true("dust radius edges parsed", allocated(config%dust_radius_edges))
+  call assert_true("dust size weights parsed", allocated(config%dust_size_weights))
+  call assert_equal_int("dust radius bin count", size(config%dust_radius_bins), 2)
+  call assert_equal_int("dust radius edge count", size(config%dust_radius_edges), 3)
+  call assert_true("radius sampling parsed", trim(config%dust_radius_sampling) == "log_uniform")
+  call assert_close("dust size weight", config%dust_size_weights(2), 3.0_dp)
   call assert_close("dust mass", config%dust_mass, 4.0_dp)
   call assert_close("dust charge", config%dust_charge, 5.0_dp)
   call assert_close("source flux", config%source_flux, 8.0_dp)
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
   call assert_close_vec("source position", config%source_position, [0.0_dp, 1.0_dp, 2.0_dp])
+  call assert_true("launch table parsed", trim(config%source_launch_table) == "launch_table.csv")
+  call assert_true("launch table repeat parsed", .not. config%source_launch_table_repeat)
   call assert_true("domain configured", config%domain_configured)
   call assert_close_vec("domain lower", config%domain_lower, [-1.0_dp, -2.0_dp, -3.0_dp])
   call assert_close_vec("domain upper", config%domain_upper, [1.0_dp, 2.0_dp, 3.0_dp])

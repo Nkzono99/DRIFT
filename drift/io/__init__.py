@@ -3,6 +3,8 @@
 from .charging_lut import ChargingLUT
 from .beach_history import BeachChargeHistory
 from .field_snapshot import FieldSnapshot
+from .launch_table import HEADER as LAUNCH_TABLE_HEADER
+from .launch_table import write_launch_table
 from .mpiemses import MpiemsesBoundaryImport, import_plasma_toml_boundaries, load_mpiemses_field_snapshot
 from .release_kernel import DistributionSpec, LaunchBatch, ReleaseKernel
 
@@ -11,9 +13,11 @@ __all__ = [
     "ChargingLUT",
     "DistributionSpec",
     "FieldSnapshot",
+    "LAUNCH_TABLE_HEADER",
     "LaunchBatch",
     "MpiemsesBoundaryImport",
     "ReleaseKernel",
     "import_plasma_toml_boundaries",
     "load_mpiemses_field_snapshot",
+    "write_launch_table",
 ]

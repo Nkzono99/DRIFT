@@ -10,6 +10,7 @@ import numpy as np
 
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
+from drift.cli.build_launch_table import build_launch_table
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
 from drift.cli.build_release_kernel import build_simple_release_kernel
@@ -420,6 +421,53 @@ class ReleaseKernelTests(unittest.TestCase):
         self.assertGreaterEqual(float(batch.radius.min()), 0.5e-6)
         self.assertLessEqual(float(batch.radius.max()), 1.5e-6)
         self.assertGreater(float(np.std(batch.radius)), 0.0)
+
+    def test_build_launch_table_from_release_kernel(self) -> None:
+        field = make_field()
+        kernel = ReleaseKernel.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[2.0]]),
+            launch_height=np.array([[0.1]]),
+            radius=[1.0e-6],
+            velocity=DistributionSpec.constant(0.0),
+            charge=DistributionSpec.constant(1.0e-15),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            kernel_path = tmp_path / "release_kernel.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "launch_table.csv"
+            field.write(field_path)
+            kernel.write(kernel_path)
+            config_path.write_text(
+                """
+[run]
+n_particles = 4
+random_seed = 123
+
+[dust]
+density = 3000.0
+
+[source]
+J0 = 2.0
+""",
+                encoding="utf-8",
+            )
+            build_launch_table(
+                field_path=str(field_path),
+                release_kernel_path=str(kernel_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+            )
+            lines = output_path.read_text(encoding="utf-8").strip().splitlines()
+        self.assertEqual(lines[0], "x,y,z,vx,vy,vz,radius,mass,charge,weight_rate,source_face,size_bin")
+        self.assertEqual(len(lines), 5)
+        first = lines[1].split(",")
+        self.assertEqual(int(first[-2]), 0)
+        self.assertEqual(int(first[-1]), 0)
+        self.assertGreater(float(first[9]), 0.0)
 
     def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
         field = make_field()

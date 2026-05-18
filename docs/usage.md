@@ -39,6 +39,11 @@ drift build-release-kernel \
   --charging-lut charging_lut.h5 \
   --config configs/example_release_kernel.toml \
   --output release_kernel.h5
+drift build-launch-table \
+  --field field_snapshot.h5 \
+  --release-kernel release_kernel.h5 \
+  --config configs/example_drift.toml \
+  --output launch_table.csv
 drift run \
   --field field_snapshot.h5 \
   --charging-lut charging_lut.h5 \
@@ -59,6 +64,15 @@ solid volume fraction、個数/電荷/体積 flux を cell ごとに書きます
 dust の count / charge / volume は `accumulation_map.csv` に保存します。
 現時点の Fortran accumulation は地形 mesh ではなく 6 つの domain 境界面を
 face とする暫定出力です。
+`[dust] size_bins` / `radius_edges` / `size_weights` と
+`radius_sampling = "bin_center" | "uniform" | "log_uniform"` を指定すると、
+連続生成される各マクロ粒子の半径をサンプリングし、密度から質量を再計算して
+体積 flux と蓄積体積に反映します。
+`source.launch_table = "launch_table.csv"` を指定すると、
+`drift build-launch-table` が canonical `field_snapshot.h5` と
+`release_kernel.h5` からサンプルした発射位置・速度・半径・電荷・weight_rate を
+Fortran runner が順に注入します。`weight_rate` は Fortran 側で `dt` を掛けて
+各マクロ粒子の重みに変換します。
 
 ```bash
 fpm run drift_run -- configs/example_drift.toml

@@ -21,6 +21,11 @@ magnetic = [0.0, 0.0, 0.0]
 
 [dust]
 size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
+# Optional Fortran runner size sampling. With bin_center the representative
+# size_bins are sampled; with uniform/log_uniform, radius_edges are sampled.
+radius_edges = [0.5e-6, 2.0e-6, 6.0e-6, 20.0e-6]
+size_weights = [1.0, 0.3, 0.05]
+radius_sampling = "log_uniform"
 density = 3000.0
 
 [charging]
@@ -76,6 +81,11 @@ start_step = 0
 end_step = -1
 position = [0.0, 0.0, 1.0]
 velocity = [0.0, 0.0, 0.0]
+# Optional bridge from canonical release_kernel.h5 to Fortran runner:
+# drift build-launch-table --field field_snapshot.h5 --release-kernel release_kernel.h5 \
+#   --config configs/example_drift.toml --output launch_table.csv
+# launch_table = "launch_table.csv"
+# launch_table_repeat = true
 
 [output]
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products

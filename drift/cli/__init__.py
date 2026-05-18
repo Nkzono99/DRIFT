@@ -15,6 +15,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     build.add_argument("--config", required=True)
     build.add_argument("--output", required=True)
 
+    launch_table = subparsers.add_parser("build-launch-table")
+    launch_table.add_argument("--field", required=True)
+    launch_table.add_argument("--release-kernel", required=True)
+    launch_table.add_argument("--config", required=True)
+    launch_table.add_argument("--output", required=True)
+    launch_table.add_argument("--n-particles", type=int, default=None)
+    launch_table.add_argument("--source-scale", type=float, default=None)
+
     run = subparsers.add_parser("run")
     run.add_argument("--field", required=True)
     run.add_argument("--charging-lut", required=True)
@@ -51,6 +59,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "build-release-kernel":
         from .build_release_kernel import main as command_main
+    elif args.command == "build-launch-table":
+        from .build_launch_table import main as command_main
     elif args.command == "run":
         from .run import main as command_main
     elif args.command == "run-fortran":

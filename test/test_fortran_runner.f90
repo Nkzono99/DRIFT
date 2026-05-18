@@ -14,6 +14,7 @@ program test_fortran_runner
   logical :: found_escape_boundary
   logical :: found_flux_header
   logical :: found_generated_header
+  logical :: found_launch_table_weight
   logical :: found_accumulation_header
   logical :: found_impact_rate
   logical :: found_sticking_boundary
@@ -21,6 +22,7 @@ program test_fortran_runner
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
+  character(len=*), parameter :: table_path = "build/test_fortran_runner_table.toml"
 
   call execute_command_line("mkdir -p build")
   open (newunit=unit, file=path, status="replace", action="write")
@@ -175,6 +177,43 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("z_min sticking accumulation", found_sticking_boundary)
+
+  open (newunit=unit, file="build/launch_table.csv", status="replace", action="write")
+  write (unit, "(A)") "x,y,z,vx,vy,vz,radius,mass,charge,weight_rate,source_face,size_bin"
+  write (unit, "(A)") "1.0,2.0,3.0,0.0,0.0,0.0,2.0,8.0,4.0,3.0,7,2"
+  close (unit)
+
+  open (newunit=unit, file=table_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 0.5"
+  write (unit, "(A)") "max_steps = 0"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "macro_particles_per_step = 1"
+  write (unit, "(A)") "launch_table = ""build/launch_table.csv"""
+  write (unit, "(A)") "launch_table_repeat = false"
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-table-output"""
+  close (unit)
+
+  call read_drift_config(table_path, config)
+  call run_configured_simulation(config)
+
+  open (newunit=unit, file="build/drift-table-output/generated_dust.csv", status="old", action="read")
+  found_launch_table_weight = .false.
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "1.5000000000000000E+00") > 0 .and. &
+        index(line, "6.0000000000000000E+00") > 0) then
+      found_launch_table_weight = .true.
+    end if
+  end do
+  close (unit)
+  call assert_true("launch table generated weight and charge", found_launch_table_weight)
 
   print *, "test_fortran_runner: all tests passed."
 end program test_fortran_runner

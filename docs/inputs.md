@@ -43,7 +43,8 @@ diagnostics に記録します。
 
 Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval`、
 `[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、
-`[dust] radius/density/mass/charge`、`[source] flux/macro_particles_per_step`
+`[dust] radius/size_bins/radius_edges/size_weights/radius_sampling/density/mass/charge`、
+`[source] flux/macro_particles_per_step`
 と発生位置・速度、`[domain] lower/upper/periodic_axes`、`[output] directory`、
 `[parallel] particle_parallel` を扱います。`[domain]` を指定した場合、Fortran
 runner は周期軸を wrap し、非周期軸から出た粒子を escaped として境界面ごとに
@@ -51,6 +52,13 @@ count と charge を診断に出します。`[domain] grid_shape` を指定す�
 暫定 CSV の `dust_flux.csv` に個数密度、電荷密度、solid volume fraction、
 個数/電荷/体積 flux を cell ごとに出します。生成量は `generated_dust.csv`、
 domain 境界面への stick 蓄積は `accumulation_map.csv` に出します。
+`radius_sampling` が `uniform` または `log_uniform` の場合は
+`radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
+質量もその半径から再計算します。
+また `source.launch_table` に CSV を指定すると、Python の
+`drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face
+由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は
+1 秒あたりのマクロ粒子 weight として扱い、Fortran 側で `dt` を掛けます。
 この Fortran 蓄積出力は、地形 mesh 接続前の 6 境界面ベースの暫定形式です。
 格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 

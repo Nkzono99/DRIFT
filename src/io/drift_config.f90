@@ -23,6 +23,10 @@ module drift_config
     real(dp) :: magnetic_field(3) = 0.0_dp
     real(dp) :: gravity(3) = [0.0_dp, 0.0_dp, -1.62_dp]
     real(dp) :: dust_radius = 1.0e-6_dp
+    real(dp), allocatable :: dust_radius_bins(:)
+    real(dp), allocatable :: dust_radius_edges(:)
+    real(dp), allocatable :: dust_size_weights(:)
+    character(len=256) :: dust_radius_sampling = "bin_center"
     real(dp) :: dust_density = 0.0_dp
     real(dp) :: dust_mass = 1.0_dp
     real(dp) :: dust_charge = 0.0_dp
@@ -32,6 +36,8 @@ module drift_config
     integer :: source_end_step = -1
     real(dp) :: source_position(3) = 0.0_dp
     real(dp) :: source_velocity(3) = 0.0_dp
+    character(len=256) :: source_launch_table = ""
+    logical :: source_launch_table_repeat = .true.
     logical :: domain_configured = .false.
     real(dp) :: domain_lower(3) = 0.0_dp
     real(dp) :: domain_upper(3) = 0.0_dp
@@ -124,7 +130,14 @@ contains
     case ("dust.radius")
       call parse_real(value, config%dust_radius)
     case ("dust.size_bins")
-      call parse_first_real(value, config%dust_radius)
+      call parse_real_array(value, config%dust_radius_bins)
+      if (allocated(config%dust_radius_bins)) config%dust_radius = config%dust_radius_bins(1)
+    case ("dust.radius_edges")
+      call parse_real_array(value, config%dust_radius_edges)
+    case ("dust.size_weights")
+      call parse_real_array(value, config%dust_size_weights)
+    case ("dust.radius_sampling")
+      call parse_string(value, config%dust_radius_sampling)
     case ("dust.density")
       call parse_real(value, config%dust_density)
     case ("dust.mass")
@@ -144,6 +157,10 @@ contains
       call parse_real_vector3(value, config%source_position)
     case ("source.velocity")
       call parse_real_vector3(value, config%source_velocity)
+    case ("source.launch_table")
+      call parse_string(value, config%source_launch_table)
+    case ("source.launch_table_repeat")
+      call parse_logical(value, config%source_launch_table_repeat)
     case ("domain.lower")
       call parse_real_vector3(value, config%domain_lower)
       config%domain_configured = .true.
@@ -237,6 +254,44 @@ contains
     read (text, *, iostat=ios) output
     if (ios /= 0) error stop "failed to parse first real value in drift.toml"
   end subroutine parse_first_real
+
+  subroutine parse_real_array(value, output)
+    character(len=*), intent(in) :: value
+    real(dp), allocatable, intent(inout) :: output(:)
+    character(len=384) :: text
+    integer :: ios
+    integer :: i
+    integer :: n
+
+    text = trim(adjustl(value))
+    do i = 1, len_trim(text)
+      if (text(i:i) == "[" .or. text(i:i) == "]" .or. text(i:i) == ",") text(i:i) = " "
+    end do
+
+    n = count_tokens(text)
+    if (n <= 0) error stop "failed to parse real array value in drift.toml"
+    if (allocated(output)) deallocate (output)
+    allocate (output(n))
+    read (text, *, iostat=ios) output
+    if (ios /= 0) error stop "failed to parse real array value in drift.toml"
+  end subroutine parse_real_array
+
+  integer function count_tokens(text) result(n)
+    character(len=*), intent(in) :: text
+    integer :: i
+    logical :: in_token
+
+    n = 0
+    in_token = .false.
+    do i = 1, len_trim(text)
+      if (text(i:i) /= " " .and. .not. in_token) then
+        n = n + 1
+        in_token = .true.
+      else if (text(i:i) == " ") then
+        in_token = .false.
+      end if
+    end do
+  end function count_tokens
 
   subroutine parse_integer(value, output)
     character(len=*), intent(in) :: value

@@ -38,6 +38,20 @@ module drift_simulator
     real(dp), allocatable :: volume_gamma_z(:)
   end type t_FluxAccumulator
 
+  type :: t_LaunchTable
+    logical :: enabled = .false.
+    integer :: count = 0
+    integer :: cursor = 1
+    real(dp), allocatable :: position(:, :)
+    real(dp), allocatable :: velocity(:, :)
+    real(dp), allocatable :: radius(:)
+    real(dp), allocatable :: mass(:)
+    real(dp), allocatable :: charge(:)
+    real(dp), allocatable :: weight_rate(:)
+    integer, allocatable :: source_face(:)
+    integer, allocatable :: size_bin(:)
+  end type t_LaunchTable
+
 contains
 
   pure subroutine run_uniform_steps(particle, simulation, nsteps)
@@ -70,12 +84,16 @@ contains
     real(dp) :: total_impact_weight
     real(dp) :: generated_charge
     real(dp) :: generated_volume
+    real(dp) :: step_generated_charge
+    real(dp) :: step_generated_volume
+    real(dp) :: step_generated_weight
     real(dp) :: escape_boundary_count(6)
     real(dp) :: escape_boundary_charge(6)
     real(dp) :: impact_boundary_count(6)
     real(dp) :: impact_boundary_charge(6)
     real(dp) :: impact_boundary_volume(6)
     type(t_FluxAccumulator) :: flux
+    type(t_LaunchTable) :: launch_table
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
@@ -83,8 +101,10 @@ contains
     character(len=512) :: accumulation_path
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
+    call initialize_random_seed(config%random_seed)
+    call read_launch_table(trim(config%source_launch_table), launch_table)
     call initialize_flux_accumulator(flux, config)
-    max_particles = configured_max_particles(config)
+    max_particles = configured_max_particles(config, launch_table)
     allocate (particles(max_particles))
     particle_count = 0
     next_particle_id = 1
@@ -109,12 +129,14 @@ contains
     write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,status"
 
     do step = 0, config%max_steps
-      call inject_particles(config, particles, particle_count, next_particle_id, step, generated_this_step, particle_weight)
+      call inject_particles( &
+        config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
+        particle_weight, step_generated_weight, step_generated_charge, step_generated_volume &
+      )
       if (generated_this_step > 0) then
-        total_generated_weight = total_generated_weight + particle_weight * real(generated_this_step, dp)
-        generated_charge = generated_charge + particle_weight * real(generated_this_step, dp) * config%dust_charge
-        generated_volume = generated_volume + &
-          particle_weight * real(generated_this_step, dp) * particle_solid_volume(config%dust_radius)
+        total_generated_weight = total_generated_weight + step_generated_weight
+        generated_charge = generated_charge + step_generated_charge
+        generated_volume = generated_volume + step_generated_volume
       end if
 
       if (mod(step, max(1, config%output_interval)) == 0) then
@@ -188,30 +210,48 @@ contains
     flux%volume_gamma_z = 0.0_dp
   end subroutine initialize_flux_accumulator
 
-  integer function configured_max_particles(config) result(max_particles)
+  integer function configured_max_particles(config, launch_table) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
+    type(t_LaunchTable), intent(in) :: launch_table
     integer :: end_step
+    integer :: source_steps
 
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
-    max_particles = max(1, config%macro_particles_per_step * max(0, end_step - config%source_start_step + 1))
+    source_steps = max(0, end_step - config%source_start_step + 1)
+    max_particles = max(1, config%macro_particles_per_step * source_steps)
+    if (launch_table%enabled .and. .not. config%source_launch_table_repeat) then
+      max_particles = max(1, min(max_particles, launch_table%count))
+    end if
   end function configured_max_particles
 
-  subroutine inject_particles(config, particles, particle_count, next_particle_id, step, generated_count, particle_weight)
+  subroutine inject_particles( &
+      config, launch_table, particles, particle_count, next_particle_id, step, generated_count, particle_weight, &
+      generated_weight, generated_charge, generated_volume &
+  )
     type(t_DriftConfig), intent(in) :: config
+    type(t_LaunchTable), intent(inout) :: launch_table
     type(t_DustParticle), intent(inout) :: particles(:)
     integer, intent(inout) :: particle_count
     integer, intent(inout) :: next_particle_id
     integer, intent(in) :: step
     integer, intent(out) :: generated_count
     real(dp), intent(out) :: particle_weight
+    real(dp), intent(out) :: generated_weight
+    real(dp), intent(out) :: generated_charge
+    real(dp), intent(out) :: generated_volume
     integer :: i
     integer :: end_step
+    real(dp) :: radius
+    real(dp) :: mass
 
     generated_count = 0
     particle_weight = 0.0_dp
+    generated_weight = 0.0_dp
+    generated_charge = 0.0_dp
+    generated_volume = 0.0_dp
     if (config%macro_particles_per_step <= 0) return
-    if (config%source_flux <= 0.0_dp) return
+    if (config%source_flux <= 0.0_dp .and. .not. launch_table%enabled) return
     if (step < config%source_start_step) return
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
@@ -221,18 +261,226 @@ contains
     do i = 1, config%macro_particles_per_step
       if (particle_count >= size(particles)) exit
       particle_count = particle_count + 1
+      if (launch_table%enabled) then
+        call fill_particle_from_launch_table(config, launch_table, particles(particle_count), particle_weight)
+        if (particle_weight < 0.0_dp) then
+          particle_count = particle_count - 1
+          exit
+        end if
+      else
+        radius = sample_particle_radius(config)
+        mass = particle_mass_for_radius(config, radius)
+        particles(particle_count)%position = config%source_position
+        particles(particle_count)%velocity = config%source_velocity
+        particles(particle_count)%radius = radius
+        particles(particle_count)%mass = mass
+        particles(particle_count)%charge = config%dust_charge
+        particle_weight = config%source_flux * config%dt / real(config%macro_particles_per_step, dp)
+      end if
       particles(particle_count)%id = next_particle_id
-      particles(particle_count)%position = config%source_position
-      particles(particle_count)%velocity = config%source_velocity
-      particles(particle_count)%radius = config%dust_radius
-      particles(particle_count)%mass = config%dust_mass
-      particles(particle_count)%charge = config%dust_charge
       particles(particle_count)%weight = particle_weight
       particles(particle_count)%status = 0
+      generated_weight = generated_weight + particle_weight
+      generated_charge = generated_charge + particle_weight * particles(particle_count)%charge
+      generated_volume = generated_volume + particle_weight * particle_solid_volume(particles(particle_count)%radius)
       next_particle_id = next_particle_id + 1
       generated_count = generated_count + 1
     end do
   end subroutine inject_particles
+
+  subroutine read_launch_table(path, table)
+    character(len=*), intent(in) :: path
+    type(t_LaunchTable), intent(inout) :: table
+    integer :: unit
+    integer :: ios
+    integer :: nrow
+    integer :: irow
+    character(len=1024) :: line
+
+    table%enabled = .false.
+    table%count = 0
+    table%cursor = 1
+    if (len_trim(path) == 0) return
+
+    open (newunit=unit, file=trim(path), status="old", action="read", iostat=ios)
+    if (ios /= 0) error stop "failed to open source.launch_table"
+
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) error stop "source.launch_table is empty"
+    nrow = 0
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (is_launch_data_line(line)) nrow = nrow + 1
+    end do
+    if (nrow <= 0) error stop "source.launch_table has no data rows"
+
+    allocate ( &
+      table%position(3, nrow), table%velocity(3, nrow), table%radius(nrow), table%mass(nrow), &
+      table%charge(nrow), table%weight_rate(nrow), table%source_face(nrow), table%size_bin(nrow) &
+    )
+
+    rewind (unit)
+    read (unit, "(A)", iostat=ios) line
+    irow = 0
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (.not. is_launch_data_line(line)) cycle
+      irow = irow + 1
+      call parse_launch_table_row(line, table, irow)
+    end do
+    close (unit)
+
+    table%enabled = .true.
+    table%count = nrow
+  end subroutine read_launch_table
+
+  logical function is_launch_data_line(line) result(is_data)
+    character(len=*), intent(in) :: line
+    character(len=1024) :: text
+
+    text = adjustl(line)
+    is_data = len_trim(text) > 0 .and. text(1:1) /= "#"
+  end function is_launch_data_line
+
+  subroutine parse_launch_table_row(line, table, irow)
+    character(len=*), intent(in) :: line
+    type(t_LaunchTable), intent(inout) :: table
+    integer, intent(in) :: irow
+    integer :: ios
+
+    read (line, *, iostat=ios) &
+      table%position(1, irow), table%position(2, irow), table%position(3, irow), &
+      table%velocity(1, irow), table%velocity(2, irow), table%velocity(3, irow), &
+      table%radius(irow), table%mass(irow), table%charge(irow), table%weight_rate(irow), &
+      table%source_face(irow), table%size_bin(irow)
+    if (ios /= 0) error stop "failed to parse source.launch_table row"
+  end subroutine parse_launch_table_row
+
+  subroutine fill_particle_from_launch_table(config, table, particle, particle_weight)
+    type(t_DriftConfig), intent(in) :: config
+    type(t_LaunchTable), intent(inout) :: table
+    type(t_DustParticle), intent(inout) :: particle
+    real(dp), intent(out) :: particle_weight
+    integer :: row
+
+    particle_weight = -1.0_dp
+    if (.not. table%enabled) return
+    if (table%cursor > table%count) then
+      if (config%source_launch_table_repeat) then
+        table%cursor = 1
+      else
+        return
+      end if
+    end if
+
+    row = table%cursor
+    table%cursor = table%cursor + 1
+    particle%position = table%position(:, row)
+    particle%velocity = table%velocity(:, row)
+    particle%radius = table%radius(row)
+    particle%mass = table%mass(row)
+    if (particle%mass <= 0.0_dp) particle%mass = particle_mass_for_radius(config, particle%radius)
+    particle%charge = table%charge(row)
+
+    particle_weight = table%weight_rate(row) * config%dt
+    if (particle_weight <= 0.0_dp .and. config%source_flux > 0.0_dp) then
+      particle_weight = config%source_flux * config%dt / real(max(1, config%macro_particles_per_step), dp)
+    end if
+    if (particle_weight <= 0.0_dp) particle_weight = 1.0_dp
+  end subroutine fill_particle_from_launch_table
+
+  subroutine initialize_random_seed(seed)
+    integer, intent(in) :: seed
+    integer, allocatable :: seed_values(:)
+    integer :: n
+    integer :: i
+
+    call random_seed(size=n)
+    allocate (seed_values(n))
+    do i = 1, n
+      seed_values(i) = max(1, mod(seed + 104729 * i, 2147483647))
+    end do
+    call random_seed(put=seed_values)
+  end subroutine initialize_random_seed
+
+  real(dp) function sample_particle_radius(config) result(radius)
+    type(t_DriftConfig), intent(in) :: config
+    integer :: bin
+    real(dp) :: u
+    real(dp) :: lower
+    real(dp) :: upper
+
+    if (allocated(config%dust_radius_edges) .and. size(config%dust_radius_edges) >= 2 .and. &
+        trim(config%dust_radius_sampling) /= "bin_center") then
+      bin = sample_radius_bin(config, size(config%dust_radius_edges) - 1)
+      lower = config%dust_radius_edges(bin)
+      upper = config%dust_radius_edges(bin + 1)
+      if (lower <= 0.0_dp .or. upper <= lower) error stop "dust.radius_edges must be positive and increasing"
+      call random_number(u)
+      if (trim(config%dust_radius_sampling) == "log_uniform") then
+        radius = exp(log(lower) + u * (log(upper) - log(lower)))
+      else if (trim(config%dust_radius_sampling) == "uniform") then
+        radius = lower + u * (upper - lower)
+      else
+        error stop "dust.radius_sampling must be bin_center, uniform, or log_uniform"
+      end if
+      return
+    end if
+
+    if (allocated(config%dust_radius_bins) .and. size(config%dust_radius_bins) > 0) then
+      bin = sample_radius_bin(config, size(config%dust_radius_bins))
+      radius = config%dust_radius_bins(bin)
+    else
+      radius = config%dust_radius
+    end if
+  end function sample_particle_radius
+
+  integer function sample_radius_bin(config, nbin) result(bin)
+    type(t_DriftConfig), intent(in) :: config
+    integer, intent(in) :: nbin
+    real(dp) :: total
+    real(dp) :: threshold
+    real(dp) :: running
+    integer :: i
+
+    if (nbin <= 1) then
+      bin = 1
+      return
+    end if
+
+    if (allocated(config%dust_size_weights) .and. size(config%dust_size_weights) == nbin .and. &
+        all(config%dust_size_weights >= 0.0_dp) .and. sum(config%dust_size_weights) > 0.0_dp) then
+      total = sum(config%dust_size_weights)
+      call random_number(threshold)
+      threshold = threshold * total
+      running = 0.0_dp
+      do i = 1, nbin
+        running = running + config%dust_size_weights(i)
+        if (threshold <= running) then
+          bin = i
+          return
+        end if
+      end do
+      bin = nbin
+      return
+    end if
+
+    call random_number(threshold)
+    bin = min(nbin, int(threshold * real(nbin, dp)) + 1)
+  end function sample_radius_bin
+
+  real(dp) function particle_mass_for_radius(config, radius) result(mass)
+    type(t_DriftConfig), intent(in) :: config
+    real(dp), intent(in) :: radius
+
+    if (config%dust_density > 0.0_dp) then
+      mass = config%dust_density * particle_solid_volume(radius)
+    else
+      mass = config%dust_mass
+    end if
+  end function particle_mass_for_radius
 
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, particle_parallel, &

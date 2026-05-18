@@ -164,13 +164,19 @@ vdist-solver-fortran で current-phi/charging LUT を作る候補点を記録し
 同時に `vdist_runlist.csv` と target ごとの `vdist_work/job_*/input.json` も作り、
 `[vdist] command_template` または `--vdist-command-template` があれば `{input_json}`,
 `{output_csv}`, `{target_id}` などを展開した実行コマンドを各行へ保存します。
+`--vdist-targets both` では飛翔中の粒子帯電に使う grid LUT と、BEACH 由来の
+surface release gate に使う surface LUT を分け、`vdist_grid_jobs.csv`,
+`vdist_grid_runlist.csv`, `vdist_grid_currents.csv`, `charging_lut.h5` と
+`vdist_surface_jobs.csv`, `vdist_surface_runlist.csv`, `vdist_surface_currents.csv`,
+`surface_charging_lut.h5` を生成します。`[charging] surface_charging_lut` または
+`--surface-charging-lut` で既存の surface LUT を渡すこともできます。
 vdist-solver-fortran 本体は確率密度 solver の API を返すため、電位掃引と
 電流積分を行う外部ラッパー側で `output_csv` に current table を書く想定です。
 `drift prepare --execute --run-vdist` は、その command template から
 `run-vdist-runlist`, `collect-vdist-currents`, `import-vdist-currents` を続けて実行し、
 `vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を prepare directory に
-生成します。`--run-vdist` には `[vdist] command_template` または
-`--vdist-command-template` が必要です。
+生成します。`both` の場合は grid/surface それぞれの runlist/current/LUT に分かれます。
+`--run-vdist` には `[vdist] command_template` または `--vdist-command-template` が必要です。
 `drift run-vdist-runlist` は runlist の `command` 列を job の `workdir` で実行し、
 `vdist_execution.csv` に return code を記録します。command が空の行は skip 扱いです。
 各 job の `output_csv` が揃ったら
@@ -185,7 +191,9 @@ JSON と stdout に出します。
 `--mpiemses-output` と `--plasma-toml` を渡すと DRIFT 側で
 可能な MPIEMSES3D output import を manifest に含めます。`--beach` と
 `--release-config` を渡すと、BEACH charge history から `release_kernel.h5`
-を生成し、そのまま launch table へつなげます。vdist-solver や BEACH 本体の
+を生成し、そのまま launch table へつなげます。surface LUT がある場合は
+release kernel の charging gate に surface LUT を優先して使い、無い場合だけ
+通常の `charging_lut.h5` を使います。vdist-solver や BEACH 本体の
 実行は、DRIFT 側の command template で実行できる部分を除き、外部 pending step
 として記録し、生成済み product を渡して次段へ進める設計です。
 `drift inspect-prepare --input prepare/prepare_manifest.json` は manifest の
@@ -212,6 +220,8 @@ MPIEMSES3D の総電場 `ex00_*.h5`, `ey00_*.h5`, `ez00_*.h5` をそのまま使
 `plasma.toml` を渡すと `[ptcond] boundary_type` / `boundary_types` /
 `[[ptcond.boundaries]]` から地形メッシュを作り、raycast 光電子設定があれば
 照射フラグと入射角も面に付与します。
+`plane-with-circle*` は計算 domain に切った穴あき平面として近似し、
+`open-cylinder*` は上下 cap なしの側面 mesh として読みます。
 これらの finbound boundary が無い場合は、Format v2 の `[[ptcond.objects]]` から
 `geotype = 0/1` の直方体、`2` の円柱、`3` の球を暫定 surface mesh として
 import します。
@@ -324,7 +334,7 @@ history を読みます。target は `target_object_id` または `target_object
 で指定でき、release kernel の `/release/diagnostics/t` と
 `/release/diagnostics/Q_target` に保存します。BEACH output directory の場合は
 BEACH の Python API `load_fortran_result` を優先し、API が無い環境では
-`charge_history.csv` と `mesh_triangles.csv` を直接読みます。
+`charge_history.csv`, `mesh_triangles.csv`, `mesh_potential.csv` を直接読みます。
 `drift inspect-beach` は同じ reader を使い、snapshot 数、mesh 要素数、総電荷、
 target object charge の summary を JSON と stdout に出します。
 `[adhesion] model = "vdw_work"` では `_handoff/adh.md` の付着モデルを使い、

@@ -571,6 +571,104 @@ density = 3000.0
             self.assertNotIn("build_charging_lut_with_vdist_solver", steps)
             self.assertEqual(manifest["inputs"]["charging_lut"], str(output_path / "charging_lut.h5"))
 
+    def test_prepare_phase_splits_grid_and_surface_vdist_luts_for_beach_release(self) -> None:
+        field = make_field(surface=make_surface())
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.array(
+                [
+                    [0.0, 0.0, -1.0],
+                    [1.0, 0.0, -1.0],
+                    [0.0, 1.0, -1.0],
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64),
+            element_area=[1.0, 1.0],
+            object_id=[0, 1],
+            q_mesh=np.array([[1.0e-12, 2.0e-12], [3.0e-12, 4.0e-12]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            target_flag=[0, 1],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            beach_path = tmp_path / "beach_charge_history.h5"
+            drift_config_path = tmp_path / "drift.toml"
+            release_config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "prepare"
+            writer_path = tmp_path / "write_currents.py"
+            field.write(field_path)
+            history.write(beach_path)
+            drift_config_path.write_text("[run]\nn_particles = 4\n", encoding="utf-8")
+            release_config_path.write_text(
+                """
+[dust]
+size_bins = [1.0e-6]
+density = 3000.0
+
+[source]
+J0 = 1.0
+use_beach_charging_time = false
+use_charging_lut_release_gate = true
+
+[adhesion]
+model = "vdw_work"
+hamaker_constant = 1.0e-40
+contact_distance = 1.0e-9
+cutoff_distance = 11.0e-9
+roughness_factor = 0.5
+contact_geometry = "sphere_sphere"
+contact_count = 2.0
+peel_factor = 0.25
+""",
+                encoding="utf-8",
+            )
+            writer_path.write_text(
+                "import json\n"
+                "from pathlib import Path\n"
+                "import sys\n"
+                "payload = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))\n"
+                "psi_eq = 1.0e6 if payload['target']['target_kind'] == 'surface' else 0.0\n"
+                "Path(sys.argv[2]).write_text("
+                "f'psi,j_e,j_i,tau_Q,psi_eq\\n"
+                "-1.0,-2.0,1.0,0.5,{psi_eq}\\n"
+                "0.0,-1.0,1.0,0.5,{psi_eq}\\n', "
+                "encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            manifest = prepare_phase(
+                config_path=str(drift_config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                beach_path=str(beach_path),
+                release_config_path=str(release_config_path),
+                execute=True,
+                run_vdist=True,
+                vdist_targets="both",
+                vdist_command_template=_python_script_command(writer_path, "{input_json_q}", "{output_csv_q}"),
+                vdist_psi_grid=[-1.0, 0.0],
+                n_particles=4,
+            )
+            grid_lut = ChargingLUT.read(output_path / "charging_lut.h5")
+            surface_lut = ChargingLUT.read(output_path / "surface_charging_lut.h5")
+            kernel = ReleaseKernel.read(output_path / "release_kernel.h5")
+            charging_table = (output_path / "charging_table.csv").read_text(encoding="utf-8")
+            steps = {step["name"]: step["status"] for step in manifest["steps"]}
+
+        self.assertEqual(grid_lut.node_count, int(np.prod(field.shape)))
+        self.assertEqual(surface_lut.node_count, field.surface.nfaces)
+        self.assertEqual(steps["import_grid_vdist_currents"], "done")
+        self.assertEqual(steps["import_surface_vdist_currents"], "done")
+        self.assertEqual(manifest["inputs"]["charging_lut"], str(output_path / "charging_lut.h5"))
+        self.assertEqual(manifest["inputs"]["surface_charging_lut"], str(output_path / "surface_charging_lut.h5"))
+        self.assertIn("Q_eq_release", kernel.diagnostics)
+        self.assertGreater(float(kernel.diagnostics["Q_eq_release"][0, 0]), 0.0)
+        self.assertIn("0.0000000000000000e+00", charging_table)
+
     def test_prepare_phase_can_build_release_kernel_from_beach(self) -> None:
         field = make_field(surface=make_surface())
         lut = make_zero_charge_lut(field)
@@ -789,6 +887,73 @@ ray_azimuth_angle_deg = 0.0
         np.testing.assert_allclose(field.accumulated_charge_density, 2.0)
         np.testing.assert_allclose(field.space_charge_density, 3.0)
 
+    def test_import_plasma_toml_v2_boundary_groups_with_plane_circle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text(
+                """
+[meta]
+format_version = 2
+
+[tmgrid]
+nx = 400
+ny = 200
+nz = 800
+
+[system]
+nfbnd = [0, 0, 1]
+mtd_vbnd = [0, 0, 1]
+
+[ptcond]
+zsbuf = 100.0
+zssurf = 200.0
+
+[ptcond.boundary_groups.lunar_surface]
+enable_secondary_electron_emission = [true, true]
+
+[[ptcond.boundaries]]
+group_id = "lunar_surface"
+type = "flat-surface"
+
+[[ptcond.boundaries]]
+group_id = "lunar_surface"
+type = "plane-with-circlez"
+plane_with_circle_radius = 50.0
+plane_with_circle_origin = [200.0, 100.0, 240.0]
+
+[[ptcond.boundaries]]
+group_id = "lunar_surface"
+type = "open-cylinderz"
+cylinder_radius = 50.0
+cylinder_height = 60.0
+cylinder_origin = [200.0, 100.0, 240.0]
+
+[[ptcond.boundaries]]
+group_id = "lunar_surface"
+type = "plane-with-circlez"
+plane_with_circle_radius = 50.0
+plane_with_circle_origin = [200.0, 100.0, 300.0]
+""",
+                encoding="utf-8",
+            )
+
+            imported = import_plasma_toml_boundaries(plasma_toml)
+
+        self.assertEqual(
+            imported.boundary_types,
+            ("flat-surface", "plane-with-circlez", "open-cylinderz", "plane-with-circlez"),
+        )
+        self.assertEqual(imported.unsupported, ())
+        self.assertEqual(imported.periodic_axes, (True, True, False))
+        self.assertEqual(imported.surface.nfaces, 178)
+        lower_plate = imported.surface.face_center[np.isclose(imported.surface.face_center[:, 2], 240.0)]
+        upper_plate = imported.surface.face_center[np.isclose(imported.surface.face_center[:, 2], 300.0)]
+        self.assertEqual(lower_plate.shape[0], 64)
+        self.assertEqual(upper_plate.shape[0], 64)
+        lower_radius = np.linalg.norm(lower_plate[:, :2] - np.array([200.0, 100.0]), axis=1)
+        self.assertGreaterEqual(float(np.min(lower_radius)), 50.0)
+
 
 class ChargingTests(unittest.TestCase):
     def test_equilibrium_root_from_lut(self) -> None:
@@ -986,6 +1151,12 @@ class BeachHistoryTests(unittest.TestCase):
                 "20,template,sphere,1\n",
                 encoding="utf-8",
             )
+            (out / "mesh_potential.csv").write_text(
+                "elem_idx,potential_V\n"
+                "1,1.5\n"
+                "2,-2.5\n",
+                encoding="utf-8",
+            )
             (out / "charge_history.csv").write_text(
                 "batch,processed_particles,rel_change,elem_idx,charge_C\n"
                 "1,2,1.0e-1,1,1.0e-16\n"
@@ -1000,6 +1171,7 @@ class BeachHistoryTests(unittest.TestCase):
         np.testing.assert_allclose(history.time, [1.0, 2.0])
         np.testing.assert_allclose(history.target_charge(object_id=20), [2.0e-16, 4.0e-16])
         np.testing.assert_allclose(history.target_charge(object_name="template:sphere:20"), [2.0e-16, 4.0e-16])
+        np.testing.assert_allclose(history.phi_mesh, [[1.5, -2.5], [1.5, -2.5]])
         self.assertEqual(history.node_position.shape, (6, 3))
         self.assertEqual(history.element_connectivity.shape, (2, 3))
 

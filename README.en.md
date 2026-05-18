@@ -22,7 +22,9 @@ Python used for external-data preparation, visualization, and run management.
   `tau_Q` relaxation, `Q E + m g` trajectory integration, triangle-surface
   sticking, combined or split HDF5 output, and BEACH charge-history reading /
   target-charge calculation, MPIEMSES3D field/boundary import, raycast
-  photoelectron charge increments, plus `drift build-release-kernel` /
+  photoelectron charge increments, split prepare-phase vdist LUT generation for
+  MPIEMSES3D grid targets and BEACH surface release gates, plus
+  `drift build-release-kernel` /
   `drift build-field-table` / `drift build-surface-table` /
   `drift build-charging-table` / `drift build-launch-table` / `drift run` /
   `drift run-fortran` / `drift convert-fortran-output` /

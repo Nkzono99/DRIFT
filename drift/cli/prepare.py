@@ -26,6 +26,7 @@ def prepare_phase(
     plasma_toml: Optional[str] = None,
     field_path: Optional[str] = None,
     charging_lut_path: Optional[str] = None,
+    surface_charging_lut_path: Optional[str] = None,
     release_kernel_path: Optional[str] = None,
     beach_path: Optional[str] = None,
     release_config_path: Optional[str] = None,
@@ -63,6 +64,11 @@ def prepare_phase(
         or _resolve_optional(charging.get("charging_lut"), base_dir)
         or _resolve_optional(charging.get("lut"), base_dir)
     )
+    surface_charging_lut = (
+        _resolve_optional(surface_charging_lut_path, base_dir)
+        or _resolve_optional(charging.get("surface_charging_lut"), base_dir)
+        or _resolve_optional(charging.get("surface_lut"), base_dir)
+    )
     release_kernel = (
         _resolve_optional(release_kernel_path, base_dir)
         or _resolve_optional(source.get("release_kernel"), base_dir)
@@ -84,6 +90,9 @@ def prepare_phase(
         vdist_workdir = str(vdist.get("workdir"))
     if vdist_psi_grid is None:
         vdist_psi_grid = _float_list(vdist.get("psi_grid", vdist.get("psi")))
+    vdist_target_mode = str(vdist_targets).lower()
+    if vdist_target_mode not in {"grid", "surface", "both"}:
+        raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
 
     generated_field = output / "field_snapshot.h5"
     generated_release = output / "release_kernel.h5"
@@ -99,6 +108,7 @@ def prepare_phase(
             "plasma_toml": _string_or_none(plasma),
             "field_snapshot": _string_or_none(field),
             "charging_lut": _string_or_none(charging_lut),
+            "surface_charging_lut": _string_or_none(surface_charging_lut),
             "release_kernel": _string_or_none(release_kernel),
             "beach": _string_or_none(beach_history),
             "release_config": _string_or_none(release_config),
@@ -110,10 +120,23 @@ def prepare_phase(
             "surface_table": str(output / "surface_table.csv"),
             "vdist_jobs": str(output / "vdist_jobs.csv"),
             "vdist_runlist": str(output / "vdist_runlist.csv"),
+            "vdist_grid_jobs": str(output / "vdist_grid_jobs.csv"),
+            "vdist_grid_runlist": str(output / "vdist_grid_runlist.csv"),
+            "vdist_surface_jobs": str(output / "vdist_surface_jobs.csv"),
+            "vdist_surface_runlist": str(output / "vdist_surface_runlist.csv"),
             "vdist_workdir": str(_vdist_workdir_for_manifest(output, vdist_workdir)),
             "vdist_execution": str(output / "vdist_execution.csv"),
+            "vdist_grid_execution": str(output / "vdist_grid_execution.csv"),
+            "vdist_surface_execution": str(output / "vdist_surface_execution.csv"),
             "vdist_currents": str(output / "vdist_currents.csv"),
+            "vdist_grid_currents": str(output / "vdist_grid_currents.csv"),
+            "vdist_surface_currents": str(output / "vdist_surface_currents.csv"),
             "charging_lut": str(output / "charging_lut.h5") if charging_lut is None else str(charging_lut),
+            "surface_charging_lut": (
+                str(output / "surface_charging_lut.h5")
+                if surface_charging_lut is None
+                else str(surface_charging_lut)
+            ),
             "charging_table": str(output / "charging_table.csv"),
             "launch_table": str(output / "launch_table.csv"),
             "manifest": str(output / "prepare_manifest.json"),
@@ -164,7 +187,67 @@ def prepare_phase(
             outputs={"field_snapshot": generated_field},
         )
 
-    if charging_lut is None:
+    if vdist_target_mode == "both" and (charging_lut is None or surface_charging_lut is None):
+        if field_for_tables is not None:
+            if charging_lut is None:
+                grid_lut = output / "charging_lut.h5"
+                _prepare_vdist_target(
+                    manifest,
+                    field_for_tables=field_for_tables,
+                    output=output,
+                    target="grid",
+                    jobs_path=output / "vdist_grid_jobs.csv",
+                    runlist_path=output / "vdist_grid_runlist.csv",
+                    execution_path=output / "vdist_grid_execution.csv",
+                    currents_path=output / "vdist_grid_currents.csv",
+                    lut_path=grid_lut,
+                    plasma=plasma,
+                    vdist_command_template=vdist_command_template,
+                    vdist_workdir=vdist_workdir,
+                    vdist_psi_grid=vdist_psi_grid,
+                    execute=execute,
+                    run_vdist=run_vdist,
+                )
+                if execute and run_vdist:
+                    charging_lut = grid_lut
+                    manifest["inputs"]["charging_lut"] = str(charging_lut)
+                    manifest["outputs"]["charging_lut"] = str(charging_lut)
+            if surface_charging_lut is None:
+                surface_lut = output / "surface_charging_lut.h5"
+                _prepare_vdist_target(
+                    manifest,
+                    field_for_tables=field_for_tables,
+                    output=output,
+                    target="surface",
+                    jobs_path=output / "vdist_surface_jobs.csv",
+                    runlist_path=output / "vdist_surface_runlist.csv",
+                    execution_path=output / "vdist_surface_execution.csv",
+                    currents_path=output / "vdist_surface_currents.csv",
+                    lut_path=surface_lut,
+                    plasma=plasma,
+                    vdist_command_template=vdist_command_template,
+                    vdist_workdir=vdist_workdir,
+                    vdist_psi_grid=vdist_psi_grid,
+                    execute=execute,
+                    run_vdist=run_vdist,
+                )
+                if execute and run_vdist:
+                    surface_charging_lut = surface_lut
+                    manifest["inputs"]["surface_charging_lut"] = str(surface_charging_lut)
+                    manifest["outputs"]["surface_charging_lut"] = str(surface_charging_lut)
+        else:
+            _record_step(
+                manifest,
+                name="build_grid_and_surface_vdist_luts",
+                status="pending_external",
+                inputs={"field_snapshot": field_for_tables, "plasma_toml": plasma},
+                outputs={
+                    "charging_lut": output / "charging_lut.h5",
+                    "surface_charging_lut": output / "surface_charging_lut.h5",
+                },
+                notes="Provide a field snapshot before running grid and surface vdist workflows.",
+            )
+    elif charging_lut is None:
         if field_for_tables is not None:
             _record_step(
                 manifest,
@@ -283,16 +366,23 @@ def prepare_phase(
             manifest,
             name="build_release_kernel_from_beach",
             status=_run_if(execute),
-            inputs={"field_snapshot": field_for_tables, "beach": beach_history, "release_config": release_config},
+            inputs={
+                "field_snapshot": field_for_tables,
+                "charging_lut": charging_lut,
+                "surface_charging_lut": surface_charging_lut,
+                "beach": beach_history,
+                "release_config": release_config,
+            },
             outputs={"release_kernel": generated_release},
         )
         if execute:
+            release_gate_lut = surface_charging_lut or charging_lut
             build_simple_release_kernel(
                 field_path=str(field_for_tables),
                 config_path=str(release_config),
                 output_path=str(generated_release),
                 beach_path=str(beach_history),
-                charging_lut_path=None if charging_lut is None else str(charging_lut),
+                charging_lut_path=None if release_gate_lut is None else str(release_gate_lut),
             )
             release_kernel = generated_release
             manifest["inputs"]["release_kernel"] = str(release_kernel)
@@ -305,6 +395,7 @@ def prepare_phase(
             inputs={
                 "field_snapshot": field_for_tables,
                 "charging_lut": charging_lut,
+                "surface_charging_lut": surface_charging_lut,
                 "beach": beach_history,
                 "release_config": release_config,
             },
@@ -383,6 +474,121 @@ def _vdist_workdir_for_manifest(output: Path, workdir: str | None) -> Path:
     return output / path
 
 
+def _target_vdist_workdir(workdir: str | None, target: str) -> str:
+    if workdir is None or str(workdir).strip() == "":
+        return f"vdist_{target}_work"
+    return str(Path(str(workdir)) / target)
+
+
+def _prepare_vdist_target(
+    manifest: dict[str, Any],
+    *,
+    field_for_tables: Path,
+    output: Path,
+    target: str,
+    jobs_path: Path,
+    runlist_path: Path,
+    execution_path: Path,
+    currents_path: Path,
+    lut_path: Path,
+    plasma: Path | None,
+    vdist_command_template: str | None,
+    vdist_workdir: str | None,
+    vdist_psi_grid: list[float] | None,
+    execute: bool,
+    run_vdist: bool,
+) -> None:
+    target_workdir = _target_vdist_workdir(vdist_workdir, target)
+    _record_step(
+        manifest,
+        name=f"build_{target}_vdist_jobs",
+        status=_run_if(execute),
+        inputs={"field_snapshot": field_for_tables, "targets": target},
+        outputs={"vdist_jobs": jobs_path},
+        notes=f"Builds {target} targets with background phi/E context for vdist-solver-fortran.",
+    )
+    if execute:
+        build_vdist_jobs(
+            field_path=str(field_for_tables),
+            output_path=str(jobs_path),
+            targets=target,
+        )
+        _last_step(manifest)["status"] = "done"
+
+    _record_step(
+        manifest,
+        name=f"build_{target}_vdist_runlist",
+        status=_run_if(execute),
+        inputs={
+            "vdist_jobs": jobs_path,
+            "command_template": vdist_command_template,
+            "psi_grid": vdist_psi_grid,
+        },
+        outputs={
+            "vdist_runlist": runlist_path,
+            "vdist_workdir": _vdist_workdir_for_manifest(output, target_workdir),
+        },
+        notes=f"Creates per-{target} current-phi job JSON files and command lines.",
+    )
+    if execute:
+        build_vdist_runlist(
+            jobs_path=str(jobs_path),
+            output_path=str(runlist_path),
+            workdir=target_workdir,
+            command_template=None if vdist_command_template is None else str(vdist_command_template),
+            psi_grid=vdist_psi_grid,
+        )
+        _last_step(manifest)["status"] = "done"
+
+    if execute and run_vdist:
+        if vdist_command_template is None or str(vdist_command_template).strip() == "":
+            raise ValueError("prepare --run-vdist requires [vdist] command_template or --vdist-command-template")
+        _record_step(
+            manifest,
+            name=f"run_{target}_vdist_runlist",
+            status="running",
+            inputs={"vdist_runlist": runlist_path},
+            outputs={"vdist_execution": execution_path},
+            notes=f"Runs vdist-solver-fortran/current wrapper for each {target} target.",
+        )
+        run_vdist_runlist(runlist_path=str(runlist_path), log_path=str(execution_path))
+        _last_step(manifest)["status"] = "done"
+
+        _record_step(
+            manifest,
+            name=f"collect_{target}_vdist_currents",
+            status="running",
+            inputs={"vdist_runlist": runlist_path},
+            outputs={"vdist_currents": currents_path},
+            notes=f"Collects {target} current CSV outputs into a dense current-phi table.",
+        )
+        collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
+        _last_step(manifest)["status"] = "done"
+
+        _record_step(
+            manifest,
+            name=f"import_{target}_vdist_currents",
+            status="running",
+            inputs={"vdist_currents": currents_path},
+            outputs={"charging_lut": lut_path},
+            notes=f"Converts {target} current sweeps into a canonical charging_lut product.",
+        )
+        import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+        _last_step(manifest)["status"] = "done"
+    else:
+        _record_step(
+            manifest,
+            name=f"build_{target}_charging_lut_with_vdist_solver",
+            status="pending_external",
+            inputs={"field_snapshot": field_for_tables, "plasma_toml": plasma},
+            outputs={"charging_lut": lut_path},
+            notes=(
+                f"Run the {target} vdist-solver-fortran/current-phi workflow, "
+                "or use prepare --execute --run-vdist with a command_template."
+            ),
+        )
+
+
 def _run_if(execute: bool) -> str:
     return "pending" if not execute else "running"
 
@@ -429,6 +635,7 @@ def main(args: Any) -> int:
         plasma_toml=args.plasma_toml,
         field_path=args.field,
         charging_lut_path=args.charging_lut,
+        surface_charging_lut_path=args.surface_charging_lut,
         release_kernel_path=args.release_kernel,
         beach_path=args.beach,
         release_config_path=args.release_config,

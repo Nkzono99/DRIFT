@@ -151,6 +151,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     prepare.add_argument("--plasma-toml", required=False)
     prepare.add_argument("--field", required=False)
     prepare.add_argument("--charging-lut", required=False)
+    prepare.add_argument("--surface-charging-lut", required=False)
     prepare.add_argument("--release-kernel", required=False)
     prepare.add_argument("--beach", required=False)
     prepare.add_argument("--release-config", required=False)

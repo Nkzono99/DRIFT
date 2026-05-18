@@ -260,6 +260,9 @@ def _read_beach_output_directory_csv(path: Union[str, Path]) -> BeachChargeHisto
         q_mesh = _read_charge_rows(directory / "charges.csv", elem_idx, triangle_charge)
         time = np.asarray([_summary_batches(directory / "summary.txt")], dtype=np.float64)
         selected = time.astype(np.int64)
+    mesh_potential = _read_mesh_potential_rows(directory / "mesh_potential.csv", elem_idx)
+    if mesh_potential is not None:
+        triangle_phi = mesh_potential
     phi_mesh = np.tile(triangle_phi[None, :], (q_mesh.shape[0], 1))
     object_names, object_types = _read_mesh_sources(directory / "mesh_sources.csv", mesh_ids)
     node_position, connectivity = _triangles_to_unshared_mesh(triangles)
@@ -367,6 +370,28 @@ def _read_charge_rows(path: Path, elem_idx: np.ndarray, fallback_charge: np.ndar
         if elem in elem_to_column:
             charges[elem_to_column[elem]] = _float(row, "charge_C", "q_mesh", default=0.0)
     return charges[None, :]
+
+
+def _read_mesh_potential_rows(path: Path, elem_idx: np.ndarray) -> np.ndarray | None:
+    rows = _read_csv_rows(path)
+    if not rows:
+        return None
+    elem_to_column = {int(elem): i for i, elem in enumerate(elem_idx)}
+    potential = np.zeros(elem_idx.size, dtype=np.float64)
+    found = False
+    for row in rows:
+        elem = int(_float(row, "elem_idx", "element", "element_id", default=0.0))
+        if elem in elem_to_column:
+            potential[elem_to_column[elem]] = _float(
+                row,
+                "potential_V",
+                "phi_mesh",
+                "mesh_potential_v",
+                "surface_phi",
+                default=0.0,
+            )
+            found = True
+    return potential if found else None
 
 
 def _summary_batches(path: Path) -> float:

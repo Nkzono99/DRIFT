@@ -398,6 +398,12 @@ def _mesh_for_boundary(
         if center is None or radius is None:
             return None
         return _disk_mesh(center, float(radius), btype[-1])
+    if btype.startswith("plane-with-circle") and btype[-1] in {"x", "y", "z"}:
+        origin = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
+        radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
+        if origin is None or radius is None:
+            return None
+        return _plane_with_circle_mesh(origin, float(radius), btype[-1], domain)
     return None
 
 
@@ -433,7 +439,7 @@ def _entry_value(entry: dict, ptcond: dict, key: str, index: int, default: objec
         return default
     if key in {"rectangle_shape", "cuboid_shape"}:
         return _indexed_vector(value, index, 6)
-    if key in {"sphere_origin", "circle_origin", "cylinder_origin"}:
+    if key in {"sphere_origin", "circle_origin", "cylinder_origin", "plane_with_circle_origin"}:
         return _indexed_vector(value, index, 3)
     if index < len(value):
         return value[index]
@@ -588,6 +594,77 @@ def _disk_mesh(center: object, radius: float, axis: str, *, nphi: int = 24) -> S
         vertices.append(_axis_point(center_array, radius * np.cos(phi), radius * np.sin(phi), 0.0, axis))
     faces = [[0, 1 + iphi, 1 + ((iphi + 1) % nphi)] for iphi in range(nphi)]
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+
+
+def _plane_with_circle_mesh(
+    origin: object,
+    radius: float,
+    axis: str,
+    domain: tuple[float, float, float],
+    *,
+    nphi: int = 32,
+) -> SurfaceMesh:
+    origin_array = np.asarray(origin, dtype=np.float64)
+    plane_axes = _plane_axes(axis)
+    a_min = -float(origin_array[plane_axes[0]])
+    a_max = float(domain[plane_axes[0]]) - float(origin_array[plane_axes[0]])
+    b_min = -float(origin_array[plane_axes[1]])
+    b_max = float(domain[plane_axes[1]]) - float(origin_array[plane_axes[1]])
+    if a_min >= a_max or b_min >= b_max or radius <= 0.0:
+        return SurfaceMesh.empty()
+
+    vertices = []
+    for iphi in range(nphi):
+        phi = 2.0 * np.pi * iphi / nphi
+        c = float(np.cos(phi))
+        s = float(np.sin(phi))
+        vertices.append(_axis_point(origin_array, radius * c, radius * s, 0.0, axis))
+    for iphi in range(nphi):
+        phi = 2.0 * np.pi * iphi / nphi
+        c = float(np.cos(phi))
+        s = float(np.sin(phi))
+        outer_radius = max(radius, _rectangle_radial_extent(c, s, a_min, a_max, b_min, b_max))
+        vertices.append(_axis_point(origin_array, outer_radius * c, outer_radius * s, 0.0, axis))
+
+    faces = []
+    for iphi in range(nphi):
+        inner_a = iphi
+        inner_b = (iphi + 1) % nphi
+        outer_a = nphi + iphi
+        outer_b = nphi + ((iphi + 1) % nphi)
+        faces.append([inner_a, outer_a, outer_b])
+        faces.append([inner_a, outer_b, inner_b])
+    return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+
+
+def _plane_axes(axis: str) -> tuple[int, int]:
+    if axis == "x":
+        return (1, 2)
+    if axis == "y":
+        return (0, 2)
+    return (0, 1)
+
+
+def _rectangle_radial_extent(
+    c: float,
+    s: float,
+    a_min: float,
+    a_max: float,
+    b_min: float,
+    b_max: float,
+) -> float:
+    candidates = []
+    eps = 1.0e-12
+    if c > eps:
+        candidates.append(a_max / c)
+    elif c < -eps:
+        candidates.append(a_min / c)
+    if s > eps:
+        candidates.append(b_max / s)
+    elif s < -eps:
+        candidates.append(b_min / s)
+    positive = [value for value in candidates if value > 0.0]
+    return min(positive) if positive else 0.0
 
 
 def _axis_point(origin: np.ndarray, a: float, b: float, t: float, axis: str) -> list[float]:

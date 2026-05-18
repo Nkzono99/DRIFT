@@ -24,8 +24,11 @@ Python MVP の軌道計算ではこの `periodic_axes` を使い、周期軸方�
 wrap、非周期軸方向の domain exit は escape として扱います。
 `plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
 `[[ptcond.boundaries]]` からは `flat-surface`, `rectangle`, `cuboid`,
-`sphere`, `circle*`, `cylinder*`, `open-cylinder*` を初期対応として
-surface mesh に変換します。finbound boundary が無い場合は Format v2 の
+`sphere`, `circle*`, `cylinder*`, `open-cylinder*`, `plane-with-circle*`
+を初期対応として surface mesh に変換します。`plane-with-circle*` は
+MPIEMSES3D 側では円形開口付きの無限平面ですが、DRIFT の raycast/可視化用
+mesh では計算 domain に切った穴あき平面として近似します。
+finbound boundary が無い場合は Format v2 の
 `[[ptcond.objects]]` を fallback として読み、`geotype = 0/1` の直方体、
 `2` の円柱、`3` の球を surface mesh に変換します。
 
@@ -54,7 +57,7 @@ van der Waals 付着モデルです。`hamaker_constant`, `contact_distance`,
 に保存します。
 `drift build-release-kernel --beach` は、パスがディレクトリなら BEACH の
 Python API `load_fortran_result` を優先し、API が無い環境では `summary.txt`,
-`charges.csv`, `mesh_triangles.csv`, `charge_history.csv` を直接読みます。
+`charges.csv`, `mesh_triangles.csv`, `charge_history.csv`, `mesh_potential.csv` を直接読みます。
 パスが HDF5 ファイルなら DRIFT canonical `beach_charge_history.h5` として
 読みます。target は `target_object_id` または `target_object_name` で指定できます。
 BEACH output directory 由来の object name は、現状
@@ -119,6 +122,12 @@ return code log を残します。
 dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
 `drift prepare --execute --run-vdist` は同じ処理を prepare phase 内で続けて実行し、
 `vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を生成します。
+`--vdist-targets both` では MPIEMSES3D grid ごとの current-phi LUT を
+`charging_lut.h5` に、BEACH surface face ごとの release 判定用 LUT を
+`surface_charging_lut.h5` に分けて生成します。`[charging] surface_charging_lut`
+または `--surface-charging-lut` で既存の surface LUT を渡すと、
+`drift build-release-kernel --beach` の `Q_eq_release` と
+`release_allowed_by_charging_lut` は surface face index を使って評価されます。
 `drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
 HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
 Fortran CSV に `source_time` と `size_bin` がある場合は、それぞれ

@@ -4,6 +4,8 @@
 `drift.toml` とし、Fortran runner が時間刻み、場、ダスト生成、出力設定を読みます。
 Python MVP は SPEC の `field_snapshot.h5`, `charging_lut.h5`,
 `release_kernel.h5` も読み、外部データ準備や暫定検証に使います。
+実装済みモデル別のパラメータ一覧は [implemented_models.md](implemented_models.md)
+を参照してください。
 `beach_charge_history.h5` または BEACH の Fortran output directory は、
 target 総電荷、frozen mesh charge による簡易 z-sweep 静電仕事、
 `Q_crit_mean` / `t_charge_mean` / `launch_probability` の初期診断に使います。
@@ -85,7 +87,7 @@ surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの�
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。
 Fortran runner の力は `Q E + Q v x B + m g`、polarization、image force、
-一様 ion drag で、
+一様 ion drag、near-surface correction で、
 `gravity = false` は重力なし、`electrostatic = false` は `Q E` なしとして扱います。
 `polarization = true` の場合は格子電場または一様電場から `grad(|E|^2)` を
 有限差分評価します。
@@ -96,7 +98,7 @@ Fortran runner では `collision.surface_table` が必須です。
 `near_surface = true` の場合は surface charge density を局所平面電荷として扱います。
 Fortran runner では `collision.surface_table` と `[near_surface] debye_length` または
 `cutoff_distance` が必須です。
-未実装 force フラグを Fortran runner で有効化した場合は、サイレントに無視せず
+必須の table や length scale が不足する force option は、サイレントに無視せず
 設定読込時にエラーにします。
 また `source.launch_table` に CSV を指定すると、Python の
 `drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face

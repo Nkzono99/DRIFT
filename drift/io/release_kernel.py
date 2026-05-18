@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
 
@@ -84,6 +84,7 @@ class ReleaseKernel:
     velocity: DistributionSpec
     direction: DistributionSpec
     charge: DistributionSpec
+    diagnostics: dict[str, np.ndarray] = field(default_factory=dict)
 
     @classmethod
     def from_arrays(
@@ -98,6 +99,7 @@ class ReleaseKernel:
         velocity: Optional[DistributionSpec] = None,
         direction: Optional[DistributionSpec] = None,
         charge: Optional[DistributionSpec] = None,
+        diagnostics: Optional[dict[str, object]] = None,
     ) -> "ReleaseKernel":
         faces = np.asarray(face_id, dtype=np.int64)
         sizes = np.asarray(size_bin, dtype=np.int64)
@@ -126,6 +128,10 @@ class ReleaseKernel:
             velocity=velocity or DistributionSpec.constant(0.0),
             direction=direction or DistributionSpec(representation="surface_normal", values={}, attrs={}),
             charge=charge or DistributionSpec.constant(0.0),
+            diagnostics={
+                name: np.asarray(value)
+                for name, value in (diagnostics or {}).items()
+            },
         )
 
     @classmethod
@@ -143,6 +149,12 @@ class ReleaseKernel:
                 velocity=DistributionSpec.read(release["velocity"], "constant"),
                 direction=DistributionSpec.read(release["direction"], "surface_normal"),
                 charge=DistributionSpec.read(release["charge"], "constant"),
+                diagnostics={
+                    name: np.asarray(release["diagnostics"][name])
+                    for name in release["diagnostics"].keys()
+                }
+                if "diagnostics" in release
+                else None,
             )
 
     def write(self, path: Union[str, Path]) -> None:
@@ -158,6 +170,10 @@ class ReleaseKernel:
             self.velocity.write(release.create_group("velocity"))
             self.direction.write(release.create_group("direction"))
             self.charge.write(release.create_group("charge"))
+            if self.diagnostics:
+                diagnostics = release.create_group("diagnostics")
+                for name, value in self.diagnostics.items():
+                    diagnostics.create_dataset(name, data=value)
 
     @property
     def total_source_strength(self) -> float:

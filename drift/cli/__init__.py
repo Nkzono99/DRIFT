@@ -10,6 +10,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
     build = subparsers.add_parser("build-release-kernel")
     build.add_argument("--field", required=True)
+    build.add_argument("--beach", required=False)
+    build.add_argument("--charging-lut", required=False)
     build.add_argument("--config", required=True)
     build.add_argument("--output", required=True)
 

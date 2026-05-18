@@ -35,6 +35,8 @@ sim.write("output/")
 ```bash
 drift build-release-kernel \
   --field field_snapshot.h5 \
+  --beach beach_charge_history.h5 \
+  --charging-lut charging_lut.h5 \
   --config configs/example_release_kernel.toml \
   --output release_kernel.h5
 drift run \
@@ -69,6 +71,11 @@ diagnostics の HDF5 出力です。`drift analyze` は現時点では
 `release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /
 `histogram` に対応しています。
+
+`drift build-release-kernel` は `--beach` を渡すと
+`beach_charge_history.h5` から target charge history を読み、release kernel の
+`/release/diagnostics/t` と `/release/diagnostics/Q_target` に保存します。
+z-sweep と Monte Carlo による本格的な BEACH 後処理はまだ未実装です。
 
 `configs/example_drift.toml` の `[output] layout = "split"`、または
 `--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて

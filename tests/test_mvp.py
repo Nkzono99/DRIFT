@@ -11,6 +11,7 @@ import numpy as np
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
+from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
@@ -138,6 +139,52 @@ class BeachHistoryTests(unittest.TestCase):
             loaded = BeachChargeHistory.read(path)
         np.testing.assert_allclose(loaded.target_charge(object_id=20), [2.0, 4.0])
 
+    def test_build_release_kernel_records_beach_target_charge(self) -> None:
+        field = make_field()
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.zeros((3, 3), dtype=np.float64),
+            element_connectivity=np.array([[0, 1, 2], [0, 2, 1]], dtype=np.int64),
+            element_area=[1.0, 2.0],
+            object_id=[10, 20],
+            q_mesh=np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            beach_path = tmp_path / "beach_charge_history.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernel.h5"
+            field.write(field_path)
+            history.write(beach_path)
+            config_path.write_text(
+                """
+[beach_postprocess]
+target_object_id = 20
+launch_height_factor = 10.0
+
+[dust]
+size_bins = [1.0e-6]
+
+[source]
+J0 = 1.0
+
+[launch]
+speed = 0.0
+charge = 0.0
+""",
+                encoding="utf-8",
+            )
+            build_simple_release_kernel(
+                field_path=str(field_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+                beach_path=str(beach_path),
+            )
+            kernel = ReleaseKernel.read(output_path)
+        np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0, 4.0])
+
 
 class ReleaseKernelTests(unittest.TestCase):
     def test_sampling_uses_emit_area_weights(self) -> None:
@@ -161,6 +208,20 @@ class ReleaseKernelTests(unittest.TestCase):
         self.assertGreater(fraction_face_1, 0.70)
         self.assertLess(fraction_face_1, 0.80)
         self.assertTrue(np.all(batch.position[:, 2] > 0.0))
+
+    def test_release_kernel_roundtrip_diagnostics(self) -> None:
+        kernel = ReleaseKernel.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            radius=[1.0e-6],
+            diagnostics={"Q_target": np.array([1.0, 2.0], dtype=np.float64)},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "release_kernel.h5"
+            kernel.write(path)
+            loaded = ReleaseKernel.read(path)
+        np.testing.assert_allclose(loaded.diagnostics["Q_target"], [1.0, 2.0])
 
     def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
         field = make_field()

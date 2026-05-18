@@ -1,15 +1,23 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 
 from drift.cli.run import _load_toml, _section
+from drift.io.beach_history import BeachChargeHistory
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 
 
-def build_simple_release_kernel(*, field_path: str, config_path: str, output_path: str) -> None:
+def build_simple_release_kernel(
+    *,
+    field_path: str,
+    config_path: str,
+    output_path: str,
+    beach_path: Optional[str] = None,
+    charging_lut_path: Optional[str] = None,
+) -> None:
     config = _load_toml(config_path)
     field = FieldSnapshot.read(field_path)
     if field.surface.nfaces == 0:
@@ -30,6 +38,7 @@ def build_simple_release_kernel(*, field_path: str, config_path: str, output_pat
     launch_height = np.tile((launch_height_factor * radii)[None, :], (face_id.size, 1))
     speed = float(launch.get("speed", 0.0))
     charge = float(launch.get("charge", 0.0))
+    diagnostics = _beach_diagnostics(beach_path, beach)
 
     kernel = ReleaseKernel.from_arrays(
         face_id=face_id,
@@ -41,12 +50,31 @@ def build_simple_release_kernel(*, field_path: str, config_path: str, output_pat
         velocity=DistributionSpec.constant(speed),
         direction=DistributionSpec(representation="surface_normal", values={}, attrs={}),
         charge=DistributionSpec.constant(charge),
+        diagnostics=diagnostics,
     )
     kernel.write(output_path)
 
 
+def _beach_diagnostics(beach_path: Optional[str], config: dict[str, object]) -> dict[str, np.ndarray]:
+    if beach_path is None:
+        return {}
+    history = BeachChargeHistory.read(beach_path)
+    object_id = config.get("target_object_id")
+    charge = history.target_charge(object_id=None if object_id is None else int(object_id))
+    return {
+        "t": history.time,
+        "Q_target": charge,
+    }
+
+
 def main(args: Any) -> int:
-    build_simple_release_kernel(field_path=args.field, config_path=args.config, output_path=args.output)
+    build_simple_release_kernel(
+        field_path=args.field,
+        config_path=args.config,
+        output_path=args.output,
+        beach_path=args.beach,
+        charging_lut_path=args.charging_lut,
+    )
     print(f"wrote {args.output}")
     return 0
 

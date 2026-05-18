@@ -1,0 +1,202 @@
+# DRIFT Pipeline Design
+
+この文書は、MPIEMSES3D、vdist-solver-fortran、BEACH、DRIFT をつなぐ
+運用 pipeline の設計メモです。実装済みの prepare/Fortran bridge と、今後
+DRIFTLINK 側に持たせる campaign 管理を分けて記述します。
+
+## 基本方針
+
+MPIEMSES3D の simulation directory は入力として扱い、DRIFT/DRIFTLINK の case
+directory を別に作ることを推奨します。EMSES 側の `plasma.toml`、出力 HDF5、
+`mpiemses3D`、`job.sh` は provenance として参照し、派生 product、job plan、
+checkpoint、log は case directory 側に置きます。
+
+```text
+case-A/
+  drift.toml
+  inputs/
+    emses -> /path/to/emses-simulation-directory
+  products/
+    field_snapshot.h5
+    finbound_table.csv
+    surface_table.csv
+    target_catalog.h5
+    current_kernel_grid.h5
+    surface_velocity_distribution.h5
+    beach_case_results.h5
+    release_kernel_assignment.h5
+    release_kernel.h5
+    dust_output.h5
+  work/
+    vdist_grid/
+    vdist_surface/
+    beach_release/
+    fortran_run/
+  manifests/
+    prepare_manifest.json
+    product_manifest.json
+  logs/
+```
+
+DRIFT 本体は canonical HDF5 product と Fortran CSV bridge を扱います。大規模な
+job 分割、再実行、代表 case 選定、HPC scheduler script 生成は DRIFTLINK 側の
+責務に寄せます。
+
+## Product DAG
+
+推奨する依存関係は次の通りです。
+
+```text
+MPIEMSES3D plasma.toml + output
+  -> field_snapshot.h5
+  -> finbound_table.csv
+  -> surface_table.csv
+  -> target_catalog.h5
+
+target_catalog.h5 + vdist-solver-fortran
+  -> current_kernel_grid.h5
+  -> surface_velocity_distribution.h5
+  -> charging_lut.h5
+  -> surface_charging_lut.h5
+
+surface_velocity_distribution.h5 + local field/geometry diagnostics
+  -> beach_case_plan.csv
+  -> BEACH representative cases
+  -> beach_case_results.h5
+  -> release_kernel_assignment.h5
+  -> release_kernel.h5
+
+field_snapshot.h5 + charging_lut.h5 + release_kernel.h5 + finbound_table.csv
+  -> Fortran runner
+  -> dust_output.h5
+```
+
+`field_snapshot.h5`、current 場、release kernel は EMSES grid 座標系の node/face
+index を保つ product として扱います。Fortran runner へ渡す段階だけ
+`field_table.csv`、`charging_table.csv`、`launch_table.csv`、`finbound_table.csv`
+へ bridge します。
+
+## Current Kernel
+
+current-phi kernel は、スパコン上の 1 scheduler job で全 target を処理する設計で
+よいです。ただし、job 内部では target catalog、chunk、checkpoint を持たせます。
+
+```text
+target_catalog.h5
+  target_id
+  target_kind = grid | surface
+  emses_index
+  position
+  normal
+  psi_grid
+  field diagnostics
+
+current_kernel_grid.h5
+  target_id
+  psi
+  J_e(psi)
+  J_i(psi)
+  status
+  provenance
+```
+
+1 target の 100x100 速度分布が 100 core で数十秒程度なら、1000 core x 数日で
+数万 target 規模は現実的な可能性があります。一方で、全 3D grid node を常に
+そのまま解くと target 数が大きくなりやすいので、まず target catalog に必要な
+node/face を明示し、途中再開できる形にしておくのが重要です。
+
+## Release Kernel
+
+BEACH は 1 case あたり数百 core で数時間かかる想定なので、全 surface face または
+全 grid で直接実行するのは現実的ではありません。vdist-solver-fortran で得た
+surface 速度分布は比較的安い product として全 face で作り、そこから代表 case を
+選びます。
+
+推奨 flow:
+
+```text
+surface face 全体
+  -> face ごとの surface_velocity_distribution.h5
+  -> 分布、局所場、幾何、照射条件で距離を定義
+  -> clustering / adaptive sampling で代表 face を選ぶ
+  -> 代表 face だけ BEACH を実行
+  -> 非代表 face は代表 case の距離重みで補間
+  -> release_kernel.h5 へ展開
+```
+
+代表 case は、全体を均等に粗く覆うより、局所変動が大きく release flux への寄与が
+大きい領域へ重点配置します。優先度の例は
+`area * expected_flux * nearest_distance * release_uncertainty` です。
+
+## 回転方向の扱い
+
+BEACH 側で周期境界を使い、表面法線まわりの方位角が release 結果の差に繋がらない
+なら、代表 case 選定ではその角度差を距離から除外できます。ただし、既定では
+速度分布そのものを畳み込まず、距離関数側で回転同値性を扱います。
+
+既定案:
+
+```text
+d_rot(P, Q) = min_theta d(P, rotate_around_normal(Q, theta))
+```
+
+この方法では、速度分布 `P(v_n, v_t1, v_t2)` は保持したまま、距離計算のときだけ
+法線まわりの回転を探索します。代表 case 以外は距離重みで補間するだけなので、
+BEACH の物理入力を変えずに角度位相の違いを無視できます。距離計算は BEACH 実行に
+比べて安いので、離散角度探索や circular cross-correlation を使っても全体コストの
+支配項にはなりにくいです。
+
+オプションとして、物理的等価性が確認できた場合だけ方位角平均を使えます。
+
+```text
+P_axisym(v_n, v_t) = average_phi P(v_n, v_t, phi)
+```
+
+これは BEACH model、境界条件、局所場、照射条件、micro-geometry が法線まわりの
+回転に対して等価な場合に限って安全です。接線電場の向き、太陽入射方位、非対称な
+micro-geometry、周期境界と整合しない入力が release に効く場合は、方位角平均で
+情報を落とさず、`d_rot` を使います。
+
+## 代表 Case の距離特徴
+
+速度分布だけでなく、release 結果に効く scalar diagnostics も距離に含めます。
+
+```text
+feature(face) =
+  velocity_distribution
+  + phi, |E|, E_n, |E_t|
+  + Q_eq_release, psi_eq_release, current scale
+  + illumination_flag, solar_incidence_angle
+  + face area, normal, curvature proxy, primitive type
+  + expected incident/release flux
+```
+
+速度分布の距離は Hellinger distance または Jensen-Shannon distance を第一候補に
+します。連続速度空間での移動量を強く見たい場合は Wasserstein distance を追加候補
+にしますが、初期実装では計算量と安定性を優先します。
+
+非代表 face への割り当ては、近傍の代表 case `k` に対して
+
+```text
+w_k(face) = exp(-(d_rot(face, rep_k) / sigma)^2)
+```
+
+を正規化して使います。hard assignment では最近傍 1 case のみ、soft assignment
+では上位 K case を使います。`release_kernel_assignment.h5` には最近傍距離、
+有効代表数、重み entropy、外挿 flag を保存し、後から BEACH 代表点を増やすべき
+場所を診断できるようにします。
+
+## 実装ステータス
+
+現状の DRIFT repository には、MPIEMSES3D import、`plasma.toml` 由来の
+`finbound_table.csv`、surface/grid vdist prepare、BEACH charge-history
+postprocess、Fortran runner bridge が入っています。
+
+次の項目は運用設計中です。
+
+- `target_catalog.h5`
+- `surface_velocity_distribution.h5`
+- 回転同値な速度分布距離
+- BEACH 代表 case selection / adaptive refinement
+- `release_kernel_assignment.h5`
+- DRIFTLINK による HPC job orchestration

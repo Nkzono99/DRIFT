@@ -45,6 +45,8 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- | --- |
 | Fortran native HDF5 input/output | 未実装 | 当面は Python CSV bridge を正式経路にする。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
+| DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
+| BEACH representative case selection | 設計中 | vdist 速度分布、局所場、幾何、照射条件で距離を定義し、代表 face の BEACH 結果を非代表 face に距離重みで割り当てる。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
 | native MPI communicator integration | 未実装 | 現状は rank/world 環境変数または config による粒子分割。 |

@@ -32,11 +32,33 @@ program test_fortran_runner
   logical :: found_local_macro
   logical :: found_mpi_emission
   integer :: flux_lines
+  integer :: row_particle_id
+  integer :: row_step
+  integer :: row_cell_id
+  integer :: row_source_face
+  integer :: row_size_bin
+  integer :: row_status
+  real(dp) :: row_time
+  real(dp) :: row_x
+  real(dp) :: row_y
+  real(dp) :: row_z
+  real(dp) :: row_vx
+  real(dp) :: row_vy
+  real(dp) :: row_vz
+  real(dp) :: row_charge
+  real(dp) :: row_psi
+  real(dp) :: row_weight
+  real(dp) :: row_radius
+  real(dp) :: row_mass
+  real(dp) :: row_source_time
+  real(dp) :: disabled_electrostatic_x
+  real(dp) :: disabled_electrostatic_vx
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
   character(len=*), parameter :: table_path = "build/test_fortran_runner_table.toml"
   character(len=*), parameter :: field_path = "build/test_fortran_runner_field.toml"
+  character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
   character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
   character(len=*), parameter :: surface_path = "build/test_fortran_runner_surface.toml"
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
@@ -353,6 +375,52 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("field table interpolation advances particle", found_field_table_position)
+
+  open (newunit=unit, file=electrostatic_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 1.0"
+  write (unit, "(A)") "max_steps = 1"
+  write (unit, "(A)") "output_interval = 1"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "electric = [1.0, 0.0, 0.0]"
+  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "electrostatic = false"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "charge = 1.0"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "macro_particles_per_step = 1"
+  write (unit, "(A)") "end_step = 0"
+  write (unit, "(A)") "position = [0.25, 0.0, 0.0]"
+  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-no-electrostatic-output"""
+  close (unit)
+
+  call read_drift_config(electrostatic_path, config)
+  call run_configured_simulation(config)
+
+  disabled_electrostatic_x = -1.0_dp
+  disabled_electrostatic_vx = -1.0_dp
+  open (newunit=unit, file="build/drift-no-electrostatic-output/dust_trajectories.csv", status="old", action="read")
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "particle_id") > 0) cycle
+    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
+      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
+      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
+    if (ios == 0 .and. row_step == 1) then
+      disabled_electrostatic_x = row_x
+      disabled_electrostatic_vx = row_vx
+    end if
+  end do
+  close (unit)
+  call assert_close("electrostatic false keeps x position", disabled_electrostatic_x, 0.25_dp)
+  call assert_close("electrostatic false keeps x velocity", disabled_electrostatic_vx, 0.0_dp)
 
   open (newunit=unit, file="build/charging_table.csv", status="replace", action="write")
   write (unit, "(A)") "node,i,j,k,x,y,z,size_bin,radius,Q_eq,psi_eq,tau_Q"

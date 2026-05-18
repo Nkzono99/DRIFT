@@ -106,7 +106,7 @@ F_near = Q * E_near
 `cutoff_distance` を指定して有限範囲だけに制限します。これは曲率や複雑形状の
 厳密解ではなく、surface charge density を使う MVP 近似です。
 
-Fortran runner は現時点で `Q E + m g` のみを実装しています。
-`[forces] gravity = false` は重力を 0 にしますが、`electrostatic = false`、
-`polarization = true`、`image_force = true`、`ion_drag = true`、
+Fortran runner は現時点で `Q E + Q v x B + m g` を実装しています。
+`[forces] gravity = false` は重力を 0 にし、`electrostatic = false` は `Q E`
+だけを切ります。`polarization = true`、`image_force = true`、`ion_drag = true`、
 `near_surface = true` は設定読込時にエラーにします。

@@ -239,7 +239,6 @@ contains
       config%dust_mass = (4.0_dp / 3.0_dp) * pi * config%dust_radius**3 * config%dust_density
     end if
     if (.not. config%gravity_enabled) config%gravity = 0.0_dp
-    if (.not. config%force_electrostatic) error stop "forces.electrostatic=false is not implemented in Fortran runner"
     if (config%force_polarization) error stop "forces.polarization is not implemented in Fortran runner"
     if (config%force_image) error stop "forces.image_force is not implemented in Fortran runner"
     if (config%force_ion_drag) error stop "forces.ion_drag is not implemented in Fortran runner"

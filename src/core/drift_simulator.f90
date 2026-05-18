@@ -228,7 +228,7 @@ contains
       call advance_active_particles( &
         particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
         field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
-        config%photoemission_explicit_charging, config%photoemission_current_density, &
+        config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
         escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -1037,7 +1037,7 @@ contains
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, particle_parallel, &
     field_grid, charging_table, charging_mode, surface_mesh, &
-    explicit_photoemission, photoemission_current_density, &
+    explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -1055,6 +1055,7 @@ contains
     type(t_SurfaceMesh), intent(inout) :: surface_mesh
     logical, intent(in) :: explicit_photoemission
     real(dp), intent(in) :: photoemission_current_density
+    logical, intent(in) :: electrostatic_enabled
     logical, intent(in) :: domain_configured
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
@@ -1078,7 +1079,7 @@ contains
 
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
-    !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, domain_configured, domain_lower, &
+    !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, electrostatic_enabled, domain_configured, domain_lower, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
@@ -1090,7 +1091,7 @@ contains
           particles(iparticle), charging_table, charging_mode, surface_mesh, &
           explicit_photoemission, photoemission_current_density, dt &
         )
-        call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt)
+        call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt, electrostatic_enabled)
         if (surface_mesh%enabled) then
           call first_surface_intersection( &
             surface_mesh, old_position, particles(iparticle)%position, hit_face, hit_position, segment_dt &
@@ -1348,12 +1349,13 @@ contains
     tau_q = charging_table%tau_q(slot)
   end subroutine charging_values_at
 
-  subroutine advance_particle_with_runtime_field(particle, uniform_field, field_grid, gravity, dt)
+  subroutine advance_particle_with_runtime_field(particle, uniform_field, field_grid, gravity, dt, electrostatic_enabled)
     type(t_DustParticle), intent(inout) :: particle
     type(t_UniformField), intent(in) :: uniform_field
     type(t_FieldGrid), intent(in) :: field_grid
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
+    logical, intent(in) :: electrostatic_enabled
     real(dp) :: electric(3)
     real(dp) :: acceleration(3)
 
@@ -1366,8 +1368,8 @@ contains
     if (particle%mass <= 0.0_dp) then
       acceleration = gravity
     else
-      acceleration = (particle%charge / particle%mass) * &
-        (electric + cross_product(particle%velocity, uniform_field%magnetic)) + gravity
+      acceleration = (particle%charge / particle%mass) * cross_product(particle%velocity, uniform_field%magnetic) + gravity
+      if (electrostatic_enabled) acceleration = acceleration + (particle%charge / particle%mass) * electric
     end if
     particle%velocity = particle%velocity + dt * acceleration
     particle%position = particle%position + dt * particle%velocity

@@ -1265,6 +1265,7 @@ layout = "split"
                 encoding="utf-8",
             )
             convert_fortran_output(input_directory=str(source), output_path=str(output), layout="split")
+            validate_dust_output_schema(output)
             with h5py.File(output / "dust_trajectories.h5", "r") as handle:
                 self.assertEqual(handle["particles/source_face"][0], 7)
                 self.assertEqual(handle["trajectory/record_count"][0], 2)
@@ -1282,6 +1283,65 @@ layout = "split"
                 self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][7, 0]), 3.0)
             with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
                 self.assertEqual(float(handle["diagnostics/escape_boundary_count"][0]), 3.0)
+
+    def test_convert_fortran_output_aggregates_rank_directories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source = tmp_path / "fortran_mpi"
+            output = tmp_path / "converted"
+            for rank, weight in [(0, 1.0), (1, 2.0)]:
+                rank_dir = source / f"rank_{rank:06d}"
+                rank_dir.mkdir(parents=True)
+                particle_id = rank + 1
+                rank_dir.joinpath("dust_trajectories.csv").write_text(
+                    "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_face,size_bin,status\n"
+                    f"{particle_id},0,0.0,{rank}.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0,{weight},1.0e-6,1.0,{rank},0,0\n",
+                    encoding="utf-8",
+                )
+                rank_dir.joinpath("dust_flux.csv").write_text(
+                    "i,j,k,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
+                    f"1,1,1,{weight},0.0,0.0,{weight},0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\n",
+                    encoding="utf-8",
+                )
+                rank_dir.joinpath("generated_dust.csv").write_text(
+                    "source_face,size_bin,generated_count,generated_flux,generated_charge,"
+                    "generated_charge_flux,generated_volume,generated_volume_flux\n"
+                    f"{rank},0,{weight},{weight},0.0,0.0,0.0,0.0\n",
+                    encoding="utf-8",
+                )
+                rank_dir.joinpath("accumulation_map.csv").write_text(
+                    "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
+                    "impact_volume,impact_volume_flux,sticking_count,sticking_flux,sticking_charge,"
+                    "sticking_charge_flux,sticking_volume,sticking_volume_flux,"
+                    "mean_impact_velocity,mean_impact_charge\n"
+                    f"{rank},0,surface_{rank},{weight},{weight},0.0,0.0,0.0,0.0,{weight},{weight},0.0,0.0,0.0,0.0,0.0,0.0\n",
+                    encoding="utf-8",
+                )
+                rank_dir.joinpath("source_to_sink_matrix.csv").write_text(
+                    "source_face,sink_face,count\n"
+                    f"{rank},{rank},{weight}\n",
+                    encoding="utf-8",
+                )
+                rank_dir.joinpath("drift_diagnostics.txt").write_text(
+                    f"total_emission_rate={weight}\n"
+                    "total_impact_rate=0.0\n"
+                    "total_escape_rate=0.0\n"
+                    "active_rate=0.0\n"
+                    "particle_conservation_error=0.0\n",
+                    encoding="utf-8",
+                )
+
+            convert_fortran_output(input_directory=str(source), output_path=str(output), layout="split")
+            validate_dust_output_schema(output)
+            with h5py.File(output / "dust_trajectories.h5", "r") as handle:
+                self.assertEqual(handle["particles/particle_id"].shape, (2,))
+            with h5py.File(output / "dust_flux.h5", "r") as handle:
+                self.assertEqual(float(handle["dust_density/n_d"][0, 0, 0]), 3.0)
+            with h5py.File(output / "accumulation_map.h5", "r") as handle:
+                self.assertEqual(float(handle["surface_accumulation/generated_count"][1, 0]), 2.0)
+                self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][1, 1]), 2.0)
+            with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
+                self.assertEqual(float(handle["diagnostics/total_emission_rate"][()]), 3.0)
 
 
 if __name__ == "__main__":

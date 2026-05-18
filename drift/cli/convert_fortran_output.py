@@ -38,27 +38,42 @@ def convert_fortran_output(*, input_directory: str, output_path: str, layout: st
 
 def _write_split(source: Path, output: Path) -> None:
     h5py = _require_h5py()
-    trajectory = _read_csv(source / "dust_trajectories.csv")
+    sources = _input_directories(source)
+    trajectory = _read_csv_from_sources(sources, "dust_trajectories.csv")
     with h5py.File(output / "dust_trajectories.h5", "w") as handle:
         _write_particles(handle.create_group("particles"), trajectory)
         _write_trajectory(handle.create_group("trajectory"), trajectory)
     with h5py.File(output / "dust_flux.h5", "w") as handle:
-        _write_flux(handle, source / "dust_flux.csv")
+        _write_flux(handle, sources)
     with h5py.File(output / "accumulation_map.h5", "w") as handle:
-        _write_accumulation(handle.create_group("surface_accumulation"), source)
+        _write_accumulation(handle.create_group("surface_accumulation"), sources)
     with h5py.File(output / "drift_diagnostics.h5", "w") as handle:
-        _write_diagnostics(handle.create_group("diagnostics"), source / "drift_diagnostics.txt")
+        _write_diagnostics(handle.create_group("diagnostics"), sources)
 
 
 def _write_combined(source: Path, output: Path) -> None:
     h5py = _require_h5py()
-    trajectory = _read_csv(source / "dust_trajectories.csv")
+    sources = _input_directories(source)
+    trajectory = _read_csv_from_sources(sources, "dust_trajectories.csv")
     with h5py.File(output, "w") as handle:
         _write_particles(handle.create_group("particles"), trajectory)
         _write_trajectory(handle.create_group("trajectory"), trajectory)
-        _write_flux(handle, source / "dust_flux.csv")
-        _write_accumulation(handle.create_group("surface_accumulation"), source)
-        _write_diagnostics(handle.create_group("diagnostics"), source / "drift_diagnostics.txt")
+        _write_flux(handle, sources)
+        _write_accumulation(handle.create_group("surface_accumulation"), sources)
+        _write_diagnostics(handle.create_group("diagnostics"), sources)
+
+
+def _input_directories(source: Path) -> list[Path]:
+    if (source / "dust_trajectories.csv").exists():
+        return [source]
+    rank_dirs = sorted(
+        path
+        for path in source.glob("rank_*")
+        if path.is_dir() and (path / "dust_trajectories.csv").exists()
+    )
+    if rank_dirs:
+        return rank_dirs
+    return [source]
 
 
 def _read_csv(path: Path) -> np.ndarray:
@@ -68,6 +83,16 @@ def _read_csv(path: Path) -> np.ndarray:
     if data.shape == ():
         data = data.reshape(1)
     return data
+
+
+def _read_csv_from_sources(sources: list[Path], filename: str) -> np.ndarray:
+    arrays = [_read_csv(source / filename) for source in sources]
+    arrays = [array for array in arrays if array.size > 0]
+    if not arrays:
+        return np.empty(0, dtype=[])
+    if len(arrays) == 1:
+        return arrays[0]
+    return np.concatenate(arrays)
 
 
 def _column(data: np.ndarray, name: str, default: float = 0.0) -> np.ndarray:
@@ -101,8 +126,8 @@ def _write_trajectory(group: Any, data: np.ndarray) -> None:
     group.create_dataset("cell_id", data=_padded_int(records, "cell_id", max_records, default=-1))
 
 
-def _write_flux(handle: Any, path: Path) -> None:
-    data = _read_csv(path)
+def _write_flux(handle: Any, sources: list[Path]) -> None:
+    data = _read_csv_from_sources(sources, "dust_flux.csv")
     shape = _grid_shape(data)
     density = handle.create_group("dust_density")
     flux = handle.create_group("dust_flux")
@@ -122,10 +147,10 @@ def _write_flux(handle: Any, path: Path) -> None:
     volume_flux.create_dataset("Vz", data=_grid_data(data, shape, "Vz"))
 
 
-def _write_accumulation(group: Any, source: Path) -> None:
-    generated = _read_csv(source / "generated_dust.csv")
-    accumulation = _read_csv(source / "accumulation_map.csv")
-    source_sink = _read_csv(source / "source_to_sink_matrix.csv")
+def _write_accumulation(group: Any, sources: list[Path]) -> None:
+    generated = _read_csv_from_sources(sources, "generated_dust.csv")
+    accumulation = _read_csv_from_sources(sources, "accumulation_map.csv")
+    source_sink = _read_csv_from_sources(sources, "source_to_sink_matrix.csv")
     for name in [
         "generated_count",
         "generated_flux",
@@ -162,10 +187,10 @@ def _write_accumulation(group: Any, source: Path) -> None:
     group.create_dataset("source_to_sink_matrix", data=_source_sink_matrix(source_sink, impact_count.shape[0]))
 
 
-def _write_diagnostics(group: Any, path: Path) -> None:
+def _write_diagnostics(group: Any, sources: list[Path]) -> None:
     h5py = _require_h5py()
     string_dtype = h5py.string_dtype(encoding="utf-8")
-    values = _read_diagnostics(path)
+    values = _read_diagnostics_from_sources(sources)
     group.create_dataset("escape_boundary_name", data=ESCAPE_BOUNDARY_NAMES, dtype=string_dtype)
     for name, value in values.items():
         group.create_dataset(name, data=value)
@@ -224,7 +249,7 @@ def _grid_data(data: np.ndarray, shape: tuple[int, int, int], name: str) -> np.n
     if data.size == 0 or name not in (data.dtype.names or ()):
         return out
     for row in data:
-        out[int(row["i"]) - 1, int(row["j"]) - 1, int(row["k"]) - 1] = float(row[name])
+        out[int(row["i"]) - 1, int(row["j"]) - 1, int(row["k"]) - 1] += float(row[name])
     return out
 
 
@@ -235,7 +260,7 @@ def _generated_matrix(data: np.ndarray, name: str) -> np.ndarray:
     nsize = int(np.max(data["size_bin"])) + 1
     out = np.zeros((nface, nsize), dtype=np.float64)
     for row in data:
-        out[int(row["source_face"]), int(row["size_bin"])] = float(row[name])
+        out[int(row["source_face"]), int(row["size_bin"])] += float(row[name])
     return out
 
 
@@ -256,7 +281,7 @@ def _accumulation_matrix(data: np.ndarray, name: str, like: np.ndarray | None = 
         face = int(row["face_id"])
         size = int(row["size_bin"])
         if face >= 0 and size >= 0:
-            out[face, size] = float(row[name])
+            out[face, size] += float(row[name])
     return out
 
 
@@ -275,8 +300,34 @@ def _source_sink_matrix(data: np.ndarray, nface: int) -> np.ndarray:
         source = int(row["source_face"])
         sink = int(row["sink_face"])
         if source >= 0 and sink >= 0:
-            out[source, sink] = float(row["count"])
+            out[source, sink] += float(row["count"])
     return out
+
+
+def _read_diagnostics_from_sources(sources: list[Path]) -> dict[str, np.ndarray | float]:
+    values: dict[str, np.ndarray | float] = {}
+    for source in sources:
+        rank_values = _read_diagnostics(source / "drift_diagnostics.txt")
+        for key, value in rank_values.items():
+            if isinstance(value, np.ndarray):
+                values[key] = np.asarray(values.get(key, np.zeros_like(value)), dtype=np.float64) + value
+            else:
+                values[key] = float(values.get(key, 0.0)) + float(value)
+    for key in [
+        "total_emission_rate",
+        "total_impact_rate",
+        "total_escape_rate",
+        "active_rate",
+        "particle_conservation_error",
+        "mean_flight_time",
+        "mean_flight_distance",
+        "mean_charge",
+        "mean_velocity",
+    ]:
+        values.setdefault(key, 0.0)
+    values.setdefault("escape_boundary_count", np.zeros(ESCAPE_BOUNDARY_NAMES.size, dtype=np.float64))
+    values.setdefault("escape_boundary_charge", np.zeros(ESCAPE_BOUNDARY_NAMES.size, dtype=np.float64))
+    return values
 
 
 def _read_diagnostics(path: Path) -> dict[str, np.ndarray | float]:

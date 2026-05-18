@@ -24,6 +24,9 @@ program test_fortran_runner
   logical :: found_impact_rate
   logical :: found_sticking_boundary
   logical :: found_source_sink_matrix
+  logical :: found_mpi_rank
+  logical :: found_local_macro
+  logical :: found_mpi_emission
   integer :: flux_lines
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
@@ -33,6 +36,7 @@ program test_fortran_runner
   character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
   character(len=*), parameter :: surface_path = "build/test_fortran_runner_surface.toml"
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
+  character(len=*), parameter :: mpi_path = "build/test_fortran_runner_mpi.toml"
 
   call execute_command_line("mkdir -p build")
   open (newunit=unit, file=path, status="replace", action="write")
@@ -101,6 +105,61 @@ program test_fortran_runner
   call assert_true("escape rate diagnostic", found_escape_rate)
   call assert_true("active rate diagnostic", found_active_rate)
   call assert_true("escape boundary diagnostic", found_escape_boundary)
+
+  open (newunit=unit, file=mpi_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 1.0"
+  write (unit, "(A)") "max_steps = 0"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "charge = 0.0"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 10.0"
+  write (unit, "(A)") "macro_particles_per_step = 5"
+  write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[parallel]"
+  write (unit, "(A)") "rank = 1"
+  write (unit, "(A)") "world_size = 2"
+  write (unit, "(A)") "mpi_particle_split = true"
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-mpi-output"""
+  close (unit)
+
+  call read_drift_config(mpi_path, config)
+  call run_configured_simulation(config)
+
+  open (newunit=unit, file="build/drift-mpi-output/rank_000001/dust_trajectories.csv", status="old", action="read")
+  nlines = 0
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    nlines = nlines + 1
+  end do
+  close (unit)
+  call assert_equal_int("mpi rank trajectory lines", nlines, 3)
+
+  open (newunit=unit, file="build/drift-mpi-output/rank_000001/drift_diagnostics.txt", status="old", action="read")
+  found_mpi_rank = .false.
+  found_local_macro = .false.
+  found_mpi_emission = .false.
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "mpi_rank=1") == 1) found_mpi_rank = .true.
+    if (index(line, "local_macro_particles_per_step=2") == 1) found_local_macro = .true.
+    if (index(line, "total_emission_rate=") == 1 .and. index(line, "4.0000000000000000E+00") > 0) then
+      found_mpi_emission = .true.
+    end if
+  end do
+  close (unit)
+  call assert_true("mpi rank diagnostic", found_mpi_rank)
+  call assert_true("mpi local macro diagnostic", found_local_macro)
+  call assert_true("mpi split emission weight", found_mpi_emission)
 
   open (newunit=unit, file="build/drift-runner-output/dust_flux.csv", status="old", action="read")
   flux_lines = 0

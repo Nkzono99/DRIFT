@@ -81,6 +81,13 @@ surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの�
 `drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face
 由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は
 1 秒あたりのマクロ粒子 weight として扱い、Fortran 側で `dt` を掛けます。
+`[parallel] mpi_particle_split = true` では、OMPI/PMI/SLURM/MV2 系の rank/world
+環境変数、または `[parallel] rank` / `world_size` から MPI rank を推定し、
+`output.directory/rank_000000` 形式のrank別ディレクトリへ書きます。各rankは
+`macro_particles_per_step` を分担しますが、superparticle weight はglobalな
+`macro_particles_per_step` で割るため、全rank合計で元の source flux になります。
+`drift convert-fortran-output` はrank別ディレクトリを含むrootを渡すと、
+rankごとのCSVを合算してHDF5 productへ変換します。
 `fields.field_table` に CSV を指定すると、Python の `drift build-field-table` で
 `field_snapshot.h5` からサンプルした格子電場を Fortran runner が三線形補間して
 使います。

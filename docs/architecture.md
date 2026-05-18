@@ -44,8 +44,10 @@ Python 側の `drift/io/` は MPIEMSES3D など外部データを DRIFT 形式�
 
 Fortran 側では `drift_run` が `drift.toml` のサブセットを読み、一様場中で
 ダストを連続注入し、粒子並列の時間発展を行い、CSV 診断を書けます。これは
-MPI + OpenMP 版へ拡張するための最小ランナーで、現時点では MPI 分割、
-格子場 HDF5 の Fortran 直接読み込み、HDF5 出力は未実装です。
+MPI + OpenMP 版へ拡張するための最小ランナーです。OpenMP 粒子ループと、
+MPI launcher の rank/world 環境変数を使ったrank別粒子分割・rank別CSV出力に
+対応しています。rank別CSVは `drift convert-fortran-output` でHDF5へ集約できます。
+現時点では格子場 HDF5 の Fortran 直接読み込みとHDF5出力は未実装です。
 
 Python 側では MVP として `FieldSnapshot`, `ChargingLUT`, `ReleaseKernel`,
 `EquilibriumChargingModel`, `run_batch`, `write_dust_output` を実装しています。

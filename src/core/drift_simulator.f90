@@ -42,6 +42,7 @@ module drift_simulator
     logical :: enabled = .false.
     integer :: count = 0
     integer :: cursor = 1
+    integer :: stride = 1
     real(dp), allocatable :: position(:, :)
     real(dp), allocatable :: velocity(:, :)
     real(dp), allocatable :: radius(:)
@@ -121,6 +122,9 @@ contains
     integer :: max_particles
     integer :: particle_count
     integer :: next_particle_id
+    integer :: mpi_rank
+    integer :: mpi_world_size
+    integer :: local_macro_particles_per_step
     integer :: step
     integer :: trajectory_unit
     integer :: diagnostics_unit
@@ -154,18 +158,24 @@ contains
     character(len=512) :: generated_path
     character(len=512) :: accumulation_path
     character(len=512) :: source_sink_path
+    character(len=512) :: output_directory
+    logical :: mpi_split_enabled
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
-    call initialize_random_seed(config%random_seed)
+    call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled)
+    local_macro_particles_per_step = local_macro_count(config%macro_particles_per_step, mpi_rank, mpi_world_size, mpi_split_enabled)
+    call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, mpi_split_enabled, output_directory)
+    call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
     call read_launch_table(trim(config%source_launch_table), launch_table)
+    call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_grid(trim(config%field_table), field_grid)
     call read_charging_table(trim(config%charging_table), charging_table)
     call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, configured_size_bin_count(config, launch_table))
     call initialize_flux_accumulator(flux, config)
-    max_particles = configured_max_particles(config, launch_table)
+    max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)
     allocate (particles(max_particles))
     particle_count = 0
-    next_particle_id = 1
+    next_particle_id = mpi_rank * max_particles + 1
     total_generated_weight = 0.0_dp
     total_escape_weight = 0.0_dp
     total_impact_weight = 0.0_dp
@@ -177,13 +187,13 @@ contains
     impact_boundary_charge = 0.0_dp
     impact_boundary_volume = 0.0_dp
 
-    call ensure_output_directory(config%output_directory)
-    trajectory_path = trim(config%output_directory)//"/dust_trajectories.csv"
-    diagnostics_path = trim(config%output_directory)//"/drift_diagnostics.txt"
-    flux_path = trim(config%output_directory)//"/dust_flux.csv"
-    generated_path = trim(config%output_directory)//"/generated_dust.csv"
-    accumulation_path = trim(config%output_directory)//"/accumulation_map.csv"
-    source_sink_path = trim(config%output_directory)//"/source_to_sink_matrix.csv"
+    call ensure_output_directory(trim(output_directory))
+    trajectory_path = trim(output_directory)//"/dust_trajectories.csv"
+    diagnostics_path = trim(output_directory)//"/drift_diagnostics.txt"
+    flux_path = trim(output_directory)//"/dust_flux.csv"
+    generated_path = trim(output_directory)//"/generated_dust.csv"
+    accumulation_path = trim(output_directory)//"/accumulation_map.csv"
+    source_sink_path = trim(output_directory)//"/source_to_sink_matrix.csv"
     open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
     write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"// &
       "source_face,size_bin,status"
@@ -192,7 +202,7 @@ contains
       old_particle_count = particle_count
       call inject_particles( &
         config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
-        particle_weight, step_generated_weight, step_generated_charge, step_generated_volume &
+        local_macro_particles_per_step, particle_weight, step_generated_weight, step_generated_charge, step_generated_volume &
       )
       if (generated_this_step > 0) then
         total_generated_weight = total_generated_weight + step_generated_weight
@@ -234,6 +244,9 @@ contains
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     open (newunit=diagnostics_unit, file=trim(diagnostics_path), status="replace", action="write")
     write (diagnostics_unit, "(A,I0)") "particle_count=", particle_count
+    write (diagnostics_unit, "(A,I0)") "mpi_rank=", mpi_rank
+    write (diagnostics_unit, "(A,I0)") "mpi_world_size=", mpi_world_size
+    write (diagnostics_unit, "(A,I0)") "local_macro_particles_per_step=", local_macro_particles_per_step
     write (diagnostics_unit, "(A,ES24.16)") "total_generated_weight=", total_generated_weight
     write (diagnostics_unit, "(A,ES24.16)") "total_emission_rate=", total_generated_weight
     write (diagnostics_unit, "(A,ES24.16)") "total_impact_rate=", total_impact_weight
@@ -281,16 +294,17 @@ contains
     flux%volume_gamma_z = 0.0_dp
   end subroutine initialize_flux_accumulator
 
-  integer function configured_max_particles(config, launch_table) result(max_particles)
+  integer function configured_max_particles(config, launch_table, local_macro_particles_per_step) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
     type(t_LaunchTable), intent(in) :: launch_table
+    integer, intent(in) :: local_macro_particles_per_step
     integer :: end_step
     integer :: source_steps
 
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
     source_steps = max(0, end_step - config%source_start_step + 1)
-    max_particles = max(1, config%macro_particles_per_step * source_steps)
+    max_particles = max(1, local_macro_particles_per_step * source_steps)
     if (launch_table%enabled .and. .not. config%source_launch_table_repeat) then
       max_particles = max(1, min(max_particles, launch_table%count))
     end if
@@ -308,9 +322,109 @@ contains
     end if
   end function configured_size_bin_count
 
+  subroutine resolve_parallel_runtime(config, rank, world_size, split_enabled)
+    type(t_DriftConfig), intent(in) :: config
+    integer, intent(out) :: rank
+    integer, intent(out) :: world_size
+    logical, intent(out) :: split_enabled
+
+    rank = config%parallel_rank
+    if (rank < 0) then
+      call read_first_env_integer(rank, [ &
+        character(len=32) :: "OMPI_COMM_WORLD_RANK", "PMI_RANK", "SLURM_PROCID", "MV2_COMM_WORLD_RANK" &
+      ])
+    end if
+    world_size = config%parallel_world_size
+    if (world_size <= 0) then
+      call read_first_env_integer(world_size, [ &
+        character(len=32) :: "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS", "MV2_COMM_WORLD_SIZE" &
+      ])
+    end if
+    if (rank < 0) rank = 0
+    if (world_size <= 0) world_size = 1
+    if (rank >= world_size) rank = modulo(rank, world_size)
+    split_enabled = config%mpi_particle_split .and. world_size > 1
+  end subroutine resolve_parallel_runtime
+
+  subroutine read_first_env_integer(value, names)
+    integer, intent(inout) :: value
+    character(len=*), intent(in) :: names(:)
+    integer :: i
+    logical :: found
+
+    do i = 1, size(names)
+      call read_env_integer(trim(names(i)), value, found)
+      if (found) return
+    end do
+  end subroutine read_first_env_integer
+
+  subroutine read_env_integer(name, value, found)
+    character(len=*), intent(in) :: name
+    integer, intent(inout) :: value
+    logical, intent(out) :: found
+    character(len=64) :: text
+    integer :: status
+    integer :: ios
+    integer :: parsed_value
+
+    found = .false.
+    call get_environment_variable(trim(name), text, status=status)
+    if (status /= 0 .or. len_trim(text) == 0) return
+    read (text, *, iostat=ios) parsed_value
+    if (ios == 0) then
+      value = parsed_value
+      found = .true.
+    end if
+  end subroutine read_env_integer
+
+  integer function local_macro_count(global_count, rank, world_size, split_enabled) result(count)
+    integer, intent(in) :: global_count
+    integer, intent(in) :: rank
+    integer, intent(in) :: world_size
+    logical, intent(in) :: split_enabled
+
+    if (.not. split_enabled .or. world_size <= 1) then
+      count = global_count
+    else
+      count = global_count / world_size
+      if (rank < mod(global_count, world_size)) count = count + 1
+    end if
+  end function local_macro_count
+
+  subroutine effective_output_directory(base_directory, rank, world_size, split_enabled, output_directory)
+    character(len=*), intent(in) :: base_directory
+    integer, intent(in) :: rank
+    integer, intent(in) :: world_size
+    logical, intent(in) :: split_enabled
+    character(len=*), intent(out) :: output_directory
+    character(len=32) :: rank_name
+
+    if (split_enabled .and. world_size > 1) then
+      write (rank_name, '("rank_", I6.6)') rank
+      output_directory = trim(base_directory)//"/"//trim(rank_name)
+    else
+      output_directory = trim(base_directory)
+    end if
+  end subroutine effective_output_directory
+
+  subroutine configure_launch_table_parallel(table, rank, world_size, split_enabled)
+    type(t_LaunchTable), intent(inout) :: table
+    integer, intent(in) :: rank
+    integer, intent(in) :: world_size
+    logical, intent(in) :: split_enabled
+
+    table%cursor = 1
+    table%stride = 1
+    if (.not. table%enabled) return
+    if (split_enabled .and. world_size > 1) then
+      table%cursor = rank + 1
+      table%stride = world_size
+    end if
+  end subroutine configure_launch_table_parallel
+
   subroutine inject_particles( &
-      config, launch_table, particles, particle_count, next_particle_id, step, generated_count, particle_weight, &
-      generated_weight, generated_charge, generated_volume &
+      config, launch_table, particles, particle_count, next_particle_id, step, generated_count, &
+      local_macro_particles_per_step, particle_weight, generated_weight, generated_charge, generated_volume &
   )
     type(t_DriftConfig), intent(in) :: config
     type(t_LaunchTable), intent(inout) :: launch_table
@@ -319,6 +433,7 @@ contains
     integer, intent(inout) :: next_particle_id
     integer, intent(in) :: step
     integer, intent(out) :: generated_count
+    integer, intent(in) :: local_macro_particles_per_step
     real(dp), intent(out) :: particle_weight
     real(dp), intent(out) :: generated_weight
     real(dp), intent(out) :: generated_charge
@@ -333,7 +448,7 @@ contains
     generated_weight = 0.0_dp
     generated_charge = 0.0_dp
     generated_volume = 0.0_dp
-    if (config%macro_particles_per_step <= 0) return
+    if (config%macro_particles_per_step <= 0 .or. local_macro_particles_per_step <= 0) return
     if (config%source_flux <= 0.0_dp .and. .not. launch_table%enabled) return
     if (step < config%source_start_step) return
     end_step = config%source_end_step
@@ -341,7 +456,7 @@ contains
     if (step > end_step) return
 
     particle_weight = config%source_flux * config%dt / real(config%macro_particles_per_step, dp)
-    do i = 1, config%macro_particles_per_step
+    do i = 1, local_macro_particles_per_step
       if (particle_count >= size(particles)) exit
       particle_count = particle_count + 1
       if (launch_table%enabled) then
@@ -454,14 +569,16 @@ contains
     if (.not. table%enabled) return
     if (table%cursor > table%count) then
       if (config%source_launch_table_repeat) then
-        table%cursor = 1
+        do while (table%cursor > table%count)
+          table%cursor = table%cursor - table%count
+        end do
       else
         return
       end if
     end if
 
     row = table%cursor
-    table%cursor = table%cursor + 1
+    table%cursor = table%cursor + max(1, table%stride)
     particle%position = table%position(:, row)
     particle%velocity = table%velocity(:, row)
     particle%radius = table%radius(row)

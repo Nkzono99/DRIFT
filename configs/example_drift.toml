@@ -104,4 +104,11 @@ layout = "combined"
 directory = "drift_output"
 
 [parallel]
+# OpenMP particle loop.
 particle_parallel = true
+# MPI launcher support without linking libmpi: when world size is detected from
+# OMPI/PMI/SLURM/MV2 environment variables, each rank writes output/rank_000000
+# style subdirectories and receives a disjoint macro-particle subset.
+mpi_particle_split = true
+# rank = 0
+# world_size = 1

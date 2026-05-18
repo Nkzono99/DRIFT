@@ -51,6 +51,9 @@ module drift_config
     character(len=256) :: collision_mode = "stick"
     character(len=256) :: collision_surface_table = ""
     logical :: particle_parallel = .true.
+    logical :: mpi_particle_split = .true.
+    integer :: parallel_rank = -1
+    integer :: parallel_world_size = -1
     logical :: dust_mass_configured = .false.
   end type t_DriftConfig
 
@@ -194,6 +197,12 @@ contains
       call parse_string(value, config%collision_surface_table)
     case ("parallel.particle_parallel")
       call parse_logical(value, config%particle_parallel)
+    case ("parallel.mpi_particle_split")
+      call parse_logical(value, config%mpi_particle_split)
+    case ("parallel.rank", "parallel.rank_id", "parallel.mpi_rank")
+      call parse_integer(value, config%parallel_rank)
+    case ("parallel.world_size", "parallel.mpi_world_size")
+      call parse_integer(value, config%parallel_world_size)
     end select
   end subroutine apply_key_value
 

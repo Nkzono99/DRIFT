@@ -61,6 +61,9 @@ program test_config
   write (unit, "(A)") "directory = ""build/drift-config-output"""
   write (unit, "(A)") "[parallel]"
   write (unit, "(A)") "particle_parallel = false"
+  write (unit, "(A)") "mpi_particle_split = true"
+  write (unit, "(A)") "rank = 1"
+  write (unit, "(A)") "world_size = 3"
   close (unit)
 
   call read_drift_config(path, config)
@@ -107,6 +110,9 @@ program test_config
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
   call assert_true("collision surface parsed", trim(config%collision_surface_table) == "surface_table.csv")
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
+  call assert_true("mpi split parsed", config%mpi_particle_split)
+  call assert_equal_int("parallel rank parsed", config%parallel_rank, 1)
+  call assert_equal_int("parallel world size parsed", config%parallel_world_size, 3)
 
   print *, "test_config: all tests passed."
 end program test_config

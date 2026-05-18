@@ -1,14 +1,15 @@
 program test_config
   use drift_config, only: read_drift_config, t_DriftConfig
   use drift_kinds, only: dp
-  use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
+  use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory
   implicit none
 
   type(t_DriftConfig) :: config
   integer :: unit
   character(len=*), parameter :: path = "build/test_drift_config.toml"
+  character(len=*), parameter :: no_gravity_path = "build/test_drift_config_no_gravity.toml"
 
-  call execute_command_line("mkdir -p build")
+  call ensure_directory("build")
   open (newunit=unit, file=path, status="replace", action="write")
   write (unit, "(A)") "[run]"
   write (unit, "(A)") "n_particles = 10"
@@ -27,6 +28,11 @@ program test_config
   write (unit, "(A)") "emses_output_directory = ""emses-out"""
   write (unit, "(A)") "[forces]"
   write (unit, "(A)") "gravity = [0.0, 0.0, -9.8]"
+  write (unit, "(A)") "electrostatic = true"
+  write (unit, "(A)") "polarization = false"
+  write (unit, "(A)") "image_force = false"
+  write (unit, "(A)") "ion_drag = false"
+  write (unit, "(A)") "near_surface_correction = false"
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "radius = 2.0e-6"
   write (unit, "(A)") "size_bins = [1.0e-6, 2.0e-6]"
@@ -107,12 +113,27 @@ program test_config
   call assert_true("plasma toml parsed", trim(config%plasma_toml) == "plasma.toml")
   call assert_true("emses output parsed", trim(config%emses_output_directory) == "emses-out")
   call assert_close_vec("gravity", config%gravity, [0.0_dp, 0.0_dp, -9.8_dp])
+  call assert_true("gravity vector enables gravity", config%gravity_enabled)
+  call assert_true("electrostatic force parsed", config%force_electrostatic)
+  call assert_true("polarization force parsed", .not. config%force_polarization)
+  call assert_true("image force parsed", .not. config%force_image)
+  call assert_true("ion drag force parsed", .not. config%force_ion_drag)
+  call assert_true("near surface force parsed", .not. config%force_near_surface)
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
   call assert_true("collision surface parsed", trim(config%collision_surface_table) == "surface_table.csv")
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
   call assert_true("mpi split parsed", config%mpi_particle_split)
   call assert_equal_int("parallel rank parsed", config%parallel_rank, 1)
   call assert_equal_int("parallel world size parsed", config%parallel_world_size, 3)
+
+  open (newunit=unit, file=no_gravity_path, status="replace", action="write")
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = false"
+  close (unit)
+
+  call read_drift_config(no_gravity_path, config)
+  call assert_true("gravity boolean parsed", .not. config%gravity_enabled)
+  call assert_close_vec("disabled gravity zeroed", config%gravity, [0.0_dp, 0.0_dp, 0.0_dp])
 
   print *, "test_config: all tests passed."
 end program test_config

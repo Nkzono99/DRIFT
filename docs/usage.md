@@ -129,6 +129,11 @@ count / charge / volume は `accumulation_map.csv` に保存します。
 `radius_sampling = "bin_center" | "uniform" | "log_uniform"` を指定すると、
 連続生成される各マクロ粒子の半径をサンプリングし、密度から質量を再計算して
 体積 flux と蓄積体積に反映します。
+Fortran runner の力モデルは現時点で `Q E + m g` です。
+`[forces] gravity = false` で重力を 0 にでき、3 成分ベクトルならその加速度を
+使います。`electrostatic = false`、`polarization = true`、`image_force = true`、
+`ion_drag = true`、`near_surface = true` は Fortran runner では未実装のため
+設定読込時にエラーにします。
 `source.launch_table = "launch_table.csv"` を指定すると、
 `drift build-launch-table` が canonical `field_snapshot.h5` と
 `release_kernel.h5` からサンプルした発射位置・速度・半径・電荷・weight_rate を
@@ -312,7 +317,9 @@ source face が分かる場合は入射角の `cos` で補正します。
 `2*pi*eps0*a^3*polarization_factor*grad(|E|^2)` を Python trajectory に加えます。
 `[forces] image_force = true` では最近傍 surface triangle を局所 conducting plane とみなす
 `q^2/(16*pi*eps0*d^2)` の image force を surface 方向へ加えます。
-`ion_drag`, `near_surface` は未実装のため true 指定時にエラーにします。
+Python runner では `ion_drag`, `near_surface` は未実装のため true 指定時に
+エラーにします。Fortran runner は現時点で `Q E + m g` のみを実装しているため、
+`polarization` や `image_force` も true 指定時にエラーにします。
 
 `release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /

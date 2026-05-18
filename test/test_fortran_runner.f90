@@ -2,7 +2,7 @@ program test_fortran_runner
   use drift_config, only: read_drift_config, t_DriftConfig
   use drift_kinds, only: dp
   use drift_simulator, only: run_configured_simulation
-  use test_helpers, only: assert_close, assert_equal_int, assert_true
+  use test_helpers, only: assert_close, assert_equal_int, assert_true, ensure_directory
   implicit none
 
   type(t_DriftConfig) :: config
@@ -42,7 +42,7 @@ program test_fortran_runner
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
   character(len=*), parameter :: mpi_path = "build/test_fortran_runner_mpi.toml"
 
-  call execute_command_line("mkdir -p build")
+  call ensure_directory("build")
   open (newunit=unit, file=path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 0.5"

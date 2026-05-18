@@ -7,6 +7,7 @@ module test_helpers
   public :: assert_close_vec
   public :: assert_equal_int
   public :: assert_true
+  public :: ensure_directory
 
 contains
 
@@ -75,5 +76,31 @@ contains
       error stop 1
     end if
   end subroutine assert_true
-end module test_helpers
 
+  subroutine ensure_directory(directory)
+    character(len=*), intent(in) :: directory
+    character(len=512) :: command
+    integer :: exitstat
+
+    if (len_trim(directory) == 0) return
+    if (is_windows()) then
+      command = 'cmd /c if not exist "'//trim(directory)//'" mkdir "'//trim(directory)//'"'
+    else
+      command = 'mkdir -p "'//trim(directory)//'"'
+    end if
+    call execute_command_line(trim(command), exitstat=exitstat)
+    if (exitstat /= 0) then
+      print *, "failed to create directory: ", trim(directory)
+      error stop 1
+    end if
+  end subroutine ensure_directory
+
+  logical function is_windows()
+    character(len=64) :: os_name
+
+    os_name = ""
+    call get_environment_variable("OS", os_name)
+    is_windows = index(os_name, "Windows") > 0 .or. index(os_name, "windows") > 0 .or. &
+        index(os_name, "WINDOWS") > 0
+  end function is_windows
+end module test_helpers

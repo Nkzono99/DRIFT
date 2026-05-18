@@ -23,6 +23,12 @@ module drift_config
     real(dp) :: electric_field(3) = 0.0_dp
     real(dp) :: magnetic_field(3) = 0.0_dp
     real(dp) :: gravity(3) = [0.0_dp, 0.0_dp, -1.62_dp]
+    logical :: gravity_enabled = .true.
+    logical :: force_electrostatic = .true.
+    logical :: force_polarization = .false.
+    logical :: force_image = .false.
+    logical :: force_ion_drag = .false.
+    logical :: force_near_surface = .false.
     real(dp) :: dust_radius = 1.0e-6_dp
     real(dp), allocatable :: dust_radius_bins(:)
     real(dp), allocatable :: dust_radius_edges(:)
@@ -136,9 +142,25 @@ contains
     case ("fields.magnetic", "fields.magnetic_field")
       call parse_real_vector3(value, config%magnetic_field)
     case ("forces.gravity")
-      if (index(value, "[") > 0) call parse_real_vector3(value, config%gravity)
+      if (index(value, "[") > 0) then
+        call parse_real_vector3(value, config%gravity)
+        config%gravity_enabled = .true.
+      else
+        call parse_logical(value, config%gravity_enabled)
+      end if
     case ("forces.gravity_acceleration", "gravity.acceleration")
       call parse_real_vector3(value, config%gravity)
+      config%gravity_enabled = .true.
+    case ("forces.electrostatic")
+      call parse_logical(value, config%force_electrostatic)
+    case ("forces.polarization")
+      call parse_logical(value, config%force_polarization)
+    case ("forces.image_force")
+      call parse_logical(value, config%force_image)
+    case ("forces.ion_drag")
+      call parse_logical(value, config%force_ion_drag)
+    case ("forces.near_surface", "forces.near_surface_correction")
+      call parse_logical(value, config%force_near_surface)
     case ("dust.radius")
       call parse_real(value, config%dust_radius)
     case ("dust.size_bins")
@@ -216,6 +238,12 @@ contains
     if (.not. config%dust_mass_configured .and. config%dust_density > 0.0_dp .and. config%dust_radius > 0.0_dp) then
       config%dust_mass = (4.0_dp / 3.0_dp) * pi * config%dust_radius**3 * config%dust_density
     end if
+    if (.not. config%gravity_enabled) config%gravity = 0.0_dp
+    if (.not. config%force_electrostatic) error stop "forces.electrostatic=false is not implemented in Fortran runner"
+    if (config%force_polarization) error stop "forces.polarization is not implemented in Fortran runner"
+    if (config%force_image) error stop "forces.image_force is not implemented in Fortran runner"
+    if (config%force_ion_drag) error stop "forces.ion_drag is not implemented in Fortran runner"
+    if (config%force_near_surface) error stop "forces.near_surface is not implemented in Fortran runner"
   end subroutine finalize_config
 
   subroutine strip_comment(line)

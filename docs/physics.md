@@ -84,3 +84,7 @@ grounded conducting plane とみなす点電荷近似として
 
 `ion_drag`, `near_surface` / `near_surface_correction` はまだ物理式と必要入力を
 固定していないため、true 指定時は明示的にエラーにします。
+Fortran runner は現時点で `Q E + m g` のみを実装しています。
+`[forces] gravity = false` は重力を 0 にしますが、`electrostatic = false`、
+`polarization = true`、`image_force = true`、`ion_drag = true`、
+`near_surface = true` は設定読込時にエラーにします。

@@ -66,6 +66,7 @@ BEACH output directory 由来の object name は、現状
 Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval`、
 `[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、
 `[dust] radius/size_bins/radius_edges/size_weights/radius_sampling/density/mass/charge`、
+`[forces] gravity/electrostatic/polarization/image_force/ion_drag/near_surface`、
 `[source] flux/macro_particles_per_step`
 と発生位置・速度、`[domain] lower/upper/periodic_axes`、`[output] directory`、
 `[parallel] particle_parallel` を扱います。`[domain]` を指定した場合、Fortran
@@ -83,6 +84,9 @@ surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの�
 `radius_sampling` が `uniform` または `log_uniform` の場合は
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。
+力は `Q E + m g` で、`gravity = false` は重力なしとして扱います。
+その他の未実装 force フラグを Fortran runner で有効化した場合は、サイレントに
+無視せず設定読込時にエラーにします。
 また `source.launch_table` に CSV を指定すると、Python の
 `drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face
 由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は

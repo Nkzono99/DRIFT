@@ -22,6 +22,7 @@ from drift.cli.build_vdist_runlist import build_vdist_runlist
 from drift.cli.collect_vdist_currents import collect_vdist_currents
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.import_vdist_currents import import_vdist_currents
+from drift.cli.inspect_field import inspect_field
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
@@ -129,6 +130,35 @@ class FieldSnapshotTests(unittest.TestCase):
         )
         np.testing.assert_allclose(field.electric_field_at([0.5, 0.0, 0.0]), [10.0, 0.0, 0.0])
         np.testing.assert_allclose(field.electric_field_at([1.0, 0.0, 0.0]), [15.0, 0.0, 0.0])
+
+    def test_inspect_field_reports_offsets_boundaries_and_charge_components(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0, 1.0],
+            z=[0.0],
+            phi=np.zeros((2, 2, 1), dtype=np.float64),
+            electric_x=np.ones((2, 2, 1), dtype=np.float64),
+            electric_y=np.full((2, 2, 1), 2.0, dtype=np.float64),
+            electric_z=np.full((2, 2, 1), 3.0, dtype=np.float64),
+            surface=make_surface(),
+            space_charge_density=np.ones((2, 2, 1), dtype=np.float64),
+            accumulated_charge_density=np.full((2, 2, 1), 2.0, dtype=np.float64),
+            electric_x_offset=[0.5, 0.0, 0.0],
+            periodic_axes=[1, 0, 0],
+            field_boundary_mode=[0, 1, 2],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "field_snapshot.h5"
+            summary_path = Path(tmp) / "field_summary.json"
+            field.write(path)
+            summary = inspect_field(input_path=str(path), output_path=str(summary_path))
+            summary_written = summary_path.exists()
+        self.assertEqual(summary["grid_shape"], [2, 2, 1])
+        self.assertEqual(summary["periodic_axes"], [True, False, False])
+        self.assertEqual(summary["electric_offsets"]["Ex"], [0.5, 0.0, 0.0])
+        self.assertEqual(summary["field_boundary_mode"], [0, 1, 2])
+        self.assertEqual(summary["charge"]["space_charge_sum"], 4.0)
+        self.assertTrue(summary_written)
 
     def test_periodic_axes_wrap_positions_for_lookup(self) -> None:
         field = FieldSnapshot.from_arrays(

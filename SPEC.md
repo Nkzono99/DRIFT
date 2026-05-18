@@ -1231,6 +1231,10 @@ drift inspect-beach \
 ### 12.2 ダスト飛翔計算
 
 ```bash
+drift inspect-field \
+  --input field_snapshot.h5 \
+  --output field_summary.json
+
 drift run \
   --field field_snapshot.h5 \
   --charging-lut charging_lut.h5 \

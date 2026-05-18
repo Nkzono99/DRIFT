@@ -46,6 +46,9 @@ drift inspect-beach \
 drift build-field-table \
   --field field_snapshot.h5 \
   --output field_table.csv
+drift inspect-field \
+  --input field_snapshot.h5 \
+  --output field_summary.json
 drift build-surface-table \
   --field field_snapshot.h5 \
   --output surface_table.csv
@@ -201,6 +204,9 @@ drift import-mpiemses \
 
 `rho` / `rhobkac*` の電荷密度成分は診断用に読める場合だけ保存します。不要な場合は
 `--skip-charge-components` を付けると、`ex/ey/ez/phisp` と地形だけをimportします。
+`drift inspect-field` は `field_snapshot.h5` の grid shape、Yee offset、
+周期軸、boundary mode、surface 要素数、charge component の有無と合計を
+JSON と stdout に出します。
 
 現在の `drift run` は SPEC v0.1 MVP の最小経路として、次の入力を要求します。
 

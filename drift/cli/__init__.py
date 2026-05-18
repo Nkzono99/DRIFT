@@ -112,6 +112,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     import_mpiemses.add_argument("--skip-charge-components", action="store_true")
     import_mpiemses.add_argument("--output", required=True)
 
+    inspect_field = subparsers.add_parser("inspect-field")
+    inspect_field.add_argument("--input", required=True)
+    inspect_field.add_argument("--output", required=False)
+
     import_vdist = subparsers.add_parser("import-vdist-currents")
     import_vdist.add_argument("--input", required=True)
     import_vdist.add_argument("--output", required=True)
@@ -185,6 +189,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .plot_surface import main as command_main
     elif args.command == "import-mpiemses":
         from .import_mpiemses import main as command_main
+    elif args.command == "inspect-field":
+        from .inspect_field import main as command_main
     elif args.command == "import-vdist-currents":
         from .import_vdist_currents import main as command_main
     elif args.command == "inspect-beach":

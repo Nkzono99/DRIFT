@@ -7,6 +7,7 @@ from typing import Optional, Union
 import numpy as np
 
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.metadata import RELEASE_KERNEL_UNITS, annotate_units, write_product_metadata
 
 
 def _require_h5py():
@@ -174,6 +175,7 @@ class ReleaseKernel:
     def write(self, path: Union[str, Path]) -> None:
         h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
+            write_product_metadata(handle, schema="drift.release_kernel", product="release_kernel.h5")
             release = handle.create_group("release")
             release.create_dataset("face_id", data=self.face_id)
             release.create_dataset("size_bin", data=self.size_bin)
@@ -191,6 +193,7 @@ class ReleaseKernel:
                 diagnostics = release.create_group("diagnostics")
                 for name, value in self.diagnostics.items():
                     diagnostics.create_dataset(name, data=value)
+            annotate_units(handle, RELEASE_KERNEL_UNITS)
 
     @property
     def total_source_strength(self) -> float:

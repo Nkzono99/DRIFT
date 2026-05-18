@@ -5,6 +5,8 @@ from typing import Union
 
 import numpy as np
 
+from drift.io.metadata import SCHEMA_STATUS, SCHEMA_VERSION, UNIT_SYSTEM
+
 
 def _require_h5py():
     try:
@@ -17,6 +19,7 @@ def _require_h5py():
 def validate_field_snapshot_schema(path: Union[str, Path]) -> None:
     h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
+        _validate_product_metadata(handle, "drift.field_snapshot", "field_snapshot.h5")
         _require_group(handle, "grid")
         grid = handle["grid"]
         for name in ["x", "y", "z", "phi", "Ex", "Ey", "Ez"]:
@@ -66,6 +69,7 @@ def validate_field_snapshot_schema(path: Union[str, Path]) -> None:
 def validate_charging_lut_schema(path: Union[str, Path]) -> None:
     h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
+        _validate_product_metadata(handle, "drift.charging_lut", "charging_lut.h5")
         _require_group(handle, "charging_lut")
         group = handle["charging_lut"]
         for name in ["psi_grid", "j_e", "j_i"]:
@@ -90,6 +94,7 @@ def validate_charging_lut_schema(path: Union[str, Path]) -> None:
 def validate_release_kernel_schema(path: Union[str, Path]) -> None:
     h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
+        _validate_product_metadata(handle, "drift.release_kernel", "release_kernel.h5")
         _require_group(handle, "release")
         release = handle["release"]
         for name in ["face_id", "size_bin", "J_emit", "source_weight", "launch_height", "radius"]:
@@ -128,6 +133,7 @@ def validate_release_kernel_schema(path: Union[str, Path]) -> None:
 def validate_beach_charge_history_schema(path: Union[str, Path]) -> None:
     h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
+        _validate_product_metadata(handle, "drift.beach_charge_history", "beach_charge_history.h5")
         _require_group(handle, "time")
         _require_group(handle, "mesh")
         _require_group(handle, "charge_history")
@@ -173,15 +179,20 @@ def validate_dust_output_schema(path: Union[str, Path]) -> None:
     h5py = _require_h5py()
     if path.is_dir():
         with h5py.File(path / "dust_trajectories.h5", "r") as handle:
+            _validate_product_metadata(handle, "drift.dust_output", "dust_trajectories.h5")
             _validate_particles_and_trajectory(handle)
         with h5py.File(path / "dust_flux.h5", "r") as handle:
+            _validate_product_metadata(handle, "drift.dust_output", "dust_flux.h5")
             _validate_flux_groups(handle)
         with h5py.File(path / "accumulation_map.h5", "r") as handle:
+            _validate_product_metadata(handle, "drift.dust_output", "accumulation_map.h5")
             _validate_surface_accumulation(handle)
         with h5py.File(path / "drift_diagnostics.h5", "r") as handle:
+            _validate_product_metadata(handle, "drift.dust_output", "drift_diagnostics.h5")
             _validate_diagnostics(handle)
         return
     with h5py.File(path, "r") as handle:
+        _validate_product_metadata(handle, "drift.dust_output", "dust_output.h5")
         _validate_particles_and_trajectory(handle)
         _validate_flux_groups(handle)
         _validate_surface_accumulation(handle)
@@ -349,6 +360,26 @@ def _decode_attr(value: object, default: str) -> str:
     if isinstance(value, bytes):
         return value.decode("utf-8")
     return str(value)
+
+
+def _validate_product_metadata(handle: object, schema: str, product: str) -> None:
+    names = {"schema", "schema_version", "schema_status", "product", "unit_system"}
+    if not any(name in handle.attrs for name in names):
+        return
+    for name in names:
+        if name not in handle.attrs:
+            raise ValueError(f"/ attr {name} is required when product metadata is present")
+    expected = {
+        "schema": schema,
+        "schema_version": SCHEMA_VERSION,
+        "schema_status": SCHEMA_STATUS,
+        "product": product,
+        "unit_system": UNIT_SYSTEM,
+    }
+    for name, value in expected.items():
+        observed = _decode_attr(handle.attrs[name], "")
+        if observed != value:
+            raise ValueError(f"/ attr {name} must be {value!r}; got {observed!r}")
 
 
 def _validate_distribution(group: object, path: str, allowed: set[str]) -> None:

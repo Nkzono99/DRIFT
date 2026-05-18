@@ -7,6 +7,8 @@ from typing import Optional, Union
 
 import numpy as np
 
+from drift.io.metadata import BEACH_CHARGE_HISTORY_UNITS, annotate_units, write_product_metadata
+
 
 def _require_h5py():
     try:
@@ -114,6 +116,11 @@ class BeachChargeHistory:
     def write(self, path: Union[str, Path]) -> None:
         h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
+            write_product_metadata(
+                handle,
+                schema="drift.beach_charge_history",
+                product="beach_charge_history.h5",
+            )
             time_group = handle.create_group("time")
             time_group.create_dataset("t", data=self.time)
             mesh = handle.create_group("mesh")
@@ -135,6 +142,7 @@ class BeachChargeHistory:
             if self.selected_snapshot_ids is not None:
                 snapshots = handle.create_group("snapshots")
                 snapshots.create_dataset("selected_snapshot_ids", data=self.selected_snapshot_ids)
+            annotate_units(handle, BEACH_CHARGE_HISTORY_UNITS)
 
     def target_mask(
         self,

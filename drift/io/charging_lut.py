@@ -6,6 +6,8 @@ from typing import Callable, Optional, Union
 
 import numpy as np
 
+from drift.io.metadata import CHARGING_LUT_UNITS, annotate_units, write_product_metadata
+
 EPSILON_0 = 8.8541878128e-12
 
 
@@ -78,6 +80,7 @@ class ChargingLUT:
     def write(self, path: Union[str, Path]) -> None:
         h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
+            write_product_metadata(handle, schema="drift.charging_lut", product="charging_lut.h5")
             group = handle.create_group("charging_lut")
             group.create_dataset("psi_grid", data=self.psi_grid)
             group.create_dataset("j_e", data=self.electron_current_density)
@@ -88,6 +91,7 @@ class ChargingLUT:
                 group.create_dataset("psi_eq", data=self.psi_eq)
             if self.statistical_error is not None:
                 group.create_dataset("statistical_error", data=self.statistical_error)
+            annotate_units(handle, CHARGING_LUT_UNITS)
 
     @property
     def node_count(self) -> int:

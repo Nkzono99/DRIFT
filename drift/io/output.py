@@ -8,6 +8,15 @@ import numpy as np
 from drift.accumulation.flux_grid import DustFluxGrid
 from drift.accumulation.surface_map import SurfaceAccumulation
 from drift.analysis.diagnostics import ESCAPE_BOUNDARY_NAMES, RunDiagnostics
+from drift.io.metadata import (
+    DUST_DIAGNOSTICS_UNITS,
+    DUST_FLUX_UNITS,
+    DUST_OUTPUT_UNITS,
+    DUST_TRAJECTORY_UNITS,
+    SURFACE_ACCUMULATION_UNITS,
+    annotate_units,
+    write_product_metadata,
+)
 from drift.trajectory.integrator import TrajectoryResult
 
 
@@ -31,11 +40,13 @@ def write_dust_output(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with h5py.File(path, "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_output.h5")
         _write_particles(handle.create_group("particles"), trajectories)
         _write_trajectory(handle.create_group("trajectory"), trajectories)
         _write_accumulation(handle.create_group("surface_accumulation"), accumulation)
         _write_flux(handle, flux_grid)
         _write_diagnostics(handle.create_group("diagnostics"), diagnostics)
+        annotate_units(handle, DUST_OUTPUT_UNITS)
 
 
 def write_split_outputs(
@@ -57,14 +68,22 @@ def write_split_outputs(
     }
 
     with h5py.File(paths["trajectories"], "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_trajectories.h5")
         _write_particles(handle.create_group("particles"), trajectories)
         _write_trajectory(handle.create_group("trajectory"), trajectories)
+        annotate_units(handle, DUST_TRAJECTORY_UNITS)
     with h5py.File(paths["flux"], "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_flux.h5")
         _write_flux(handle, flux_grid)
+        annotate_units(handle, DUST_FLUX_UNITS)
     with h5py.File(paths["accumulation"], "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="accumulation_map.h5")
         _write_accumulation(handle.create_group("surface_accumulation"), accumulation)
+        annotate_units(handle, SURFACE_ACCUMULATION_UNITS)
     with h5py.File(paths["diagnostics"], "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="drift_diagnostics.h5")
         _write_diagnostics(handle.create_group("diagnostics"), diagnostics)
+        annotate_units(handle, DUST_DIAGNOSTICS_UNITS)
 
     return paths
 

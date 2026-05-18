@@ -5,6 +5,16 @@ from typing import Any
 
 import numpy as np
 
+from drift.io.metadata import (
+    DUST_DIAGNOSTICS_UNITS,
+    DUST_FLUX_UNITS,
+    DUST_OUTPUT_UNITS,
+    DUST_TRAJECTORY_UNITS,
+    SURFACE_ACCUMULATION_UNITS,
+    annotate_units,
+    write_product_metadata,
+)
+
 
 ESCAPE_BOUNDARY_NAMES = np.asarray(
     ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"],
@@ -47,14 +57,22 @@ def _write_split(source: Path, output: Path) -> None:
     sources = _input_directories(source)
     trajectory = _read_csv_from_sources(sources, "dust_trajectories.csv")
     with h5py.File(output / "dust_trajectories.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_trajectories.h5")
         _write_particles(handle.create_group("particles"), trajectory)
         _write_trajectory(handle.create_group("trajectory"), trajectory)
+        annotate_units(handle, DUST_TRAJECTORY_UNITS)
     with h5py.File(output / "dust_flux.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_flux.h5")
         _write_flux(handle, sources)
+        annotate_units(handle, DUST_FLUX_UNITS)
     with h5py.File(output / "accumulation_map.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="accumulation_map.h5")
         _write_accumulation(handle.create_group("surface_accumulation"), sources)
+        annotate_units(handle, SURFACE_ACCUMULATION_UNITS)
     with h5py.File(output / "drift_diagnostics.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="drift_diagnostics.h5")
         _write_diagnostics(handle.create_group("diagnostics"), sources)
+        annotate_units(handle, DUST_DIAGNOSTICS_UNITS)
 
 
 def _write_combined(source: Path, output: Path) -> None:
@@ -62,11 +80,13 @@ def _write_combined(source: Path, output: Path) -> None:
     sources = _input_directories(source)
     trajectory = _read_csv_from_sources(sources, "dust_trajectories.csv")
     with h5py.File(output, "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_output.h5")
         _write_particles(handle.create_group("particles"), trajectory)
         _write_trajectory(handle.create_group("trajectory"), trajectory)
         _write_flux(handle, sources)
         _write_accumulation(handle.create_group("surface_accumulation"), sources)
         _write_diagnostics(handle.create_group("diagnostics"), sources)
+        annotate_units(handle, DUST_OUTPUT_UNITS)
 
 
 def _input_directories(source: Path) -> list[Path]:

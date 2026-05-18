@@ -19,3 +19,15 @@ The schema files are draft YAML contracts. `python -m drift.cli validate --case 
 creates synthetic input products, including a BEACH charge-history product, plus combined
 and split dust output products. It then checks required groups, datasets, attributes, and
 basic shape consistency with the lightweight runtime validators in `drift.io.hdf5_schema`.
+
+Products written by DRIFT include root metadata attributes:
+
+- `schema`: canonical schema identifier such as `drift.field_snapshot`
+- `schema_version`: draft schema version, currently `0.1.0-dev`
+- `schema_status`: currently `draft`
+- `product`: product filename such as `dust_flux.h5`
+- `unit_system`: `SI`
+
+Major numeric datasets also carry a `unit` attribute. Count-like output quantities are
+weighted by superparticle source rate where applicable, so `*_count` products in the
+steady-source output use rate units such as `1/s`.

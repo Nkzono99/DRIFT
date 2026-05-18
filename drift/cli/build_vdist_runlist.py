@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import shlex
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -121,15 +123,21 @@ def _format_command(
             "input_json": str(input_json),
             "output_csv": str(output_csv),
             "workdir": str(workdir),
-            "input_json_q": shlex.quote(str(input_json)),
-            "output_csv_q": shlex.quote(str(output_csv)),
-            "workdir_q": shlex.quote(str(workdir)),
+            "input_json_q": _shell_quote(str(input_json)),
+            "output_csv_q": _shell_quote(str(output_csv)),
+            "workdir_q": _shell_quote(str(workdir)),
         }
     )
     try:
         return template.format(**values)
     except KeyError as exc:
         raise ValueError(f"unknown vdist command-template placeholder: {exc.args[0]}") from exc
+
+
+def _shell_quote(value: str) -> str:
+    if os.name == "nt":
+        return subprocess.list2cmdline([value])
+    return shlex.quote(value)
 
 
 def _parse_psi_values(values: object) -> list[float] | None:

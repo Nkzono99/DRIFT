@@ -6,6 +6,7 @@ from typing import Iterable, Optional, Tuple, Union
 
 import numpy as np
 
+from drift.io.metadata import FIELD_SNAPSHOT_UNITS, annotate_units, write_product_metadata
 from drift.surface.geometry import SurfaceMesh
 
 
@@ -236,6 +237,7 @@ class FieldSnapshot:
     def write(self, path: Union[str, Path]) -> None:
         h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
+            write_product_metadata(handle, schema="drift.field_snapshot", product="field_snapshot.h5")
             grid = handle.create_group("grid")
             grid.create_dataset("x", data=self.x)
             grid.create_dataset("y", data=self.y)
@@ -270,6 +272,7 @@ class FieldSnapshot:
                     charge.create_dataset("space_charge_density", data=self.space_charge_density)
                 if self.accumulated_charge_density is not None:
                     charge.create_dataset("accumulated_charge_density", data=self.accumulated_charge_density)
+            annotate_units(handle, FIELD_SNAPSHOT_UNITS)
 
     @property
     def shape(self) -> tuple[int, int, int]:

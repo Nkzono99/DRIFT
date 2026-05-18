@@ -2,6 +2,12 @@ schema: drift.beach_charge_history
 version: 0.1.0-dev
 status: draft
 product: beach_charge_history.h5
+root_attrs:
+  schema: drift.beach_charge_history
+  schema_version: 0.1.0-dev
+  schema_status: draft
+  product: beach_charge_history.h5
+  unit_system: SI
 required_groups:
   - /time
   - /mesh

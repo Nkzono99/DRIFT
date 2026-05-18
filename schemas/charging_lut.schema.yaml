@@ -2,6 +2,12 @@ schema: drift.charging_lut
 version: 0.1.0-dev
 status: draft
 product: charging_lut.h5
+root_attrs:
+  schema: drift.charging_lut
+  schema_version: 0.1.0-dev
+  schema_status: draft
+  product: charging_lut.h5
+  unit_system: SI
 required_groups:
   - /charging_lut
 required_datasets:

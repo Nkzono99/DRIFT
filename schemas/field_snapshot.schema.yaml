@@ -2,6 +2,12 @@ schema: drift.field_snapshot
 version: 0.1.0-dev
 status: draft
 product: field_snapshot.h5
+root_attrs:
+  schema: drift.field_snapshot
+  schema_version: 0.1.0-dev
+  schema_status: draft
+  product: field_snapshot.h5
+  unit_system: SI
 required_groups:
   - /grid
   - /surface

@@ -1,6 +1,12 @@
 schema: drift.release_kernel
 version: 0.1.0-dev
 status: draft
+root_attrs:
+  schema: drift.release_kernel
+  schema_version: 0.1.0-dev
+  schema_status: draft
+  product: release_kernel.h5
+  unit_system: SI
 required_groups:
   - /release
   - /release/velocity

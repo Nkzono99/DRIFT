@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -96,6 +98,28 @@ def make_zero_charge_lut(field: FieldSnapshot) -> ChargingLUT:
         j_e=np.tile(psi, (node_count, 1)),
         j_i=np.zeros((node_count, psi.size), dtype=np.float64),
     )
+
+
+def _quote_command_arg(value: str) -> str:
+    return subprocess.list2cmdline([str(value)])
+
+
+def _python_script_command(script: Path, *args: str) -> str:
+    parts = [_quote_command_arg(sys.executable), _quote_command_arg(str(script)), *args]
+    return " ".join(parts)
+
+
+def _decode_h5_attr(value: object) -> str:
+    return value.decode("utf-8") if isinstance(value, bytes) else str(value)
+
+
+def assert_product_metadata(testcase: unittest.TestCase, path: Path, schema: str, product: str) -> None:
+    with h5py.File(path, "r") as handle:
+        testcase.assertEqual(_decode_h5_attr(handle.attrs["schema"]), schema)
+        testcase.assertEqual(_decode_h5_attr(handle.attrs["schema_version"]), "0.1.0-dev")
+        testcase.assertEqual(_decode_h5_attr(handle.attrs["schema_status"]), "draft")
+        testcase.assertEqual(_decode_h5_attr(handle.attrs["product"]), product)
+        testcase.assertEqual(_decode_h5_attr(handle.attrs["unit_system"]), "SI")
 
 
 class FieldSnapshotTests(unittest.TestCase):
@@ -356,7 +380,7 @@ class FieldSnapshotTests(unittest.TestCase):
             build_vdist_runlist(
                 jobs_path=str(jobs_path),
                 output_path=str(runlist_path),
-                command_template=f"python3.11 {writer_path} {{output_csv_q}}",
+                command_template=_python_script_command(writer_path, "{output_csv_q}"),
                 psi_grid=[0.0],
             )
             run_vdist_runlist(runlist_path=str(runlist_path), log_path=str(log_path))
@@ -533,7 +557,7 @@ density = 3000.0
                 execute=True,
                 run_vdist=True,
                 vdist_targets="surface",
-                vdist_command_template=f"python3.11 {writer_path} {{output_csv_q}}",
+                vdist_command_template=_python_script_command(writer_path, "{output_csv_q}"),
                 vdist_psi_grid=[-1.0, 0.0],
             )
             lut = ChargingLUT.read(output_path / "charging_lut.h5")
@@ -648,6 +672,16 @@ peel_factor = 0.25
             validate_field_snapshot_schema(field_path)
             validate_charging_lut_schema(lut_path)
             validate_release_kernel_schema(release_path)
+            assert_product_metadata(self, field_path, "drift.field_snapshot", "field_snapshot.h5")
+            assert_product_metadata(self, lut_path, "drift.charging_lut", "charging_lut.h5")
+            assert_product_metadata(self, release_path, "drift.release_kernel", "release_kernel.h5")
+            with h5py.File(field_path, "r") as handle:
+                self.assertEqual(_decode_h5_attr(handle["grid/x"].attrs["unit"]), "m")
+                self.assertEqual(_decode_h5_attr(handle["grid/Ex"].attrs["unit"]), "V/m")
+            with h5py.File(lut_path, "r") as handle:
+                self.assertEqual(_decode_h5_attr(handle["charging_lut/psi_grid"].attrs["unit"]), "V")
+            with h5py.File(release_path, "r") as handle:
+                self.assertEqual(_decode_h5_attr(handle["release/J_emit"].attrs["unit"]), "1/(m^2 s)")
             with self.assertRaises(KeyError):
                 validate_field_snapshot_schema(broken_path)
 
@@ -884,6 +918,9 @@ class BeachHistoryTests(unittest.TestCase):
             path = Path(tmp) / "beach_charge_history.h5"
             history.write(path)
             validate_beach_charge_history_schema(path)
+            assert_product_metadata(self, path, "drift.beach_charge_history", "beach_charge_history.h5")
+            with h5py.File(path, "r") as handle:
+                self.assertEqual(_decode_h5_attr(handle["charge_history/q_mesh"].attrs["unit"]), "C")
 
             with h5py.File(path, "a") as handle:
                 del handle["charge_history/phi_mesh"]
@@ -1664,6 +1701,7 @@ J0 = 1.0
                 output_path=str(output_path),
             )
             validate_dust_output_schema(output_path)
+            assert_product_metadata(self, output_path, "drift.dust_output", "dust_output.h5")
             with h5py.File(output_path, "r") as handle:
                 for group in [
                     "particles",
@@ -1688,6 +1726,9 @@ J0 = 1.0
                 self.assertIn("escape_boundary_count", handle["diagnostics"])
                 self.assertGreater(float(handle["diagnostics/escape_boundary_count"][5]), 0.0)
                 self.assertGreater(float(handle["dust_density/n_d"][:].sum()), 0.0)
+                self.assertEqual(_decode_h5_attr(handle["trajectory/x"].attrs["unit"]), "m")
+                self.assertEqual(_decode_h5_attr(handle["dust_flux/Gamma_x"].attrs["unit"]), "1/(m^2 s)")
+                self.assertEqual(_decode_h5_attr(handle["surface_accumulation/generated_count"].attrs["unit"]), "1/s")
             result = Drift(output_path)
             self.assertEqual(result.particles()["particle_id"].shape, (3,))
             self.assertIn("total_escape_rate", result.diagnostics())
@@ -1839,6 +1880,10 @@ layout = "split"
                 "drift_diagnostics.h5",
             ]:
                 self.assertTrue((output_dir / name).exists(), name)
+            assert_product_metadata(self, output_dir / "dust_trajectories.h5", "drift.dust_output", "dust_trajectories.h5")
+            assert_product_metadata(self, output_dir / "dust_flux.h5", "drift.dust_output", "dust_flux.h5")
+            assert_product_metadata(self, output_dir / "accumulation_map.h5", "drift.dust_output", "accumulation_map.h5")
+            assert_product_metadata(self, output_dir / "drift_diagnostics.h5", "drift.dust_output", "drift_diagnostics.h5")
             with h5py.File(output_dir / "drift_diagnostics.h5", "r") as handle:
                 self.assertIn("total_emission_rate", handle["diagnostics"])
                 self.assertIn("escape_boundary_count", handle["diagnostics"])
@@ -1903,6 +1948,8 @@ layout = "split"
             )
             convert_fortran_output(input_directory=str(source), output_path=str(output), layout="split")
             validate_dust_output_schema(output)
+            assert_product_metadata(self, output / "dust_trajectories.h5", "drift.dust_output", "dust_trajectories.h5")
+            assert_product_metadata(self, output / "dust_flux.h5", "drift.dust_output", "dust_flux.h5")
             with h5py.File(output / "dust_trajectories.h5", "r") as handle:
                 self.assertEqual(handle["particles/source_face"][0], 7)
                 self.assertEqual(float(handle["particles/source_time"][0]), 0.25)

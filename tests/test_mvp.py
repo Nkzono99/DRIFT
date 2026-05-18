@@ -963,6 +963,87 @@ peel_factor = 0.25
         self.assertEqual(kernel.diagnostics["W_adh_mean"].shape, (2, 1))
         self.assertEqual(kernel.diagnostics["W_elec_time"].shape, (2, 1))
 
+    def test_build_release_kernel_uses_charging_lut_release_gate(self) -> None:
+        field = make_field()
+        object_names = np.asarray([str(i) for i in range(21)], dtype="S128")
+        object_names[20] = b"top_particle"
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.array(
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                    [1.0, 0.0, -1.0],
+                    [0.0, 1.0, -1.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[3, 4, 5], [0, 1, 2]], dtype=np.int64),
+            element_area=[1.0, 2.0],
+            object_id=[10, 20],
+            q_mesh=np.array([[1.0e-12, 2.0e-12], [3.0e-12, 4.0e-12]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            object_name=object_names,
+        )
+        lut = ChargingLUT.from_arrays(
+            psi_grid=[0.0, 1.0],
+            j_e=np.zeros((field.surface.nfaces, 2), dtype=np.float64),
+            j_i=np.zeros((field.surface.nfaces, 2), dtype=np.float64),
+            psi_eq=np.array([[1.0e6], [0.0]], dtype=np.float64),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            beach_path = tmp_path / "beach_charge_history.h5"
+            lut_path = tmp_path / "charging_lut.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernel.h5"
+            field.write(field_path)
+            history.write(beach_path)
+            lut.write(lut_path)
+            config_path.write_text(
+                """
+[beach_postprocess]
+target_object_name = "top_particle"
+launch_height_factor = 10.0
+
+[dust]
+size_bins = [1.0e-6]
+
+[source]
+J0 = 1.0
+use_beach_charging_time = false
+use_charging_lut_release_gate = true
+
+[adhesion]
+model = "vdw_work"
+hamaker_constant = 1.0e-40
+contact_distance = 1.0e-9
+cutoff_distance = 11.0e-9
+roughness_factor = 0.5
+contact_geometry = "sphere_sphere"
+contact_count = 2.0
+peel_factor = 0.25
+""",
+                encoding="utf-8",
+            )
+            build_simple_release_kernel(
+                field_path=str(field_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+                beach_path=str(beach_path),
+                charging_lut_path=str(lut_path),
+            )
+            kernel = ReleaseKernel.read(output_path)
+
+        self.assertIn("Q_eq_release", kernel.diagnostics)
+        self.assertIn("release_allowed_by_charging_lut", kernel.diagnostics)
+        self.assertGreater(float(kernel.diagnostics["Q_eq_release"][0, 0]), 0.0)
+        np.testing.assert_array_equal(kernel.diagnostics["release_allowed_by_charging_lut"], [[1.0], [0.0]])
+        np.testing.assert_allclose(kernel.j_emit, [[1.0], [0.0]])
+
     def test_beach_monte_carlo_scales_emit_and_velocity_distribution(self) -> None:
         field = make_field()
         object_names = np.asarray([str(i) for i in range(21)], dtype="S128")

@@ -324,6 +324,10 @@ MVP の z-sweep は、target mesh 自身を self-force から除外し、frozen 
 `v0_samples`, `release_sample_weight`, `J_emit_charging_weight` も保存します。
 既定では `--beach` 使用時の `J_emit` は charging-time weight でスケールされ、
 不要な場合は `[source] use_beach_charging_time = false` を指定します。
+`--charging-lut` も渡した場合は surface face / size bin ごとの `Q_eq_release`
+と `release_allowed_by_charging_lut` を diagnostics に保存します。さらに
+`[source] use_charging_lut_release_gate = true` を指定すると、
+`Q_eq_release > Q_crit_mean` の face / size bin だけ `J_emit` を残します。
 `drift inspect-release-kernel` は face/size bin 数、`J_emit` と半径範囲、
 distribution 種別、diagnostics 名と shape/range を JSON と stdout に出します。
 

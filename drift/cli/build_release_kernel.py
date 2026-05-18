@@ -5,7 +5,9 @@ from typing import Any, Optional
 import numpy as np
 
 from drift.cli.run import _load_toml, _section
+from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.io.beach_history import BeachChargeHistory
+from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel, adhesion_diagnostics
@@ -68,6 +70,14 @@ def build_simple_release_kernel(
     diagnostics.update(beach_result.diagnostics)
     if _use_beach_charging_time(source, beach_result, size_bin.size):
         j_emit *= beach_result.emission_rate_by_size[None, :]
+    if charging_lut_path is not None:
+        q_eq_release = _release_equilibrium_charge(field, charging_lut_path, face_id, radii, size_bin)
+        diagnostics["Q_eq_release"] = q_eq_release
+        if "Q_crit_mean" in diagnostics:
+            release_allowed = _release_allowed_by_charging(q_eq_release, diagnostics["Q_crit_mean"])
+            diagnostics["release_allowed_by_charging_lut"] = release_allowed.astype(np.float64)
+            if _use_charging_lut_release_gate(source, beach):
+                j_emit *= release_allowed
     if beach_result.velocity_samples.size and (("speed" not in launch) or speed <= 0.0):
         velocity = _velocity_distribution_from_samples(
             beach_result.velocity_samples,
@@ -138,6 +148,40 @@ def _use_beach_charging_time(
     enabled = _as_bool(source.get("use_beach_charging_time", True))
     rate = np.asarray(beach_result.emission_rate_by_size, dtype=np.float64)
     return enabled and rate.shape == (int(nsize),) and np.any(rate > 0.0)
+
+
+def _use_charging_lut_release_gate(source: dict[str, object], beach: dict[str, object]) -> bool:
+    value = source.get("use_charging_lut_release_gate", beach.get("use_charging_lut_release_gate", False))
+    return _as_bool(value)
+
+
+def _release_equilibrium_charge(
+    field: FieldSnapshot,
+    charging_lut_path: str,
+    face_id: np.ndarray,
+    radii: np.ndarray,
+    size_bin: np.ndarray,
+) -> np.ndarray:
+    lut = ChargingLUT.read(charging_lut_path)
+    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+    q_eq = np.zeros((face_id.size, size_bin.size), dtype=np.float64)
+    for face_slot, face in enumerate(face_id):
+        position = field.surface.face_center[int(face)]
+        for size_slot, size in enumerate(size_bin):
+            q_eq[face_slot, size_slot], _ = model.charge_at(
+                position,
+                float(radii[size_slot]),
+                size_bin=int(size),
+                source_face=int(face),
+            )
+    return q_eq
+
+
+def _release_allowed_by_charging(q_eq: np.ndarray, q_crit: object) -> np.ndarray:
+    critical = np.asarray(q_crit, dtype=np.float64)
+    if critical.shape != q_eq.shape:
+        raise ValueError("Q_crit_mean must have the same shape as release Q_eq")
+    return np.isfinite(critical) & (q_eq > critical)
 
 
 def _as_bool(value: object) -> bool:

@@ -97,8 +97,8 @@ def _write_trajectory(group: Any, data: np.ndarray) -> None:
     group.create_dataset("record_count", data=np.asarray([r.shape[0] for r in records], dtype=np.int64))
     for name in ["t", "x", "y", "z", "vx", "vy", "vz", "Q"]:
         group.create_dataset(name, data=_padded(records, name, max_records))
-    group.create_dataset("psi", data=np.full((ids.size, max_records), np.nan, dtype=np.float64))
-    group.create_dataset("cell_id", data=np.full((ids.size, max_records), -1, dtype=np.int64))
+    group.create_dataset("psi", data=_padded(records, "psi", max_records, default=np.nan))
+    group.create_dataset("cell_id", data=_padded_int(records, "cell_id", max_records, default=-1))
 
 
 def _write_flux(handle: Any, path: Path) -> None:
@@ -193,10 +193,22 @@ def _last_by_particle(data: np.ndarray, particle_id: int, name: str) -> float:
     return float(values[-1]) if values.size else 0.0
 
 
-def _padded(records: list[np.ndarray], name: str, max_records: int) -> np.ndarray:
-    out = np.full((len(records), max_records), np.nan, dtype=np.float64)
+def _padded(records: list[np.ndarray], name: str, max_records: int, *, default: float = np.nan) -> np.ndarray:
+    out = np.full((len(records), max_records), default, dtype=np.float64)
     for index, record in enumerate(records):
+        if record.dtype.names is None or name not in record.dtype.names:
+            continue
         values = _column(record, name)
+        out[index, : values.size] = values
+    return out
+
+
+def _padded_int(records: list[np.ndarray], name: str, max_records: int, *, default: int) -> np.ndarray:
+    out = np.full((len(records), max_records), default, dtype=np.int64)
+    for index, record in enumerate(records):
+        if record.dtype.names is None or name not in record.dtype.names:
+            continue
+        values = np.asarray(record[name], dtype=np.int64)
         out[index, : values.size] = values
     return out
 

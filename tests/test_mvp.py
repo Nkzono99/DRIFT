@@ -1029,9 +1029,9 @@ layout = "split"
             (source / "dust_trajectories.csv").write_text(
                 "\n".join(
                     [
-                        "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,radius,mass,source_face,size_bin,status",
-                        "1,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2.0,3.0,1.0e-6,4.0,7,2,0",
-                        "1,1,1.0,1.0,0.0,0.0,1.0,0.0,0.0,2.0,3.0,1.0e-6,4.0,7,2,1",
+                        "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_face,size_bin,status",
+                        "1,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2.0,5.0,4,3.0,1.0e-6,4.0,7,2,0",
+                        "1,1,1.0,1.0,0.0,0.0,1.0,0.0,0.0,2.0,6.0,5,3.0,1.0e-6,4.0,7,2,1",
                     ]
                 )
                 + "\n",
@@ -1071,6 +1071,8 @@ layout = "split"
             with h5py.File(output / "dust_trajectories.h5", "r") as handle:
                 self.assertEqual(handle["particles/source_face"][0], 7)
                 self.assertEqual(handle["trajectory/record_count"][0], 2)
+                self.assertEqual(float(handle["trajectory/psi"][0, 1]), 6.0)
+                self.assertEqual(int(handle["trajectory/cell_id"][0, 1]), 5)
             with h5py.File(output / "dust_flux.h5", "r") as handle:
                 self.assertEqual(handle["dust_volume_flux/Vx"].shape, (1, 1, 1))
             with h5py.File(output / "accumulation_map.h5", "r") as handle:

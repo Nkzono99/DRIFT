@@ -185,7 +185,8 @@ contains
     accumulation_path = trim(config%output_directory)//"/accumulation_map.csv"
     source_sink_path = trim(config%output_directory)//"/source_to_sink_matrix.csv"
     open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
-    write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,radius,mass,source_face,size_bin,status"
+    write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"// &
+      "source_face,size_bin,status"
 
     do step = 0, config%max_steps
       old_particle_count = particle_count
@@ -203,7 +204,7 @@ contains
       end if
 
       if (mod(step, max(1, config%output_interval)) == 0) then
-        call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt)
+        call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
       end if
       if (step == config%max_steps) exit
 
@@ -1653,24 +1654,50 @@ contains
     end select
   end function boundary_name
 
-  subroutine write_trajectory_snapshot(unit, particles, particle_count, step, time)
+  subroutine write_trajectory_snapshot(unit, particles, particle_count, step, time, flux)
     integer, intent(in) :: unit
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     integer, intent(in) :: step
     real(dp), intent(in) :: time
+    type(t_FluxAccumulator), intent(in) :: flux
     integer :: iparticle
+    integer :: cell_id
 
     do iparticle = 1, particle_count
-      write (unit, "(I0,',',I0,',',ES24.16,10(',',ES24.16),3(',',I0))") &
+      cell_id = trajectory_cell_id(flux, particles(iparticle)%position)
+      write (unit, "(I0,',',I0,',',ES24.16,8(',',ES24.16),',',I0,3(',',ES24.16),3(',',I0))") &
         particles(iparticle)%id, step, time, &
         particles(iparticle)%position(1), particles(iparticle)%position(2), particles(iparticle)%position(3), &
         particles(iparticle)%velocity(1), particles(iparticle)%velocity(2), particles(iparticle)%velocity(3), &
-        particles(iparticle)%charge, particles(iparticle)%weight, particles(iparticle)%radius, &
-        particles(iparticle)%mass, particles(iparticle)%source_face, particles(iparticle)%size_bin, &
+        particles(iparticle)%charge, particle_psi(particles(iparticle)), cell_id, &
+        particles(iparticle)%weight, particles(iparticle)%radius, particles(iparticle)%mass, &
+        particles(iparticle)%source_face, particles(iparticle)%size_bin, &
         particles(iparticle)%status
     end do
   end subroutine write_trajectory_snapshot
+
+  integer function trajectory_cell_id(flux, position) result(cell_id)
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), intent(in) :: position(3)
+
+    cell_id = -1
+    if (.not. flux%enabled) return
+    if (.not. point_inside_domain(position, flux%lower, flux%upper)) return
+    cell_id = flux_cell_index(flux, position) - 1
+  end function trajectory_cell_id
+
+  real(dp) function particle_psi(particle) result(psi)
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+
+    if (particle%radius > 0.0_dp) then
+      psi = particle%charge / (4.0_dp * pi * epsilon_0 * particle%radius)
+    else
+      psi = 0.0_dp
+    end if
+  end function particle_psi
 
   subroutine ensure_output_directory(directory)
     character(len=*), intent(in) :: directory

@@ -12,6 +12,7 @@ program test_fortran_runner
   logical :: found_escape_rate
   logical :: found_active_rate
   logical :: found_escape_boundary
+  logical :: found_trajectory_header
   logical :: found_flux_header
   logical :: found_generated_header
   logical :: found_launch_table_weight
@@ -65,14 +66,17 @@ program test_fortran_runner
 
   open (newunit=unit, file="build/drift-runner-output/dust_trajectories.csv", status="old", action="read")
   nlines = 0
+  found_trajectory_header = .false.
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
     nlines = nlines + 1
+    if (index(line, "psi") > 0 .and. index(line, "cell_id") > 0) found_trajectory_header = .true.
   end do
   close (unit)
 
   call assert_equal_int("trajectory csv line count", nlines, 13)
+  call assert_true("trajectory csv psi and cell id header", found_trajectory_header)
   call assert_equal_int("particle count", config%macro_particles_per_step * (config%max_steps + 1), 6)
   call assert_close("particle weight", config%source_flux * config%dt / real(config%macro_particles_per_step, dp), 1.0_dp)
 

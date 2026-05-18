@@ -53,12 +53,14 @@ program test_fortran_runner
   real(dp) :: row_source_time
   real(dp) :: disabled_electrostatic_x
   real(dp) :: disabled_electrostatic_vx
+  real(dp) :: ion_drag_vx
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
   character(len=*), parameter :: table_path = "build/test_fortran_runner_table.toml"
   character(len=*), parameter :: field_path = "build/test_fortran_runner_field.toml"
   character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
+  character(len=*), parameter :: ion_drag_path = "build/test_fortran_runner_ion_drag.toml"
   character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
   character(len=*), parameter :: surface_path = "build/test_fortran_runner_surface.toml"
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
@@ -421,6 +423,54 @@ program test_fortran_runner
   close (unit)
   call assert_close("electrostatic false keeps x position", disabled_electrostatic_x, 0.25_dp)
   call assert_close("electrostatic false keeps x velocity", disabled_electrostatic_vx, 0.0_dp)
+
+  open (newunit=unit, file=ion_drag_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 1.0"
+  write (unit, "(A)") "max_steps = 1"
+  write (unit, "(A)") "output_interval = 1"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "ion_drag = true"
+  write (unit, "(A)") "[ion_drag]"
+  write (unit, "(A)") "ion_density = 1.0"
+  write (unit, "(A)") "ion_velocity = [1.0, 0.0, 0.0]"
+  write (unit, "(A)") "ion_mass = 1.0"
+  write (unit, "(A)") "coefficient = 1.0"
+  write (unit, "(A)") "thermal_speed = 0.0"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "radius = 1.0"
+  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "charge = 0.0"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "macro_particles_per_step = 1"
+  write (unit, "(A)") "end_step = 0"
+  write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-ion-drag-output"""
+  close (unit)
+
+  call read_drift_config(ion_drag_path, config)
+  call run_configured_simulation(config)
+
+  ion_drag_vx = -1.0_dp
+  open (newunit=unit, file="build/drift-ion-drag-output/dust_trajectories.csv", status="old", action="read")
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "particle_id") > 0) cycle
+    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
+      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
+      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
+    if (ios == 0 .and. row_step == 1) ion_drag_vx = row_vx
+  end do
+  close (unit)
+  call assert_close("ion drag accelerates Fortran particle", ion_drag_vx, acos(-1.0_dp))
 
   open (newunit=unit, file="build/charging_table.csv", status="replace", action="write")
   write (unit, "(A)") "node,i,j,k,x,y,z,size_bin,radius,Q_eq,psi_eq,tau_Q"

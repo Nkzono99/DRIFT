@@ -84,9 +84,11 @@ surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの�
 `radius_sampling` が `uniform` または `log_uniform` の場合は
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。
-Fortran runner の力は `Q E + Q v x B + m g` で、`gravity = false` は重力なし、
-`electrostatic = false` は `Q E` なしとして扱います。その他の未実装 force フラグを
-Fortran runner で有効化した場合は、サイレントに無視せず設定読込時にエラーにします。
+Fortran runner の力は `Q E + Q v x B + m g` と一様 ion drag で、
+`gravity = false` は重力なし、`electrostatic = false` は `Q E` なしとして扱います。
+`ion_drag = true` の場合は `[ion_drag]` の一様イオン流パラメータを使います。
+その他の未実装 force フラグを Fortran runner で有効化した場合は、
+サイレントに無視せず設定読込時にエラーにします。
 また `source.launch_table` に CSV を指定すると、Python の
 `drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face
 由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は

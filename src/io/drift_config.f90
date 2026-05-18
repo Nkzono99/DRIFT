@@ -3,6 +3,8 @@ module drift_config
   implicit none
   private
 
+  real(dp), parameter :: atomic_mass_unit_kg = 1.66053906660e-27_dp
+
   public :: t_DriftConfig
   public :: read_drift_config
   public :: parse_real_vector3
@@ -29,6 +31,11 @@ module drift_config
     logical :: force_image = .false.
     logical :: force_ion_drag = .false.
     logical :: force_near_surface = .false.
+    real(dp) :: ion_drag_density = 0.0_dp
+    real(dp) :: ion_drag_velocity(3) = 0.0_dp
+    real(dp) :: ion_drag_ion_mass = 1.67262192369e-27_dp
+    real(dp) :: ion_drag_coefficient = 1.0_dp
+    real(dp) :: ion_drag_thermal_speed = 0.0_dp
     real(dp) :: dust_radius = 1.0e-6_dp
     real(dp), allocatable :: dust_radius_bins(:)
     real(dp), allocatable :: dust_radius_edges(:)
@@ -159,6 +166,19 @@ contains
       call parse_logical(value, config%force_image)
     case ("forces.ion_drag")
       call parse_logical(value, config%force_ion_drag)
+    case ("forces.ion_drag_density", "ion_drag.ion_density", "ion_drag.density", "ion_drag.n_i")
+      call parse_real(value, config%ion_drag_density)
+    case ("forces.ion_drag_velocity", "ion_drag.ion_velocity", "ion_drag.velocity")
+      call parse_real_vector3(value, config%ion_drag_velocity)
+    case ("forces.ion_drag_ion_mass", "ion_drag.ion_mass", "ion_drag.mass")
+      call parse_real(value, config%ion_drag_ion_mass)
+    case ("forces.ion_drag_ion_mass_amu", "ion_drag.ion_mass_amu", "ion_drag.mass_amu")
+      call parse_real(value, config%ion_drag_ion_mass)
+      config%ion_drag_ion_mass = config%ion_drag_ion_mass * atomic_mass_unit_kg
+    case ("forces.ion_drag_coefficient", "ion_drag.coefficient", "ion_drag.factor")
+      call parse_real(value, config%ion_drag_coefficient)
+    case ("forces.ion_drag_thermal_speed", "ion_drag.thermal_speed")
+      call parse_real(value, config%ion_drag_thermal_speed)
     case ("forces.near_surface", "forces.near_surface_correction")
       call parse_logical(value, config%force_near_surface)
     case ("dust.radius")
@@ -241,7 +261,12 @@ contains
     if (.not. config%gravity_enabled) config%gravity = 0.0_dp
     if (config%force_polarization) error stop "forces.polarization is not implemented in Fortran runner"
     if (config%force_image) error stop "forces.image_force is not implemented in Fortran runner"
-    if (config%force_ion_drag) error stop "forces.ion_drag is not implemented in Fortran runner"
+    if (config%force_ion_drag .and. config%ion_drag_density <= 0.0_dp) then
+      error stop "ion_drag.ion_density must be positive when forces.ion_drag=true"
+    end if
+    if (config%force_ion_drag .and. config%ion_drag_ion_mass <= 0.0_dp) then
+      error stop "ion_drag.ion_mass must be positive when forces.ion_drag=true"
+    end if
     if (config%force_near_surface) error stop "forces.near_surface is not implemented in Fortran runner"
   end subroutine finalize_config
 

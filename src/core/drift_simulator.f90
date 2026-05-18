@@ -229,6 +229,8 @@ contains
         particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
         field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
         config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
+        config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
+        config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
         escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -1038,6 +1040,8 @@ contains
     particles, particle_count, field, gravity, dt, particle_parallel, &
     field_grid, charging_table, charging_mode, surface_mesh, &
     explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
+    ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+    ion_drag_coefficient, ion_drag_thermal_speed, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -1056,6 +1060,12 @@ contains
     logical, intent(in) :: explicit_photoemission
     real(dp), intent(in) :: photoemission_current_density
     logical, intent(in) :: electrostatic_enabled
+    logical, intent(in) :: ion_drag_enabled
+    real(dp), intent(in) :: ion_drag_velocity(3)
+    real(dp), intent(in) :: ion_drag_density
+    real(dp), intent(in) :: ion_drag_ion_mass
+    real(dp), intent(in) :: ion_drag_coefficient
+    real(dp), intent(in) :: ion_drag_thermal_speed
     logical, intent(in) :: domain_configured
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
@@ -1080,6 +1090,7 @@ contains
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
     !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, electrostatic_enabled, domain_configured, domain_lower, &
+    !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
@@ -1091,7 +1102,11 @@ contains
           particles(iparticle), charging_table, charging_mode, surface_mesh, &
           explicit_photoemission, photoemission_current_density, dt &
         )
-        call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt, electrostatic_enabled)
+        call advance_particle_with_runtime_field( &
+          particles(iparticle), field, field_grid, gravity, dt, electrostatic_enabled, &
+          ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+          ion_drag_coefficient, ion_drag_thermal_speed &
+        )
         if (surface_mesh%enabled) then
           call first_surface_intersection( &
             surface_mesh, old_position, particles(iparticle)%position, hit_face, hit_position, segment_dt &
@@ -1349,13 +1364,23 @@ contains
     tau_q = charging_table%tau_q(slot)
   end subroutine charging_values_at
 
-  subroutine advance_particle_with_runtime_field(particle, uniform_field, field_grid, gravity, dt, electrostatic_enabled)
+  subroutine advance_particle_with_runtime_field( &
+    particle, uniform_field, field_grid, gravity, dt, electrostatic_enabled, &
+    ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+    ion_drag_coefficient, ion_drag_thermal_speed &
+  )
     type(t_DustParticle), intent(inout) :: particle
     type(t_UniformField), intent(in) :: uniform_field
     type(t_FieldGrid), intent(in) :: field_grid
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
     logical, intent(in) :: electrostatic_enabled
+    logical, intent(in) :: ion_drag_enabled
+    real(dp), intent(in) :: ion_drag_velocity(3)
+    real(dp), intent(in) :: ion_drag_density
+    real(dp), intent(in) :: ion_drag_ion_mass
+    real(dp), intent(in) :: ion_drag_coefficient
+    real(dp), intent(in) :: ion_drag_thermal_speed
     real(dp) :: electric(3)
     real(dp) :: acceleration(3)
 
@@ -1370,10 +1395,43 @@ contains
     else
       acceleration = (particle%charge / particle%mass) * cross_product(particle%velocity, uniform_field%magnetic) + gravity
       if (electrostatic_enabled) acceleration = acceleration + (particle%charge / particle%mass) * electric
+      if (ion_drag_enabled) then
+        acceleration = acceleration + ion_drag_acceleration( &
+          particle, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+          ion_drag_coefficient, ion_drag_thermal_speed &
+        )
+      end if
     end if
     particle%velocity = particle%velocity + dt * acceleration
     particle%position = particle%position + dt * particle%velocity
   end subroutine advance_particle_with_runtime_field
+
+  function ion_drag_acceleration( &
+    particle, ion_velocity, ion_density, ion_mass, coefficient, thermal_speed &
+  ) result(accel)
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), intent(in) :: ion_velocity(3)
+    real(dp), intent(in) :: ion_density
+    real(dp), intent(in) :: ion_mass
+    real(dp), intent(in) :: coefficient
+    real(dp), intent(in) :: thermal_speed
+    real(dp) :: accel(3)
+    real(dp) :: relative_velocity(3)
+    real(dp) :: speed
+    real(dp) :: effective_speed
+    real(dp) :: cross_section
+    real(dp), parameter :: pi = acos(-1.0_dp)
+
+    accel = 0.0_dp
+    if (particle%mass <= 0.0_dp .or. particle%radius <= 0.0_dp) return
+    if (ion_density <= 0.0_dp .or. ion_mass <= 0.0_dp .or. coefficient == 0.0_dp) return
+
+    relative_velocity = ion_velocity - particle%velocity
+    speed = sqrt(sum(relative_velocity * relative_velocity))
+    effective_speed = sqrt(speed * speed + max(0.0_dp, thermal_speed)**2)
+    cross_section = pi * particle%radius**2
+    accel = coefficient * cross_section * ion_density * ion_mass * effective_speed * relative_velocity / particle%mass
+  end function ion_drag_acceleration
 
   function interpolate_field_grid(field_grid, position) result(electric)
     type(t_FieldGrid), intent(in) :: field_grid

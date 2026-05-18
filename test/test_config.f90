@@ -33,6 +33,12 @@ program test_config
   write (unit, "(A)") "image_force = false"
   write (unit, "(A)") "ion_drag = false"
   write (unit, "(A)") "near_surface_correction = false"
+  write (unit, "(A)") "[ion_drag]"
+  write (unit, "(A)") "ion_density = 3.0"
+  write (unit, "(A)") "ion_velocity = [1.0, 2.0, 3.0]"
+  write (unit, "(A)") "ion_mass_amu = 2.0"
+  write (unit, "(A)") "coefficient = 0.5"
+  write (unit, "(A)") "thermal_speed = 4.0"
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "radius = 2.0e-6"
   write (unit, "(A)") "size_bins = [1.0e-6, 2.0e-6]"
@@ -118,6 +124,11 @@ program test_config
   call assert_true("polarization force parsed", .not. config%force_polarization)
   call assert_true("image force parsed", .not. config%force_image)
   call assert_true("ion drag force parsed", .not. config%force_ion_drag)
+  call assert_close("ion drag density parsed", config%ion_drag_density, 3.0_dp)
+  call assert_close_vec("ion drag velocity parsed", config%ion_drag_velocity, [1.0_dp, 2.0_dp, 3.0_dp])
+  call assert_close("ion drag amu mass parsed", config%ion_drag_ion_mass, 2.0_dp * 1.66053906660e-27_dp)
+  call assert_close("ion drag coefficient parsed", config%ion_drag_coefficient, 0.5_dp)
+  call assert_close("ion drag thermal speed parsed", config%ion_drag_thermal_speed, 4.0_dp)
   call assert_true("near surface force parsed", .not. config%force_near_surface)
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
   call assert_true("collision surface parsed", trim(config%collision_surface_table) == "surface_table.csv")

@@ -1328,7 +1328,7 @@ J0 = 1.0
             self.assertEqual(result.trajectory(particle_index=0)["x"].ndim, 1)
             self.assertEqual(result.source_to_sink(nonzero=True).dtype.names, ("source_face", "sink_face", "count"))
             analysis_path = tmp_path / "analysis"
-            analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path)))
+            analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path), source_scale=[0.5, 2.0]))
             self.assertTrue((analysis_path / "summary.txt").exists())
             for name in [
                 "escape_boundaries.csv",
@@ -1336,9 +1336,15 @@ J0 = 1.0
                 "generated_surface.csv",
                 "impact_surface.csv",
                 "source_to_sink.csv",
+                "source_scaling.csv",
             ]:
                 self.assertTrue((analysis_path / name).exists(), name)
             self.assertIn("quantity,total", (analysis_path / "flux_totals.csv").read_text(encoding="utf-8"))
+            scaling = (analysis_path / "source_scaling.csv").read_text(encoding="utf-8")
+            self.assertIn("scale,quantity,value,scaling", scaling)
+            self.assertIn("diagnostics/total_emission_rate", scaling)
+            self.assertIn("flux/dust_density/n_d", scaling)
+            self.assertIn("surface_accumulation/generated_count", scaling)
 
     def test_validation_cases_run(self) -> None:
         for name in [

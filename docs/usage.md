@@ -72,7 +72,7 @@ drift convert-fortran-output \
   --input-directory drift_output \
   --output drift_output_h5 \
   --layout split
-drift analyze --input dust_output.h5 --output analysis/
+drift analyze --input dust_output.h5 --output analysis/ --source-scale 0.5 --source-scale 2.0
 ```
 
 今後の本線は、Pythonがimport・管理を行い、シミュレーター本体はFortranで動かす構成です。
@@ -196,6 +196,11 @@ Python からは `from drift import Drift` で同じ combined/split output を�
 `Drift(path).diagnostics()`, `particles()`, `trajectory(particle_index=...)`,
 `flux_totals()`, `surface_accumulation()`, `source_to_sink(nonzero=True)`,
 `escape_boundaries()` で主要な HDF5 product に直接アクセスできます。
+`drift analyze --source-scale S` を指定すると、test particle 線形性を使って
+diagnostics、flux 合計、surface accumulation 合計を再計算なしに倍率 `S` へ
+換算した `source_scaling.csv` も出力します。平均飛翔時間や平均速度などの
+平均量は invariant として保持し、emission / impact / escape / flux /
+accumulation の総量は linear としてスケールします。
 
 出力では、`dust_flux` の `Gamma_x/Gamma_y/Gamma_z` を個数フラックスとして保存し、
 電荷を掛けたフラックスは `dust_charge_flux/Jx/Jy/Jz` に分けて保存します。

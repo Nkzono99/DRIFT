@@ -75,6 +75,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     analyze.add_argument("--input", required=True)
     analyze.add_argument("--field", required=False)
     analyze.add_argument("--output", required=True)
+    analyze.add_argument(
+        "--source-scale",
+        type=float,
+        action="append",
+        default=None,
+        help="repeatable source-strength multiplier for linear source_scaling.csv analysis",
+    )
 
     import_mpiemses = subparsers.add_parser("import-mpiemses")
     import_mpiemses.add_argument("--output-directory", required=True)

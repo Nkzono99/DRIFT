@@ -1242,7 +1242,9 @@ drift run \
 drift analyze \
   --input dust_output.h5 \
   --field field_snapshot.h5 \
-  --output analysis/
+  --output analysis/ \
+  --source-scale 0.5 \
+  --source-scale 2.0
 ```
 
 ---

@@ -3,6 +3,7 @@ from __future__ import annotations
 __all__ = [
     "ChargingLUT",
     "DistributionSpec",
+    "Drift",
     "FieldSnapshot",
     "Particle",
     "ReleaseKernel",
@@ -20,6 +21,10 @@ def __getattr__(name: str):
         from .wrapper import advance_uniform
 
         return advance_uniform
+    if name == "Drift":
+        from .analysis import Drift
+
+        return Drift
     if name in {"ChargingLUT", "DistributionSpec", "FieldSnapshot", "ReleaseKernel"}:
         from .io import ChargingLUT, DistributionSpec, FieldSnapshot, ReleaseKernel
 

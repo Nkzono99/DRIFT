@@ -176,6 +176,10 @@ diagnostics の HDF5 出力です。`drift analyze` は combined `dust_output.h5
 split output directory のどちらも読み、`summary.txt` に加えて
 `escape_boundaries.csv`, `flux_totals.csv`, `generated_surface.csv`,
 `impact_surface.csv`, `source_to_sink.csv` を書きます。
+Python からは `from drift import Drift` で同じ combined/split output を開けます。
+`Drift(path).diagnostics()`, `particles()`, `trajectory(particle_index=...)`,
+`flux_totals()`, `surface_accumulation()`, `source_to_sink(nonzero=True)`,
+`escape_boundaries()` で主要な HDF5 product に直接アクセスできます。
 
 出力では、`dust_flux` の `Gamma_x/Gamma_y/Gamma_z` を個数フラックスとして保存し、
 電荷を掛けたフラックスは `dust_charge_flux/Jx/Jy/Jz` に分けて保存します。

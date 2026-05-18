@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import h5py
 import numpy as np
 
+from drift import Drift
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli.build_charging_table import build_charging_table
@@ -1136,6 +1137,13 @@ J0 = 1.0
                 self.assertIn("escape_boundary_count", handle["diagnostics"])
                 self.assertGreater(float(handle["diagnostics/escape_boundary_count"][5]), 0.0)
                 self.assertGreater(float(handle["dust_density/n_d"][:].sum()), 0.0)
+            result = Drift(output_path)
+            self.assertEqual(result.particles()["particle_id"].shape, (3,))
+            self.assertIn("total_escape_rate", result.diagnostics())
+            self.assertGreater(result.flux_totals()["dust_density/n_d"], 0.0)
+            self.assertGreater(result.escape_boundaries()["count"][5], 0.0)
+            self.assertEqual(result.trajectory(particle_index=0)["x"].ndim, 1)
+            self.assertEqual(result.source_to_sink(nonzero=True).dtype.names, ("source_face", "sink_face", "count"))
             analysis_path = tmp_path / "analysis"
             analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path)))
             self.assertTrue((analysis_path / "summary.txt").exists())
@@ -1368,6 +1376,11 @@ layout = "split"
 
             convert_fortran_output(input_directory=str(source), output_path=str(output), layout="split")
             validate_dust_output_schema(output)
+            result = Drift(output)
+            self.assertEqual(result.particles()["particle_id"].shape, (2,))
+            self.assertEqual(float(result.flux("dust_density", "n_d")[0, 0, 0]), 3.0)
+            self.assertEqual(float(result.surface_accumulation("generated_count")[1, 0]), 2.0)
+            self.assertAlmostEqual(float(result.diagnostics()["mean_charge"]), 50.0 / 3.0)
             with h5py.File(output / "dust_trajectories.h5", "r") as handle:
                 self.assertEqual(handle["particles/particle_id"].shape, (2,))
             with h5py.File(output / "dust_flux.h5", "r") as handle:

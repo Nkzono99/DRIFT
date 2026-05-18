@@ -9,13 +9,12 @@ requires = [
 [project]
 name = "drift-simulator"
 version = "0.1.0.dev0"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 description = "DRIFT: Dust Release, Impact, and Flight Tracker"
 readme = "README.md"
 dependencies = [
   "h5py",
   "numpy",
-  "tomli; python_version < '3.11'",
 ]
 authors = [{ name = "DRIFT developers" }]
 maintainers = [{ name = "DRIFT developers" }]

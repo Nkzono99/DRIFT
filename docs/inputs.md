@@ -53,12 +53,12 @@ van der Waals 付着モデルです。`hamaker_constant`, `contact_distance`,
 `peel_factor` から pull-off force と付着仕事を計算し、release kernel diagnostics
 に保存します。
 `drift build-release-kernel --beach` は、パスがディレクトリなら BEACH の
-Python API `load_fortran_result` を使って `summary.txt`, `charges.csv`,
-`mesh_triangles.csv`, `charge_history.csv` を読みます。パスが HDF5 ファイルなら
-DRIFT canonical `beach_charge_history.h5` として読みます。target は
-`target_object_id` または `target_object_name` で指定できます。BEACH output
-directory 由来の object name は、現状 `source_kind:template_kind:mesh_id` の
-生成名として扱います。
+Python API `load_fortran_result` を優先し、API が無い環境では `summary.txt`,
+`charges.csv`, `mesh_triangles.csv`, `charge_history.csv` を直接読みます。
+パスが HDF5 ファイルなら DRIFT canonical `beach_charge_history.h5` として
+読みます。target は `target_object_id` または `target_object_name` で指定できます。
+BEACH output directory 由来の object name は、現状
+`source_kind:template_kind:mesh_id` の生成名として扱います。
 
 Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval`、
 `[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、

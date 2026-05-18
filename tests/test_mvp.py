@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import h5py
 import numpy as np
@@ -915,7 +917,7 @@ class BeachHistoryTests(unittest.TestCase):
         self.assertEqual(summary["target"]["charge_last"], 4.0)
         self.assertTrue(summary_written)
 
-    def test_reads_beach_output_directory_via_beach_api(self) -> None:
+    def test_reads_beach_output_directory_csv_without_beach_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             (out / "summary.txt").write_text(
@@ -955,7 +957,8 @@ class BeachHistoryTests(unittest.TestCase):
                 "2,4,1.0e-6,2,4.0e-16\n",
                 encoding="utf-8",
             )
-            history = BeachChargeHistory.read(out)
+            with mock.patch.dict("sys.modules", {"beach": None}):
+                history = BeachChargeHistory.read(out)
 
         np.testing.assert_allclose(history.time, [1.0, 2.0])
         np.testing.assert_allclose(history.target_charge(object_id=20), [2.0e-16, 4.0e-16])
@@ -1711,14 +1714,15 @@ J0 = 1.0
             self.assertIn("generated_count", output_summary["surface_totals"])
             self.assertIn("source_scaling", output_summary)
             self.assertTrue(output_summary_path.exists())
-            plot_path = tmp_path / "generated_count.png"
-            plot_surface_quantity(
-                output_path=output_path,
-                field_path=field_path,
-                quantity="generated_count",
-                image_path=plot_path,
-            )
-            self.assertGreater(plot_path.stat().st_size, 0)
+            if importlib.util.find_spec("matplotlib") is not None:
+                plot_path = tmp_path / "generated_count.png"
+                plot_surface_quantity(
+                    output_path=output_path,
+                    field_path=field_path,
+                    quantity="generated_count",
+                    image_path=plot_path,
+                )
+                self.assertGreater(plot_path.stat().st_size, 0)
             analysis_path = tmp_path / "analysis"
             analyze_main(
                 SimpleNamespace(
@@ -1749,9 +1753,11 @@ J0 = 1.0
 
     def test_validation_cases_run(self) -> None:
         for name in [
+            "ballistic_gravity",
             "uniform_field",
             "release_sampling",
             "surface_collision",
+            "charging_equilibrium",
             "charge_relaxation",
             "source_scaling",
             "flux_conservation",

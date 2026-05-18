@@ -309,9 +309,11 @@ source face が分かる場合は入射角の `cos` で補正します。
 `radius_sampling = "uniform"` または `"log_uniform"` を release kernel に入れると、
 選ばれた bin 内で半径をサンプリングします。
 
-`drift validate --case all` は、解析解 trajectory、release sampling、
-surface collision、charge relaxation、source scaling、flux conservation、
-accumulation map、canonical HDF5 schema smoke validation を確認します。
+`drift validate --case all` は、重力のみの ballistic trajectory、一様場の
+解析解 trajectory、OML 風 lookup table の charging equilibrium、release
+sampling、surface collision、charge relaxation、source scaling、flux
+conservation、accumulation map、canonical HDF5 schema smoke validation を
+確認します。
 
 `[collision] mode` は MVP では `stick` のみ実装済みです。`rebound` や
 `fragmentation` などは仕様上の将来拡張として残し、指定時はエラーにします。
@@ -321,8 +323,8 @@ accumulation map、canonical HDF5 schema smoke validation を確認します。
 history を読みます。target は `target_object_id` または `target_object_name`
 で指定でき、release kernel の `/release/diagnostics/t` と
 `/release/diagnostics/Q_target` に保存します。BEACH output directory の場合は
-BEACH の Python API `load_fortran_result` を使って `charge_history.csv` と
-`mesh_triangles.csv` を読みます。
+BEACH の Python API `load_fortran_result` を優先し、API が無い環境では
+`charge_history.csv` と `mesh_triangles.csv` を直接読みます。
 `drift inspect-beach` は同じ reader を使い、snapshot 数、mesh 要素数、総電荷、
 target object charge の summary を JSON と stdout に出します。
 `[adhesion] model = "vdw_work"` では `_handoff/adh.md` の付着モデルを使い、

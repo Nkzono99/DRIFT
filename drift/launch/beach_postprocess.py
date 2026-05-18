@@ -11,6 +11,9 @@ from drift.launch.stochastic_velocity import propagate_release_uncertainty
 
 EPSILON_0 = 8.8541878128e-12
 MOON_GRAVITY = 1.62
+_TRAPEZOID = getattr(np, "trapezoid", None)
+if _TRAPEZOID is None:
+    _TRAPEZOID = np.trapz
 
 
 def target_charge(
@@ -212,7 +215,7 @@ def _electrostatic_work(
             position = target_center + normal * distance
             electric_normal = _normal_electric_field(position, normal, source_centers, source_charge)
             force[:, iz] = q_target * electric_normal
-        work[:, isize] = np.trapz(force, z, axis=1)
+        work[:, isize] = _TRAPEZOID(force, z, axis=1)
     return work
 
 

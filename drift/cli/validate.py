@@ -82,6 +82,44 @@ def _zero_charge_lut(field: FieldSnapshot) -> ChargingLUT:
     )
 
 
+def validate_ballistic_gravity() -> None:
+    field = _uniform_field_snapshot(np.zeros(3, dtype=np.float64))
+    lut = _zero_charge_lut(field)
+    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+    dt = 0.02
+    steps = 50
+    position0 = np.array([0.2, -0.1, 0.3], dtype=np.float64)
+    velocity0 = np.array([0.3, -0.2, 1.1], dtype=np.float64)
+    gravity = np.array([0.0, 0.0, -1.62], dtype=np.float64)
+    result = run_particle(
+        particle_id=0,
+        position=position0,
+        velocity=velocity0,
+        initial_charge=0.0,
+        radius=1.0e-6,
+        mass=1.0,
+        weight=1.0,
+        source_face=-1,
+        size_bin=0,
+        field=field,
+        charging_model=model,
+        config=TrajectoryRunConfig(
+            dt=dt,
+            max_steps=steps,
+            max_time=dt * steps,
+            gravity=gravity,
+            record_interval=steps,
+        ),
+    )
+    if result.status != STATUS_TERMINATED:
+        raise AssertionError(f"expected terminated status, got {result.status}")
+    t = dt * steps
+    expected_position = position0 + velocity0 * t + 0.5 * gravity * t * t
+    expected_velocity = velocity0 + gravity * t
+    np.testing.assert_allclose(result.position[-1], expected_position, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(result.velocity[-1], expected_velocity, rtol=0.0, atol=1.0e-12)
+
+
 def validate_uniform_field() -> None:
     electric = np.array([2.0, 0.0, 0.0], dtype=np.float64)
     field = _uniform_field_snapshot(electric)
@@ -137,18 +175,59 @@ def validate_release_sampling() -> None:
         j_emit=np.array([[1.0], [3.0]], dtype=np.float64),
         launch_height=np.array([[0.1], [0.1]], dtype=np.float64),
         radius=[1.0e-6],
-        velocity=DistributionSpec.constant(0.0),
-        charge=DistributionSpec.constant(0.0),
+        velocity=DistributionSpec(
+            representation="histogram",
+            values={
+                "bin_edges": np.array([1.0, 2.0, 4.0], dtype=np.float64),
+                "pdf": np.array([1.0, 3.0], dtype=np.float64),
+            },
+            attrs={},
+        ),
+        direction=DistributionSpec(
+            representation="histogram",
+            values={
+                "theta_bin_edges": np.array([0.0, 0.1, 0.6], dtype=np.float64),
+                "phi_bin_edges": np.array([0.0, 2.0 * np.pi], dtype=np.float64),
+                "pdf": np.array([[1.0], [3.0]], dtype=np.float64),
+            },
+            attrs={},
+        ),
+        charge=DistributionSpec(
+            representation="histogram",
+            values={
+                "bin_edges": np.array([-2.0e-15, -1.0e-15, 3.0e-15], dtype=np.float64),
+                "pdf": np.array([2.0, 1.0], dtype=np.float64),
+            },
+            attrs={},
+        ),
     )
     batch = kernel.sample_launches(
         field,
-        n_particles=6000,
+        n_particles=8000,
         rng=np.random.default_rng(123),
         dust_density=3000.0,
     )
     fraction_face_1 = float(np.mean(batch.source_face == 1))
     if not 0.72 < fraction_face_1 < 0.78:
         raise AssertionError(f"unexpected face sampling fraction: {fraction_face_1}")
+    speed = np.linalg.norm(batch.velocity, axis=1)
+    fraction_high_speed = float(np.mean(speed >= 2.0))
+    if not 0.72 < fraction_high_speed < 0.78:
+        raise AssertionError(f"unexpected velocity histogram fraction: {fraction_high_speed}")
+    normals = field.surface.face_normal[batch.source_face]
+    direction = np.divide(
+        batch.velocity,
+        speed[:, None],
+        out=np.zeros_like(batch.velocity),
+        where=speed[:, None] > 0.0,
+    )
+    theta = np.arccos(np.clip(np.sum(direction * normals, axis=1), -1.0, 1.0))
+    fraction_wide_angle = float(np.mean(theta >= 0.1))
+    if not 0.72 < fraction_wide_angle < 0.78:
+        raise AssertionError(f"unexpected direction histogram fraction: {fraction_wide_angle}")
+    fraction_negative_bin = float(np.mean(batch.charge < -1.0e-15))
+    if not 0.63 < fraction_negative_bin < 0.70:
+        raise AssertionError(f"unexpected charge histogram fraction: {fraction_negative_bin}")
 
 
 def validate_surface_collision() -> None:
@@ -176,6 +255,44 @@ def validate_surface_collision() -> None:
     )
     if result.status != STATUS_STUCK or result.impact is None:
         raise AssertionError(f"expected stuck impact, got {result.status}")
+
+
+def validate_charging_equilibrium() -> None:
+    radius = 1.0e-6
+    expected_psi = -1.25
+    electron_temperature_ev = 2.0
+    ion_temperature_ev = 1.0
+    electron_scale = 1.0
+    ion_scale = 0.1
+    psi_grid = np.linspace(-4.0, 2.0, 1201, dtype=np.float64)
+    j_e = -electron_scale * np.exp(psi_grid / electron_temperature_ev)
+    j_i = ion_scale * np.exp(-psi_grid / ion_temperature_ev)
+    photo_density = (
+        electron_scale * np.exp(expected_psi / electron_temperature_ev)
+        - ion_scale * np.exp(-expected_psi / ion_temperature_ev)
+    )
+    if photo_density <= 0.0:
+        raise AssertionError("analytic OML-like validation requires positive photo current")
+    lut = ChargingLUT.from_arrays(
+        psi_grid=psi_grid,
+        j_e=j_e[None, :],
+        j_i=j_i[None, :],
+    )
+    grain_area = np.pi * radius**2
+
+    def photoemission_current(psi: np.ndarray) -> np.ndarray:
+        return np.full_like(psi, grain_area * photo_density, dtype=np.float64)
+
+    psi = lut.equilibrium_psi(0, radius, photoemission_current=photoemission_current)
+    charge, charge_psi = lut.equilibrium_charge(
+        0,
+        radius,
+        photoemission_current=photoemission_current,
+    )
+    expected_charge = 4.0 * np.pi * EPSILON_0 * radius * expected_psi
+    np.testing.assert_allclose(psi, expected_psi, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(charge_psi, expected_psi, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(charge, expected_charge, rtol=0.0, atol=1.0e-24)
 
 
 def validate_charge_relaxation() -> None:
@@ -401,9 +518,11 @@ def validate_hdf5_schema() -> None:
 
 
 VALIDATION_CASES = {
+    "ballistic_gravity": validate_ballistic_gravity,
     "uniform_field": validate_uniform_field,
     "release_sampling": validate_release_sampling,
     "surface_collision": validate_surface_collision,
+    "charging_equilibrium": validate_charging_equilibrium,
     "charge_relaxation": validate_charge_relaxation,
     "source_scaling": validate_source_scaling,
     "flux_conservation": validate_flux_conservation,
@@ -430,6 +549,8 @@ __all__ = [
     "VALIDATION_CASES",
     "main",
     "validate_accumulation_map",
+    "validate_ballistic_gravity",
+    "validate_charging_equilibrium",
     "validate_charge_relaxation",
     "validate_flux_conservation",
     "validate_hdf5_schema",

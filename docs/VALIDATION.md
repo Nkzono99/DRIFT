@@ -4,11 +4,13 @@ The validation cases are listed in [../SPEC.md](../SPEC.md#14-検証項目).
 
 Initial targets:
 
+- Gravity-only ballistic trajectory against the analytic solution
+  (`python -m drift.cli validate --case ballistic_gravity`).
 - Uniform electric field plus gravity trajectory against the analytic solution
   (`python -m drift.cli validate --case uniform_field`).
 - Charging equilibrium from analytic OML-like lookup tables.
 - Charge relaxation against the analytic one-step exponential update.
-- Release-kernel sampling probabilities.
+- Release-kernel face, velocity, direction, and charge sampling probabilities.
 - Flux conservation for steady sources.
 - Accumulation map conservation against the impact diagnostics.
 - Canonical HDF5 schema smoke validation for `field_snapshot.h5`,
@@ -19,6 +21,9 @@ Implemented CLI validation cases:
 
 ```bash
 python -m drift.cli validate --case all
+python -m drift.cli validate --case ballistic_gravity
+python -m drift.cli validate --case uniform_field
+python -m drift.cli validate --case charging_equilibrium
 python -m drift.cli validate --case release_sampling
 python -m drift.cli validate --case surface_collision
 python -m drift.cli validate --case charge_relaxation

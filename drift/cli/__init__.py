@@ -171,9 +171,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--case",
         default="uniform_field",
         help=(
-            "validation case: uniform_field, release_sampling, surface_collision, "
-            "charge_relaxation, source_scaling, flux_conservation, accumulation_map, "
-            "hdf5_schema (field_snapshot, charging_lut, release_kernel), or all"
+            "validation case: ballistic_gravity, uniform_field, release_sampling, "
+            "surface_collision, charging_equilibrium, charge_relaxation, source_scaling, "
+            "flux_conservation, accumulation_map, hdf5_schema "
+            "(field_snapshot, charging_lut, release_kernel), or all"
         ),
     )
     args = parser.parse_args(argv)

@@ -34,7 +34,7 @@ Python used for external-data preparation, visualization, and run management.
 - `gfortran`
 - `make`
 - `fpm`
-- Python 3.9 or newer
+- Python 3.11 or newer
 
 ## Quick Start
 

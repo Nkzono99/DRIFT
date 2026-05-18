@@ -54,8 +54,8 @@ from drift.io.mpiemses import import_plasma_toml_boundaries, load_mpiemses_field
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
-from drift.surface.signed_distance import segment_triangle_intersection
-from drift.trajectory.forces import polarization_acceleration
+from drift.surface.signed_distance import nearest_surface_point, segment_triangle_intersection
+from drift.trajectory.forces import image_force_acceleration, polarization_acceleration
 from drift.trajectory.integrator import STATUS_ESCAPED, STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
 
 
@@ -1059,6 +1059,29 @@ class ChargingTests(unittest.TestCase):
 
 
 class TrajectoryForceTests(unittest.TestCase):
+    def test_nearest_surface_point_finds_triangle_projection(self) -> None:
+        surface = make_surface()
+        proximity = nearest_surface_point(surface, np.array([0.25, -0.25, 0.5], dtype=np.float64))
+        self.assertIsNotNone(proximity)
+        assert proximity is not None
+        np.testing.assert_allclose(proximity.position, [0.25, -0.25, 0.0])
+        np.testing.assert_allclose(proximity.vector, [0.0, 0.0, 0.5])
+        self.assertAlmostEqual(proximity.distance, 0.5)
+
+    def test_image_force_acceleration_attracts_charge_to_surface(self) -> None:
+        surface = make_surface()
+        charge = 2.0
+        mass = 4.0
+        acceleration = image_force_acceleration(
+            surface=surface,
+            position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
+            charge=charge,
+            mass=mass,
+        )
+
+        expected_z = -(charge**2) / (16.0 * np.pi * EPSILON_0 * 0.5**2 * mass)
+        np.testing.assert_allclose(acceleration, [0.0, 0.0, expected_z], rtol=1.0e-12, atol=0.0)
+
     def test_polarization_acceleration_uses_electric_energy_gradient(self) -> None:
         x = np.linspace(0.0, 2.0, 5)
         y = np.array([0.0])
@@ -1114,6 +1137,36 @@ class TrajectoryForceTests(unittest.TestCase):
 
         np.testing.assert_allclose(result.velocity[-1], [0.0, 0.0, 0.0])
         np.testing.assert_allclose(result.position[-1], [0.0, 0.0, 1.0])
+
+    def test_trajectory_image_force_moves_particle_toward_surface(self) -> None:
+        field = make_field(surface=make_surface())
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        result = run_particle(
+            particle_id=0,
+            position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+            velocity=np.zeros(3, dtype=np.float64),
+            initial_charge=1.0e-6,
+            radius=1.0e-6,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=0.1,
+                max_steps=1,
+                max_time=0.1,
+                gravity=np.zeros(3, dtype=np.float64),
+                charging_mode="explicit",
+                electrostatic=False,
+                image_force=True,
+            ),
+        )
+
+        self.assertLess(float(result.velocity[-1, 2]), 0.0)
+        self.assertLess(float(result.position[-1, 2]), 1.0)
 
 
 class BeachHistoryTests(unittest.TestCase):
@@ -1776,6 +1829,8 @@ class CollisionTests(unittest.TestCase):
         )
         self.assertEqual(result.status, STATUS_STUCK)
         self.assertIsNotNone(result.impact)
+        assert result.impact is not None
+        self.assertIn(result.impact.face, {0, 1})
 
     def test_unsupported_collision_mode_errors(self) -> None:
         field = make_field()
@@ -1876,12 +1931,12 @@ class CliRunTests(unittest.TestCase):
             config_path.write_text(
                 """
 [forces]
-image_force = true
+ion_drag = true
 """,
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(ValueError, r"image_force"):
+            with self.assertRaisesRegex(ValueError, r"ion_drag"):
                 run_simulation(
                     field_path=str(Path(tmp) / "missing_field.h5"),
                     charging_lut_path=str(Path(tmp) / "missing_lut.h5"),
@@ -2052,6 +2107,7 @@ J0 = 1.0
             "charging_equilibrium",
             "charge_relaxation",
             "polarization_force",
+            "image_force",
             "source_scaling",
             "flux_conservation",
             "accumulation_map",

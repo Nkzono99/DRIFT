@@ -10,7 +10,7 @@ from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import LaunchBatch
 from drift.surface.impact import ImpactEvent
 from drift.surface.signed_distance import first_surface_intersection
-from drift.trajectory.forces import acceleration, polarization_acceleration
+from drift.trajectory.forces import acceleration, image_force_acceleration, polarization_acceleration
 
 
 STATUS_ACTIVE = "active"
@@ -35,6 +35,9 @@ class TrajectoryRunConfig:
     polarization: bool = False
     polarization_factor: float = 1.0
     polarization_step: Optional[float] = None
+    image_force: bool = False
+    image_force_factor: float = 1.0
+    image_force_min_distance: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -268,6 +271,15 @@ def _particle_acceleration(
             mass=mass,
             factor=config.polarization_factor,
             step=config.polarization_step,
+        )
+    if config.image_force:
+        extra = extra + image_force_acceleration(
+            surface=field.surface,
+            position=position,
+            charge=charge,
+            mass=mass,
+            factor=config.image_force_factor,
+            min_distance=config.image_force_min_distance,
         )
     return acceleration(
         electric_field=electric_field,

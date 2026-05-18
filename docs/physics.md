@@ -70,5 +70,17 @@ F_pol = 2*pi*eps0*a^3*f_pol*grad(|E|^2)
 `[forces] polarization_step` で指定でき、未指定時は field grid spacing から
 推定します。
 
-`image_force`, `ion_drag`, `near_surface` / `near_surface_correction` はまだ
-物理式と必要入力を固定していないため、true 指定時は明示的にエラーにします。
+`[forces] image_force = true` の場合は、最近傍 surface triangle を局所的な
+grounded conducting plane とみなす点電荷近似として
+
+```text
+|F_image| = q^2 / (16*pi*eps0*d^2)
+```
+
+を surface 方向へ足します。`d` は粒子中心から最近傍 surface point までの距離で、
+`[forces] image_force_min_distance` による下限で発散を抑えられます。
+`[forces] image_force_factor` でスケール係数も指定できます。これは近似モデルであり、
+有限サイズ球や複雑形状導体の厳密な image 解ではありません。
+
+`ion_drag`, `near_surface` / `near_surface_correction` はまだ物理式と必要入力を
+固定していないため、true 指定時は明示的にエラーにします。

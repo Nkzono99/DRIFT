@@ -65,9 +65,12 @@ gravity = true
 polarization = false
 # polarization_factor = 1.0
 # polarization_step = 1.0
-# image_force, ion_drag, and near_surface are not implemented yet and fail fast
-# if set true in the Python runner.
+# Python trajectory supports a grounded-plane image force approximation against
+# the nearest surface triangle.
 image_force = false
+# image_force_factor = 1.0
+# image_force_min_distance = 1.0e-6
+# ion_drag and near_surface are not implemented yet and fail fast if set true.
 ion_drag = false
 near_surface = false
 

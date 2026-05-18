@@ -29,7 +29,7 @@ from drift.io.hdf5_schema import (
 from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
-from drift.trajectory.forces import polarization_acceleration
+from drift.trajectory.forces import image_force_acceleration, polarization_acceleration
 from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
 
 
@@ -370,6 +370,21 @@ def validate_polarization_force() -> None:
     )
     expected = 2.0 * np.pi * EPSILON_0 * radius**3 * 2.0 / mass
     np.testing.assert_allclose(actual, [expected, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
+
+
+def validate_image_force() -> None:
+    surface = _flat_surface()
+    charge = 2.0
+    mass = 4.0
+    distance = 0.5
+    actual = image_force_acceleration(
+        surface=surface,
+        position=np.array([0.0, 0.0, distance], dtype=np.float64),
+        charge=charge,
+        mass=mass,
+    )
+    expected = -(charge**2) / (16.0 * np.pi * EPSILON_0 * distance**2 * mass)
+    np.testing.assert_allclose(actual, [0.0, 0.0, expected], rtol=1.0e-12, atol=0.0)
 
 
 def validate_source_scaling() -> None:
@@ -801,6 +816,7 @@ VALIDATION_CASES = {
     "charging_equilibrium": validate_charging_equilibrium,
     "charge_relaxation": validate_charge_relaxation,
     "polarization_force": validate_polarization_force,
+    "image_force": validate_image_force,
     "source_scaling": validate_source_scaling,
     "flux_conservation": validate_flux_conservation,
     "accumulation_map": validate_accumulation_map,
@@ -834,6 +850,7 @@ __all__ = [
     "validate_charge_relaxation",
     "validate_flux_conservation",
     "validate_hdf5_schema",
+    "validate_image_force",
     "validate_polarization_force",
     "validate_prepare_pipeline",
     "validate_release_sampling",

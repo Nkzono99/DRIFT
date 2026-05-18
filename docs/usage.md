@@ -310,7 +310,9 @@ source face が分かる場合は入射角の `cos` で補正します。
 `[forces] electrostatic = false` で `Q E` を切れます。
 `[forces] polarization = true` では導体球近似の
 `2*pi*eps0*a^3*polarization_factor*grad(|E|^2)` を Python trajectory に加えます。
-`image_force`, `ion_drag`, `near_surface` は未実装のため true 指定時にエラーにします。
+`[forces] image_force = true` では最近傍 surface triangle を局所 conducting plane とみなす
+`q^2/(16*pi*eps0*d^2)` の image force を surface 方向へ加えます。
+`ion_drag`, `near_surface` は未実装のため true 指定時にエラーにします。
 
 `release_kernel.h5` の分布表現は、速度・電荷の `constant` / `histogram`、
 速度の `lognormal`、電荷の `normal`、方向の `surface_normal` / `cone` /

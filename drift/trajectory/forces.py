@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from drift.surface.signed_distance import nearest_surface_point
+
 
 EPSILON_0 = 8.8541878128e-12
 
@@ -41,6 +43,36 @@ def polarization_acceleration(
     gradient = electric_energy_density_gradient(field=field, position=position, step=step)
     force = 2.0 * np.pi * EPSILON_0 * float(radius) ** 3 * float(factor) * gradient
     return force / float(mass)
+
+
+def image_force_acceleration(
+    *,
+    surface: object,
+    position: np.ndarray,
+    charge: float,
+    mass: float,
+    factor: float = 1.0,
+    min_distance: float = 0.0,
+) -> np.ndarray:
+    if mass <= 0.0:
+        raise ValueError("particle mass must be positive")
+    if charge == 0.0 or factor == 0.0:
+        return np.zeros(3, dtype=np.float64)
+    proximity = nearest_surface_point(surface, np.asarray(position, dtype=np.float64))
+    if proximity is None:
+        return np.zeros(3, dtype=np.float64)
+    raw_distance = float(proximity.distance)
+    distance = max(raw_distance, float(min_distance), np.finfo(np.float64).tiny)
+    if raw_distance > 0.0:
+        direction = -np.asarray(proximity.vector, dtype=np.float64) / raw_distance
+    else:
+        normal = np.asarray(proximity.normal, dtype=np.float64)
+        norm = float(np.linalg.norm(normal))
+        if norm <= 0.0:
+            return np.zeros(3, dtype=np.float64)
+        direction = -normal / norm
+    force_magnitude = float(factor) * float(charge) ** 2 / (16.0 * np.pi * EPSILON_0 * distance**2)
+    return direction * (force_magnitude / float(mass))
 
 
 def electric_energy_density_gradient(
@@ -83,5 +115,6 @@ __all__ = [
     "EPSILON_0",
     "acceleration",
     "electric_energy_density_gradient",
+    "image_force_acceleration",
     "polarization_acceleration",
 ]

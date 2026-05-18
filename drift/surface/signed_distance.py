@@ -15,6 +15,15 @@ class SurfaceIntersection:
     position: np.ndarray
 
 
+@dataclass(frozen=True)
+class SurfaceProximity:
+    face: int
+    position: np.ndarray
+    vector: np.ndarray
+    distance: float
+    normal: np.ndarray
+
+
 def segment_triangle_intersection(
     start: np.ndarray,
     end: np.ndarray,
@@ -59,9 +68,92 @@ def first_surface_intersection(
         hit = segment_triangle_intersection(start, end, surface.triangle(face))
         if hit is None:
             continue
-        if best is None or hit.fraction < best.fraction:
-            best = SurfaceIntersection(face=face, fraction=hit.fraction, position=hit.position)
+        candidate = SurfaceIntersection(face=face, fraction=hit.fraction, position=hit.position)
+        if best is None or candidate.fraction < best.fraction:
+            best = candidate
     return best
 
 
-__all__ = ["SurfaceIntersection", "first_surface_intersection", "segment_triangle_intersection"]
+def nearest_surface_point(
+    surface: SurfaceMesh,
+    position: np.ndarray,
+    *,
+    ignore_face: Optional[int] = None,
+) -> Optional[SurfaceProximity]:
+    if surface.nfaces == 0:
+        return None
+    p = np.asarray(position, dtype=np.float64)
+    best: Optional[SurfaceProximity] = None
+    for face in range(surface.nfaces):
+        if ignore_face is not None and face == int(ignore_face):
+            continue
+        closest = closest_point_on_triangle(p, surface.triangle(face))
+        vector = p - closest
+        distance = float(np.linalg.norm(vector))
+        if best is None or distance < best.distance:
+            best = SurfaceProximity(
+                face=face,
+                position=closest,
+                vector=vector,
+                distance=distance,
+                normal=surface.face_normal[face],
+            )
+    return best
+
+
+def closest_point_on_triangle(point: np.ndarray, triangle: np.ndarray) -> np.ndarray:
+    p = np.asarray(point, dtype=np.float64)
+    a = triangle[0]
+    b = triangle[1]
+    c = triangle[2]
+    ab = b - a
+    ac = c - a
+    ap = p - a
+    d1 = float(np.dot(ab, ap))
+    d2 = float(np.dot(ac, ap))
+    if d1 <= 0.0 and d2 <= 0.0:
+        return a.copy()
+
+    bp = p - b
+    d3 = float(np.dot(ab, bp))
+    d4 = float(np.dot(ac, bp))
+    if d3 >= 0.0 and d4 <= d3:
+        return b.copy()
+
+    vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+        v = d1 / (d1 - d3)
+        return a + v * ab
+
+    cp = p - c
+    d5 = float(np.dot(ab, cp))
+    d6 = float(np.dot(ac, cp))
+    if d6 >= 0.0 and d5 <= d6:
+        return c.copy()
+
+    vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+        w = d2 / (d2 - d6)
+        return a + w * ac
+
+    va = d3 * d6 - d5 * d4
+    if va <= 0.0 and (d4 - d3) >= 0.0 and (d5 - d6) >= 0.0:
+        w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        return b + w * (c - b)
+
+    denom = va + vb + vc
+    if abs(denom) <= np.finfo(np.float64).tiny:
+        return a.copy()
+    v = vb / denom
+    w = vc / denom
+    return a + ab * v + ac * w
+
+
+__all__ = [
+    "SurfaceIntersection",
+    "SurfaceProximity",
+    "closest_point_on_triangle",
+    "first_surface_intersection",
+    "nearest_surface_point",
+    "segment_triangle_intersection",
+]

@@ -45,7 +45,7 @@ def _force_options(config: dict[str, Any]) -> dict[str, Any]:
     forces = _section(config, "forces")
     unsupported = [
         name
-        for name in ("image_force", "ion_drag", "near_surface", "near_surface_correction")
+        for name in ("ion_drag", "near_surface", "near_surface_correction")
         if bool(forces.get(name, False))
     ]
     if unsupported:
@@ -57,6 +57,9 @@ def _force_options(config: dict[str, Any]) -> dict[str, Any]:
         "polarization": bool(forces.get("polarization", False)),
         "polarization_factor": float(forces.get("polarization_factor", 1.0)),
         "polarization_step": None if step is None else float(step),
+        "image_force": bool(forces.get("image_force", False)),
+        "image_force_factor": float(forces.get("image_force_factor", 1.0)),
+        "image_force_min_distance": float(forces.get("image_force_min_distance", 0.0)),
     }
 
 

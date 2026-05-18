@@ -146,6 +146,10 @@ contains
     real(dp) :: impact_boundary_count(6)
     real(dp) :: impact_boundary_charge(6)
     real(dp) :: impact_boundary_volume(6)
+    real(dp) :: mean_flight_time
+    real(dp) :: mean_flight_distance
+    real(dp) :: mean_charge
+    real(dp) :: mean_velocity
     type(t_FluxAccumulator) :: flux
     type(t_LaunchTable) :: launch_table
     type(t_FieldGrid) :: field_grid
@@ -242,6 +246,9 @@ contains
       )
     end if
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
+    call particle_weighted_means( &
+      particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity &
+    )
     open (newunit=diagnostics_unit, file=trim(diagnostics_path), status="replace", action="write")
     write (diagnostics_unit, "(A,I0)") "particle_count=", particle_count
     write (diagnostics_unit, "(A,I0)") "mpi_rank=", mpi_rank
@@ -254,6 +261,10 @@ contains
     write (diagnostics_unit, "(A,ES24.16)") "active_rate=", total_active_weight
     write (diagnostics_unit, "(A,ES24.16)") "particle_conservation_error=", &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight
+    write (diagnostics_unit, "(A,ES24.16)") "mean_flight_time=", mean_flight_time
+    write (diagnostics_unit, "(A,ES24.16)") "mean_flight_distance=", mean_flight_distance
+    write (diagnostics_unit, "(A,ES24.16)") "mean_charge=", mean_charge
+    write (diagnostics_unit, "(A,ES24.16)") "mean_velocity=", mean_velocity
     call write_escape_diagnostics(diagnostics_unit, escape_boundary_count, escape_boundary_charge)
     write (diagnostics_unit, "(A,I0)") "max_steps=", config%max_steps
     write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
@@ -479,6 +490,8 @@ contains
       end if
       particles(particle_count)%id = next_particle_id
       particles(particle_count)%weight = particle_weight
+      particles(particle_count)%flight_time = 0.0_dp
+      particles(particle_count)%flight_distance = 0.0_dp
       particles(particle_count)%status = 0
       generated_weight = generated_weight + particle_weight
       generated_charge = generated_charge + particle_weight * particles(particle_count)%charge
@@ -1054,6 +1067,8 @@ contains
     integer :: hit_face
     real(dp) :: old_position(3)
     real(dp) :: hit_position(3)
+    real(dp) :: segment_length
+    real(dp) :: segment_dt
 
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
@@ -1061,7 +1076,7 @@ contains
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
-    !$omp& private(iparticle, boundary, hit_face, old_position, hit_position) if(particle_parallel)
+    !$omp& private(iparticle, boundary, hit_face, old_position, hit_position, segment_length, segment_dt) if(particle_parallel)
     do iparticle = 1, particle_count
       if (particles(iparticle)%status == 0) then
         old_position = particles(iparticle)%position
@@ -1070,16 +1085,26 @@ contains
           explicit_photoemission, photoemission_current_density, dt &
         )
         call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt)
-        call accumulate_flux_segment(flux, old_position, particles(iparticle), dt, periodic_axes)
         if (surface_mesh%enabled) then
-          call first_surface_intersection(surface_mesh, old_position, particles(iparticle)%position, hit_face, hit_position)
+          call first_surface_intersection( &
+            surface_mesh, old_position, particles(iparticle)%position, hit_face, hit_position, segment_dt &
+          )
           if (hit_face > 0) then
             particles(iparticle)%position = hit_position
+            segment_length = vector_norm(hit_position - old_position)
+            segment_dt = max(0.0_dp, min(1.0_dp, segment_dt)) * dt
+            particles(iparticle)%flight_time = particles(iparticle)%flight_time + segment_dt
+            particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
+            call accumulate_flux_segment(flux, old_position, particles(iparticle), segment_dt, periodic_axes)
             particles(iparticle)%status = 2
             call accumulate_surface_impact(surface_mesh, hit_face, particles(iparticle), total_impact_weight)
             cycle
           end if
         end if
+        segment_length = vector_norm(particles(iparticle)%position - old_position)
+        particles(iparticle)%flight_time = particles(iparticle)%flight_time + dt
+        particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
+        call accumulate_flux_segment(flux, old_position, particles(iparticle), dt, periodic_axes)
         if (domain_configured) then
           call apply_domain_boundary(particles(iparticle), domain_lower, domain_upper, periodic_axes, boundary)
           if (boundary > 0) then
@@ -1181,18 +1206,20 @@ contains
     end do
   end function surface_index_for_source
 
-  subroutine first_surface_intersection(surface, start, finish, hit_face, hit_position)
+  subroutine first_surface_intersection(surface, start, finish, hit_face, hit_position, hit_fraction)
     type(t_SurfaceMesh), intent(in) :: surface
     real(dp), intent(in) :: start(3)
     real(dp), intent(in) :: finish(3)
     integer, intent(out) :: hit_face
     real(dp), intent(out) :: hit_position(3)
+    real(dp), intent(out) :: hit_fraction
     integer :: face
     real(dp) :: fraction
     real(dp) :: best_fraction
 
     hit_face = 0
     hit_position = finish
+    hit_fraction = 1.0_dp
     best_fraction = huge(1.0_dp)
     do face = 1, surface%nfaces
       if (segment_triangle_intersection(start, finish, surface%triangle(:, :, face), fraction)) then
@@ -1202,7 +1229,10 @@ contains
         end if
       end if
     end do
-    if (hit_face > 0) hit_position = start + best_fraction * (finish - start)
+    if (hit_face > 0) then
+      hit_fraction = best_fraction
+      hit_position = start + best_fraction * (finish - start)
+    end if
   end subroutine first_surface_intersection
 
   logical function segment_triangle_intersection(start, finish, triangle, fraction) result(hit)
@@ -1581,6 +1611,46 @@ contains
       if (particles(iparticle)%status == status) weight = weight + particles(iparticle)%weight
     end do
   end function particle_weight_by_status
+
+  subroutine particle_weighted_means( &
+    particles, particle_count, mean_time, mean_distance, mean_charge, mean_velocity &
+  )
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    real(dp), intent(out) :: mean_time
+    real(dp), intent(out) :: mean_distance
+    real(dp), intent(out) :: mean_charge
+    real(dp), intent(out) :: mean_velocity
+    integer :: iparticle
+    real(dp) :: total_weight
+    real(dp) :: weight
+
+    total_weight = 0.0_dp
+    mean_time = 0.0_dp
+    mean_distance = 0.0_dp
+    mean_charge = 0.0_dp
+    mean_velocity = 0.0_dp
+    do iparticle = 1, particle_count
+      weight = particles(iparticle)%weight
+      total_weight = total_weight + weight
+      mean_time = mean_time + weight * particles(iparticle)%flight_time
+      mean_distance = mean_distance + weight * particles(iparticle)%flight_distance
+      mean_charge = mean_charge + weight * particles(iparticle)%charge
+      mean_velocity = mean_velocity + weight * vector_norm(particles(iparticle)%velocity)
+    end do
+    if (total_weight > 0.0_dp) then
+      mean_time = mean_time / total_weight
+      mean_distance = mean_distance / total_weight
+      mean_charge = mean_charge / total_weight
+      mean_velocity = mean_velocity / total_weight
+    end if
+  end subroutine particle_weighted_means
+
+  real(dp) function vector_norm(vector) result(norm)
+    real(dp), intent(in) :: vector(3)
+
+    norm = sqrt(sum(vector * vector))
+  end function vector_norm
 
   subroutine write_escape_diagnostics(unit, escape_boundary_count, escape_boundary_charge)
     integer, intent(in) :: unit

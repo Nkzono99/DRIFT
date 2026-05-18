@@ -1360,7 +1360,9 @@ layout = "split"
                     "total_impact_rate=0.0\n"
                     "total_escape_rate=0.0\n"
                     "active_rate=0.0\n"
-                    "particle_conservation_error=0.0\n",
+                    "particle_conservation_error=0.0\n"
+                    f"mean_charge={10.0 + 10.0 * rank}\n"
+                    f"mean_velocity={2.0 + rank}\n",
                     encoding="utf-8",
                 )
 
@@ -1375,6 +1377,8 @@ layout = "split"
                 self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][1, 1]), 2.0)
             with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
                 self.assertEqual(float(handle["diagnostics/total_emission_rate"][()]), 3.0)
+                self.assertAlmostEqual(float(handle["diagnostics/mean_charge"][()]), 50.0 / 3.0)
+                self.assertAlmostEqual(float(handle["diagnostics/mean_velocity"][()]), 8.0 / 3.0)
 
 
 if __name__ == "__main__":

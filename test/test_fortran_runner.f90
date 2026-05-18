@@ -12,6 +12,8 @@ program test_fortran_runner
   logical :: found_escape_rate
   logical :: found_active_rate
   logical :: found_escape_boundary
+  logical :: found_mean_flight_time
+  logical :: found_mean_velocity
   logical :: found_trajectory_header
   logical :: found_flux_header
   logical :: found_generated_header
@@ -88,6 +90,8 @@ program test_fortran_runner
   found_escape_rate = .false.
   found_active_rate = .false.
   found_escape_boundary = .false.
+  found_mean_flight_time = .false.
+  found_mean_velocity = .false.
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
@@ -100,11 +104,19 @@ program test_fortran_runner
     if (index(line, "escape_boundary_count=") == 1 .and. index(line, "2.0000000000000000E+00") > 0) then
       found_escape_boundary = .true.
     end if
+    if (index(line, "mean_flight_time=") == 1 .and. index(line, "5.0000000000000000E-01") > 0) then
+      found_mean_flight_time = .true.
+    end if
+    if (index(line, "mean_velocity=") == 1 .and. index(line, "1.0000000000000000E+00") > 0) then
+      found_mean_velocity = .true.
+    end if
   end do
   close (unit)
   call assert_true("escape rate diagnostic", found_escape_rate)
   call assert_true("active rate diagnostic", found_active_rate)
   call assert_true("escape boundary diagnostic", found_escape_boundary)
+  call assert_true("mean flight time diagnostic", found_mean_flight_time)
+  call assert_true("mean velocity diagnostic", found_mean_velocity)
 
   open (newunit=unit, file=mpi_path, status="replace", action="write")
   write (unit, "(A)") "[time]"

@@ -10,6 +10,12 @@ ESCAPE_BOUNDARY_NAMES = np.asarray(
     ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"],
     dtype=object,
 )
+MEAN_DIAGNOSTICS = {
+    "mean_flight_time",
+    "mean_flight_distance",
+    "mean_charge",
+    "mean_velocity",
+}
 
 
 def _require_h5py():
@@ -306,23 +312,30 @@ def _source_sink_matrix(data: np.ndarray, nface: int) -> np.ndarray:
 
 def _read_diagnostics_from_sources(sources: list[Path]) -> dict[str, np.ndarray | float]:
     values: dict[str, np.ndarray | float] = {}
+    mean_numerators = {key: 0.0 for key in MEAN_DIAGNOSTICS}
+    mean_denominators = {key: 0.0 for key in MEAN_DIAGNOSTICS}
     for source in sources:
         rank_values = _read_diagnostics(source / "drift_diagnostics.txt")
+        rank_weight = float(rank_values.get("total_emission_rate", rank_values.get("particle_count", 0.0)))
         for key, value in rank_values.items():
             if isinstance(value, np.ndarray):
                 values[key] = np.asarray(values.get(key, np.zeros_like(value)), dtype=np.float64) + value
+            elif key in MEAN_DIAGNOSTICS:
+                if rank_weight > 0.0:
+                    mean_numerators[key] += float(value) * rank_weight
+                    mean_denominators[key] += rank_weight
             else:
                 values[key] = float(values.get(key, 0.0)) + float(value)
+    for key in MEAN_DIAGNOSTICS:
+        if mean_denominators[key] > 0.0:
+            values[key] = mean_numerators[key] / mean_denominators[key]
     for key in [
         "total_emission_rate",
         "total_impact_rate",
         "total_escape_rate",
         "active_rate",
         "particle_conservation_error",
-        "mean_flight_time",
-        "mean_flight_distance",
-        "mean_charge",
-        "mean_velocity",
+        *sorted(MEAN_DIAGNOSTICS),
     ]:
         values.setdefault(key, 0.0)
     values.setdefault("escape_boundary_count", np.zeros(ESCAPE_BOUNDARY_NAMES.size, dtype=np.float64))

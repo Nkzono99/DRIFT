@@ -183,6 +183,9 @@ JSON と stdout に出します。
 を生成し、そのまま launch table へつなげます。vdist-solver や BEACH 本体の
 実行は外部 pending step として記録し、生成済み product を渡して次段へ進める
 設計です。
+`drift inspect-prepare --input prepare/prepare_manifest.json` は manifest の
+step 数、status 別の件数、pending/missing step、主要出力ファイルの存在確認を
+JSON と stdout に出します。
 `drift convert-fortran-output` は Fortran runner の CSV/text 出力を
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
 `drift_diagnostics.h5` または combined `dust_output.h5` に変換します。

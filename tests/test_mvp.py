@@ -26,6 +26,7 @@ from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
 from drift.cli.inspect_release_kernel import inspect_release_kernel
 from drift.cli.inspect_output import inspect_output
+from drift.cli.inspect_prepare import inspect_prepare
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
@@ -468,6 +469,14 @@ density = 3000.0
             self.assertTrue((output_path / "charging_table.csv").exists())
             self.assertEqual(manifest["steps"][-1]["status"], "done")
             self.assertIn("build_launch_table", [step["name"] for step in manifest["steps"]])
+            summary_path = tmp_path / "prepare_summary.json"
+            summary = inspect_prepare(
+                input_path=str(output_path / "prepare_manifest.json"),
+                output_path=str(summary_path),
+            )
+            self.assertEqual(summary["status_counts"]["done"], len(manifest["steps"]))
+            self.assertTrue(summary["outputs"]["field_table"]["exists"])
+            self.assertTrue(summary_path.exists())
 
     def test_prepare_phase_writes_vdist_jobs_without_charging_lut(self) -> None:
         field = make_field(surface=make_surface())

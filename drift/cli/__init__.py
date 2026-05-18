@@ -161,6 +161,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     prepare.add_argument("--execute", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
 
+    inspect_prepare = subparsers.add_parser("inspect-prepare")
+    inspect_prepare.add_argument("--input", required=True)
+    inspect_prepare.add_argument("--output", required=False)
+
     validate = subparsers.add_parser("validate")
     validate.add_argument(
         "--case",
@@ -218,6 +222,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .collect_vdist_currents import main as command_main
     elif args.command == "prepare":
         from .prepare import main as command_main
+    elif args.command == "inspect-prepare":
+        from .inspect_prepare import main as command_main
     elif args.command == "validate":
         from .validate import main as command_main
     else:

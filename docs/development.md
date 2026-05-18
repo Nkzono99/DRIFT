@@ -21,6 +21,10 @@ fpm test
 make
 ```
 
+環境依存の compiler、module、link flag は `env/<name>.env` に分離します。
+`make BUILD_ENV=generic` または `make INSTALL_PROFILE=camphor` のように指定でき、
+詳細な env ファイルの契約は [`../env/README.md`](../env/README.md) を参照してください。
+
 ## Windows での開発
 
 Windows では WSL2 上の Ubuntu 24.04 以降で進めるのが最も素直です。リポジトリは

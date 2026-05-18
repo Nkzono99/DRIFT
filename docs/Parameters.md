@@ -1,0 +1,258 @@
+# DRIFT パラメータファイル仕様
+
+この文書は DRIFT が読む設定ファイルの実装リファレンスです。`SPEC.md` は要求仕様の一次ドラフト、この文書は現時点の `drift.toml` / release kernel 設定 / prepare phase 設定のキー仕様です。新しい公開キーを追加した場合は、実装と同じ変更でこの表も更新します。
+
+## 関連ファイル
+
+| ファイル | 用途 |
+|---|---|
+| `configs/example_drift.toml` | 本線の飛翔シミュレーション、prepare phase、Fortran runner bridge の設定例。 |
+| `configs/example_release_kernel.toml` | BEACH charge history から `release_kernel.h5` を作る設定例。 |
+| `plasma.toml` | MPIEMSES3D 側の入力。DRIFT は grid、周期境界、finbound、surface、emission 情報を読む。 |
+| `docs/implemented_models.md` | 実装済みモデルと式の詳細リファレンス。 |
+| `docs/pipeline.md` | MPIEMSES3D、vdist、BEACH、DRIFT の運用 pipeline。 |
+| `schemas/*.schema.yaml` | canonical HDF5 product の draft schema。TOML 設定 schema ではない。 |
+
+## 読み手と優先順位
+
+| 読み手 | 主な入力 | 備考 |
+|---|---|---|
+| Python prepare | `drift prepare --config drift.toml` | CLI 引数が TOML より優先。MPIEMSES3D import、vdist job、BEACH 代表 case、CSV bridge を作る。 |
+| Python MVP runner | `drift run --config drift.toml` | 小規模検証用。canonical HDF5 product を直接読む。 |
+| Fortran runner | `fpm run drift_run -- drift.toml` または `drift run-fortran` | `src/io/drift_config.f90` のサブセットを読む。シミュレーション本体。 |
+| Fortran pipeline | `drift run-fortran-pipeline --config drift.toml` | Python が HDF5 から CSV bridge を作って Fortran runner を実行し、結果を HDF5 へ戻す。 |
+| Release kernel builder | `drift build-release-kernel --config ...` | BEACH history または簡易設定から `release_kernel.h5` を作る。 |
+
+## セクション早見表
+
+| セクション | 読み手 | 役割 |
+|---|---|---|
+| `[run]` | Python / Fortran | 粒子数、乱数 seed、実行 mode。 |
+| `[time]` | Python / Fortran | 時間刻み、最大 step、出力間隔、衝突 substep。 |
+| `[fields]`, `[mpiemses]` | Python / Fortran | 一様場、field snapshot、MPIEMSES3D 出力、plasma.toml。 |
+| `[dust]` | Python / Fortran | 半径 bin、密度、質量、初期電荷、半径 sampling。 |
+| `[charging]`, `[photoemission]` | Python / Fortran | LUT 帯電、relaxation、raycast photoemission。 |
+| `[forces]`, `[ion_drag]`, `[near_surface]` | Python / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
+| `[collision]`, `[domain]` | Python / Fortran | 衝突モデル、finbound/surface table、領域境界、周期軸。 |
+| `[source]`, `[release]` | Python / Fortran | 連続注入、release kernel、launch table。 |
+| `[vdist]`, `[vdist_velocity_range]` | prepare | vdist job/runlist、current-phi LUT、速度範囲 hint。 |
+| `[beach_cases]` | prepare | BEACH 代表 surface case と全 face への割当。 |
+| `[output]`, `[parallel]` | Python / Fortran | 出力 layout、出力先、OpenMP/MPI rank 分割。 |
+| `[beach_postprocess]`, `[launch]`, `[adhesion]`, `[peeling]`, `[energy_partition]`, `[overcharge]`, `[monte_carlo]` | release kernel builder | BEACH 由来 release kernel の後処理モデル。 |
+
+## `drift.toml` 基本設定
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[run] n_particles` | integer | `0` | Python / Fortran | count | 初期または検証用粒子数。Fortran 連続 source では `macro_particles_per_step` が主。 |
+| `[run] random_seed` | integer | `0` | Python / Fortran | - | 乱数 seed。`0` は実装依存の既定。 |
+| `[run] mode` | string | - | Python | - | `"steady_source"` などの運用メモ。Fortran parser は現状無視する。 |
+| `[time] dt` | real | 必須 | Python / Fortran | s | 積分 step 幅。 |
+| `[time] max_time` | real | `-1` | Python / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
+| `[time] max_steps` | integer | `0` | Python / Fortran | step | 最大 step 数。 |
+| `[time] output_interval` | integer | `1` | Fortran | step | `dust_trajectories.csv` の snapshot 間隔。 |
+| `[time] surface_detection_substep` | real | `0` | Python / Fortran | s | step 内衝突検出の最大分割幅。`[collision]` にも同名で指定可。 |
+
+## 場・MPIEMSES3D 連携
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[fields] mode` | string | `"uniform"` | Python / Fortran | - | `"uniform"` または外部 field product 由来の運用 mode。 |
+| `[fields] electric` | real[3] | `[0,0,0]` | Python / Fortran | V/m | 一様電場。field table がある場合も加算できる。 |
+| `[fields] magnetic` | real[3] | `[0,0,0]` | Python / Fortran | T | 一様磁場。 |
+| `[fields] field_snapshot` | path | `"field_snapshot.h5"` | Python prepare/pipeline | - | canonical `field_snapshot.h5`。 |
+| `[fields] field_table` | path | `""` | Fortran | - | `drift build-field-table` が作る CSV bridge。 |
+| `[fields] plasma_toml` | path | `""` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
+| `[fields] emses_output_directory` | path | `""` | prepare | - | MPIEMSES3D 出力 directory。`[mpiemses] output_directory` でも指定可。 |
+| `[mpiemses] output_directory` | path | `""` | prepare | - | `field_snapshot.h5` import 元。 |
+| `[mpiemses] plasma_toml` | path | `""` | prepare | - | `[fields] plasma_toml` と同じ用途。CLI が最優先。 |
+
+MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_table.csv` は mesh 近似ではなく、Fortran runner が `finbound%check_collision` を直接使う一次衝突 product です。`surface_table.csv` は蓄積、source-to-sink、image/near-surface、photoemission、可視化のための派生 mesh product です。
+
+## ダスト・source・domain
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[dust] radius` | real | `1.0e-6` | Python / Fortran | m | 単一代表半径。 |
+| `[dust] size_bins` | real[] | - | Python / Fortran | m | size bin 代表半径。Fortran では先頭が `radius` の fallback。 |
+| `[dust] radius_edges` | real[] | - | Python / Fortran | m | `uniform` / `log_uniform` sampling の bin edge。 |
+| `[dust] size_weights` | real[] | - | Python / Fortran | - | size bin sampling weight。 |
+| `[dust] radius_sampling` | string | `"bin_center"` | Python / Fortran | - | `"bin_center"`, `"uniform"`, `"log_uniform"`。 |
+| `[dust] density` | real | `0` | Python / Fortran | kg/m3 | `mass` 未指定時に球体質量を計算。 |
+| `[dust] mass` | real | `1` | Python / Fortran | kg | 粒子質量。明示時は density からの補完より優先。 |
+| `[dust] charge` | real | `0` | Python / Fortran | C | 初期電荷。 |
+| `[source] flux` / `J0` | real | `0` | Python / Fortran | 1/s または相対値 | 連続 source 強度。 |
+| `[source] macro_particles_per_step` | integer | `0` | Fortran | count/step | step ごとに生成する macro particle 数。 |
+| `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
+| `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
+| `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source 速度。 |
+| `[source] release_kernel` | path | - | prepare/pipeline | - | `release_kernel.h5`。 |
+| `[source] launch_table` | path | `""` | Fortran | - | release kernel 由来の CSV bridge。 |
+| `[source] launch_table_repeat` | logical | `true` | Fortran | - | launch table を使い切った後に繰り返すか。 |
+| `[domain] lower`, `upper` | real[3] | 未設定 | Python / Fortran | m | domain bounds。非周期軸から出ると escape。 |
+| `[domain] periodic_axes` | logical[3] | `[false,false,false]` | Python / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
+| `[domain] grid_shape` | integer[3] | `[1,1,1]` | Fortran | cell | `dust_flux.csv` の蓄積格子。 |
+
+## 帯電・光電子・力
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[charging] mode` | string | `"fixed"` Fortran | Python / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
+| `[charging] charging_lut` / `lut` | path | - | Python pipeline | - | canonical `charging_lut.h5`。 |
+| `[charging] charging_table` | path | `""` | Fortran | - | `Q_eq`, `psi_eq`, `tau_Q` の CSV bridge。 |
+| `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。 |
+| `[photoemission] Jph0` / `current_density` | real | `0` | Python / Fortran | A/m2 | raycast explicit charging の電流密度。 |
+| `[photoemission] Eph` | real | `2.0` | Python | V または eV 相当 | positive potential escape scale。 |
+| `[photoemission] explicit_charging` | logical | `false` | Python / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
+| `[photoemission] plasma_toml` | path | - | Python | - | raycast 用の MPIEMSES3D geometry。 |
+| `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | Python / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
+| `[forces] electrostatic` | logical | `true` | Python / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |
+| `[forces] polarization` | logical | `false` | Python / Fortran | - | 導体球 polarization force。 |
+| `[forces] polarization_factor` | real | `1` | Python / Fortran | - | `F_pol` の倍率。 |
+| `[forces] polarization_step` | real | `0` | Python / Fortran | m | `grad(|E|^2)` の中心差分幅。 |
+| `[forces] image_force` | logical | `false` | Python / Fortran | - | 最近傍 surface を grounded plane とみなす image force。 |
+| `[forces] image_force_factor` | real | `1` | Python / Fortran | - | image force の倍率。 |
+| `[forces] image_force_min_distance` | real | `0` | Python / Fortran | m | `1/d^2` 発散を抑える下限距離。 |
+| `[forces] ion_drag` | logical | `false` | Python / Fortran | - | 一様 ion drag。 |
+| `[ion_drag] ion_density` | real | `0` | Python / Fortran | 1/m3 | `n_i`。有効時は正値必須。 |
+| `[ion_drag] ion_velocity` | real[3] | `[0,0,0]` | Python / Fortran | m/s | `u_i`。 |
+| `[ion_drag] ion_mass` / `ion_mass_amu` | real | proton mass | Python / Fortran | kg / amu | ion mass。 |
+| `[ion_drag] coefficient` | real | `1` | Python / Fortran | - | `C_i`。 |
+| `[ion_drag] thermal_speed` | real | `0` | Python / Fortran | m/s | `v_th`。 |
+| `[forces] near_surface` | logical | `false` | Python / Fortran | - | surface charge density correction。 |
+| `[near_surface] factor` | real | `1` | Python / Fortran | - | 補正倍率。 |
+| `[near_surface] debye_length` | real | `0` | Python / Fortran | m | Debye screening 長。 |
+| `[near_surface] cutoff_distance` | real | `0` | Python / Fortran | m | hard cutoff。 |
+
+主な式は以下です。
+
+```text
+a = g + (Q/m) E + (Q/m) v x B + a_extra
+Q_relax(t+dt) = Q_eq + (Q(t) - Q_eq) exp(-dt/tau_Q)
+F_pol = 2 pi eps0 a_dust^3 f_pol grad(|E|^2)
+|F_image| = f_img Q^2 / (16 pi eps0 d^2)
+F_ion = C_i pi a_dust^2 n_i m_i sqrt(|u_i-v|^2 + v_th^2) (u_i - v)
+E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
+```
+
+`image_force` と `near_surface` は `collision.surface_table` が必須です。必要な table や length scale が不足する場合、Fortran runner は設定読込時に error stop します。
+
+## 衝突・出力・並列
+
+| Key | 型 | 既定値 | 読み手 | 説明 |
+|---|---|---:|---|---|
+| `[collision] mode` | string | `"stick"` | Python / Fortran | 現状実装済みは stick。 |
+| `[collision] record_impact_velocity` | logical | `true` | Python | impact velocity を出力へ保存。 |
+| `[collision] surface_detection_substep` | real | `0` | Python / Fortran | `[time]` と同義。 |
+| `[collision] finbound_table` | path | `""` | Fortran | `finbound%check_collision` 用の一次衝突 product。 |
+| `[collision] surface_table` | path | `""` | Python / Fortran | 派生 mesh product。蓄積、source-to-sink、追加力、photoemission。 |
+| `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
+| `[output] directory` | path | `"drift_output"` | Python / Fortran | 出力先。Fortran MPI rank split では `rank_000000` 形式を作る。 |
+| `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
+| `[parallel] mpi_particle_split` | logical | `true` | Fortran | MPI launcher 環境変数から rank/world を推定し source 粒子を分担。 |
+| `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |
+
+## Prepare phase・vdist・BEACH 代表 case
+
+| Key | 型 | 既定値 | 説明 |
+|---|---|---:|---|
+| `[vdist] psi_grid` / `psi` | real[] | - | potential sweep grid。 |
+| `[vdist] command_template` | string | - | 外部 vdist/current wrapper 実行コマンド。 |
+| `[vdist] workdir` | path | `prepare/vdist_work` | job ごとの `input.json` / `output.csv` 作業 directory。 |
+| `[vdist] surface_velocity_distribution` | path | - | `[beach_cases] velocity_distribution` の alias。 |
+| `[vdist_velocity_range] enabled` | logical | `false` | target JSON に speed range hint を追加。 |
+| `[vdist_velocity_range] reference` | string | `"z_upper"` | 既知速度分布の境界。`z_upper`, `z_lower`, `domain`。 |
+| `[vdist_velocity_range] reference_phi_mode` | string | `"accelerating_extreme"` | 種ごとの加速側 phi extreme。`mean`, `min`, `max` も可。 |
+| `[vdist_velocity_range] margin_fraction` | real | `0` | speed bound の相対 margin。 |
+| `[vdist_velocity_range] margin_speed` | real | `0` | speed bound の絶対 margin。 |
+| `[[vdist_velocity_range.species]] name` | string | 必須 | 種名。 |
+| `[[vdist_velocity_range.species]] charge` | real | 必須 | C。 |
+| `[[vdist_velocity_range.species]] mass` | real | 必須 | kg。 |
+| `[[vdist_velocity_range.species]] speed_quantile` | real | 必須 | 既知境界速度分布の quantile speed。 |
+| `[beach_cases] representative_count` | integer | - | BEACH を実行する代表 surface face 数。 |
+| `[beach_cases] assignment_neighbors` | integer | `3` | 非代表 face に割り当てる代表 case 数。 |
+| `[beach_cases] assignment_sigma` | real | 自動 | 距離重み `exp(-(d/sigma)^2)` の scale。 |
+| `[beach_cases] velocity_distribution` | path | - | full velocity distribution 距離に使う HDF5。 |
+| `[beach_cases] velocity_distance_metric` | string | `"hellinger"` | `"hellinger"`, `"jensen_shannon"`, `"l2"`。 |
+| `[beach_cases] velocity_weight` | real | `1` | 速度分布距離の重み。 |
+| `[beach_cases] feature_weight` | real | `0.25` if velocity exists | 場・幾何 feature 距離の重み。 |
+| `[beach_cases] velocity_radial_bins` | integer | 自動 | Cartesian tangent velocity を軸対称化する radial bin 数。 |
+
+vdist speed range hint は、リウビルの定理に基づく energy bound を初期版として使います。
+
+```text
+0.5 m v^2 + q phi = const
+v_max = sqrt(max(0, v_q^2 + 2 q (phi_ref - phi_target) / m))
+speed_max = v_max * (1 + margin_fraction) + margin_speed
+```
+
+BEACH 代表 case は、まず surface feature と任意の速度分布 feature を標準化し、priority が最大の face から greedy farthest-point sampling で代表を選びます。各候補の score は、既存代表への最小距離に priority を掛けたものです。
+
+```text
+d = sqrt((w_feature d_feature)^2 + (w_velocity d_velocity)^2)
+score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
+```
+
+速度分布 product が `(face, v_n, v_t, phi)` のような極座標なら方位角を和で潰し、`(face, v_n, v_t1, v_t2)` の Cartesian tangent grid なら `sqrt(v_t1^2+v_t2^2)` の radial bin へ集約します。これにより、平らな周期粒子層で法線まわりの回転が物理的に等価な場合に、回転方向差を距離から外せます。
+
+## Release kernel 設定
+
+| Key | 型 | 既定値 | 単位 | 説明 |
+|---|---|---:|---|---|
+| `[beach_postprocess] target_object_id` | integer | - | - | BEACH target object id。 |
+| `[beach_postprocess] target_object_name` | string | - | - | BEACH target object name。 |
+| `[beach_postprocess] launch_height_factor` | real | `10` | radius 倍 | 静電仕事 z-sweep の高さ。 |
+| `[beach_postprocess] z_sweep_points` | integer | `32` | count | z-sweep 分割数。 |
+| `[beach_postprocess] snapshot_selection` | string | `"all"` | - | charge history snapshot の間引き。 |
+| `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |
+| `[launch] charge` | real | `0` | C | 簡易 launch charge。 |
+| `[launch] speed_distribution` | string | - | - | `"lognormal"` 等の速度分布。 |
+| `[launch] speed_mean`, `speed_sigma_ln` | real | - | m/s, - | lognormal speed parameter。 |
+| `[launch] charge_distribution` | string | - | - | `"normal"` 等の charge 分布。 |
+| `[launch] charge_mean`, `charge_std` | real | - | C | charge distribution parameter。 |
+| `[launch] direction` | string | `"normal"` | - | launch direction model。 |
+| `[launch] direction_theta_rms_deg` | real | `0` | degree | cone direction の角度幅。 |
+| `[adhesion] model` | string | `"vdw_work"` | - | BEACH postprocess 用付着モデル。 |
+| `[adhesion] hamaker_constant` | real | 必須 | J | `A_H`。 |
+| `[adhesion] contact_distance` | real | 必須 | m | `z0`。 |
+| `[adhesion] cutoff_distance` | real | 必須 | m | `s_c`。 |
+| `[adhesion] roughness_factor` | real | `1` | - | `eta`。 |
+| `[adhesion] contact_geometry` | string | `"sphere_sphere"` | - | `"sphere_sphere"` または `"sphere_plane"`。 |
+| `[adhesion] contact_count` | real | `1` | - | `N_contact`。 |
+| `[adhesion] peel_factor` | real | `1` | - | `chi_peel`。 |
+| `[peeling]`, `[energy_partition]`, `[overcharge] model/mode` | string | `"constant"` | - | Monte Carlo factor model。 |
+| `[peeling] alpha/beta/min/max` | real | - | - | beta 分布 parameter。 |
+| `[energy_partition] alpha/beta/mean` | real | - | - | release kinetic energy への分配率。 |
+| `[overcharge] f_over` | real | `0` | - | release crossing 後の overcharge fraction。 |
+| `[monte_carlo] n_samples` | integer | `0` | count | 不確かさ sampling 数。 |
+| `[monte_carlo] seed` | integer | - | - | Monte Carlo seed。 |
+
+付着・release 判定は次のモデルです。
+
+```text
+R* = a/2              (sphere_sphere)
+R* = a                (sphere_plane)
+F_adh = N_contact eta A_H R* / (6 z0^2)
+W_adh = chi_peel N_contact eta A_H R* / 6 * (1/z0 - 1/s_c)
+W_barrier = W_adh + m g h_launch
+release when W_elec(t, a) >= W_barrier(a)
+```
+
+最初に barrier を越えた時刻を線形補間し、`Q_crit_mean`, `t_charge_mean`, `launch_probability`, `J_emit_charging_weight` を `release_kernel.h5` の diagnostics に保存します。
+
+## 生成物と bridge table
+
+| Product / CSV | 生成 CLI | 消費側 | 内容 |
+|---|---|---|---|
+| `field_snapshot.h5` | `drift import-mpiemses` | Python / prepare | EMSES grid 座標の場、surface、metadata。 |
+| `charging_lut.h5` | `drift import-vdist-currents` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
+| `surface_charging_lut.h5` | `drift prepare --vdist-targets surface/both` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
+| `release_kernel.h5` | `drift build-release-kernel` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
+| `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
+| `finbound_table.csv` | `drift build-finbound-table` | Fortran | EMSES grid 座標の finbound primitive。 |
+| `surface_table.csv` | `drift build-surface-table` | Python / Fortran | 派生 surface mesh と surface attributes。 |
+| `charging_table.csv` | `drift build-charging-table` | Fortran | `Q_eq`, `psi_eq`, `tau_Q`。 |
+| `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |
+| `dust_output.h5` | `drift run`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
+
+Fortran core が直接 canonical HDF5 を読むまでは、Python が prepare・変換・解析・可視化、Fortran が粒子注入から時間発展までの本体を担当します。

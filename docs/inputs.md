@@ -6,6 +6,7 @@ Python MVP は SPEC の `field_snapshot.h5`, `charging_lut.h5`,
 `release_kernel.h5` も読み、外部データ準備や暫定検証に使います。
 実装済みモデル別のパラメータ一覧は [implemented_models.md](implemented_models.md)
 を参照してください。
+キーごとの型、既定値、読み手、単位は [Parameters.md](Parameters.md) にまとめます。
 `beach_charge_history.h5` または BEACH の Fortran output directory は、
 target 総電荷、frozen mesh charge による簡易 z-sweep 静電仕事、
 `Q_crit_mean` / `t_charge_mean` / `launch_probability` の初期診断に使います。

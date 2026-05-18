@@ -1,14 +1,28 @@
+ifeq ($(OS),Windows_NT)
+SHELL := bash.exe
+else
 SHELL := /bin/bash
+endif
 
 LIBNAME ?= drift
-PYTHON ?= $(shell if [ -x .venv/bin/python ]; then echo $(CURDIR)/.venv/bin/python; \
-	elif command -v python >/dev/null 2>&1; then echo python; \
-	elif command -v python3 >/dev/null 2>&1; then echo python3; \
-	else echo python; fi)
+ifneq ($(wildcard .venv/bin/python),)
+PYTHON ?= $(CURDIR)/.venv/bin/python
+else ifneq ($(wildcard .venv/Scripts/python.exe),)
+PYTHON ?= $(CURDIR)/.venv/Scripts/python.exe
+else
+PYTHON ?= python
+endif
+ifneq ($(wildcard .venv/bin/fpm),)
+FPM ?= $(CURDIR)/.venv/bin/fpm
+else ifneq ($(wildcard .venv/Scripts/fpm.exe),)
+FPM ?= $(CURDIR)/.venv/Scripts/fpm.exe
+else
 FPM ?= fpm
+endif
 PROFILE ?= release
 INSTALL_PROFILE ?= auto
-PREFIX ?= $(PWD)
+BUILD_ENV ?= $(INSTALL_PROFILE)
+PREFIX ?= $(CURDIR)
 
 .PHONY: \
 	all install install-local install-auto install-generic \
@@ -17,10 +31,10 @@ PREFIX ?= $(PWD)
 all: install
 
 install:
-	BUILD_PROFILE=$(INSTALL_PROFILE) PREFIX=$(PREFIX) ./install.sh
+	BUILD_PROFILE=$(BUILD_ENV) PREFIX=$(PREFIX) ./install.sh
 
 install-local:
-	BUILD_PROFILE=$(INSTALL_PROFILE) PREFIX=$(PWD)/.local ./install.sh
+	BUILD_PROFILE=$(BUILD_ENV) PREFIX=$(CURDIR)/.local ./install.sh
 
 install-auto:
 	BUILD_PROFILE=auto PREFIX=$(PREFIX) ./install.sh
@@ -47,4 +61,3 @@ clean:
 	$(FPM) clean --skip
 	rm -rf build dist *.egg-info lib
 	rm -f drift/lib$(LIBNAME).so drift/lib$(LIBNAME).dylib drift/lib$(LIBNAME).dll
-

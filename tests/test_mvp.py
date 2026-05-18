@@ -1106,6 +1106,15 @@ J0 = 1.0
             analysis_path = tmp_path / "analysis"
             analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path)))
             self.assertTrue((analysis_path / "summary.txt").exists())
+            for name in [
+                "escape_boundaries.csv",
+                "flux_totals.csv",
+                "generated_surface.csv",
+                "impact_surface.csv",
+                "source_to_sink.csv",
+            ]:
+                self.assertTrue((analysis_path / name).exists(), name)
+            self.assertIn("quantity,total", (analysis_path / "flux_totals.csv").read_text(encoding="utf-8"))
 
     def test_validation_cases_run(self) -> None:
         for name in [
@@ -1205,6 +1214,8 @@ layout = "split"
             analysis_path = tmp_path / "split_analysis"
             analyze_main(SimpleNamespace(input=str(output_dir), field=None, output=str(analysis_path)))
             self.assertTrue((analysis_path / "summary.txt").exists())
+            self.assertTrue((analysis_path / "flux_totals.csv").exists())
+            self.assertTrue((analysis_path / "generated_surface.csv").exists())
 
     def test_convert_fortran_output_writes_split_hdf5(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

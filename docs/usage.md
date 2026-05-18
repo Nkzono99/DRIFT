@@ -172,9 +172,10 @@ python -m drift.cli validate --case all
 
 実装済みの範囲は、定常帯電 `Q_eq(x)`、`Q E + m g` の trajectory integration、
 triangle surface collision、stick model、trajectory / accumulation /
-diagnostics の HDF5 出力です。`drift analyze` は現時点では
-`diagnostics` group を `summary.txt` に書き出す最小実装です。combined
-`dust_output.h5` と split output directory のどちらも読めます。
+diagnostics の HDF5 出力です。`drift analyze` は combined `dust_output.h5` と
+split output directory のどちらも読み、`summary.txt` に加えて
+`escape_boundaries.csv`, `flux_totals.csv`, `generated_surface.csv`,
+`impact_surface.csv`, `source_to_sink.csv` を書きます。
 
 出力では、`dust_flux` の `Gamma_x/Gamma_y/Gamma_z` を個数フラックスとして保存し、
 電荷を掛けたフラックスは `dust_charge_flux/Jx/Jy/Jz` に分けて保存します。

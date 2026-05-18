@@ -84,12 +84,16 @@ surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの�
 `radius_sampling` が `uniform` または `log_uniform` の場合は
 `radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
 質量もその半径から再計算します。
-Fortran runner の力は `Q E + Q v x B + m g`、polarization、一様 ion drag で、
+Fortran runner の力は `Q E + Q v x B + m g`、polarization、image force、
+一様 ion drag で、
 `gravity = false` は重力なし、`electrostatic = false` は `Q E` なしとして扱います。
 `polarization = true` の場合は格子電場または一様電場から `grad(|E|^2)` を
 有限差分評価します。
+`image_force = true` の場合は `collision.surface_table` の最近傍 triangle を
+局所 grounded plane とみなして surface 方向の image force を加えます。
+Fortran runner では `collision.surface_table` が必須です。
 `ion_drag = true` の場合は `[ion_drag]` の一様イオン流パラメータを使います。
-その他の未実装 force フラグを Fortran runner で有効化した場合は、
+`near_surface = true` など未実装 force フラグを Fortran runner で有効化した場合は、
 サイレントに無視せず設定読込時にエラーにします。
 また `source.launch_table` に CSV を指定すると、Python の
 `drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face

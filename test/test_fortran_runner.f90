@@ -55,6 +55,7 @@ program test_fortran_runner
   real(dp) :: disabled_electrostatic_vx
   real(dp) :: polarization_vx
   real(dp) :: ion_drag_vx
+  real(dp) :: image_force_vz
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
@@ -63,6 +64,7 @@ program test_fortran_runner
   character(len=*), parameter :: polarization_path = "build/test_fortran_runner_polarization.toml"
   character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
   character(len=*), parameter :: ion_drag_path = "build/test_fortran_runner_ion_drag.toml"
+  character(len=*), parameter :: image_path = "build/test_fortran_runner_image.toml"
   character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
   character(len=*), parameter :: surface_path = "build/test_fortran_runner_surface.toml"
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
@@ -569,6 +571,54 @@ program test_fortran_runner
     "surface_phi,surface_charge_density,illumination_flag,solar_incidence_angle"
   write (unit, "(A)") "0,-1.0,-1.0,0.0,1.0,-1.0,0.0,0.0,1.0,0.0,2.0,0.0,0.0,1.0,0.0,0.0,1,0.0"
   close (unit)
+
+  open (newunit=unit, file=image_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 1.0"
+  write (unit, "(A)") "max_steps = 1"
+  write (unit, "(A)") "output_interval = 1"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "electrostatic = false"
+  write (unit, "(A)") "image_force = true"
+  write (unit, "(A)") "image_force_factor = 1.0"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "charge = 1.0e-6"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "macro_particles_per_step = 1"
+  write (unit, "(A)") "end_step = 0"
+  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
+  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[collision]"
+  write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-image-output"""
+  close (unit)
+
+  call read_drift_config(image_path, config)
+  call run_configured_simulation(config)
+
+  image_force_vz = 1.0_dp
+  open (newunit=unit, file="build/drift-image-output/dust_trajectories.csv", status="old", action="read")
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "particle_id") > 0) cycle
+    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
+      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
+      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
+    if (ios == 0 .and. row_step == 1) image_force_vz = row_vz
+  end do
+  close (unit)
+  call assert_close( &
+    "image force accelerates Fortran particle", image_force_vz, &
+    -((1.0e-6_dp)**2) / (16.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp) &
+  )
 
   open (newunit=unit, file=surface_path, status="replace", action="write")
   write (unit, "(A)") "[time]"

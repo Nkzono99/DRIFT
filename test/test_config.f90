@@ -33,6 +33,8 @@ program test_config
   write (unit, "(A)") "polarization_factor = 0.75"
   write (unit, "(A)") "polarization_step = 0.25"
   write (unit, "(A)") "image_force = false"
+  write (unit, "(A)") "image_force_factor = 0.5"
+  write (unit, "(A)") "image_force_min_distance = 0.25"
   write (unit, "(A)") "ion_drag = false"
   write (unit, "(A)") "near_surface_correction = false"
   write (unit, "(A)") "[ion_drag]"
@@ -127,6 +129,8 @@ program test_config
   call assert_close("polarization factor parsed", config%polarization_factor, 0.75_dp)
   call assert_close("polarization step parsed", config%polarization_step, 0.25_dp)
   call assert_true("image force parsed", .not. config%force_image)
+  call assert_close("image force factor parsed", config%image_force_factor, 0.5_dp)
+  call assert_close("image force min distance parsed", config%image_force_min_distance, 0.25_dp)
   call assert_true("ion drag force parsed", .not. config%force_ion_drag)
   call assert_close("ion drag density parsed", config%ion_drag_density, 3.0_dp)
   call assert_close_vec("ion drag velocity parsed", config%ion_drag_velocity, [1.0_dp, 2.0_dp, 3.0_dp])

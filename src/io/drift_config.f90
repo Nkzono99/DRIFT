@@ -33,6 +33,8 @@ module drift_config
     logical :: force_near_surface = .false.
     real(dp) :: polarization_factor = 1.0_dp
     real(dp) :: polarization_step = 0.0_dp
+    real(dp) :: image_force_factor = 1.0_dp
+    real(dp) :: image_force_min_distance = 0.0_dp
     real(dp) :: ion_drag_density = 0.0_dp
     real(dp) :: ion_drag_velocity(3) = 0.0_dp
     real(dp) :: ion_drag_ion_mass = 1.67262192369e-27_dp
@@ -170,6 +172,10 @@ contains
       call parse_real(value, config%polarization_step)
     case ("forces.image_force")
       call parse_logical(value, config%force_image)
+    case ("forces.image_force_factor")
+      call parse_real(value, config%image_force_factor)
+    case ("forces.image_force_min_distance")
+      call parse_real(value, config%image_force_min_distance)
     case ("forces.ion_drag")
       call parse_logical(value, config%force_ion_drag)
     case ("forces.ion_drag_density", "ion_drag.ion_density", "ion_drag.density", "ion_drag.n_i")
@@ -265,12 +271,14 @@ contains
       config%dust_mass = (4.0_dp / 3.0_dp) * pi * config%dust_radius**3 * config%dust_density
     end if
     if (.not. config%gravity_enabled) config%gravity = 0.0_dp
-    if (config%force_image) error stop "forces.image_force is not implemented in Fortran runner"
     if (config%force_ion_drag .and. config%ion_drag_density <= 0.0_dp) then
       error stop "ion_drag.ion_density must be positive when forces.ion_drag=true"
     end if
     if (config%force_ion_drag .and. config%ion_drag_ion_mass <= 0.0_dp) then
       error stop "ion_drag.ion_mass must be positive when forces.ion_drag=true"
+    end if
+    if (config%force_image .and. len_trim(config%collision_surface_table) == 0) then
+      error stop "collision.surface_table must be set when forces.image_force=true"
     end if
     if (config%force_near_surface) error stop "forces.near_surface is not implemented in Fortran runner"
   end subroutine finalize_config

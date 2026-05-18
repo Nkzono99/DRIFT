@@ -230,6 +230,7 @@ contains
         field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
         config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
         config%force_polarization, config%polarization_factor, config%polarization_step, &
+        config%force_image, config%image_force_factor, config%image_force_min_distance, &
         config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
         config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
@@ -1042,6 +1043,7 @@ contains
     field_grid, charging_table, charging_mode, surface_mesh, &
     explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
     polarization_enabled, polarization_factor, polarization_step, &
+    image_enabled, image_factor, image_min_distance, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
     ion_drag_coefficient, ion_drag_thermal_speed, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
@@ -1065,6 +1067,9 @@ contains
     logical, intent(in) :: polarization_enabled
     real(dp), intent(in) :: polarization_factor
     real(dp), intent(in) :: polarization_step
+    logical, intent(in) :: image_enabled
+    real(dp), intent(in) :: image_factor
+    real(dp), intent(in) :: image_min_distance
     logical, intent(in) :: ion_drag_enabled
     real(dp), intent(in) :: ion_drag_velocity(3)
     real(dp), intent(in) :: ion_drag_density
@@ -1096,6 +1101,7 @@ contains
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
     !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, electrostatic_enabled, domain_configured, domain_lower, &
     !$omp& polarization_enabled, polarization_factor, polarization_step, &
+    !$omp& image_enabled, image_factor, image_min_distance, &
     !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -1109,8 +1115,9 @@ contains
           explicit_photoemission, photoemission_current_density, dt &
         )
         call advance_particle_with_runtime_field( &
-          particles(iparticle), field, field_grid, gravity, dt, electrostatic_enabled, &
+          particles(iparticle), field, field_grid, surface_mesh, gravity, dt, electrostatic_enabled, &
           polarization_enabled, polarization_factor, polarization_step, &
+          image_enabled, image_factor, image_min_distance, &
           ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
           ion_drag_coefficient, ion_drag_thermal_speed &
         )
@@ -1372,20 +1379,25 @@ contains
   end subroutine charging_values_at
 
   subroutine advance_particle_with_runtime_field( &
-    particle, uniform_field, field_grid, gravity, dt, electrostatic_enabled, &
+    particle, uniform_field, field_grid, surface_mesh, gravity, dt, electrostatic_enabled, &
     polarization_enabled, polarization_factor, polarization_step, &
+    image_enabled, image_factor, image_min_distance, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
     ion_drag_coefficient, ion_drag_thermal_speed &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_UniformField), intent(in) :: uniform_field
     type(t_FieldGrid), intent(in) :: field_grid
+    type(t_SurfaceMesh), intent(in) :: surface_mesh
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
     logical, intent(in) :: electrostatic_enabled
     logical, intent(in) :: polarization_enabled
     real(dp), intent(in) :: polarization_factor
     real(dp), intent(in) :: polarization_step
+    logical, intent(in) :: image_enabled
+    real(dp), intent(in) :: image_factor
+    real(dp), intent(in) :: image_min_distance
     logical, intent(in) :: ion_drag_enabled
     real(dp), intent(in) :: ion_drag_velocity(3)
     real(dp), intent(in) :: ion_drag_density
@@ -1405,6 +1417,11 @@ contains
       if (polarization_enabled) then
         acceleration = acceleration + polarization_acceleration( &
           particle, uniform_field, field_grid, polarization_factor, polarization_step &
+        )
+      end if
+      if (image_enabled) then
+        acceleration = acceleration + image_force_acceleration( &
+          surface_mesh, particle, image_factor, image_min_distance &
         )
       end if
       if (ion_drag_enabled) then
@@ -1462,6 +1479,166 @@ contains
       delta = 1.0e-6_dp
     end if
   end function polarization_difference_step
+
+  function image_force_acceleration(surface, particle, factor, min_distance) result(accel)
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), intent(in) :: factor
+    real(dp), intent(in) :: min_distance
+    real(dp) :: accel(3)
+    real(dp) :: closest(3)
+    real(dp) :: vector(3)
+    real(dp) :: normal(3)
+    real(dp) :: direction(3)
+    real(dp) :: raw_distance
+    real(dp) :: distance
+    real(dp) :: normal_norm
+    real(dp) :: force_magnitude
+    logical :: found
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+
+    accel = 0.0_dp
+    if (.not. surface%enabled .or. surface%nfaces <= 0) return
+    if (particle%mass <= 0.0_dp .or. particle%charge == 0.0_dp .or. factor == 0.0_dp) return
+
+    call nearest_surface_point(surface, particle%position, closest, vector, raw_distance, normal, found)
+    if (.not. found) return
+
+    distance = max(raw_distance, min_distance, tiny(1.0_dp))
+    if (raw_distance > 0.0_dp) then
+      direction = -vector / raw_distance
+    else
+      normal_norm = vector_norm(normal)
+      if (normal_norm <= 0.0_dp) return
+      direction = -normal / normal_norm
+    end if
+
+    force_magnitude = factor * particle%charge**2 / (16.0_dp * pi * epsilon_0 * distance**2)
+    accel = direction * (force_magnitude / particle%mass)
+  end function image_force_acceleration
+
+  subroutine nearest_surface_point(surface, position, closest, vector, distance, normal, found)
+    type(t_SurfaceMesh), intent(in) :: surface
+    real(dp), intent(in) :: position(3)
+    real(dp), intent(out) :: closest(3)
+    real(dp), intent(out) :: vector(3)
+    real(dp), intent(out) :: distance
+    real(dp), intent(out) :: normal(3)
+    logical, intent(out) :: found
+    integer :: face
+    real(dp) :: candidate(3)
+    real(dp) :: candidate_vector(3)
+    real(dp) :: candidate_distance
+    real(dp) :: best_distance
+
+    closest = 0.0_dp
+    vector = 0.0_dp
+    distance = 0.0_dp
+    normal = 0.0_dp
+    found = .false.
+    best_distance = huge(1.0_dp)
+    if (.not. surface%enabled .or. surface%nfaces <= 0) return
+
+    do face = 1, surface%nfaces
+      candidate = closest_point_on_triangle(position, surface%triangle(:, :, face))
+      candidate_vector = position - candidate
+      candidate_distance = vector_norm(candidate_vector)
+      if (.not. found .or. candidate_distance < best_distance) then
+        best_distance = candidate_distance
+        closest = candidate
+        vector = candidate_vector
+        distance = candidate_distance
+        normal = surface%face_normal(:, face)
+        found = .true.
+      end if
+    end do
+  end subroutine nearest_surface_point
+
+  function closest_point_on_triangle(point, triangle) result(closest)
+    real(dp), intent(in) :: point(3)
+    real(dp), intent(in) :: triangle(3, 3)
+    real(dp) :: closest(3)
+    real(dp) :: a(3)
+    real(dp) :: b(3)
+    real(dp) :: c(3)
+    real(dp) :: ab(3)
+    real(dp) :: ac(3)
+    real(dp) :: ap(3)
+    real(dp) :: bp(3)
+    real(dp) :: cp(3)
+    real(dp) :: d1
+    real(dp) :: d2
+    real(dp) :: d3
+    real(dp) :: d4
+    real(dp) :: d5
+    real(dp) :: d6
+    real(dp) :: va
+    real(dp) :: vb
+    real(dp) :: vc
+    real(dp) :: denom
+    real(dp) :: v
+    real(dp) :: w
+
+    a = triangle(:, 1)
+    b = triangle(:, 2)
+    c = triangle(:, 3)
+    ab = b - a
+    ac = c - a
+    ap = point - a
+    d1 = dot_product(ab, ap)
+    d2 = dot_product(ac, ap)
+    if (d1 <= 0.0_dp .and. d2 <= 0.0_dp) then
+      closest = a
+      return
+    end if
+
+    bp = point - b
+    d3 = dot_product(ab, bp)
+    d4 = dot_product(ac, bp)
+    if (d3 >= 0.0_dp .and. d4 <= d3) then
+      closest = b
+      return
+    end if
+
+    vc = d1 * d4 - d3 * d2
+    if (vc <= 0.0_dp .and. d1 >= 0.0_dp .and. d3 <= 0.0_dp) then
+      v = d1 / (d1 - d3)
+      closest = a + v * ab
+      return
+    end if
+
+    cp = point - c
+    d5 = dot_product(ab, cp)
+    d6 = dot_product(ac, cp)
+    if (d6 >= 0.0_dp .and. d5 <= d6) then
+      closest = c
+      return
+    end if
+
+    vb = d5 * d2 - d1 * d6
+    if (vb <= 0.0_dp .and. d2 >= 0.0_dp .and. d6 <= 0.0_dp) then
+      w = d2 / (d2 - d6)
+      closest = a + w * ac
+      return
+    end if
+
+    va = d3 * d6 - d5 * d4
+    if (va <= 0.0_dp .and. (d4 - d3) >= 0.0_dp .and. (d5 - d6) >= 0.0_dp) then
+      w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+      closest = b + w * (c - b)
+      return
+    end if
+
+    denom = va + vb + vc
+    if (abs(denom) <= tiny(1.0_dp)) then
+      closest = a
+      return
+    end if
+    v = vb / denom
+    w = vc / denom
+    closest = a + ab * v + ac * w
+  end function closest_point_on_triangle
 
   function ion_drag_acceleration( &
     particle, ion_velocity, ion_density, ion_mass, coefficient, thermal_speed &

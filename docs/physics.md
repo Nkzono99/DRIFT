@@ -80,7 +80,8 @@ grounded conducting plane とみなす点電荷近似として
 を surface 方向へ足します。`d` は粒子中心から最近傍 surface point までの距離で、
 `[forces] image_force_min_distance` による下限で発散を抑えられます。
 `[forces] image_force_factor` でスケール係数も指定できます。これは近似モデルであり、
-有限サイズ球や複雑形状導体の厳密な image 解ではありません。
+有限サイズ球や複雑形状導体の厳密な image 解ではありません。Fortran runner では
+`collision.surface_table` が必須です。
 
 `[forces] ion_drag = true` の場合は、一様な背景イオン流による暫定
 momentum-flux drag として
@@ -107,6 +108,6 @@ F_near = Q * E_near
 厳密解ではなく、surface charge density を使う MVP 近似です。
 
 Fortran runner は現時点で `Q E + Q v x B + m g`、polarization、
-上記の一様 ion drag を実装しています。
+上記の image force、一様 ion drag を実装しています。
 `[forces] gravity = false` は重力を 0 にし、`electrostatic = false` は `Q E`
-だけを切ります。`image_force = true`、`near_surface = true` は設定読込時にエラーにします。
+だけを切ります。`near_surface = true` は設定読込時にエラーにします。

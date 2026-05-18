@@ -118,6 +118,14 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 生成済み `drift.toml` で Fortran runner を実行したあと、CSV/text 出力を HDF5 に
 変換します。`drift.toml` 側では `[fields] field_snapshot`,
 `[source] release_kernel`, `[charging] charging_lut` からも入力パスを拾えます。
+`drift prepare --config drift.toml --output prepare/` は prepare phase の
+`prepare_manifest.json` を作ります。`--execute` を付け、`--field`,
+`--charging-lut`, `--release-kernel` が揃っていれば Fortran runner 用の
+`field_table.csv`, `surface_table.csv`, `launch_table.csv`, `charging_table.csv`
+まで生成します。`--mpiemses-output` と `--plasma-toml` を渡すと DRIFT 側で
+可能な MPIEMSES3D output import を manifest に含めます。vdist-solver や
+BEACH 本体の実行は外部 pending step として記録し、生成済み product を渡して
+次段へ進める設計です。
 `drift convert-fortran-output` は Fortran runner の CSV/text 出力を
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
 `drift_diagnostics.h5` または combined `dust_output.h5` に変換します。

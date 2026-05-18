@@ -78,6 +78,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     import_mpiemses.add_argument("--skip-charge-components", action="store_true")
     import_mpiemses.add_argument("--output", required=True)
 
+    prepare = subparsers.add_parser("prepare")
+    prepare.add_argument("--config", required=True)
+    prepare.add_argument("--output", required=True)
+    prepare.add_argument("--mpiemses-output", required=False)
+    prepare.add_argument("--plasma-toml", required=False)
+    prepare.add_argument("--field", required=False)
+    prepare.add_argument("--charging-lut", required=False)
+    prepare.add_argument("--release-kernel", required=False)
+    prepare.add_argument("--execute", action="store_true")
+    prepare.add_argument("--n-particles", type=int, default=None)
+
     validate = subparsers.add_parser("validate")
     validate.add_argument(
         "--case",
@@ -111,6 +122,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .analyze import main as command_main
     elif args.command == "import-mpiemses":
         from .import_mpiemses import main as command_main
+    elif args.command == "prepare":
+        from .prepare import main as command_main
     elif args.command == "validate":
         from .validate import main as command_main
     else:

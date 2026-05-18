@@ -17,6 +17,7 @@ from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
+from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
 from drift.cli.build_release_kernel import build_simple_release_kernel
@@ -243,6 +244,44 @@ density = 3000.0
             self.assertIn("surface_table", prepared_text)
             self.assertIn("launch_table", prepared_text)
             self.assertIn("charging_table", prepared_text)
+
+    def test_prepare_phase_writes_manifest_and_bridge_tables(self) -> None:
+        field = make_field(surface=make_surface())
+        lut = make_zero_charge_lut(field)
+        kernel = ReleaseKernel.from_arrays(
+            face_id=[0, 1],
+            size_bin=[0],
+            j_emit=np.ones((2, 1), dtype=np.float64),
+            launch_height=np.full((2, 1), 1.0e-5, dtype=np.float64),
+            radius=[1.0e-6],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            lut_path = tmp_path / "charging_lut.h5"
+            release_path = tmp_path / "release_kernel.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            field.write(field_path)
+            lut.write(lut_path)
+            kernel.write(release_path)
+            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                charging_lut_path=str(lut_path),
+                release_kernel_path=str(release_path),
+                execute=True,
+                n_particles=8,
+            )
+            self.assertTrue((output_path / "prepare_manifest.json").exists())
+            self.assertTrue((output_path / "field_table.csv").exists())
+            self.assertTrue((output_path / "surface_table.csv").exists())
+            self.assertTrue((output_path / "launch_table.csv").exists())
+            self.assertTrue((output_path / "charging_table.csv").exists())
+            self.assertEqual(manifest["steps"][-1]["status"], "done")
+            self.assertIn("build_launch_table", [step["name"] for step in manifest["steps"]])
 
     def test_hdf5_schema_validates_field_charging_lut_and_release_kernel(self) -> None:
         field = make_field(surface=make_surface())

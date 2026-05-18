@@ -2038,6 +2038,51 @@ class CollisionTests(unittest.TestCase):
         assert result.impact is not None
         self.assertIn(result.impact.face, {0, 1})
 
+    def test_surface_detection_substep_catches_curved_path(self) -> None:
+        field = make_field()
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        common = {
+            "particle_id": 0,
+            "position": np.array([0.0, 0.0, 1.0]),
+            "velocity": np.array([1.0, 0.0, -4.0]),
+            "initial_charge": 0.0,
+            "radius": 1.0e-6,
+            "mass": 1.0,
+            "weight": 1.0,
+            "source_face": -1,
+            "size_bin": 0,
+            "field": field,
+            "charging_model": model,
+        }
+
+        default_result = run_particle(
+            **common,
+            config=TrajectoryRunConfig(
+                dt=1.0,
+                max_steps=1,
+                max_time=1.0,
+                gravity=np.array([0.0, 0.0, 8.0]),
+            ),
+        )
+        self.assertEqual(default_result.status, STATUS_TERMINATED)
+
+        substep_result = run_particle(
+            **common,
+            config=TrajectoryRunConfig(
+                dt=1.0,
+                max_steps=1,
+                max_time=1.0,
+                gravity=np.array([0.0, 0.0, 8.0]),
+                surface_detection_substep=0.25,
+            ),
+        )
+        self.assertEqual(substep_result.status, STATUS_STUCK)
+        self.assertIsNotNone(substep_result.impact)
+        assert substep_result.impact is not None
+        self.assertAlmostEqual(float(substep_result.time[-1]), 0.5)
+        self.assertAlmostEqual(float(substep_result.impact.position[2]), 0.0)
+
     def test_unsupported_collision_mode_errors(self) -> None:
         field = make_field()
         lut = make_zero_charge_lut(field)

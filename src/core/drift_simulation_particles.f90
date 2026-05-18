@@ -13,7 +13,7 @@ module drift_simulation_particles
 contains
 
   subroutine advance_active_particles( &
-    particles, particle_count, field, gravity, dt, particle_parallel, &
+    particles, particle_count, field, gravity, dt, surface_detection_substep, particle_parallel, &
     field_grid, charging_table, charging_mode, surface_mesh, &
     explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
     polarization_enabled, polarization_factor, polarization_step, &
@@ -31,6 +31,7 @@ contains
     type(t_UniformField), intent(in) :: field
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
+    real(dp), intent(in) :: surface_detection_substep
     logical, intent(in) :: particle_parallel
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_ChargingTable), intent(in) :: charging_table
@@ -77,8 +78,9 @@ contains
     real(dp) :: segment_dt
 
     !$omp parallel do default(none) &
-    !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
-    !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, &
+    !$omp& shared(particles, particle_count, field, gravity, dt, surface_detection_substep, &
+    !$omp& particle_parallel, field_grid, charging_table, charging_mode, surface_mesh, &
+    !$omp& explicit_photoemission, photoemission_current_density, &
     !$omp& electrostatic_enabled, domain_configured, domain_lower, &
     !$omp& polarization_enabled, polarization_factor, polarization_step, &
     !$omp& image_enabled, image_factor, image_min_distance, &
@@ -105,8 +107,9 @@ contains
           near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance &
         )
         if (surface_mesh%enabled) then
-          call first_surface_intersection( &
-            surface_mesh, old_position, particles(iparticle)%position, hit_face, hit_position, segment_dt &
+          call first_surface_intersection_with_substeps( &
+            surface_mesh, old_position, particles(iparticle)%position, dt, surface_detection_substep, &
+            hit_face, hit_position, segment_dt &
           )
           if (hit_face > 0) then
             particles(iparticle)%position = hit_position
@@ -155,4 +158,52 @@ contains
     end do
     !$omp end parallel do
   end subroutine advance_active_particles
+
+  subroutine first_surface_intersection_with_substeps( &
+    surface, start, finish, dt, max_substep, hit_face, hit_position, hit_fraction &
+  )
+    type(t_SurfaceMesh), intent(in) :: surface
+    real(dp), intent(in) :: start(3)
+    real(dp), intent(in) :: finish(3)
+    real(dp), intent(in) :: dt
+    real(dp), intent(in) :: max_substep
+    integer, intent(out) :: hit_face
+    real(dp), intent(out) :: hit_position(3)
+    real(dp), intent(out) :: hit_fraction
+    integer :: isegment
+    integer :: nsegment
+    integer :: candidate_face
+    real(dp) :: start_fraction
+    real(dp) :: finish_fraction
+    real(dp) :: local_fraction
+    real(dp) :: segment_start(3)
+    real(dp) :: segment_finish(3)
+    real(dp) :: candidate_position(3)
+
+    if (dt <= 0.0_dp .or. max_substep <= 0.0_dp .or. max_substep >= dt) then
+      call first_surface_intersection(surface, start, finish, hit_face, hit_position, hit_fraction)
+      return
+    end if
+
+    hit_face = 0
+    hit_position = finish
+    hit_fraction = 1.0_dp
+    nsegment = max(1, ceiling(dt / max_substep))
+    do isegment = 1, nsegment
+      start_fraction = real(isegment - 1, dp) / real(nsegment, dp)
+      finish_fraction = real(isegment, dp) / real(nsegment, dp)
+      segment_start = start + start_fraction * (finish - start)
+      segment_finish = start + finish_fraction * (finish - start)
+      call first_surface_intersection( &
+        surface, segment_start, segment_finish, candidate_face, candidate_position, local_fraction &
+      )
+      if (candidate_face > 0) then
+        hit_face = candidate_face
+        hit_position = candidate_position
+        hit_fraction = start_fraction + max(0.0_dp, min(1.0_dp, local_fraction)) * &
+          (finish_fraction - start_fraction)
+        return
+      end if
+    end do
+  end subroutine first_surface_intersection_with_substeps
 end module drift_simulation_particles

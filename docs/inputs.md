@@ -68,7 +68,7 @@ Python API `load_fortran_result` を優先し、API が無い環境では `summa
 BEACH output directory 由来の object name は、現状
 `source_kind:template_kind:mesh_id` の生成名として扱います。
 
-Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval`、
+Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval/surface_detection_substep`、
 `[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、
 `[dust] radius/size_bins/radius_edges/size_weights/radius_sampling/density/mass/charge`、
 `[forces] gravity/electrostatic/polarization/image_force/ion_drag/near_surface`、
@@ -82,6 +82,9 @@ count と charge を診断に出します。`[domain] grid_shape` を指定す�
 `generated_dust.csv` に `source_face` / `size_bin` ごとの count と面積あたり
 flux として、stick 蓄積は surface table がある場合は
 地形 face ごと、無い場合は domain 境界面ごとに `accumulation_map.csv` へ出します。
+`surface_detection_substep` は `[time]` または `[collision]` に指定できます。
+Python MVP では Verlet 曲線を小区間化して表面接触を探し、Fortran runner では
+step 線分を小区間化して最初の交差を採用します。
 surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの行を持ち、
 `mean_impact_velocity`、`mean_impact_charge`、別ファイル
 `source_to_sink_matrix.csv` も出します。`drift convert-fortran-output` はこれらを

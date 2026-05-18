@@ -326,6 +326,31 @@ def validate_surface_collision() -> None:
     if result.status != STATUS_STUCK or result.impact is None:
         raise AssertionError(f"expected stuck impact, got {result.status}")
 
+    substep_result = run_particle(
+        particle_id=1,
+        position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+        velocity=np.array([1.0, 0.0, -4.0], dtype=np.float64),
+        initial_charge=0.0,
+        radius=1.0e-6,
+        mass=1.0,
+        weight=1.0,
+        source_face=-1,
+        size_bin=0,
+        field=field,
+        charging_model=model,
+        config=TrajectoryRunConfig(
+            dt=1.0,
+            max_steps=1,
+            max_time=1.0,
+            gravity=np.array([0.0, 0.0, 8.0], dtype=np.float64),
+            surface_detection_substep=0.25,
+        ),
+    )
+    if substep_result.status != STATUS_STUCK or substep_result.impact is None:
+        raise AssertionError(f"expected substep stuck impact, got {substep_result.status}")
+    if abs(float(substep_result.time[-1]) - 0.5) > 1.0e-12:
+        raise AssertionError(f"unexpected substep impact time: {substep_result.time[-1]}")
+
 
 def validate_charging_equilibrium() -> None:
     radius = 1.0e-6

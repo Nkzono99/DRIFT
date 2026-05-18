@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 軌道積分 | velocity Verlet | semi-implicit Euler | `drift/trajectory/integrator.py`, `src/core/drift_simulation_particles.f90` |
 | 格子電磁場 | HDF5 `field_snapshot.h5` の E と任意 B を補間 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/core/drift_simulation_fields.f90` |
-| 表面衝突 | segment-triangle 交差、stick | segment-triangle 交差、stick | `drift/surface/signed_distance.py`, `src/core/drift_simulation_geometry.f90` |
+| 表面衝突 | segment-triangle 交差、stick、曲線 step の substep 判定 | segment-triangle 交差、stick、segment substep 判定 | `drift/surface/signed_distance.py`, `src/core/drift_simulation_geometry.f90`, `src/core/drift_simulation_particles.f90` |
 | 帯電 | equilibrium, relaxation, explicit photoelectron | fixed, equilibrium, relaxation, explicit photoelectron | `drift/charging/equilibrium.py`, `src/core/drift_simulation_forces.f90` |
 | 追加力 | polarization, image, ion drag, near-surface | polarization, image, ion drag, near-surface | `drift/trajectory/forces.py`, `src/core/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/launch/`, `drift/cli/build_release_kernel.py` |
@@ -37,6 +37,10 @@ v_{n+1} = v_n + 0.5 (a_n + a_{n+1}) dt
 segment が交差した場合は交差 fraction で時刻、位置、速度を切り詰め、status を
 `stuck` にします。初回 step では `source_face` を交差判定から除外し、放出直後に
 自分の発生面へ戻る self-hit を避けます。
+`[time] surface_detection_substep` または `[collision] surface_detection_substep`
+が正値の場合は、Verlet の位置更新
+`x(t)=x_n+v_n t+0.5 a_n t^2` をその時間幅以下の小区間へ分割し、step 始点と終点を
+結ぶ直線だけでは見落とす grazing/tangent 的な表面接触を検出します。
 
 Fortran runner は連続 source を扱う実行経路で、各 active 粒子に対して
 
@@ -45,9 +49,11 @@ v_{n+1} = v_n + a_n dt
 x_{n+1} = x_n + v_{n+1} dt
 ```
 
-を使う semi-implicit Euler です。`drift_advance_uniform` の C ABI もこの最小
-1 step 更新を維持しています。Fortran runner の出力間隔は `output_interval` で、
-各 snapshot は `dust_trajectories.csv` に保存されます。
+を使う semi-implicit Euler です。Fortran では step 内の軌道が線分なので
+`surface_detection_substep` は同じ線分を分割して最初の hit を返す互換パラメータです。
+`drift_advance_uniform` の C ABI もこの最小 1 step 更新を維持しています。
+Fortran runner の出力間隔は `output_interval` で、各 snapshot は
+`dust_trajectories.csv` に保存されます。
 
 主要パラメータ:
 
@@ -56,6 +62,7 @@ x_{n+1} = x_n + v_{n+1} dt
 | `[time] dt` | 必須 | 積分 step 幅。 |
 | `[time] max_steps` | `0` | 最大 step 数。`max_time` と `dt` がある場合は `ceil(max_time/dt)` に補完。 |
 | `[time] output_interval` | `1` | Fortran runner の trajectory 出力間隔。 |
+| `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Python は Verlet 曲線、Fortran は線分を分割する。`[collision]` にも同名で指定可能。 |
 | `[domain] lower`, `upper` | 未設定 | 設定時は非周期軸から出た粒子を escape とする。 |
 | `[domain] periodic_axes` | `[false,false,false]` | true の軸は domain 内へ wrap する。 |
 | `[collision] mode` | `"stick"` | 実装済みは stick のみ。 |

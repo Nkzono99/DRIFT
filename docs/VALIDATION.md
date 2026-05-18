@@ -19,6 +19,8 @@ Initial targets:
 - Release-kernel face, velocity, direction, and charge sampling probabilities.
 - Flux conservation for steady sources.
 - Accumulation map conservation against the impact diagnostics.
+- Surface collision with both direct segment hit and `surface_detection_substep`
+  detection for a curved Verlet path.
 - BEACH charge-history postprocess into a release kernel with charging-time weights
   and Monte Carlo velocity diagnostics.
 - Prepare-phase end-to-end smoke test covering split grid/surface vdist LUTs,

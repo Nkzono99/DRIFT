@@ -681,6 +681,7 @@ program test_fortran_runner
   write (unit, "(A)") "dt = 1.0"
   write (unit, "(A)") "max_steps = 1"
   write (unit, "(A)") "output_interval = 1"
+  write (unit, "(A)") "surface_detection_substep = 0.25"
   write (unit, "(A)") "[fields]"
   write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[forces]"
@@ -702,6 +703,7 @@ program test_fortran_runner
   close (unit)
 
   call read_drift_config(surface_path, config)
+  call assert_close("surface detection substep config", config%surface_detection_substep, 0.25_dp)
   call run_configured_simulation(config)
 
   open (newunit=unit, file="build/drift-surface-output/accumulation_map.csv", status="old", action="read")

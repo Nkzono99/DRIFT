@@ -222,6 +222,11 @@ def run_simulation(
     max_steps = int(time_config.get("max_steps", 1000))
     max_time = float(time_config.get("max_time", dt * max_steps))
     record_interval = int(time_config.get("output_interval", 1))
+    surface_detection_substep = _option_float_or_none(
+        time_config,
+        collision_config,
+        ("surface_detection_substep",),
+    )
     density = float(dust_config.get("density", 3000.0))
 
     validate_field_snapshot_schema(field_path)
@@ -262,6 +267,7 @@ def run_simulation(
         charging_mode=str(charging_config.get("mode", "equilibrium")),
         collision_mode=str(collision_config.get("mode", "stick")),
         explicit_photoelectron_charging=bool(photo_config.get("explicit_charging", False)),
+        surface_detection_substep=surface_detection_substep,
         **force_options,
     )
     trajectories = run_batch(

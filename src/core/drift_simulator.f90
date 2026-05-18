@@ -147,7 +147,8 @@ contains
       if (step == config%max_steps) exit
 
       call advance_active_particles( &
-        particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
+        particles, particle_count, field, config%gravity, config%dt, config%surface_detection_substep, &
+        config%particle_parallel, &
         field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
         config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
         config%force_polarization, config%polarization_factor, config%polarization_step, &

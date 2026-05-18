@@ -8,6 +8,8 @@ dt = 1.0e-4
 max_time = 0.1
 max_steps = 1000
 output_interval = 100
+# Optional step-internal surface collision check width.
+# surface_detection_substep = 1.0e-5
 
 [fields]
 # Fortran runner MVP uses uniform fields. Python import tools can prepare
@@ -97,6 +99,8 @@ factor = 1.0
 [collision]
 mode = "stick"
 record_impact_velocity = true
+# Equivalent location for surface_detection_substep if you prefer collision-local settings.
+# surface_detection_substep = 1.0e-5
 # Optional bridge for the current Fortran runner:
 # drift build-surface-table --field field_snapshot.h5 --output surface_table.csv
 # surface_table = "surface_table.csv"

@@ -8,8 +8,9 @@ import numpy as np
 from drift.charging.equilibrium import EquilibriumChargingModel, isolated_sphere_psi
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import LaunchBatch
+from drift.surface.geometry import SurfaceMesh
 from drift.surface.impact import ImpactEvent
-from drift.surface.signed_distance import first_surface_intersection
+from drift.surface.signed_distance import SurfaceIntersection, first_surface_intersection
 from drift.trajectory.forces import (
     acceleration,
     image_force_acceleration,
@@ -55,6 +56,7 @@ class TrajectoryRunConfig:
     near_surface_factor: float = 1.0
     near_surface_debye_length: float = 0.0
     near_surface_cutoff_distance: float = 0.0
+    surface_detection_substep: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -187,7 +189,15 @@ def run_particle(
             new_x = x + v * dt + 0.5 * a0 * dt * dt
 
             ignored_face = source_face if step == 1 else None
-            hit = first_surface_intersection(field.surface, old_x, new_x, ignore_face=ignored_face)
+            hit = _surface_intersection_during_step(
+                field.surface,
+                old_x,
+                old_v,
+                a0,
+                dt,
+                config,
+                ignore_face=ignored_face,
+            )
             if hit is not None and hit.fraction > 1.0e-10:
                 x = hit.position.copy()
                 v = old_v + hit.fraction * dt * a0
@@ -349,6 +359,41 @@ def _magnetic_field(field: FieldSnapshot, position: np.ndarray, config: Trajecto
     if config.magnetic_field is not None:
         magnetic = magnetic + np.asarray(config.magnetic_field, dtype=np.float64)
     return magnetic
+
+
+def _surface_intersection_during_step(
+    surface: SurfaceMesh,
+    position: np.ndarray,
+    velocity: np.ndarray,
+    acceleration_at_start: np.ndarray,
+    dt: float,
+    config: TrajectoryRunConfig,
+    *,
+    ignore_face: Optional[int],
+) -> Optional[SurfaceIntersection]:
+    substep = config.surface_detection_substep
+    if substep is None or substep <= 0.0 or substep >= dt:
+        end = position + velocity * dt + 0.5 * acceleration_at_start * dt * dt
+        return first_surface_intersection(surface, position, end, ignore_face=ignore_face)
+
+    nsegment = max(1, int(np.ceil(dt / float(substep))))
+    previous = position
+    previous_tau = 0.0
+    for isegment in range(1, nsegment + 1):
+        tau = dt * float(isegment) / float(nsegment)
+        current = position + velocity * tau + 0.5 * acceleration_at_start * tau * tau
+        hit = first_surface_intersection(surface, previous, current, ignore_face=ignore_face)
+        if hit is not None:
+            segment_fraction = max(0.0, min(1.0, hit.fraction))
+            global_tau = previous_tau + segment_fraction * (tau - previous_tau)
+            return SurfaceIntersection(
+                face=hit.face,
+                fraction=0.0 if dt <= 0.0 else global_tau / dt,
+                position=hit.position,
+            )
+        previous = current
+        previous_tau = tau
+    return None
 
 
 def _advance_charge(

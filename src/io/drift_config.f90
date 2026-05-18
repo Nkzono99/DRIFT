@@ -16,6 +16,7 @@ module drift_config
     real(dp) :: max_time = -1.0_dp
     integer :: max_steps = 0
     integer :: output_interval = 1
+    real(dp) :: surface_detection_substep = 0.0_dp
     character(len=256) :: output_directory = "drift_output"
     character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
@@ -139,6 +140,8 @@ contains
       call parse_integer(value, config%max_steps)
     case ("time.output_interval")
       call parse_integer(value, config%output_interval)
+    case ("time.surface_detection_substep", "collision.surface_detection_substep")
+      call parse_real(value, config%surface_detection_substep)
     case ("output.directory")
       call parse_string(value, config%output_directory)
     case ("fields.mode")

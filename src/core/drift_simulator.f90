@@ -151,7 +151,7 @@ contains
     generated_path = trim(config%output_directory)//"/generated_dust.csv"
     accumulation_path = trim(config%output_directory)//"/accumulation_map.csv"
     open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
-    write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,source_face,size_bin,status"
+    write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,radius,mass,source_face,size_bin,status"
 
     do step = 0, config%max_steps
       old_particle_count = particle_count
@@ -1146,12 +1146,13 @@ contains
     integer :: iparticle
 
     do iparticle = 1, particle_count
-      write (unit, "(I0,',',I0,',',ES24.16,8(',',ES24.16),3(',',I0))") &
+      write (unit, "(I0,',',I0,',',ES24.16,10(',',ES24.16),3(',',I0))") &
         particles(iparticle)%id, step, time, &
         particles(iparticle)%position(1), particles(iparticle)%position(2), particles(iparticle)%position(3), &
         particles(iparticle)%velocity(1), particles(iparticle)%velocity(2), particles(iparticle)%velocity(3), &
-        particles(iparticle)%charge, particles(iparticle)%weight, particles(iparticle)%source_face, &
-        particles(iparticle)%size_bin, particles(iparticle)%status
+        particles(iparticle)%charge, particles(iparticle)%weight, particles(iparticle)%radius, &
+        particles(iparticle)%mass, particles(iparticle)%source_face, particles(iparticle)%size_bin, &
+        particles(iparticle)%status
     end do
   end subroutine write_trajectory_snapshot
 

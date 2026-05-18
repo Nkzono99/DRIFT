@@ -12,6 +12,7 @@ from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
+from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
 from drift.cli.build_release_kernel import build_simple_release_kernel
@@ -841,6 +842,58 @@ layout = "split"
             analysis_path = tmp_path / "split_analysis"
             analyze_main(SimpleNamespace(input=str(output_dir), field=None, output=str(analysis_path)))
             self.assertTrue((analysis_path / "summary.txt").exists())
+
+    def test_convert_fortran_output_writes_split_hdf5(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source = tmp_path / "fortran"
+            output = tmp_path / "converted"
+            source.mkdir()
+            (source / "dust_trajectories.csv").write_text(
+                "\n".join(
+                    [
+                        "particle_id,step,t,x,y,z,vx,vy,vz,Q,weight,radius,mass,source_face,size_bin,status",
+                        "1,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2.0,3.0,1.0e-6,4.0,7,2,0",
+                        "1,1,1.0,1.0,0.0,0.0,1.0,0.0,0.0,2.0,3.0,1.0e-6,4.0,7,2,1",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (source / "dust_flux.csv").write_text(
+                "i,j,k,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
+                "1,1,1,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0\n",
+                encoding="utf-8",
+            )
+            (source / "generated_dust.csv").write_text(
+                "source_face,size_bin,generated_count,generated_flux,generated_charge,"
+                "generated_charge_flux,generated_volume,generated_volume_flux\n"
+                "7,2,3.0,3.0,6.0,6.0,9.0,9.0\n",
+                encoding="utf-8",
+            )
+            (source / "accumulation_map.csv").write_text(
+                "face_id,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
+                "impact_volume,impact_volume_flux,sticking_count,sticking_flux,sticking_charge,"
+                "sticking_charge_flux,sticking_volume,sticking_volume_flux\n"
+                "1,x_min,0,0,0,0,0,0,0,0,0,0,0,0\n",
+                encoding="utf-8",
+            )
+            (source / "drift_diagnostics.txt").write_text(
+                "total_emission_rate=3.0\n"
+                "total_escape_rate=3.0\n"
+                "escape_boundary_count=x_min,x_max,y_min,y_max,z_min,z_max,3.0,0,0,0,0,0,\n",
+                encoding="utf-8",
+            )
+            convert_fortran_output(input_directory=str(source), output_path=str(output), layout="split")
+            with h5py.File(output / "dust_trajectories.h5", "r") as handle:
+                self.assertEqual(handle["particles/source_face"][0], 7)
+                self.assertEqual(handle["trajectory/record_count"][0], 2)
+            with h5py.File(output / "dust_flux.h5", "r") as handle:
+                self.assertEqual(handle["dust_volume_flux/Vx"].shape, (1, 1, 1))
+            with h5py.File(output / "accumulation_map.h5", "r") as handle:
+                self.assertEqual(handle["surface_accumulation/generated_count"].shape, (8, 3))
+            with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
+                self.assertEqual(float(handle["diagnostics/escape_boundary_count"][0]), 3.0)
 
 
 if __name__ == "__main__":

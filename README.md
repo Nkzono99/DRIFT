@@ -30,7 +30,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - raycast 光電子設定による地形遮蔽・入射角つきの明示的電荷更新
   - `drift build-release-kernel`, `drift build-field-table`,
     `drift build-launch-table`, `drift run`, `drift run-fortran`,
-    `drift import-mpiemses`, `drift validate`
+    `drift convert-fortran-output`, `drift import-mpiemses`, `drift validate`
 - docs / schemas / configs / AGENTS.md / `.agents/skills`: 仕様追加時の開発ガイド
 
 ## 必要環境

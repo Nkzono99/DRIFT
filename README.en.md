@@ -24,7 +24,8 @@ Python used for external-data preparation, visualization, and run management.
   target-charge calculation, MPIEMSES3D field/boundary import, raycast
   photoelectron charge increments, plus `drift build-release-kernel` /
   `drift build-field-table` / `drift build-launch-table` / `drift run` /
-  `drift run-fortran` / `drift import-mpiemses` / `drift validate`
+  `drift run-fortran` / `drift convert-fortran-output` /
+  `drift import-mpiemses` / `drift validate`
 - docs / AGENTS.md / `.agents/skills`: development guidance for future specs
 
 ## Requirements

@@ -1,0 +1,269 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+ESCAPE_BOUNDARY_NAMES = np.asarray(
+    ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"],
+    dtype=object,
+)
+
+
+def _require_h5py():
+    try:
+        import h5py
+    except ImportError as exc:
+        raise RuntimeError("h5py is required for DRIFT HDF5 products") from exc
+    return h5py
+
+
+def convert_fortran_output(*, input_directory: str, output_path: str, layout: str = "split") -> None:
+    source = Path(input_directory)
+    output = Path(output_path)
+    layout = layout.lower()
+    if layout == "auto":
+        layout = "split" if output.suffix == "" else "combined"
+    if layout == "split":
+        output.mkdir(parents=True, exist_ok=True)
+        _write_split(source, output)
+    elif layout == "combined":
+        output.parent.mkdir(parents=True, exist_ok=True)
+        _write_combined(source, output)
+    else:
+        raise ValueError("layout must be 'auto', 'split', or 'combined'")
+
+
+def _write_split(source: Path, output: Path) -> None:
+    h5py = _require_h5py()
+    trajectory = _read_csv(source / "dust_trajectories.csv")
+    with h5py.File(output / "dust_trajectories.h5", "w") as handle:
+        _write_particles(handle.create_group("particles"), trajectory)
+        _write_trajectory(handle.create_group("trajectory"), trajectory)
+    with h5py.File(output / "dust_flux.h5", "w") as handle:
+        _write_flux(handle, source / "dust_flux.csv")
+    with h5py.File(output / "accumulation_map.h5", "w") as handle:
+        _write_accumulation(handle.create_group("surface_accumulation"), source)
+    with h5py.File(output / "drift_diagnostics.h5", "w") as handle:
+        _write_diagnostics(handle.create_group("diagnostics"), source / "drift_diagnostics.txt")
+
+
+def _write_combined(source: Path, output: Path) -> None:
+    h5py = _require_h5py()
+    trajectory = _read_csv(source / "dust_trajectories.csv")
+    with h5py.File(output, "w") as handle:
+        _write_particles(handle.create_group("particles"), trajectory)
+        _write_trajectory(handle.create_group("trajectory"), trajectory)
+        _write_flux(handle, source / "dust_flux.csv")
+        _write_accumulation(handle.create_group("surface_accumulation"), source)
+        _write_diagnostics(handle.create_group("diagnostics"), source / "drift_diagnostics.txt")
+
+
+def _read_csv(path: Path) -> np.ndarray:
+    if not path.exists():
+        return np.empty(0, dtype=[])
+    data = np.genfromtxt(path, delimiter=",", names=True, dtype=None, encoding=None)
+    if data.shape == ():
+        data = data.reshape(1)
+    return data
+
+
+def _column(data: np.ndarray, name: str, default: float = 0.0) -> np.ndarray:
+    if data.dtype.names is None or name not in data.dtype.names:
+        return np.full(data.shape[0], default, dtype=np.float64)
+    return np.asarray(data[name])
+
+
+def _write_particles(group: Any, data: np.ndarray) -> None:
+    h5py = _require_h5py()
+    string_dtype = h5py.string_dtype(encoding="utf-8")
+    ids = _unique_particle_ids(data)
+    group.create_dataset("particle_id", data=ids)
+    group.create_dataset("weight", data=_first_by_particle(data, ids, "weight"))
+    group.create_dataset("size", data=_first_by_particle(data, ids, "radius"))
+    group.create_dataset("mass", data=_first_by_particle(data, ids, "mass"))
+    group.create_dataset("source_face", data=_first_by_particle(data, ids, "source_face").astype(np.int64))
+    group.create_dataset("source_time", data=np.zeros(ids.size, dtype=np.float64))
+    status = [_status_name(int(_last_by_particle(data, pid, "status"))) for pid in ids]
+    group.create_dataset("status", data=np.asarray(status, dtype=object), dtype=string_dtype)
+
+
+def _write_trajectory(group: Any, data: np.ndarray) -> None:
+    ids = _unique_particle_ids(data)
+    records = [_records_for_particle(data, pid) for pid in ids]
+    max_records = max((record.shape[0] for record in records), default=0)
+    group.create_dataset("record_count", data=np.asarray([r.shape[0] for r in records], dtype=np.int64))
+    for name in ["t", "x", "y", "z", "vx", "vy", "vz", "Q"]:
+        group.create_dataset(name, data=_padded(records, name, max_records))
+    group.create_dataset("psi", data=np.full((ids.size, max_records), np.nan, dtype=np.float64))
+    group.create_dataset("cell_id", data=np.full((ids.size, max_records), -1, dtype=np.int64))
+
+
+def _write_flux(handle: Any, path: Path) -> None:
+    data = _read_csv(path)
+    shape = _grid_shape(data)
+    density = handle.create_group("dust_density")
+    flux = handle.create_group("dust_flux")
+    charge_flux = handle.create_group("dust_charge_flux")
+    volume_flux = handle.create_group("dust_volume_flux")
+    density.create_dataset("n_d", data=_grid_data(data, shape, "n_d"))
+    density.create_dataset("rho_q", data=_grid_data(data, shape, "rho_q"))
+    density.create_dataset("solid_volume_fraction", data=_grid_data(data, shape, "solid_volume_fraction"))
+    flux.create_dataset("Gamma_x", data=_grid_data(data, shape, "Gamma_x"))
+    flux.create_dataset("Gamma_y", data=_grid_data(data, shape, "Gamma_y"))
+    flux.create_dataset("Gamma_z", data=_grid_data(data, shape, "Gamma_z"))
+    charge_flux.create_dataset("Jx", data=_grid_data(data, shape, "Jx"))
+    charge_flux.create_dataset("Jy", data=_grid_data(data, shape, "Jy"))
+    charge_flux.create_dataset("Jz", data=_grid_data(data, shape, "Jz"))
+    volume_flux.create_dataset("Vx", data=_grid_data(data, shape, "Vx"))
+    volume_flux.create_dataset("Vy", data=_grid_data(data, shape, "Vy"))
+    volume_flux.create_dataset("Vz", data=_grid_data(data, shape, "Vz"))
+
+
+def _write_accumulation(group: Any, source: Path) -> None:
+    generated = _read_csv(source / "generated_dust.csv")
+    accumulation = _read_csv(source / "accumulation_map.csv")
+    for name in [
+        "generated_count",
+        "generated_flux",
+        "generated_charge",
+        "generated_charge_flux",
+        "generated_volume",
+        "generated_volume_flux",
+    ]:
+        group.create_dataset(name, data=_generated_matrix(generated, name))
+    for name in [
+        "impact_count",
+        "impact_flux",
+        "impact_charge",
+        "impact_charge_flux",
+        "impact_volume",
+        "impact_volume_flux",
+        "sticking_count",
+        "sticking_flux",
+        "sticking_charge",
+        "sticking_charge_flux",
+        "sticking_volume",
+        "sticking_volume_flux",
+    ]:
+        group.create_dataset(name, data=_accumulation_vector(accumulation, name))
+    nface = max(1, _accumulation_vector(accumulation, "impact_count").size)
+    group.create_dataset("mean_impact_velocity", data=np.zeros((nface, 3), dtype=np.float64))
+    group.create_dataset("mean_impact_charge", data=np.zeros(nface, dtype=np.float64))
+    group.create_dataset("source_to_sink_matrix", data=np.zeros((1, nface), dtype=np.float64))
+
+
+def _write_diagnostics(group: Any, path: Path) -> None:
+    h5py = _require_h5py()
+    string_dtype = h5py.string_dtype(encoding="utf-8")
+    values = _read_diagnostics(path)
+    group.create_dataset("escape_boundary_name", data=ESCAPE_BOUNDARY_NAMES, dtype=string_dtype)
+    for name, value in values.items():
+        group.create_dataset(name, data=value)
+
+
+def _unique_particle_ids(data: np.ndarray) -> np.ndarray:
+    if data.size == 0:
+        return np.empty(0, dtype=np.int64)
+    return np.unique(np.asarray(data["particle_id"], dtype=np.int64))
+
+
+def _records_for_particle(data: np.ndarray, particle_id: int) -> np.ndarray:
+    records = data[np.asarray(data["particle_id"], dtype=np.int64) == int(particle_id)]
+    if "step" in records.dtype.names:
+        records = records[np.argsort(records["step"])]
+    return records
+
+
+def _first_by_particle(data: np.ndarray, ids: np.ndarray, name: str) -> np.ndarray:
+    return np.asarray([_column(_records_for_particle(data, pid), name)[0] for pid in ids], dtype=np.float64)
+
+
+def _last_by_particle(data: np.ndarray, particle_id: int, name: str) -> float:
+    values = _column(_records_for_particle(data, particle_id), name)
+    return float(values[-1]) if values.size else 0.0
+
+
+def _padded(records: list[np.ndarray], name: str, max_records: int) -> np.ndarray:
+    out = np.full((len(records), max_records), np.nan, dtype=np.float64)
+    for index, record in enumerate(records):
+        values = _column(record, name)
+        out[index, : values.size] = values
+    return out
+
+
+def _grid_shape(data: np.ndarray) -> tuple[int, int, int]:
+    if data.size == 0 or data.dtype.names is None:
+        return (0, 0, 0)
+    return (int(np.max(data["i"])), int(np.max(data["j"])), int(np.max(data["k"])))
+
+
+def _grid_data(data: np.ndarray, shape: tuple[int, int, int], name: str) -> np.ndarray:
+    out = np.zeros(shape, dtype=np.float64)
+    if data.size == 0 or name not in (data.dtype.names or ()):
+        return out
+    for row in data:
+        out[int(row["i"]) - 1, int(row["j"]) - 1, int(row["k"]) - 1] = float(row[name])
+    return out
+
+
+def _generated_matrix(data: np.ndarray, name: str) -> np.ndarray:
+    if data.size == 0 or data.dtype.names is None or name not in data.dtype.names:
+        return np.zeros((0, 0), dtype=np.float64)
+    nface = int(np.max(data["source_face"])) + 1
+    nsize = int(np.max(data["size_bin"])) + 1
+    out = np.zeros((nface, nsize), dtype=np.float64)
+    for row in data:
+        out[int(row["source_face"]), int(row["size_bin"])] = float(row[name])
+    return out
+
+
+def _accumulation_vector(data: np.ndarray, name: str) -> np.ndarray:
+    if data.size == 0 or data.dtype.names is None or name not in data.dtype.names:
+        return np.zeros(0, dtype=np.float64)
+    return np.asarray(data[name], dtype=np.float64)
+
+
+def _read_diagnostics(path: Path) -> dict[str, np.ndarray | float]:
+    values: dict[str, np.ndarray | float] = {}
+    if not path.exists():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" not in line:
+            continue
+        key, raw = line.split("=", 1)
+        numbers = _numbers_from_diagnostic(raw)
+        if key in {"escape_boundary_count", "escape_boundary_charge"}:
+            values[key] = np.asarray(numbers[:6], dtype=np.float64)
+        elif numbers:
+            values[key] = float(numbers[0])
+    return values
+
+
+def _numbers_from_diagnostic(raw: str) -> list[float]:
+    numbers = []
+    for token in raw.replace(",", " ").split():
+        try:
+            numbers.append(float(token))
+        except ValueError:
+            pass
+    return numbers
+
+
+def _status_name(status: int) -> str:
+    return {0: "active", 1: "escaped", 2: "stuck"}.get(int(status), "unknown")
+
+
+def main(args: Any) -> int:
+    convert_fortran_output(
+        input_directory=args.input_directory,
+        output_path=args.output,
+        layout=args.layout,
+    )
+    print(f"wrote {args.output}")
+    return 0
+
+
+__all__ = ["convert_fortran_output", "main"]

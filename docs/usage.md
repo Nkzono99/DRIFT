@@ -53,6 +53,10 @@ drift run \
   --release-kernel release_kernel.h5 \
   --config configs/example_drift.toml \
   --output dust_output.h5
+drift convert-fortran-output \
+  --input-directory drift_output \
+  --output drift_output_h5 \
+  --layout split
 drift analyze --input dust_output.h5 --output analysis/
 ```
 
@@ -82,6 +86,9 @@ Fortran runner が順に注入します。`weight_rate` は Fortran 側で `dt` 
 `Ex/Ey/Ez` を Fortran runner が三線形補間して使います。これは HDF5 直読みを
 入れるまでの橋渡しで、Yee 格子の成分 offset は Python 側の table 生成時に
 反映されます。
+`drift convert-fortran-output` は Fortran runner の CSV/text 出力を
+`dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
+`drift_diagnostics.h5` または combined `dust_output.h5` に変換します。
 
 ```bash
 fpm run drift_run -- configs/example_drift.toml

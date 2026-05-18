@@ -39,6 +39,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run_fortran.add_argument("--config", default="drift.toml")
     run_fortran.add_argument("--executable", required=False)
 
+    convert_fortran = subparsers.add_parser("convert-fortran-output")
+    convert_fortran.add_argument("--input-directory", required=True)
+    convert_fortran.add_argument("--output", required=True)
+    convert_fortran.add_argument("--layout", choices=["auto", "split", "combined"], default="auto")
+
     analyze = subparsers.add_parser("analyze")
     analyze.add_argument("--input", required=True)
     analyze.add_argument("--field", required=False)
@@ -71,6 +76,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .run import main as command_main
     elif args.command == "run-fortran":
         from .run_fortran import main as command_main
+    elif args.command == "convert-fortran-output":
+        from .convert_fortran_output import main as command_main
     elif args.command == "analyze":
         from .analyze import main as command_main
     elif args.command == "import-mpiemses":

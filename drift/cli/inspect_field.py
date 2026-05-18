@@ -23,6 +23,11 @@ def inspect_field(*, input_path: str, output_path: str | None = None) -> dict[st
             "Ey": _float_list(field.electric_y_offset),
             "Ez": _float_list(field.electric_z_offset),
         },
+        "magnetic_offsets": {
+            "Bx": _float_list(field.magnetic_x_offset),
+            "By": _float_list(field.magnetic_y_offset),
+            "Bz": _float_list(field.magnetic_z_offset),
+        },
         "field_boundary_mode": _optional_int_list(field.field_boundary_mode),
         "particle_boundary_mode": _optional_int_list(field.particle_boundary_mode),
         "potential_boundary_mode": _optional_int_list(field.potential_boundary_mode),
@@ -45,6 +50,9 @@ def inspect_field(*, input_path: str, output_path: str | None = None) -> dict[st
             "Ex": _range(field.electric_x),
             "Ey": _range(field.electric_y),
             "Ez": _range(field.electric_z),
+            "Bx": _range(field.magnetic_x),
+            "By": _range(field.magnetic_y),
+            "Bz": _range(field.magnetic_z),
         },
     }
     if output_path is not None:

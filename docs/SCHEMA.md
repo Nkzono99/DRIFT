@@ -19,6 +19,8 @@ The schema files are draft YAML contracts. `python -m drift.cli validate --case 
 creates synthetic input products, including a BEACH charge-history product, plus combined
 and split dust output products. It then checks required groups, datasets, attributes, and
 basic shape consistency with the lightweight runtime validators in `drift.io.hdf5_schema`.
+`field_snapshot.h5` requires `Ex/Ey/Ez`; optional `Bx/By/Bz` may be present together and
+default to zero magnetic field when omitted.
 
 Products written by DRIFT include root metadata attributes:
 

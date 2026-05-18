@@ -38,6 +38,7 @@ class TrajectoryRunConfig:
     collision_mode: str = "stick"
     explicit_photoelectron_charging: bool = False
     electrostatic: bool = True
+    magnetic_field: Optional[np.ndarray] = None
     polarization: bool = False
     polarization_factor: float = 1.0
     polarization_step: Optional[float] = None
@@ -169,10 +170,12 @@ def run_particle(
         record(t, node)
         for step in range(1, max_steps + 1):
             e0 = field.electric_field_at(x)
+            b0 = _magnetic_field(field, x, config)
             a0 = _particle_acceleration(
                 field=field,
                 position=x,
                 electric_field=e0,
+                magnetic_field=b0,
                 velocity=v,
                 charge=q,
                 mass=mass,
@@ -226,10 +229,12 @@ def run_particle(
                 explicit_photoelectron_charging=config.explicit_photoelectron_charging,
             )
             e1 = field.electric_field_at(x)
+            b1 = _magnetic_field(field, x, config)
             a1 = _particle_acceleration(
                 field=field,
                 position=x,
                 electric_field=e1,
+                magnetic_field=b1,
                 velocity=old_v + a0 * dt,
                 charge=q,
                 mass=mass,
@@ -275,6 +280,7 @@ def _particle_acceleration(
     field: FieldSnapshot,
     position: np.ndarray,
     electric_field: np.ndarray,
+    magnetic_field: np.ndarray,
     velocity: np.ndarray,
     charge: float,
     mass: float,
@@ -328,12 +334,21 @@ def _particle_acceleration(
         )
     return acceleration(
         electric_field=electric_field,
+        magnetic_field=magnetic_field,
+        velocity=velocity,
         charge=charge,
         mass=mass,
         gravity=config.gravity,
         electrostatic=config.electrostatic,
         extra_acceleration=extra,
     )
+
+
+def _magnetic_field(field: FieldSnapshot, position: np.ndarray, config: TrajectoryRunConfig) -> np.ndarray:
+    magnetic = field.magnetic_field_at(position)
+    if config.magnetic_field is not None:
+        magnetic = magnetic + np.asarray(config.magnetic_field, dtype=np.float64)
+    return magnetic
 
 
 def _advance_charge(

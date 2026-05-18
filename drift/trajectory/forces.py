@@ -14,6 +14,8 @@ def acceleration(
     charge: float,
     mass: float,
     gravity: np.ndarray,
+    velocity: np.ndarray | None = None,
+    magnetic_field: np.ndarray | None = None,
     electrostatic: bool = True,
     extra_acceleration: np.ndarray | None = None,
 ) -> np.ndarray:
@@ -22,6 +24,11 @@ def acceleration(
     result = np.asarray(gravity, dtype=np.float64)
     if electrostatic:
         result = result + (float(charge) / float(mass)) * np.asarray(electric_field, dtype=np.float64)
+    if velocity is not None and magnetic_field is not None:
+        result = result + (float(charge) / float(mass)) * np.cross(
+            np.asarray(velocity, dtype=np.float64),
+            np.asarray(magnetic_field, dtype=np.float64),
+        )
     if extra_acceleration is not None:
         result = result + np.asarray(extra_acceleration, dtype=np.float64)
     return result

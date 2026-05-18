@@ -172,7 +172,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--case",
         default="uniform_field",
         help=(
-            "validation case: ballistic_gravity, uniform_field, release_sampling, "
+            "validation case: ballistic_gravity, uniform_field, uniform_magnetic_field, release_sampling, "
             "surface_collision, charging_equilibrium, charge_relaxation, polarization_force, image_force, "
             "ion_drag_force, near_surface_correction, source_scaling, "
             "flux_conservation, accumulation_map, beach_release_kernel, prepare_pipeline, hdf5_schema "

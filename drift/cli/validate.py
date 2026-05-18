@@ -198,6 +198,37 @@ def validate_uniform_field() -> None:
     np.testing.assert_allclose(result.velocity[-1], expected_velocity, rtol=0.0, atol=1.0e-12)
 
 
+def validate_uniform_magnetic_field() -> None:
+    field = _uniform_field_snapshot(np.zeros(3, dtype=np.float64))
+    lut = _zero_charge_lut(field)
+    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+    dt = 0.1
+    result = run_particle(
+        particle_id=0,
+        position=np.zeros(3, dtype=np.float64),
+        velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+        initial_charge=1.0,
+        radius=1.0e-6,
+        mass=1.0,
+        weight=1.0,
+        source_face=-1,
+        size_bin=0,
+        field=field,
+        charging_model=model,
+        config=TrajectoryRunConfig(
+            dt=dt,
+            max_steps=1,
+            max_time=dt,
+            gravity=np.zeros(3, dtype=np.float64),
+            charging_mode="explicit",
+            electrostatic=False,
+            magnetic_field=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+        ),
+    )
+    np.testing.assert_allclose(result.position[-1], [dt, -0.5 * dt * dt, 0.0], rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(result.velocity[-1], [1.0 - 0.5 * dt * dt, -dt, 0.0], rtol=0.0, atol=1.0e-12)
+
+
 def validate_release_sampling() -> None:
     field = _surface_field()
     kernel = ReleaseKernel.from_arrays(
@@ -858,6 +889,7 @@ J0 = 1.0
 VALIDATION_CASES = {
     "ballistic_gravity": validate_ballistic_gravity,
     "uniform_field": validate_uniform_field,
+    "uniform_magnetic_field": validate_uniform_magnetic_field,
     "release_sampling": validate_release_sampling,
     "surface_collision": validate_surface_collision,
     "charging_equilibrium": validate_charging_equilibrium,
@@ -908,4 +940,5 @@ __all__ = [
     "validate_source_scaling",
     "validate_surface_collision",
     "validate_uniform_field",
+    "validate_uniform_magnetic_field",
 ]

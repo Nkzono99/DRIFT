@@ -24,6 +24,9 @@ MPIEMSES3D 連携として、`drift import-mpiemses` は `ex/ey/ez/phisp/rho` �
 周期軸は `field_snapshot.h5` の grid attributes に `periodic_axes` として保存します。
 Python MVP の軌道計算ではこの `periodic_axes` を使い、周期軸方向の domain exit は
 wrap、非周期軸方向の domain exit は escape として扱います。
+`field_snapshot.h5` に任意の `Bx/By/Bz` がある場合、Python MVP はそれを補間して
+Lorentz 項へ使います。無い場合はゼロ磁場です。`drift.toml` の `[fields] magnetic`
+は一様磁場として Python MVP と Fortran runner の両方で加算されます。
 `plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
 `[[ptcond.boundaries]]` からは `flat-surface`, `rectangle`, `cuboid`,
 `sphere`, `circle*`, `cylinder*`, `open-cylinder*`, `plane-with-circle*`

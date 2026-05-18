@@ -8,6 +8,8 @@ Initial targets:
   (`python -m drift.cli validate --case ballistic_gravity`).
 - Uniform electric field plus gravity trajectory against the analytic solution
   (`python -m drift.cli validate --case uniform_field`).
+- Uniform magnetic field one-step Lorentz update
+  (`python -m drift.cli validate --case uniform_magnetic_field`).
 - Charging equilibrium from analytic OML-like lookup tables.
 - Charge relaxation against the analytic one-step exponential update.
 - Polarization force against an analytic `grad(|E|^2)` field.
@@ -31,6 +33,7 @@ Implemented CLI validation cases:
 python -m drift.cli validate --case all
 python -m drift.cli validate --case ballistic_gravity
 python -m drift.cli validate --case uniform_field
+python -m drift.cli validate --case uniform_magnetic_field
 python -m drift.cli validate --case charging_equilibrium
 python -m drift.cli validate --case release_sampling
 python -m drift.cli validate --case surface_collision

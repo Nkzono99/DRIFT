@@ -28,7 +28,14 @@ def validate_field_snapshot_schema(path: Union[str, Path]) -> None:
         for name in ["phi", "Ex", "Ey", "Ez"]:
             if grid[name].shape != shape:
                 raise ValueError(f"/grid/{name} must have shape {shape}; got {grid[name].shape}")
-        for name in ["Ex_offset", "Ey_offset", "Ez_offset", "periodic_axes"]:
+        magnetic_names = ["Bx", "By", "Bz"]
+        present_magnetic = [name in grid for name in magnetic_names]
+        if any(present_magnetic) and not all(present_magnetic):
+            raise ValueError("/grid/Bx, /grid/By, and /grid/Bz must be present together")
+        for name in magnetic_names:
+            if name in grid and grid[name].shape != shape:
+                raise ValueError(f"/grid/{name} must have shape {shape}; got {grid[name].shape}")
+        for name in ["Ex_offset", "Ey_offset", "Ez_offset", "Bx_offset", "By_offset", "Bz_offset", "periodic_axes"]:
             if name in grid.attrs and np.asarray(grid.attrs[name]).shape != (3,):
                 raise ValueError(f"/grid attr {name} must have shape (3,)")
         for name in ["field_boundary_mode", "particle_boundary_mode", "potential_boundary_mode"]:

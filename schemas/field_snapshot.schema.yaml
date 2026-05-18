@@ -33,6 +33,10 @@ required_datasets:
 optional_groups:
   - /charge
 optional_datasets:
+  /grid:
+    - Bx
+    - By
+    - Bz
   /charge:
     - space_charge_density
     - accumulated_charge_density
@@ -44,6 +48,9 @@ required_shapes:
   /grid/Ex: [nx, ny, nz]
   /grid/Ey: [nx, ny, nz]
   /grid/Ez: [nx, ny, nz]
+  /grid/Bx: [nx, ny, nz]
+  /grid/By: [nx, ny, nz]
+  /grid/Bz: [nx, ny, nz]
   /surface/vertices: [n_vertex, 3]
   /surface/faces: [n_face, 3]
   /surface/face_center: [n_face, 3]
@@ -58,6 +65,9 @@ optional_attrs:
     - Ex_offset
     - Ey_offset
     - Ez_offset
+    - Bx_offset
+    - By_offset
+    - Bz_offset
     - field_boundary_mode
     - particle_boundary_mode
     - potential_boundary_mode

@@ -203,6 +203,7 @@ def run_simulation(
     dust_config = _section(config, "dust")
     charging_config = _section(config, "charging")
     photo_config = _section(config, "photoemission")
+    fields_config = _section(config, "fields")
     source_config = _section(config, "source")
     output_config = _section(config, "output")
     collision_config = _section(config, "collision")
@@ -245,6 +246,10 @@ def run_simulation(
         max_steps=max_steps,
         max_time=max_time,
         gravity=_gravity(config),
+        magnetic_field=_as_vector3(
+            fields_config.get("magnetic", fields_config.get("magnetic_field", [0.0, 0.0, 0.0])),
+            "[fields].magnetic",
+        ),
         record_interval=record_interval,
         charging_mode=str(charging_config.get("mode", "equilibrium")),
         collision_mode=str(collision_config.get("mode", "stick")),

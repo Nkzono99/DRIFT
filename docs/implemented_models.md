@@ -9,7 +9,7 @@
 | 項目 | Python MVP | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
 | 軌道積分 | velocity Verlet | semi-implicit Euler | `drift/trajectory/integrator.py`, `src/core/drift_simulator.f90` |
-| 格子電場 | HDF5 `field_snapshot.h5` を補間 | CSV `field_table.csv` を三線形補間 | `drift/io/field_snapshot.py`, `src/core/drift_simulator.f90` |
+| 格子電磁場 | HDF5 `field_snapshot.h5` の E と任意 B を補間 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/core/drift_simulator.f90` |
 | 表面衝突 | segment-triangle 交差、stick | segment-triangle 交差、stick | `drift/surface/signed_distance.py`, `src/core/drift_simulator.f90` |
 | 帯電 | equilibrium, relaxation, explicit photoelectron | fixed, equilibrium, relaxation, explicit photoelectron | `drift/charging/equilibrium.py`, `src/core/drift_simulator.f90` |
 | 追加力 | polarization, image, ion drag, near-surface | polarization, image, ion drag, near-surface | `drift/trajectory/forces.py`, `src/core/drift_simulator.f90` |
@@ -59,9 +59,11 @@ x_{n+1} = x_n + v_{n+1} dt
 
 ## 場と表面メッシュ
 
-`field_snapshot.h5` は格子座標、電場、任意の surface mesh、表面電位、表面電荷密度、
-周期軸などを持つ canonical product です。Python はこの product を直接補間します。
-Fortran runner は `field_table.csv` と `surface_table.csv` を読みます。
+`field_snapshot.h5` は格子座標、電場、任意の磁場、任意の surface mesh、表面電位、
+表面電荷密度、周期軸などを持つ canonical product です。Python はこの product を
+直接補間します。`Bx/By/Bz` が無い product はゼロ磁場として扱います。Fortran runner は
+`field_table.csv` と `surface_table.csv` を読み、磁場は `[fields] magnetic` の一様値を
+使います。
 
 MPIEMSES3D import では `ex/ey/ez/phisp/rho` と `rhobkac*` を読みます。`rho` と
 `rhobkac*` が揃う場合は、
@@ -348,7 +350,7 @@ split HDF5 product に変換します。
 
 | モデル | 検証 |
 | --- | --- |
-| ballistic / uniform field | `python -m drift.cli validate --case ballistic_gravity`, `uniform_field` |
+| ballistic / uniform E/B field | `python -m drift.cli validate --case ballistic_gravity`, `uniform_field`, `uniform_magnetic_field` |
 | release sampling | `release_sampling` |
 | surface collision | `surface_collision` |
 | charging equilibrium / relaxation | `charging_equilibrium`, `charge_relaxation` |

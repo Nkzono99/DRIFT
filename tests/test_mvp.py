@@ -150,6 +150,9 @@ class FieldSnapshotTests(unittest.TestCase):
             electric_x=np.ones((3, 3, 3), dtype=np.float64),
             electric_y=np.full((3, 3, 3), 2.0, dtype=np.float64),
             electric_z=np.full((3, 3, 3), 3.0, dtype=np.float64),
+            magnetic_x=np.full((3, 3, 3), 4.0, dtype=np.float64),
+            magnetic_y=np.full((3, 3, 3), 5.0, dtype=np.float64),
+            magnetic_z=np.full((3, 3, 3), 6.0, dtype=np.float64),
             surface=make_surface(),
             space_charge_density=np.full((3, 3, 3), 4.0, dtype=np.float64),
             accumulated_charge_density=np.full((3, 3, 3), 1.0, dtype=np.float64),
@@ -160,6 +163,7 @@ class FieldSnapshotTests(unittest.TestCase):
             loaded = FieldSnapshot.read(path)
 
         np.testing.assert_allclose(loaded.electric_field_at([0.25, -0.25, 0.5]), [1.0, 2.0, 3.0])
+        np.testing.assert_allclose(loaded.magnetic_field_at([0.25, -0.25, 0.5]), [4.0, 5.0, 6.0])
         self.assertEqual(loaded.surface.nfaces, 2)
         np.testing.assert_allclose(loaded.space_charge_density, 4.0)
         np.testing.assert_allclose(loaded.accumulated_charge_density, 1.0)
@@ -204,6 +208,7 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(summary["grid_shape"], [2, 2, 1])
         self.assertEqual(summary["periodic_axes"], [True, False, False])
         self.assertEqual(summary["electric_offsets"]["Ex"], [0.5, 0.0, 0.0])
+        self.assertEqual(summary["magnetic_offsets"]["Bx"], [0.0, 0.0, 0.0])
         self.assertEqual(summary["field_boundary_mode"], [0, 1, 2])
         self.assertEqual(summary["charge"]["space_charge_sum"], 4.0)
         self.assertTrue(summary_written)
@@ -1182,6 +1187,37 @@ class TrajectoryForceTests(unittest.TestCase):
 
         np.testing.assert_allclose(result.velocity[-1], [0.0, 0.0, 0.0])
         np.testing.assert_allclose(result.position[-1], [0.0, 0.0, 1.0])
+
+    def test_trajectory_includes_lorentz_magnetic_force(self) -> None:
+        field = make_field(surface=SurfaceMesh.empty())
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        dt = 0.1
+        result = run_particle(
+            particle_id=0,
+            position=np.zeros(3, dtype=np.float64),
+            velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
+            initial_charge=1.0,
+            radius=1.0e-6,
+            mass=1.0,
+            weight=1.0,
+            source_face=-1,
+            size_bin=0,
+            field=field,
+            charging_model=model,
+            config=TrajectoryRunConfig(
+                dt=dt,
+                max_steps=1,
+                max_time=dt,
+                gravity=np.zeros(3, dtype=np.float64),
+                charging_mode="explicit",
+                electrostatic=False,
+                magnetic_field=np.array([0.0, 0.0, 1.0], dtype=np.float64),
+            ),
+        )
+
+        np.testing.assert_allclose(result.position[-1], [dt, -0.5 * dt * dt, 0.0])
+        np.testing.assert_allclose(result.velocity[-1], [1.0 - 0.5 * dt * dt, -dt, 0.0])
 
     def test_trajectory_image_force_moves_particle_toward_surface(self) -> None:
         field = make_field(surface=make_surface())
@@ -2249,6 +2285,7 @@ J0 = 1.0
         for name in [
             "ballistic_gravity",
             "uniform_field",
+            "uniform_magnetic_field",
             "release_sampling",
             "surface_collision",
             "charging_equilibrium",

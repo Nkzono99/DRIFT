@@ -79,12 +79,18 @@ class FieldSnapshot:
     electric_x: np.ndarray
     electric_y: np.ndarray
     electric_z: np.ndarray
+    magnetic_x: np.ndarray
+    magnetic_y: np.ndarray
+    magnetic_z: np.ndarray
     surface: SurfaceMesh
     space_charge_density: Optional[np.ndarray] = None
     accumulated_charge_density: Optional[np.ndarray] = None
     electric_x_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
     electric_y_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
     electric_z_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    magnetic_x_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    magnetic_y_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    magnetic_z_offset: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
     field_boundary_mode: Optional[np.ndarray] = None
     particle_boundary_mode: Optional[np.ndarray] = None
     potential_boundary_mode: Optional[np.ndarray] = None
@@ -102,11 +108,17 @@ class FieldSnapshot:
         electric_y: object,
         electric_z: object,
         surface: SurfaceMesh,
+        magnetic_x: Optional[object] = None,
+        magnetic_y: Optional[object] = None,
+        magnetic_z: Optional[object] = None,
         space_charge_density: Optional[object] = None,
         accumulated_charge_density: Optional[object] = None,
         electric_x_offset: Optional[object] = None,
         electric_y_offset: Optional[object] = None,
         electric_z_offset: Optional[object] = None,
+        magnetic_x_offset: Optional[object] = None,
+        magnetic_y_offset: Optional[object] = None,
+        magnetic_z_offset: Optional[object] = None,
         field_boundary_mode: Optional[object] = None,
         particle_boundary_mode: Optional[object] = None,
         potential_boundary_mode: Optional[object] = None,
@@ -125,6 +137,16 @@ class FieldSnapshot:
         for name, array in zip(["phi", "Ex", "Ey", "Ez"], arrays):
             if array.shape != shape:
                 raise ValueError(f"{name} must have shape {shape}; got {array.shape}")
+        magnetic_arrays = []
+        for name, values in [
+            ("Bx", magnetic_x),
+            ("By", magnetic_y),
+            ("Bz", magnetic_z),
+        ]:
+            array = np.zeros(shape, dtype=np.float64) if values is None else np.asarray(values, dtype=np.float64)
+            if array.shape != shape:
+                raise ValueError(f"{name} must have shape {shape}; got {array.shape}")
+            magnetic_arrays.append(np.ascontiguousarray(array))
         charge_arrays = []
         for name, values in [
             ("space_charge_density", space_charge_density),
@@ -142,6 +164,9 @@ class FieldSnapshot:
             ("electric_x_offset", electric_x_offset),
             ("electric_y_offset", electric_y_offset),
             ("electric_z_offset", electric_z_offset),
+            ("magnetic_x_offset", magnetic_x_offset),
+            ("magnetic_y_offset", magnetic_y_offset),
+            ("magnetic_z_offset", magnetic_z_offset),
         ]:
             offset = np.zeros(3, dtype=np.float64) if values is None else np.asarray(values, dtype=np.float64)
             if offset.shape != (3,):
@@ -175,12 +200,18 @@ class FieldSnapshot:
             electric_x=np.ascontiguousarray(arrays[1]),
             electric_y=np.ascontiguousarray(arrays[2]),
             electric_z=np.ascontiguousarray(arrays[3]),
+            magnetic_x=magnetic_arrays[0],
+            magnetic_y=magnetic_arrays[1],
+            magnetic_z=magnetic_arrays[2],
             surface=surface,
             space_charge_density=charge_arrays[0],
             accumulated_charge_density=charge_arrays[1],
             electric_x_offset=offsets[0],
             electric_y_offset=offsets[1],
             electric_z_offset=offsets[2],
+            magnetic_x_offset=offsets[3],
+            magnetic_y_offset=offsets[4],
+            magnetic_z_offset=offsets[5],
             field_boundary_mode=boundary_modes[0],
             particle_boundary_mode=boundary_modes[1],
             potential_boundary_mode=boundary_modes[2],
@@ -214,6 +245,9 @@ class FieldSnapshot:
                 electric_x=_dataset(grid, "Ex"),
                 electric_y=_dataset(grid, "Ey"),
                 electric_z=_dataset(grid, "Ez"),
+                magnetic_x=_optional_dataset(grid, "Bx"),
+                magnetic_y=_optional_dataset(grid, "By"),
+                magnetic_z=_optional_dataset(grid, "Bz"),
                 surface=surface,
                 space_charge_density=(
                     _optional_dataset(handle["charge"], "space_charge_density")
@@ -228,6 +262,9 @@ class FieldSnapshot:
                 electric_x_offset=grid.attrs.get("Ex_offset", np.zeros(3, dtype=np.float64)),
                 electric_y_offset=grid.attrs.get("Ey_offset", np.zeros(3, dtype=np.float64)),
                 electric_z_offset=grid.attrs.get("Ez_offset", np.zeros(3, dtype=np.float64)),
+                magnetic_x_offset=grid.attrs.get("Bx_offset", np.zeros(3, dtype=np.float64)),
+                magnetic_y_offset=grid.attrs.get("By_offset", np.zeros(3, dtype=np.float64)),
+                magnetic_z_offset=grid.attrs.get("Bz_offset", np.zeros(3, dtype=np.float64)),
                 field_boundary_mode=grid.attrs.get("field_boundary_mode"),
                 particle_boundary_mode=grid.attrs.get("particle_boundary_mode"),
                 potential_boundary_mode=grid.attrs.get("potential_boundary_mode"),
@@ -246,9 +283,15 @@ class FieldSnapshot:
             grid.create_dataset("Ex", data=self.electric_x)
             grid.create_dataset("Ey", data=self.electric_y)
             grid.create_dataset("Ez", data=self.electric_z)
+            grid.create_dataset("Bx", data=self.magnetic_x)
+            grid.create_dataset("By", data=self.magnetic_y)
+            grid.create_dataset("Bz", data=self.magnetic_z)
             grid.attrs["Ex_offset"] = self.electric_x_offset
             grid.attrs["Ey_offset"] = self.electric_y_offset
             grid.attrs["Ez_offset"] = self.electric_z_offset
+            grid.attrs["Bx_offset"] = self.magnetic_x_offset
+            grid.attrs["By_offset"] = self.magnetic_y_offset
+            grid.attrs["Bz_offset"] = self.magnetic_z_offset
             if self.field_boundary_mode is not None:
                 grid.attrs["field_boundary_mode"] = self.field_boundary_mode
             if self.particle_boundary_mode is not None:
@@ -336,6 +379,35 @@ class FieldSnapshot:
                     self.x + self.electric_z_offset[0],
                     self.y + self.electric_z_offset[1],
                     self.z + self.electric_z_offset[2],
+                    p,
+                ),
+            ],
+            dtype=np.float64,
+        )
+
+    def magnetic_field_at(self, position: Iterable[float]) -> np.ndarray:
+        p = self.wrap_periodic(position)
+        return np.array(
+            [
+                _interp3(
+                    self.magnetic_x,
+                    self.x + self.magnetic_x_offset[0],
+                    self.y + self.magnetic_x_offset[1],
+                    self.z + self.magnetic_x_offset[2],
+                    p,
+                ),
+                _interp3(
+                    self.magnetic_y,
+                    self.x + self.magnetic_y_offset[0],
+                    self.y + self.magnetic_y_offset[1],
+                    self.z + self.magnetic_y_offset[2],
+                    p,
+                ),
+                _interp3(
+                    self.magnetic_z,
+                    self.x + self.magnetic_z_offset[0],
+                    self.y + self.magnetic_z_offset[1],
+                    self.z + self.magnetic_z_offset[2],
                     p,
                 ),
             ],

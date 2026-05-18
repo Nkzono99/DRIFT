@@ -6,6 +6,44 @@ from typing import Any
 import numpy as np
 
 
+LINEAR_DIAGNOSTIC_NAMES = [
+    "total_emission_rate",
+    "total_impact_rate",
+    "total_escape_rate",
+    "active_rate",
+    "particle_conservation_error",
+]
+
+INVARIANT_DIAGNOSTIC_NAMES = [
+    "mean_flight_time",
+    "mean_flight_distance",
+    "mean_charge",
+    "mean_velocity",
+]
+
+LINEAR_SURFACE_NAMES = [
+    "generated_count",
+    "generated_flux",
+    "generated_charge",
+    "generated_charge_flux",
+    "generated_volume",
+    "generated_volume_flux",
+    "impact_count",
+    "impact_flux",
+    "impact_charge",
+    "impact_charge_flux",
+    "impact_volume",
+    "impact_volume_flux",
+    "sticking_count",
+    "sticking_flux",
+    "sticking_charge",
+    "sticking_charge_flux",
+    "sticking_volume",
+    "sticking_volume_flux",
+    "source_to_sink_matrix",
+]
+
+
 def _require_h5py():
     try:
         import h5py
@@ -184,6 +222,52 @@ class Drift:
             summary["flux_totals"] = {}
         return summary
 
+    def source_scaling(self, scales: float | list[float] | tuple[float, ...] | np.ndarray) -> np.ndarray:
+        scale_values = _coerce_scales(scales)
+        rows: list[tuple[float, str, float, str]] = []
+        diagnostics = self.diagnostics()
+        escape = self.escape_boundaries()
+        try:
+            flux_totals = self.flux_totals()
+        except FileNotFoundError:
+            flux_totals = {}
+        try:
+            surface_totals = self.surface_totals()
+        except FileNotFoundError:
+            surface_totals = {}
+        for scale in scale_values:
+            for name in LINEAR_DIAGNOSTIC_NAMES:
+                if name in diagnostics:
+                    value = _as_float(diagnostics[name]) * scale
+                    rows.append((scale, f"diagnostics/{name}", value, "linear"))
+            for name in INVARIANT_DIAGNOSTIC_NAMES:
+                if name in diagnostics:
+                    value = _as_float(diagnostics[name])
+                    rows.append((scale, f"diagnostics/{name}", value, "invariant"))
+            for row in escape:
+                boundary = str(row["boundary"])
+                rows.append(
+                    (scale, f"diagnostics/escape_boundary_count/{boundary}", float(row["count"]) * scale, "linear")
+                )
+                rows.append(
+                    (scale, f"diagnostics/escape_boundary_charge/{boundary}", float(row["charge"]) * scale, "linear")
+                )
+            for quantity, total in flux_totals.items():
+                rows.append((scale, f"flux/{quantity}", total * scale, "linear"))
+            for name in LINEAR_SURFACE_NAMES:
+                if name in surface_totals:
+                    value = surface_totals[name] * scale
+                    rows.append((scale, f"surface_accumulation/{name}", value, "linear"))
+        return np.asarray(
+            rows,
+            dtype=[
+                ("scale", np.float64),
+                ("quantity", object),
+                ("value", np.float64),
+                ("scaling", object),
+            ],
+        )
+
     def _read_group(self, split_name: str, group_name: str) -> dict[str, Any]:
         h5py = _require_h5py()
         with h5py.File(self.product_path(split_name), "r") as handle:
@@ -229,6 +313,17 @@ def _read_group(group: object) -> dict[str, Any]:
 
 def _read_dataset(dataset: object) -> Any:
     return _decode_strings(dataset[()])
+
+
+def _coerce_scales(scales: float | list[float] | tuple[float, ...] | np.ndarray) -> list[float]:
+    array = np.asarray(scales, dtype=np.float64).reshape(-1)
+    if array.size == 0:
+        raise ValueError("at least one source scale is required")
+    return [float(value) for value in array]
+
+
+def _as_float(value: Any) -> float:
+    return float(np.asarray(value, dtype=np.float64))
 
 
 def _decode_strings(value: Any) -> Any:

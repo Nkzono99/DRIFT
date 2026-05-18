@@ -1429,6 +1429,10 @@ J0 = 1.0
             self.assertIn("generated_count", result.generated_surface(nonzero=True).dtype.names)
             self.assertIn("impact_count", result.impact_surface(nonzero=True).dtype.names)
             self.assertGreater(result.surface_totals()["generated_count"], 0.0)
+            scaling_rows = result.source_scaling([0.5, 2.0])
+            self.assertEqual(scaling_rows.dtype.names, ("scale", "quantity", "value", "scaling"))
+            self.assertIn("diagnostics/total_emission_rate", set(scaling_rows["quantity"]))
+            self.assertIn("surface_accumulation/generated_count", set(scaling_rows["quantity"]))
             plot_path = tmp_path / "generated_count.png"
             plot_surface_quantity(
                 output_path=output_path,

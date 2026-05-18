@@ -98,6 +98,9 @@ Fortran runner が順に注入します。`weight_rate` は Fortran 側で `dt` 
 `collision.surface_table = "surface_table.csv"` を指定すると、
 `drift build-surface-table` が `field_snapshot.h5` の surface triangles を
 Fortran runner に渡し、segment-triangle 交差を `stick` 衝突として扱います。
+同じ surface table の `illumination_flag` と `solar_incidence_angle` は、
+Fortran runner の `[photoemission] explicit_charging = true` でも使い、
+`dQ = dt * current_density * pi*a^2*cos(theta)` を加えます。
 `charging.charging_table = "charging_table.csv"` を指定すると、
 `drift build-charging-table` が `charging_lut.h5` から生成した
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が読み、

@@ -80,6 +80,8 @@ module drift_simulator
     real(dp), allocatable :: triangle(:, :, :)
     real(dp), allocatable :: face_area(:)
     real(dp), allocatable :: face_normal(:, :)
+    integer, allocatable :: illumination_flag(:)
+    real(dp), allocatable :: solar_incidence_angle(:)
     real(dp), allocatable :: impact_count(:)
     real(dp), allocatable :: impact_charge(:)
     real(dp), allocatable :: impact_volume(:)
@@ -203,6 +205,7 @@ contains
       call advance_active_particles( &
         particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
         field_grid, charging_table, trim(config%charging_mode), surface_mesh, &
+        config%photoemission_explicit_charging, config%photoemission_current_density, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
         escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -671,8 +674,8 @@ contains
 
     allocate ( &
       surface%face_id(nrow), surface%triangle(3, 3, nrow), surface%face_area(nrow), &
-      surface%face_normal(3, nrow), surface%impact_count(nrow), surface%impact_charge(nrow), &
-      surface%impact_volume(nrow) &
+      surface%face_normal(3, nrow), surface%illumination_flag(nrow), surface%solar_incidence_angle(nrow), &
+      surface%impact_count(nrow), surface%impact_charge(nrow), surface%impact_volume(nrow) &
     )
     surface%impact_count = 0.0_dp
     surface%impact_charge = 0.0_dp
@@ -700,8 +703,6 @@ contains
     integer :: ios
     real(dp) :: surface_phi
     real(dp) :: surface_charge_density
-    real(dp) :: solar_incidence_angle
-    integer :: illumination_flag
 
     read (line, *, iostat=ios) &
       surface%face_id(irow), &
@@ -710,7 +711,7 @@ contains
       surface%triangle(1, 3, irow), surface%triangle(2, 3, irow), surface%triangle(3, 3, irow), &
       surface%face_area(irow), &
       surface%face_normal(1, irow), surface%face_normal(2, irow), surface%face_normal(3, irow), &
-      surface_phi, surface_charge_density, illumination_flag, solar_incidence_angle
+      surface_phi, surface_charge_density, surface%illumination_flag(irow), surface%solar_incidence_angle(irow)
     if (ios /= 0) error stop "failed to parse collision.surface_table row"
   end subroutine parse_surface_table_row
 
@@ -875,6 +876,7 @@ contains
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, particle_parallel, &
     field_grid, charging_table, charging_mode, surface_mesh, &
+    explicit_photoemission, photoemission_current_density, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -890,6 +892,8 @@ contains
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
     type(t_SurfaceMesh), intent(inout) :: surface_mesh
+    logical, intent(in) :: explicit_photoemission
+    real(dp), intent(in) :: photoemission_current_density
     logical, intent(in) :: domain_configured
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
@@ -911,7 +915,7 @@ contains
 
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
-    !$omp& charging_mode, surface_mesh, domain_configured, domain_lower, &
+    !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, domain_configured, domain_lower, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
@@ -919,7 +923,10 @@ contains
     do iparticle = 1, particle_count
       if (particles(iparticle)%status == 0) then
         old_position = particles(iparticle)%position
-        call update_particle_charge(particles(iparticle), charging_table, charging_mode, dt)
+        call update_particle_charge( &
+          particles(iparticle), charging_table, charging_mode, surface_mesh, &
+          explicit_photoemission, photoemission_current_density, dt &
+        )
         call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt)
         call accumulate_flux_segment(flux, old_position, particles(iparticle), dt, periodic_axes)
         if (surface_mesh%enabled) then
@@ -963,30 +970,74 @@ contains
     !$omp end parallel do
   end subroutine advance_active_particles
 
-  subroutine update_particle_charge(particle, charging_table, charging_mode, dt)
+  subroutine update_particle_charge( &
+      particle, charging_table, charging_mode, surface, explicit_photoemission, current_density, dt &
+  )
     type(t_DustParticle), intent(inout) :: particle
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
+    type(t_SurfaceMesh), intent(in) :: surface
+    logical, intent(in) :: explicit_photoemission
+    real(dp), intent(in) :: current_density
     real(dp), intent(in) :: dt
     real(dp) :: q_eq
     real(dp) :: tau_q
     character(len=32) :: mode
 
-    if (.not. charging_table%enabled) return
     mode = trim(charging_mode)
-    if (mode == "fixed" .or. mode == "constant") return
-
-    call charging_values_at(charging_table, particle%position, particle%size_bin, q_eq, tau_q)
-    if (mode == "equilibrium") then
-      particle%charge = q_eq
-    else if (mode == "relaxation") then
-      if (tau_q <= 0.0_dp) then
+    if (charging_table%enabled) then
+      call charging_values_at(charging_table, particle%position, particle%size_bin, q_eq, tau_q)
+      if (mode == "equilibrium") then
         particle%charge = q_eq
-      else
-        particle%charge = q_eq + (particle%charge - q_eq) * exp(-max(0.0_dp, dt) / tau_q)
+      else if (mode == "relaxation") then
+        if (tau_q <= 0.0_dp) then
+          particle%charge = q_eq
+        else
+          particle%charge = q_eq + (particle%charge - q_eq) * exp(-max(0.0_dp, dt) / tau_q)
+        end if
       end if
     end if
+    if (explicit_photoemission) then
+      particle%charge = particle%charge + photoelectron_charge_increment(surface, particle, current_density, dt)
+    end if
   end subroutine update_particle_charge
+
+  real(dp) function photoelectron_charge_increment(surface, particle, current_density, dt) result(dq)
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), intent(in) :: current_density
+    real(dp), intent(in) :: dt
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp) :: projected_area
+    real(dp) :: cosine
+    integer :: face
+
+    dq = 0.0_dp
+    if (current_density == 0.0_dp .or. dt <= 0.0_dp .or. particle%radius <= 0.0_dp) return
+    cosine = 1.0_dp
+    if (surface%enabled) then
+      face = surface_index_for_source(surface, particle%source_face)
+      if (face <= 0) return
+      if (surface%illumination_flag(face) == 0) return
+      cosine = max(0.0_dp, cos(surface%solar_incidence_angle(face)))
+    end if
+    projected_area = pi * particle%radius**2 * cosine
+    dq = dt * current_density * projected_area
+  end function photoelectron_charge_increment
+
+  integer function surface_index_for_source(surface, source_face) result(index)
+    type(t_SurfaceMesh), intent(in) :: surface
+    integer, intent(in) :: source_face
+    integer :: face
+
+    index = 0
+    do face = 1, surface%nfaces
+      if (surface%face_id(face) == source_face) then
+        index = face
+        return
+      end if
+    end do
+  end function surface_index_for_source
 
   subroutine first_surface_intersection(surface, start, finish, hit_face, hit_position)
     type(t_SurfaceMesh), intent(in) :: surface

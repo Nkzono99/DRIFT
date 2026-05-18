@@ -72,6 +72,10 @@ count と charge を診断に出します。`[domain] grid_shape` を指定す�
 `collision.surface_table` に CSV を指定すると、Python の `drift build-surface-table`
 で `field_snapshot.h5` から書き出した surface triangles を Fortran runner が読み、
 軌道 segment との交差を stick 衝突として扱います。
+surface table に保存された `illumination_flag` と `solar_incidence_angle` は
+Fortran runner の `[photoemission] explicit_charging = true` でも使い、
+照射されている source face では `dQ = dt * current_density * pi*a^2*cos(theta)` を
+加えます。
 `charging.charging_table` に CSV を指定すると、Python の
 `drift build-charging-table` で `charging_lut.h5` からサンプルした
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が使い、`equilibrium` または

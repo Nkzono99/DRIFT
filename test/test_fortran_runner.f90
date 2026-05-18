@@ -18,6 +18,7 @@ program test_fortran_runner
   logical :: found_field_table_position
   logical :: found_charging_table_charge
   logical :: found_surface_collision
+  logical :: found_photoelectron_charge
   logical :: found_accumulation_header
   logical :: found_impact_rate
   logical :: found_sticking_boundary
@@ -29,6 +30,7 @@ program test_fortran_runner
   character(len=*), parameter :: field_path = "build/test_fortran_runner_field.toml"
   character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
   character(len=*), parameter :: surface_path = "build/test_fortran_runner_surface.toml"
+  character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
 
   call execute_command_line("mkdir -p build")
   open (newunit=unit, file=path, status="replace", action="write")
@@ -354,6 +356,47 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("surface table collision accumulation", found_surface_collision)
+
+  open (newunit=unit, file=photo_path, status="replace", action="write")
+  write (unit, "(A)") "[time]"
+  write (unit, "(A)") "dt = 1.0"
+  write (unit, "(A)") "max_steps = 1"
+  write (unit, "(A)") "output_interval = 1"
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[forces]"
+  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "radius = 1.0"
+  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "charge = 0.0"
+  write (unit, "(A)") "[photoemission]"
+  write (unit, "(A)") "explicit_charging = true"
+  write (unit, "(A)") "current_density = 2.0"
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "macro_particles_per_step = 1"
+  write (unit, "(A)") "end_step = 0"
+  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
+  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "[collision]"
+  write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""build/drift-photo-output"""
+  close (unit)
+
+  call read_drift_config(photo_path, config)
+  call run_configured_simulation(config)
+
+  open (newunit=unit, file="build/drift-photo-output/dust_trajectories.csv", status="old", action="read")
+  found_photoelectron_charge = .false.
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "6.2831853071795862E+00") > 0) found_photoelectron_charge = .true.
+  end do
+  close (unit)
+  call assert_true("explicit photoelectron charge increment", found_photoelectron_charge)
 
   print *, "test_fortran_runner: all tests passed."
 end program test_fortran_runner

@@ -17,7 +17,7 @@ from drift.io.metadata import (
 
 
 ESCAPE_BOUNDARY_NAMES = np.asarray(
-    ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"],
+    ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max", "unknown"],
     dtype=object,
 )
 MEAN_DIAGNOSTICS = {
@@ -379,7 +379,7 @@ def _read_diagnostics(path: Path) -> dict[str, np.ndarray | float]:
         key, raw = line.split("=", 1)
         numbers = _numbers_from_diagnostic(raw)
         if key in {"escape_boundary_count", "escape_boundary_charge"}:
-            values[key] = np.asarray(numbers[:6], dtype=np.float64)
+            values[key] = _escape_boundary_values(numbers)
         elif numbers:
             values[key] = float(numbers[0])
     return values
@@ -393,6 +393,14 @@ def _numbers_from_diagnostic(raw: str) -> list[float]:
         except ValueError:
             pass
     return numbers
+
+
+def _escape_boundary_values(numbers: list[float]) -> np.ndarray:
+    values = np.zeros(ESCAPE_BOUNDARY_NAMES.size, dtype=np.float64)
+    count = min(len(numbers), ESCAPE_BOUNDARY_NAMES.size)
+    if count:
+        values[:count] = np.asarray(numbers[:count], dtype=np.float64)
+    return values
 
 
 def _status_name(status: int) -> str:

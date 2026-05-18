@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Optional
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="drift")
     subparsers = parser.add_subparsers(dest="command", required=True)
     build = subparsers.add_parser("build-release-kernel")
@@ -132,6 +132,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     inspect_release = subparsers.add_parser("inspect-release-kernel")
     inspect_release.add_argument("--input", required=True)
     inspect_release.add_argument("--output", required=False)
+    inspect_release.add_argument("--field", required=False)
 
     inspect_beach = subparsers.add_parser("inspect-beach")
     inspect_beach.add_argument("--input", required=True)
@@ -179,6 +180,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "(field_snapshot, charging_lut, release_kernel), or all"
         ),
     )
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "build-release-kernel":
         from .build_release_kernel import main as command_main
@@ -235,4 +241,4 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     return int(command_main(args))
 
 
-__all__ = ["main"]
+__all__ = ["build_parser", "main"]

@@ -1,9 +1,11 @@
 # アーキテクチャ
 
 DRIFT は `vdist-solver-fortran` と同様に、数値計算の主処理を Fortran に置きます。
-ただし本線では、`drift.toml` の読み込みから粒子発生、時間発展、出力までを
-Fortran が担当し、Python は外部シミュレーター出力の整形、可視化、実行管理、
-解析補助の層にします。
+ただし本線では、`drift.toml` の読み込みから粒子発生、時間発展、raw 出力までを
+Fortran が担当し、Python は prepare、外部シミュレーター出力の整形、HDF5 変換、
+可視化、実行管理、解析補助の層にします。Python の trajectory MVP は検証・軽量
+ワークフロー用に残しますが、本番のシミュレーション本体は Fortran runner 側へ
+寄せます。
 
 ## レイアウト
 
@@ -48,6 +50,20 @@ MPI + OpenMP 版へ拡張するための最小ランナーです。OpenMP 粒子
 MPI launcher の rank/world 環境変数を使ったrank別粒子分割・rank別CSV出力に
 対応しています。rank別CSVは `drift convert-fortran-output` でHDF5へ集約できます。
 現時点では格子場 HDF5 の Fortran 直接読み込みとHDF5出力は未実装です。
+
+Fortran runner は `src/core/drift_simulator.f90` を公開 façade とし、内部責務を
+次のモジュールへ分けています。
+
+- `drift_simulation_types`: runner 内部型。
+- `drift_parallel_runtime`: rank/world size と rank 別出力 directory。
+- `drift_runtime_tables`: Python prepare が生成する CSV bridge の読み込み。
+- `drift_simulation_source`: 粒子注入、粒径 sampling、質量計算。
+- `drift_simulation_particles`: active 粒子ループ。
+- `drift_simulation_fields`: 格子電場補間と charging table lookup。
+- `drift_simulation_forces`: Lorentz、重力、polarization、image、ion drag、near-surface、photoemission。
+- `drift_simulation_geometry`: surface/domain 幾何、周期境界、交差判定。
+- `drift_simulation_accumulators`: flux、生成量、衝突量、統計量。
+- `drift_simulation_output`: CSV/text raw 出力。
 
 Python 側では MVP として `FieldSnapshot`, `ChargingLUT`, `ReleaseKernel`,
 `EquilibriumChargingModel`, `run_batch`, `write_dust_output` を実装しています。

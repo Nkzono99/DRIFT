@@ -17,6 +17,7 @@ from drift import Drift
 from drift.analysis import plot_surface_quantity
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
+from drift.cli import build_parser
 from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
@@ -138,6 +139,53 @@ def assert_product_metadata(testcase: unittest.TestCase, path: Path, schema: str
         testcase.assertEqual(_decode_h5_attr(handle.attrs["schema_status"]), "draft")
         testcase.assertEqual(_decode_h5_attr(handle.attrs["product"]), product)
         testcase.assertEqual(_decode_h5_attr(handle.attrs["unit_system"]), "SI")
+
+
+class CliParserTests(unittest.TestCase):
+    def test_parser_accepts_prepare_fortran_analysis_and_inspect_entry_points(self) -> None:
+        parser = build_parser()
+        cases = [
+            (
+                [
+                    "prepare",
+                    "--config",
+                    "drift.toml",
+                    "--output",
+                    "prepare",
+                    "--plasma-toml",
+                    "plasma.toml",
+                    "--vdist-targets",
+                    "both",
+                    "--execute",
+                    "--run-vdist",
+                ],
+                "prepare",
+            ),
+            (
+                [
+                    "run-fortran-pipeline",
+                    "--config",
+                    "drift.toml",
+                    "--output",
+                    "dust_output",
+                    "--layout",
+                    "split",
+                ],
+                "run-fortran-pipeline",
+            ),
+            (
+                ["inspect-release-kernel", "--input", "release_kernel.h5", "--field", "field_snapshot.h5"],
+                "inspect-release-kernel",
+            ),
+            (["analyze", "--input", "dust_output", "--output", "analysis"], "analyze"),
+            (
+                ["plot-surface", "--input", "dust_output", "--field", "field_snapshot.h5", "--output", "plot.png"],
+                "plot-surface",
+            ),
+        ]
+        for argv, command in cases:
+            with self.subTest(command=command):
+                self.assertEqual(parser.parse_args(argv).command, command)
 
 
 class FieldSnapshotTests(unittest.TestCase):
@@ -1735,10 +1783,19 @@ class ReleaseKernelTests(unittest.TestCase):
         self.assertTrue(np.all(batch.position[:, 2] > 0.0))
 
     def test_release_kernel_roundtrip_diagnostics(self) -> None:
+        surface = make_surface()
+        surface = SurfaceMesh.from_arrays(
+            vertices=surface.vertices,
+            faces=surface.faces,
+            face_center=surface.face_center,
+            face_area=[1.0, 2.0],
+            face_normal=surface.face_normal,
+        )
+        field = make_field(surface=surface)
         kernel = ReleaseKernel.from_arrays(
-            face_id=[0],
+            face_id=[0, 1],
             size_bin=[0],
-            j_emit=np.array([[1.0]]),
+            j_emit=np.array([[1.0], [1.0]]),
             radius=[1.0e-6],
             radius_edges=[0.5e-6, 1.5e-6],
             radius_sampling="log_uniform",
@@ -1746,16 +1803,20 @@ class ReleaseKernelTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "release_kernel.h5"
+            field_path = Path(tmp) / "field_snapshot.h5"
             summary_path = Path(tmp) / "release_summary.json"
+            field.write(field_path)
             kernel.write(path)
-            summary = inspect_release_kernel(input_path=str(path), output_path=str(summary_path))
+            summary = inspect_release_kernel(input_path=str(path), output_path=str(summary_path), field_path=str(field_path))
             summary_written = summary_path.exists()
             loaded = ReleaseKernel.read(path)
         np.testing.assert_allclose(loaded.diagnostics["Q_target"], [1.0, 2.0])
         np.testing.assert_allclose(loaded.radius_edges, [0.5e-6, 1.5e-6])
         self.assertEqual(loaded.radius_sampling, "log_uniform")
-        self.assertEqual(summary["face_count"], 1)
+        self.assertEqual(summary["face_count"], 2)
         self.assertEqual(summary["size_bin_count"], 1)
+        self.assertEqual(summary["total_source_strength_density"], 2.0)
+        self.assertEqual(summary["total_source_strength"], 3.0)
         self.assertIn("Q_target", summary["diagnostic_names"])
         self.assertTrue(summary_written)
 
@@ -2464,7 +2525,11 @@ layout = "split"
                 self.assertEqual(handle["surface_accumulation/source_to_sink_matrix"].shape, (8, 1))
                 self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][7, 0]), 3.0)
             with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
+                names = [_decode_h5_attr(value) for value in handle["diagnostics/escape_boundary_name"][()]]
+                self.assertEqual(names[-1], "unknown")
+                self.assertEqual(handle["diagnostics/escape_boundary_count"].shape, (7,))
                 self.assertEqual(float(handle["diagnostics/escape_boundary_count"][0]), 3.0)
+                self.assertEqual(float(handle["diagnostics/escape_boundary_count"][6]), 0.0)
 
     def test_convert_fortran_output_aggregates_rank_directories(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

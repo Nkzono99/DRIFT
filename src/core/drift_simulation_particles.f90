@@ -1,0 +1,158 @@
+module drift_simulation_particles
+  use drift_field, only: t_UniformField
+  use drift_kinds, only: dp
+  use drift_particle, only: t_DustParticle
+  use drift_simulation_accumulators, only: accumulate_flux_segment, accumulate_surface_impact, particle_solid_volume
+  use drift_simulation_forces, only: advance_particle_with_runtime_field, update_particle_charge
+  use drift_simulation_geometry, only: apply_domain_boundary, first_surface_intersection, is_sticking_boundary, vector_norm
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
+  implicit none
+  private
+  public :: advance_active_particles
+
+contains
+
+  subroutine advance_active_particles( &
+    particles, particle_count, field, gravity, dt, particle_parallel, &
+    field_grid, charging_table, charging_mode, surface_mesh, &
+    explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
+    polarization_enabled, polarization_factor, polarization_step, &
+    image_enabled, image_factor, image_min_distance, &
+    ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+    ion_drag_coefficient, ion_drag_thermal_speed, &
+    near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
+    domain_configured, domain_lower, domain_upper, periodic_axes, &
+    escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+    impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
+    collision_mode, flux &
+  )
+    type(t_DustParticle), intent(inout) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_UniformField), intent(in) :: field
+    real(dp), intent(in) :: gravity(3)
+    real(dp), intent(in) :: dt
+    logical, intent(in) :: particle_parallel
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_ChargingTable), intent(in) :: charging_table
+    character(len=*), intent(in) :: charging_mode
+    type(t_SurfaceMesh), intent(inout) :: surface_mesh
+    logical, intent(in) :: explicit_photoemission
+    real(dp), intent(in) :: photoemission_current_density
+    logical, intent(in) :: electrostatic_enabled
+    logical, intent(in) :: polarization_enabled
+    real(dp), intent(in) :: polarization_factor
+    real(dp), intent(in) :: polarization_step
+    logical, intent(in) :: image_enabled
+    real(dp), intent(in) :: image_factor
+    real(dp), intent(in) :: image_min_distance
+    logical, intent(in) :: ion_drag_enabled
+    real(dp), intent(in) :: ion_drag_velocity(3)
+    real(dp), intent(in) :: ion_drag_density
+    real(dp), intent(in) :: ion_drag_ion_mass
+    real(dp), intent(in) :: ion_drag_coefficient
+    real(dp), intent(in) :: ion_drag_thermal_speed
+    logical, intent(in) :: near_surface_enabled
+    real(dp), intent(in) :: near_surface_factor
+    real(dp), intent(in) :: near_surface_debye_length
+    real(dp), intent(in) :: near_surface_cutoff_distance
+    logical, intent(in) :: domain_configured
+    real(dp), intent(in) :: domain_lower(3)
+    real(dp), intent(in) :: domain_upper(3)
+    logical, intent(in) :: periodic_axes(3)
+    real(dp), intent(inout) :: escape_boundary_count(6)
+    real(dp), intent(inout) :: escape_boundary_charge(6)
+    real(dp), intent(inout) :: total_escape_weight
+    real(dp), intent(inout) :: impact_boundary_count(6)
+    real(dp), intent(inout) :: impact_boundary_charge(6)
+    real(dp), intent(inout) :: impact_boundary_volume(6)
+    real(dp), intent(inout) :: total_impact_weight
+    character(len=*), intent(in) :: collision_mode
+    type(t_FluxAccumulator), intent(inout) :: flux
+    integer :: iparticle
+    integer :: boundary
+    integer :: hit_face
+    real(dp) :: old_position(3)
+    real(dp) :: hit_position(3)
+    real(dp) :: segment_length
+    real(dp) :: segment_dt
+
+    !$omp parallel do default(none) &
+    !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, charging_table, &
+    !$omp& charging_mode, surface_mesh, explicit_photoemission, photoemission_current_density, &
+    !$omp& electrostatic_enabled, domain_configured, domain_lower, &
+    !$omp& polarization_enabled, polarization_factor, polarization_step, &
+    !$omp& image_enabled, image_factor, image_min_distance, &
+    !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+    !$omp& ion_drag_coefficient, ion_drag_thermal_speed, &
+    !$omp& near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
+    !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+    !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
+    !$omp& collision_mode, flux) &
+    !$omp& private(iparticle, boundary, hit_face, old_position, hit_position, segment_length, segment_dt) if(particle_parallel)
+    do iparticle = 1, particle_count
+      if (particles(iparticle)%status == 0) then
+        old_position = particles(iparticle)%position
+        call update_particle_charge( &
+          particles(iparticle), charging_table, charging_mode, surface_mesh, &
+          explicit_photoemission, photoemission_current_density, dt &
+        )
+        call advance_particle_with_runtime_field( &
+          particles(iparticle), field, field_grid, surface_mesh, gravity, dt, electrostatic_enabled, &
+          polarization_enabled, polarization_factor, polarization_step, &
+          image_enabled, image_factor, image_min_distance, &
+          ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
+          ion_drag_coefficient, ion_drag_thermal_speed, &
+          near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance &
+        )
+        if (surface_mesh%enabled) then
+          call first_surface_intersection( &
+            surface_mesh, old_position, particles(iparticle)%position, hit_face, hit_position, segment_dt &
+          )
+          if (hit_face > 0) then
+            particles(iparticle)%position = hit_position
+            segment_length = vector_norm(hit_position - old_position)
+            segment_dt = max(0.0_dp, min(1.0_dp, segment_dt)) * dt
+            particles(iparticle)%flight_time = particles(iparticle)%flight_time + segment_dt
+            particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
+            call accumulate_flux_segment(flux, old_position, particles(iparticle), segment_dt, periodic_axes)
+            particles(iparticle)%status = 2
+            call accumulate_surface_impact(surface_mesh, hit_face, particles(iparticle), total_impact_weight)
+            cycle
+          end if
+        end if
+        segment_length = vector_norm(particles(iparticle)%position - old_position)
+        particles(iparticle)%flight_time = particles(iparticle)%flight_time + dt
+        particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
+        call accumulate_flux_segment(flux, old_position, particles(iparticle), dt, periodic_axes)
+        if (domain_configured) then
+          call apply_domain_boundary(particles(iparticle), domain_lower, domain_upper, periodic_axes, boundary)
+          if (boundary > 0) then
+            if (is_sticking_boundary(boundary, collision_mode)) then
+              particles(iparticle)%status = 2
+              !$omp atomic update
+              impact_boundary_count(boundary) = impact_boundary_count(boundary) + particles(iparticle)%weight
+              !$omp atomic update
+              impact_boundary_charge(boundary) = impact_boundary_charge(boundary) + &
+                particles(iparticle)%weight * particles(iparticle)%charge
+              !$omp atomic update
+              impact_boundary_volume(boundary) = impact_boundary_volume(boundary) + &
+                particles(iparticle)%weight * particle_solid_volume(particles(iparticle)%radius)
+              !$omp atomic update
+              total_impact_weight = total_impact_weight + particles(iparticle)%weight
+            else
+              particles(iparticle)%status = 1
+              !$omp atomic update
+              escape_boundary_count(boundary) = escape_boundary_count(boundary) + particles(iparticle)%weight
+              !$omp atomic update
+              escape_boundary_charge(boundary) = escape_boundary_charge(boundary) + &
+                particles(iparticle)%weight * particles(iparticle)%charge
+              !$omp atomic update
+              total_escape_weight = total_escape_weight + particles(iparticle)%weight
+            end if
+          end if
+        end if
+      end if
+    end do
+    !$omp end parallel do
+  end subroutine advance_active_particles
+end module drift_simulation_particles

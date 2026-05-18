@@ -199,6 +199,15 @@ class ReleaseKernel:
     def total_source_strength(self) -> float:
         return float(np.sum(self.j_emit * self.source_weight))
 
+    def source_rate_weights(self, field: FieldSnapshot) -> np.ndarray:
+        if field.surface.nfaces == 0:
+            raise ValueError("field_snapshot surface is required for release source rates")
+        face_area = field.surface.face_area[self.face_id]
+        return self.j_emit * self.source_weight * face_area[:, None]
+
+    def total_source_rate(self, field: FieldSnapshot, *, source_scale: float = 1.0) -> float:
+        return float(np.sum(self.source_rate_weights(field)) * float(source_scale))
+
     def sample_launches(
         self,
         field: FieldSnapshot,
@@ -213,8 +222,7 @@ class ReleaseKernel:
         if field.surface.nfaces == 0:
             raise ValueError("field_snapshot surface is required for release sampling")
 
-        face_area = field.surface.face_area[self.face_id]
-        weights = self.j_emit * self.source_weight * face_area[:, None]
+        weights = self.source_rate_weights(field)
         total_rate = float(np.sum(weights) * float(source_scale))
         if total_rate <= 0.0:
             raise ValueError("release kernel has zero total source strength")

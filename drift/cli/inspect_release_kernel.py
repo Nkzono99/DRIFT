@@ -7,12 +7,20 @@ from typing import Any
 import numpy as np
 
 from drift.io.release_kernel import ReleaseKernel
+from drift.io.field_snapshot import FieldSnapshot
 
 
-def inspect_release_kernel(*, input_path: str, output_path: str | None = None) -> dict[str, object]:
+def inspect_release_kernel(
+    *,
+    input_path: str,
+    output_path: str | None = None,
+    field_path: str | None = None,
+) -> dict[str, object]:
     kernel = ReleaseKernel.read(input_path)
+    field = FieldSnapshot.read(field_path) if field_path is not None else None
     summary: dict[str, object] = {
         "input": str(Path(input_path)),
+        "field": None if field_path is None else str(Path(field_path)),
         "face_count": int(kernel.face_id.size),
         "size_bin_count": int(kernel.size_bin.size),
         "face_id_min": int(np.min(kernel.face_id)) if kernel.face_id.size else None,
@@ -24,7 +32,8 @@ def inspect_release_kernel(*, input_path: str, output_path: str | None = None) -
         "J_emit": _range(kernel.j_emit),
         "source_weight": _range(kernel.source_weight),
         "launch_height": _range(kernel.launch_height),
-        "total_source_strength": float(kernel.total_source_strength),
+        "total_source_strength_density": float(kernel.total_source_strength),
+        "total_source_strength": None if field is None else kernel.total_source_rate(field),
         "velocity_distribution": kernel.velocity.representation,
         "direction_distribution": kernel.direction.representation,
         "charge_distribution": kernel.charge.representation,
@@ -57,7 +66,7 @@ def _array_summary(values: object) -> dict[str, object]:
 
 
 def main(args: Any) -> int:
-    summary = inspect_release_kernel(input_path=args.input, output_path=args.output)
+    summary = inspect_release_kernel(input_path=args.input, output_path=args.output, field_path=args.field)
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 

@@ -8,17 +8,20 @@
 
 | 項目 | Python MVP | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
-| 軌道積分 | velocity Verlet | semi-implicit Euler | `drift/trajectory/integrator.py`, `src/core/drift_simulator.f90` |
-| 格子電磁場 | HDF5 `field_snapshot.h5` の E と任意 B を補間 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/core/drift_simulator.f90` |
-| 表面衝突 | segment-triangle 交差、stick | segment-triangle 交差、stick | `drift/surface/signed_distance.py`, `src/core/drift_simulator.f90` |
-| 帯電 | equilibrium, relaxation, explicit photoelectron | fixed, equilibrium, relaxation, explicit photoelectron | `drift/charging/equilibrium.py`, `src/core/drift_simulator.f90` |
-| 追加力 | polarization, image, ion drag, near-surface | polarization, image, ion drag, near-surface | `drift/trajectory/forces.py`, `src/core/drift_simulator.f90` |
+| 軌道積分 | velocity Verlet | semi-implicit Euler | `drift/trajectory/integrator.py`, `src/core/drift_simulation_particles.f90` |
+| 格子電磁場 | HDF5 `field_snapshot.h5` の E と任意 B を補間 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/core/drift_simulation_fields.f90` |
+| 表面衝突 | segment-triangle 交差、stick | segment-triangle 交差、stick | `drift/surface/signed_distance.py`, `src/core/drift_simulation_geometry.f90` |
+| 帯電 | equilibrium, relaxation, explicit photoelectron | fixed, equilibrium, relaxation, explicit photoelectron | `drift/charging/equilibrium.py`, `src/core/drift_simulation_forces.f90` |
+| 追加力 | polarization, image, ion drag, near-surface | polarization, image, ion drag, near-surface | `drift/trajectory/forces.py`, `src/core/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/launch/`, `drift/cli/build_release_kernel.py` |
 | vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/cli/prepare.py`, `drift/cli/build_vdist_jobs.py` |
 
 Fortran は現時点で canonical HDF5 を直接読み書きしません。Python の
 `run-fortran-pipeline` または `prepare --execute` が HDF5 product から CSV bridge
 を作り、Fortran CSV/text 出力を HDF5 product に戻します。
+このため本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
+粒子注入から時間発展までのシミュレーション本体です。Python MVP の `drift run` は
+検証・小規模確認用の経路として維持します。
 
 ## 軌道積分
 
@@ -324,6 +327,11 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 ## Fortran Runner Bridge と出力
 
 Fortran runner の canonical HDF5 直接入出力が入るまで、次の CSV bridge を使います。
+公開 façade は `src/core/drift_simulator.f90` の `run_configured_simulation` です。
+内部実装は `drift_simulation_types`, `drift_parallel_runtime`, `drift_runtime_tables`,
+`drift_simulation_source`, `drift_simulation_particles`, `drift_simulation_fields`,
+`drift_simulation_forces`, `drift_simulation_geometry`, `drift_simulation_accumulators`,
+`drift_simulation_output` に分かれています。
 
 | CSV | 生成 CLI | Fortran での用途 |
 | --- | --- | --- |
@@ -345,6 +353,9 @@ Fortran raw 出力:
 
 `drift convert-fortran-output` は raw 出力を combined `dust_output.h5` または SPEC 名の
 split HDF5 product に変換します。
+Fortran raw diagnostics の escape boundary は `x_min, x_max, y_min, y_max, z_min, z_max`
+だけを出します。変換後の canonical HDF5 では 7 番目の `unknown` 境界をゼロ padding
+します。
 
 ## 検証対応
 

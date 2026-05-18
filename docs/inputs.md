@@ -153,6 +153,8 @@ HDF5 product へ変換し、解析・可視化側が canonical layout を読め�
 Fortran CSV に `source_time` と `size_bin` がある場合は、それぞれ
 `/particles/source_time` と flux product の `[i,j,k,size_bin]` 次元として保持します。
 surface table が無い場合の Fortran 蓄積出力は、6 境界面ベースの暫定形式です。
+変換時は canonical diagnostics に合わせ、escape boundary の 7 番目 `unknown` を
+ゼロ padding します。
 格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 
 `configs/example_drift.toml` と `configs/example_release_kernel.toml` は

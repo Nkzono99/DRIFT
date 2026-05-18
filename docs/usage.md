@@ -345,7 +345,7 @@ Fortran runner は現時点で `Q E + Q v x B + m g`、polarization、image forc
 `radius_sampling = "uniform"` または `"log_uniform"` を release kernel に入れると、
 選ばれた bin 内で半径をサンプリングします。
 
-`drift validate --case all` は、重力のみの ballistic trajectory、一様場の
+`drift validate --case all` は、重力のみの ballistic trajectory、一様電場/磁場の
 解析解 trajectory、OML 風 lookup table の charging equilibrium、release
 sampling、surface collision、charge relaxation、polarization / image / ion drag /
 near-surface correction、source scaling、flux conservation、accumulation map、
@@ -380,6 +380,10 @@ MVP の z-sweep は、target mesh 自身を self-force から除外し、frozen 
 `Q_eq_release > Q_crit_mean` の face / size bin だけ `J_emit` を残します。
 `drift inspect-release-kernel` は face/size bin 数、`J_emit` と半径範囲、
 distribution 種別、diagnostics 名と shape/range を JSON と stdout に出します。
+`--field field_snapshot.h5` を渡すと、runtime sampling と同じ
+`sum(J_emit * source_weight * A_face)` の面積込み総放出率を
+`total_source_strength` として出します。`--field` が無い場合は、面積を含まない
+`total_source_strength_density` だけが数値になります。
 
 `configs/example_drift.toml` の `[output] layout = "split"`、または
 `--output` に拡張子なしのディレクトリを渡すと、SPEC の出力名に合わせて

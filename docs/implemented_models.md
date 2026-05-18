@@ -376,6 +376,7 @@ Fortran raw diagnostics の escape boundary は `x_min, x_max, y_min, y_max, z_m
 | source scaling / flux / accumulation | `source_scaling`, `flux_conservation`, `accumulation_map` |
 | BEACH postprocess | `beach_release_kernel` |
 | prepare split grid/surface vdist + BEACH | `prepare_pipeline` |
+| Fortran CSV bridge | `fortran_pipeline_bridge` |
 | canonical products | `hdf5_schema` |
 
 Fortran runner の focused 回帰は `test/test_fortran_runner.f90` にあります。Fortran または

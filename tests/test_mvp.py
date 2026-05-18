@@ -2434,6 +2434,7 @@ J0 = 1.0
             "accumulation_map",
             "beach_release_kernel",
             "prepare_pipeline",
+            "fortran_pipeline_bridge",
             "hdf5_schema",
         ]:
             with self.subTest(name=name):

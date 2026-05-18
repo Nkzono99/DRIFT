@@ -14,8 +14,10 @@ from drift.accumulation.flux_grid import accumulate_flux_grid
 from drift.accumulation.surface_map import accumulate_surface_impacts
 from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.prepare import prepare_phase
 from drift.cli.run import run_simulation
+from drift.cli.run_fortran_pipeline import prepare_fortran_run
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
@@ -952,6 +954,130 @@ J0 = 1.0
             raise AssertionError("prepare pipeline did not produce a dust output")
 
 
+def validate_fortran_pipeline_bridge() -> None:
+    field = _surface_field()
+    kernel = ReleaseKernel.from_arrays(
+        face_id=[0, 1],
+        size_bin=[0],
+        j_emit=np.ones((2, 1), dtype=np.float64),
+        launch_height=np.full((2, 1), 1.0e-5, dtype=np.float64),
+        radius=[1.0e-6],
+        velocity=DistributionSpec.constant(0.0),
+        direction=DistributionSpec(representation="surface_normal", values={}, attrs={}),
+        charge=DistributionSpec.constant(0.0),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        field_path = tmp_path / "field_snapshot.h5"
+        lut_path = tmp_path / "charging_lut.h5"
+        release_path = tmp_path / "release_kernel.h5"
+        config_path = tmp_path / "drift.toml"
+        raw_path = tmp_path / "fortran_raw"
+        staging_path = tmp_path / "fortran_stage"
+        output_path = tmp_path / "dust_output.h5"
+        field.write(field_path)
+        _zero_charge_lut(field).write(lut_path)
+        kernel.write(release_path)
+        config_path.write_text(
+            """
+[run]
+n_particles = 2
+random_seed = 7
+
+[time]
+dt = 1.0e-3
+max_steps = 1
+
+[fields]
+field_snapshot = "field_snapshot.h5"
+
+[charging]
+charging_lut = "charging_lut.h5"
+
+[source]
+release_kernel = "release_kernel.h5"
+
+[dust]
+density = 3000.0
+
+[output]
+directory = "fortran_raw"
+""",
+            encoding="utf-8",
+        )
+        prepared = prepare_fortran_run(
+            config_path=str(config_path),
+            output_path=str(output_path),
+            raw_output_directory=str(raw_path),
+            staging_directory=str(staging_path),
+            n_particles=2,
+        )
+        _write_synthetic_fortran_raw(prepared.raw_output_directory)
+        convert_fortran_output(
+            input_directory=str(prepared.raw_output_directory),
+            output_path=str(prepared.hdf5_output),
+            layout="combined",
+        )
+        validate_dust_output_schema(prepared.hdf5_output)
+        prepared_text = prepared.config_path.read_text(encoding="utf-8")
+        for name in ["field_table", "surface_table", "launch_table", "charging_table"]:
+            if name not in prepared_text:
+                raise AssertionError(f"prepared Fortran config missing {name}")
+
+
+def _write_synthetic_fortran_raw(output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "dust_trajectories.csv").write_text(
+        "\n".join(
+            [
+                "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"
+                "source_time,source_face,size_bin,status",
+                "1,0,0.0,0.0,0.0,1.0,0.0,0.0,-1.0,0.0,0.0,1,1.0,1.0e-6,1.0,0.0,0,0,0",
+                "1,1,0.001,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,1,1.0,1.0e-6,1.0,0.0,0,0,2",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (output / "dust_flux.csv").write_text(
+        "i,j,k,size_bin,n_d,rho_q,solid_volume_fraction,"
+        "Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
+        "1,1,1,0,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0\n",
+        encoding="utf-8",
+    )
+    (output / "generated_dust.csv").write_text(
+        "source_face,size_bin,generated_count,generated_flux,generated_charge,"
+        "generated_charge_flux,generated_volume,generated_volume_flux\n"
+        "0,0,1.0,1.0,0.0,0.0,0.0,0.0\n",
+        encoding="utf-8",
+    )
+    (output / "accumulation_map.csv").write_text(
+        "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
+        "impact_volume,impact_volume_flux,sticking_count,sticking_flux,sticking_charge,"
+        "sticking_charge_flux,sticking_volume,sticking_volume_flux,mean_impact_velocity,"
+        "mean_impact_charge\n"
+        "0,0,surface_0,1.0,1.0,0.0,0.0,0.0,0.0,1.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0\n",
+        encoding="utf-8",
+    )
+    (output / "source_to_sink_matrix.csv").write_text(
+        "source_face,sink_face,count\n"
+        "0,0,1.0\n",
+        encoding="utf-8",
+    )
+    (output / "drift_diagnostics.txt").write_text(
+        "total_emission_rate=1.0\n"
+        "total_impact_rate=1.0\n"
+        "total_escape_rate=0.0\n"
+        "active_rate=0.0\n"
+        "particle_conservation_error=0.0\n"
+        "mean_flight_time=0.001\n"
+        "mean_flight_distance=1.0\n"
+        "mean_charge=0.0\n"
+        "mean_velocity=1.0\n",
+        encoding="utf-8",
+    )
+
+
 VALIDATION_CASES = {
     "ballistic_gravity": validate_ballistic_gravity,
     "uniform_field": validate_uniform_field,
@@ -969,6 +1095,7 @@ VALIDATION_CASES = {
     "accumulation_map": validate_accumulation_map,
     "beach_release_kernel": validate_beach_release_kernel,
     "prepare_pipeline": validate_prepare_pipeline,
+    "fortran_pipeline_bridge": validate_fortran_pipeline_bridge,
     "hdf5_schema": validate_hdf5_schema,
 }
 
@@ -996,6 +1123,7 @@ __all__ = [
     "validate_charging_equilibrium",
     "validate_charge_relaxation",
     "validate_flux_conservation",
+    "validate_fortran_pipeline_bridge",
     "validate_hdf5_schema",
     "validate_image_force",
     "validate_ion_drag_force",

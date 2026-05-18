@@ -86,6 +86,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     prepare.add_argument("--field", required=False)
     prepare.add_argument("--charging-lut", required=False)
     prepare.add_argument("--release-kernel", required=False)
+    prepare.add_argument("--beach", required=False)
+    prepare.add_argument("--release-config", required=False)
     prepare.add_argument("--execute", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
 

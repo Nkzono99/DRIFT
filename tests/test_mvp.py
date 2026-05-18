@@ -283,6 +283,78 @@ density = 3000.0
             self.assertEqual(manifest["steps"][-1]["status"], "done")
             self.assertIn("build_launch_table", [step["name"] for step in manifest["steps"]])
 
+    def test_prepare_phase_can_build_release_kernel_from_beach(self) -> None:
+        field = make_field(surface=make_surface())
+        lut = make_zero_charge_lut(field)
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.array(
+                [
+                    [0.0, 0.0, -1.0],
+                    [1.0, 0.0, -1.0],
+                    [0.0, 1.0, -1.0],
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64),
+            element_area=[1.0, 1.0],
+            object_id=[0, 1],
+            q_mesh=np.array([[1.0e-16, 2.0e-16], [2.0e-16, 4.0e-16]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            target_flag=[0, 1],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            lut_path = tmp_path / "charging_lut.h5"
+            beach_path = tmp_path / "beach_charge_history.h5"
+            drift_config_path = tmp_path / "drift.toml"
+            release_config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "prepare"
+            field.write(field_path)
+            lut.write(lut_path)
+            history.write(beach_path)
+            drift_config_path.write_text("[run]\nn_particles = 4\n", encoding="utf-8")
+            release_config_path.write_text(
+                """
+[dust]
+size_bins = [1.0e-6]
+density = 3000.0
+
+[source]
+J0 = 1.0
+
+[adhesion]
+model = "vdw_work"
+hamaker_constant = 1.0e-32
+contact_distance = 1.0e-9
+cutoff_distance = 11.0e-9
+roughness_factor = 0.5
+contact_geometry = "sphere_sphere"
+contact_count = 2.0
+peel_factor = 0.25
+""",
+                encoding="utf-8",
+            )
+            manifest = prepare_phase(
+                config_path=str(drift_config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                charging_lut_path=str(lut_path),
+                beach_path=str(beach_path),
+                release_config_path=str(release_config_path),
+                execute=True,
+                n_particles=4,
+            )
+            self.assertTrue((output_path / "release_kernel.h5").exists())
+            self.assertTrue((output_path / "launch_table.csv").exists())
+            self.assertTrue((output_path / "charging_table.csv").exists())
+            steps = {step["name"]: step["status"] for step in manifest["steps"]}
+            self.assertEqual(steps["build_release_kernel_from_beach"], "done")
+
     def test_hdf5_schema_validates_field_charging_lut_and_release_kernel(self) -> None:
         field = make_field(surface=make_surface())
         lut = make_zero_charge_lut(field)

@@ -7,6 +7,7 @@ from typing import Any, Optional
 from drift.cli.build_charging_table import build_charging_table
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
+from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.run import _load_toml, _section
 from drift.io.mpiemses import load_mpiemses_field_snapshot
@@ -21,6 +22,8 @@ def prepare_phase(
     field_path: Optional[str] = None,
     charging_lut_path: Optional[str] = None,
     release_kernel_path: Optional[str] = None,
+    beach_path: Optional[str] = None,
+    release_config_path: Optional[str] = None,
     execute: bool = False,
     n_particles: Optional[int] = None,
 ) -> dict[str, Any]:
@@ -35,6 +38,8 @@ def prepare_phase(
     charging = _section(config, "charging")
     source = _section(config, "source")
     release = _section(config, "release")
+    beach = _section(config, "beach_postprocess")
+    prepare = _section(config, "prepare")
 
     emses_dir = _resolve_optional(mpiemses_output, base_dir) or _resolve_optional(
         mpiemses.get("output_directory"),
@@ -52,8 +57,19 @@ def prepare_phase(
         or _resolve_optional(source.get("release_kernel"), base_dir)
         or _resolve_optional(release.get("kernel"), base_dir)
     )
+    beach_history = (
+        _resolve_optional(beach_path, base_dir)
+        or _resolve_optional(prepare.get("beach"), base_dir)
+        or _resolve_optional(beach.get("charge_history"), base_dir)
+    )
+    release_config = (
+        _resolve_optional(release_config_path, base_dir)
+        or _resolve_optional(prepare.get("release_config"), base_dir)
+        or _resolve_optional(release.get("config"), base_dir)
+    )
 
     generated_field = output / "field_snapshot.h5"
+    generated_release = output / "release_kernel.h5"
     field_for_tables = field
     manifest: dict[str, Any] = {
         "schema": "drift.prepare_manifest",
@@ -66,9 +82,12 @@ def prepare_phase(
             "field_snapshot": _string_or_none(field),
             "charging_lut": _string_or_none(charging_lut),
             "release_kernel": _string_or_none(release_kernel),
+            "beach": _string_or_none(beach_history),
+            "release_config": _string_or_none(release_config),
         },
         "outputs": {
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
+            "release_kernel": str(generated_release if release_kernel is None else release_kernel),
             "field_table": str(output / "field_table.csv"),
             "surface_table": str(output / "surface_table.csv"),
             "charging_table": str(output / "charging_table.csv"),
@@ -131,14 +150,44 @@ def prepare_phase(
             notes="Run vdist-solver-fortran/current-phi workflow per grid or surface cell, then provide charging_lut.h5.",
         )
 
-    if release_kernel is None:
+    can_build_release_from_beach = (
+        release_kernel is None
+        and field_for_tables is not None
+        and beach_history is not None
+        and release_config is not None
+    )
+    if can_build_release_from_beach:
+        _record_step(
+            manifest,
+            name="build_release_kernel_from_beach",
+            status=_run_if(execute),
+            inputs={"field_snapshot": field_for_tables, "beach": beach_history, "release_config": release_config},
+            outputs={"release_kernel": generated_release},
+        )
+        if execute:
+            build_simple_release_kernel(
+                field_path=str(field_for_tables),
+                config_path=str(release_config),
+                output_path=str(generated_release),
+                beach_path=str(beach_history),
+                charging_lut_path=None if charging_lut is None else str(charging_lut),
+            )
+            release_kernel = generated_release
+            manifest["inputs"]["release_kernel"] = str(release_kernel)
+            _last_step(manifest)["status"] = "done"
+    elif release_kernel is None:
         _record_step(
             manifest,
             name="build_release_kernel_from_beach",
             status="pending_external",
-            inputs={"field_snapshot": field_for_tables, "charging_lut": charging_lut},
+            inputs={
+                "field_snapshot": field_for_tables,
+                "charging_lut": charging_lut,
+                "beach": beach_history,
+                "release_config": release_config,
+            },
             outputs={"release_kernel": "release_kernel.h5"},
-            notes="Run or provide BEACH charge history, then use drift build-release-kernel.",
+            notes="Provide BEACH charge history and release_kernel.toml, then use drift build-release-kernel.",
         )
 
     if field_for_tables is not None and release_kernel is not None:
@@ -240,6 +289,8 @@ def main(args: Any) -> int:
         field_path=args.field,
         charging_lut_path=args.charging_lut,
         release_kernel_path=args.release_kernel,
+        beach_path=args.beach,
+        release_config_path=args.release_config,
         execute=args.execute,
         n_particles=args.n_particles,
     )

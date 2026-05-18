@@ -123,9 +123,11 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `--charging-lut`, `--release-kernel` が揃っていれば Fortran runner 用の
 `field_table.csv`, `surface_table.csv`, `launch_table.csv`, `charging_table.csv`
 まで生成します。`--mpiemses-output` と `--plasma-toml` を渡すと DRIFT 側で
-可能な MPIEMSES3D output import を manifest に含めます。vdist-solver や
-BEACH 本体の実行は外部 pending step として記録し、生成済み product を渡して
-次段へ進める設計です。
+可能な MPIEMSES3D output import を manifest に含めます。`--beach` と
+`--release-config` を渡すと、BEACH charge history から `release_kernel.h5`
+を生成し、そのまま launch table へつなげます。vdist-solver や BEACH 本体の
+実行は外部 pending step として記録し、生成済み product を渡して次段へ進める
+設計です。
 `drift convert-fortran-output` は Fortran runner の CSV/text 出力を
 `dust_trajectories.h5`, `dust_flux.h5`, `accumulation_map.h5`,
 `drift_diagnostics.h5` または combined `dust_output.h5` に変換します。

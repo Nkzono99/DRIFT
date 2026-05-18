@@ -11,7 +11,11 @@ from drift.analysis.diagnostics import compute_diagnostics
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
-from drift.io.hdf5_schema import validate_charging_lut_schema, validate_field_snapshot_schema
+from drift.io.hdf5_schema import (
+    validate_charging_lut_schema,
+    validate_field_snapshot_schema,
+    validate_release_kernel_schema,
+)
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
 from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
@@ -315,10 +319,31 @@ def validate_hdf5_schema() -> None:
         tmp_path = Path(tmp)
         field_path = tmp_path / "field_snapshot.h5"
         lut_path = tmp_path / "charging_lut.h5"
+        release_path = tmp_path / "release_kernel.h5"
         field.write(field_path)
         lut.write(lut_path)
+        ReleaseKernel.from_arrays(
+            face_id=[0, 1],
+            size_bin=[0],
+            j_emit=np.ones((2, 1), dtype=np.float64),
+            launch_height=np.ones((2, 1), dtype=np.float64),
+            radius=[1.0e-6],
+            velocity=DistributionSpec(
+                representation="histogram",
+                values={
+                    "bin_edges": np.array([0.0, 1.0, 2.0], dtype=np.float64),
+                    "pdf": np.array([0.25, 0.75], dtype=np.float64),
+                },
+                attrs={},
+            ),
+            diagnostics={
+                "J_emit_charging_weight": np.ones((2, 1), dtype=np.float64),
+                "v0_samples": np.ones((4, 1), dtype=np.float64),
+            },
+        ).write(release_path)
         validate_field_snapshot_schema(field_path)
         validate_charging_lut_schema(lut_path)
+        validate_release_kernel_schema(release_path)
 
 
 VALIDATION_CASES = {

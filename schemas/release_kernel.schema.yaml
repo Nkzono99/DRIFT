@@ -20,6 +20,28 @@ optional_datasets:
   /release/diagnostics:
     - F_adh_mean
     - W_adh_mean
+    - W_elec_time
+    - W_elec_mean
+    - W_barrier_mean
+    - W_gravity_mean
+    - W_release_mean
+    - Q_crit_mean
+    - t_charge_mean
+    - launch_probability
+    - J_emit_charging_weight
+    - release_margin
+    - v0_mean
+    - v0_samples
+    - release_sample_weight
+    - t_charge_samples
+    - Q_crit_samples
+    - W_barrier_samples
+    - W_release_samples
+    - launch_probability_mc
+    - t_charge_mc_mean
+    - Q_crit_mc_mean
+    - W_barrier_mc_mean
+    - W_release_mc_mean
     - R_star_adh
     - adhesion_contact_count
     - adhesion_peel_factor

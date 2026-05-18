@@ -6,45 +6,7 @@ from typing import Any
 
 import numpy as np
 
-
-ScalingRow = tuple[float, str, float, str]
-
-LINEAR_DIAGNOSTIC_NAMES = [
-    "total_emission_rate",
-    "total_impact_rate",
-    "total_escape_rate",
-    "active_rate",
-    "particle_conservation_error",
-]
-
-INVARIANT_DIAGNOSTIC_NAMES = [
-    "mean_flight_time",
-    "mean_flight_distance",
-    "mean_charge",
-    "mean_velocity",
-]
-
-LINEAR_SURFACE_NAMES = [
-    "generated_count",
-    "generated_flux",
-    "generated_charge",
-    "generated_charge_flux",
-    "generated_volume",
-    "generated_volume_flux",
-    "impact_count",
-    "impact_flux",
-    "impact_charge",
-    "impact_charge_flux",
-    "impact_volume",
-    "impact_volume_flux",
-    "sticking_count",
-    "sticking_flux",
-    "sticking_charge",
-    "sticking_charge_flux",
-    "sticking_volume",
-    "sticking_volume_flux",
-    "source_to_sink_matrix",
-]
+from drift.analysis import Drift
 
 
 def main(args: Any) -> int:
@@ -64,14 +26,12 @@ def main(args: Any) -> int:
         for name in sorted(diagnostics.keys()):
             lines.append(f"{name} = {_format_diagnostic_value(diagnostics[name][()])}")
         _write_escape_boundaries(output / "escape_boundaries.csv", diagnostics)
-        scaling_rows = _scaled_diagnostic_rows(diagnostics, source_scales)
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     flux_path = _product_path(input_path, "dust_flux.h5", required=False)
     if flux_path is not None:
         with h5py.File(flux_path, "r") as handle:
             _write_flux_totals(output / "flux_totals.csv", handle)
-            scaling_rows.extend(_scaled_flux_rows(handle, source_scales))
 
     accumulation_path = _product_path(input_path, "accumulation_map.h5", required=False)
     if accumulation_path is not None:
@@ -110,9 +70,8 @@ def main(args: Any) -> int:
                 ],
             )
             _write_source_to_sink(output / "source_to_sink.csv", group)
-            scaling_rows.extend(_scaled_surface_rows(group, source_scales))
     if source_scales:
-        _write_scaling_rows(output / "source_scaling.csv", scaling_rows)
+        _write_scaling_rows(output / "source_scaling.csv", Drift(input_path).source_scaling(source_scales))
     print(f"wrote {summary_path}")
     return 0
 
@@ -208,85 +167,19 @@ def _source_scales(value: object) -> list[float]:
     return [float(item) for item in values]
 
 
-def _scaled_diagnostic_rows(diagnostics: object, scales: list[float]) -> list[ScalingRow]:
-    rows: list[ScalingRow] = []
-    if not scales:
-        return rows
-    linear_values = {
-        name: float(np.asarray(diagnostics[name][()]))
-        for name in LINEAR_DIAGNOSTIC_NAMES
-        if name in diagnostics
-    }
-    invariant_values = {
-        name: float(np.asarray(diagnostics[name][()]))
-        for name in INVARIANT_DIAGNOSTIC_NAMES
-        if name in diagnostics
-    }
-    boundary_names: list[str] = []
-    boundary_counts = np.asarray([], dtype=np.float64)
-    boundary_charges = np.asarray([], dtype=np.float64)
-    if all(
-        name in diagnostics
-        for name in ["escape_boundary_name", "escape_boundary_count", "escape_boundary_charge"]
-    ):
-        boundary_names = _decode_string_array(diagnostics["escape_boundary_name"][()])
-        boundary_counts = np.asarray(diagnostics["escape_boundary_count"][()], dtype=np.float64).reshape(-1)
-        boundary_charges = np.asarray(diagnostics["escape_boundary_charge"][()], dtype=np.float64).reshape(-1)
-    for scale in scales:
-        for name, value in linear_values.items():
-            rows.append((scale, f"diagnostics/{name}", value * scale, "linear"))
-        for name, value in invariant_values.items():
-            rows.append((scale, f"diagnostics/{name}", value, "invariant"))
-        for name, count, charge in zip(boundary_names, boundary_counts, boundary_charges):
-            rows.append(
-                (scale, f"diagnostics/escape_boundary_count/{name}", float(count) * scale, "linear")
-            )
-            rows.append(
-                (scale, f"diagnostics/escape_boundary_charge/{name}", float(charge) * scale, "linear")
-            )
-    return rows
-
-
-def _scaled_flux_rows(handle: object, scales: list[float]) -> list[ScalingRow]:
-    rows: list[ScalingRow] = []
-    if not scales:
-        return rows
-    totals: list[tuple[str, float]] = []
-    for group_name in ["dust_density", "dust_flux", "dust_charge_flux", "dust_volume_flux"]:
-        if group_name not in handle:
-            continue
-        group = handle[group_name]
-        for dataset_name in sorted(group.keys()):
-            total = float(np.sum(np.asarray(group[dataset_name], dtype=np.float64)))
-            totals.append((f"{group_name}/{dataset_name}", total))
-    for scale in scales:
-        for quantity, total in totals:
-            rows.append((scale, f"flux/{quantity}", total * scale, "linear"))
-    return rows
-
-
-def _scaled_surface_rows(group: object, scales: list[float]) -> list[ScalingRow]:
-    rows: list[ScalingRow] = []
-    if not scales:
-        return rows
-    totals: list[tuple[str, float]] = []
-    for name in LINEAR_SURFACE_NAMES:
-        if name not in group:
-            continue
-        total = float(np.sum(np.asarray(group[name], dtype=np.float64)))
-        totals.append((f"surface_accumulation/{name}", total))
-    for scale in scales:
-        for quantity, total in totals:
-            rows.append((scale, quantity, total * scale, "linear"))
-    return rows
-
-
-def _write_scaling_rows(path: Path, rows: list[ScalingRow]) -> None:
+def _write_scaling_rows(path: Path, rows: np.ndarray) -> None:
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(["scale", "quantity", "value", "scaling"])
-        for scale, quantity, value, scaling in rows:
-            writer.writerow([f"{scale:.16e}", quantity, f"{value:.16e}", scaling])
+        for row in rows:
+            writer.writerow(
+                [
+                    f"{float(row['scale']):.16e}",
+                    str(row["quantity"]),
+                    f"{float(row['value']):.16e}",
+                    str(row["scaling"]),
+                ]
+            )
 
 
 def _decode_string_array(value: object) -> list[str]:

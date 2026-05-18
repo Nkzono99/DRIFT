@@ -14,6 +14,9 @@ output_interval = 100
 # field_snapshot.h5 from MPIEMSES3D output for the next native-field reader.
 mode = "uniform"
 field_snapshot = "field_snapshot.h5"
+# Optional bridge for the current Fortran runner:
+# drift build-field-table --field field_snapshot.h5 --output field_table.csv
+# field_table = "field_table.csv"
 plasma_toml = "plasma.toml"
 emses_output_directory = "MPIEMSES3D_OUTPUT"
 electric = [0.0, 0.0, 0.0]

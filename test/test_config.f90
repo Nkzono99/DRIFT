@@ -22,6 +22,7 @@ program test_config
   write (unit, "(A)") "mode = ""uniform"""
   write (unit, "(A)") "electric = [1.0, 2.0, 3.0]"
   write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "field_table = ""field_table.csv"""
   write (unit, "(A)") "plasma_toml = ""plasma.toml"""
   write (unit, "(A)") "emses_output_directory = ""emses-out"""
   write (unit, "(A)") "[forces]"
@@ -64,6 +65,7 @@ program test_config
   call assert_equal_int("max_steps", config%max_steps, 3)
   call assert_equal_int("output_interval", config%output_interval, 2)
   call assert_close_vec("electric", config%electric_field, [1.0_dp, 2.0_dp, 3.0_dp])
+  call assert_true("field table parsed", trim(config%field_table) == "field_table.csv")
   call assert_close("dust radius", config%dust_radius, 1.0e-6_dp)
   call assert_true("dust radius bins parsed", allocated(config%dust_radius_bins))
   call assert_true("dust radius edges parsed", allocated(config%dust_radius_edges))

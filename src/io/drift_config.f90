@@ -17,6 +17,7 @@ module drift_config
     character(len=256) :: output_directory = "drift_output"
     character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
+    character(len=256) :: field_table = ""
     character(len=256) :: plasma_toml = ""
     character(len=256) :: emses_output_directory = ""
     real(dp) :: electric_field(3) = 0.0_dp
@@ -61,6 +62,7 @@ contains
     character(len=128) :: key
     character(len=384) :: value
 
+    config = t_DriftConfig()
     section = ""
     open (newunit=unit, file=path, status="old", action="read", iostat=ios)
     if (ios /= 0) then
@@ -115,6 +117,8 @@ contains
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")
       call parse_string(value, config%field_snapshot)
+    case ("fields.field_table")
+      call parse_string(value, config%field_table)
     case ("fields.plasma_toml")
       call parse_string(value, config%plasma_toml)
     case ("fields.emses_output_directory")

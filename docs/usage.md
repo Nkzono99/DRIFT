@@ -39,6 +39,9 @@ drift build-release-kernel \
   --charging-lut charging_lut.h5 \
   --config configs/example_release_kernel.toml \
   --output release_kernel.h5
+drift build-field-table \
+  --field field_snapshot.h5 \
+  --output field_table.csv
 drift build-launch-table \
   --field field_snapshot.h5 \
   --release-kernel release_kernel.h5 \
@@ -73,6 +76,11 @@ face とする暫定出力です。
 `release_kernel.h5` からサンプルした発射位置・速度・半径・電荷・weight_rate を
 Fortran runner が順に注入します。`weight_rate` は Fortran 側で `dt` を掛けて
 各マクロ粒子の重みに変換します。
+`fields.field_table = "field_table.csv"` を指定すると、
+`drift build-field-table` が `field_snapshot.h5` の補間器でサンプルした
+`Ex/Ey/Ez` を Fortran runner が三線形補間して使います。これは HDF5 直読みを
+入れるまでの橋渡しで、Yee 格子の成分 offset は Python 側の table 生成時に
+反映されます。
 
 ```bash
 fpm run drift_run -- configs/example_drift.toml

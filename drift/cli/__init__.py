@@ -15,6 +15,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     build.add_argument("--config", required=True)
     build.add_argument("--output", required=True)
 
+    field_table = subparsers.add_parser("build-field-table")
+    field_table.add_argument("--field", required=True)
+    field_table.add_argument("--output", required=True)
+
     launch_table = subparsers.add_parser("build-launch-table")
     launch_table.add_argument("--field", required=True)
     launch_table.add_argument("--release-kernel", required=True)
@@ -59,6 +63,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "build-release-kernel":
         from .build_release_kernel import main as command_main
+    elif args.command == "build-field-table":
+        from .build_field_table import main as command_main
     elif args.command == "build-launch-table":
         from .build_launch_table import main as command_main
     elif args.command == "run":

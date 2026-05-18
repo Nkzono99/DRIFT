@@ -1,7 +1,7 @@
 module drift_simulator
   use drift_config, only: t_DriftConfig
   use drift_field, only: t_UniformField
-  use drift_integrator, only: advance_uniform_particle, advance_uniform_particle_with_gravity
+  use drift_integrator, only: advance_uniform_particle, advance_uniform_particle_with_gravity, cross_product
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   implicit none
@@ -52,6 +52,16 @@ module drift_simulator
     integer, allocatable :: size_bin(:)
   end type t_LaunchTable
 
+  type :: t_FieldGrid
+    logical :: enabled = .false.
+    integer :: shape(3) = [0, 0, 0]
+    real(dp) :: lower(3) = 0.0_dp
+    real(dp) :: spacing(3) = 1.0_dp
+    real(dp), allocatable :: electric_x(:)
+    real(dp), allocatable :: electric_y(:)
+    real(dp), allocatable :: electric_z(:)
+  end type t_FieldGrid
+
 contains
 
   pure subroutine run_uniform_steps(particle, simulation, nsteps)
@@ -94,6 +104,7 @@ contains
     real(dp) :: impact_boundary_volume(6)
     type(t_FluxAccumulator) :: flux
     type(t_LaunchTable) :: launch_table
+    type(t_FieldGrid) :: field_grid
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
@@ -103,6 +114,7 @@ contains
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call initialize_random_seed(config%random_seed)
     call read_launch_table(trim(config%source_launch_table), launch_table)
+    call read_field_grid(trim(config%field_table), field_grid)
     call initialize_flux_accumulator(flux, config)
     max_particles = configured_max_particles(config, launch_table)
     allocate (particles(max_particles))
@@ -146,6 +158,7 @@ contains
 
       call advance_active_particles( &
         particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
+        field_grid, &
         config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
         escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -391,6 +404,93 @@ contains
     if (particle_weight <= 0.0_dp) particle_weight = 1.0_dp
   end subroutine fill_particle_from_launch_table
 
+  subroutine read_field_grid(path, field_grid)
+    character(len=*), intent(in) :: path
+    type(t_FieldGrid), intent(inout) :: field_grid
+    integer :: unit
+    integer :: ios
+    integer :: index3(3)
+    integer :: cell
+    real(dp) :: position(3)
+    real(dp) :: electric(3)
+    character(len=1024) :: line
+
+    field_grid%enabled = .false.
+    field_grid%shape = [0, 0, 0]
+    field_grid%lower = huge(1.0_dp)
+    field_grid%spacing = 0.0_dp
+    if (len_trim(path) == 0) return
+
+    open (newunit=unit, file=trim(path), status="old", action="read", iostat=ios)
+    if (ios /= 0) error stop "failed to open fields.field_table"
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) error stop "fields.field_table is empty"
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (.not. is_launch_data_line(line)) cycle
+      call parse_field_table_row(line, index3, position, electric)
+      field_grid%shape = max(field_grid%shape, index3)
+      field_grid%lower = min(field_grid%lower, position)
+    end do
+    if (any(field_grid%shape <= 0)) error stop "fields.field_table has incomplete grid indices"
+
+    allocate ( &
+      field_grid%electric_x(product(field_grid%shape)), &
+      field_grid%electric_y(product(field_grid%shape)), &
+      field_grid%electric_z(product(field_grid%shape)) &
+    )
+    field_grid%electric_x = 0.0_dp
+    field_grid%electric_y = 0.0_dp
+    field_grid%electric_z = 0.0_dp
+
+    rewind (unit)
+    read (unit, "(A)", iostat=ios) line
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (.not. is_launch_data_line(line)) cycle
+      call parse_field_table_row(line, index3, position, electric)
+      call update_field_spacing(field_grid, index3, position)
+      cell = index3(1) + (index3(2) - 1) * field_grid%shape(1) + &
+        (index3(3) - 1) * field_grid%shape(1) * field_grid%shape(2)
+      field_grid%electric_x(cell) = electric(1)
+      field_grid%electric_y(cell) = electric(2)
+      field_grid%electric_z(cell) = electric(3)
+    end do
+    close (unit)
+    where (field_grid%spacing <= 0.0_dp) field_grid%spacing = 1.0_dp
+    field_grid%enabled = .true.
+  end subroutine read_field_grid
+
+  subroutine parse_field_table_row(line, index3, position, electric)
+    character(len=*), intent(in) :: line
+    integer, intent(out) :: index3(3)
+    real(dp), intent(out) :: position(3)
+    real(dp), intent(out) :: electric(3)
+    integer :: ios
+
+    read (line, *, iostat=ios) &
+      index3(1), index3(2), index3(3), &
+      position(1), position(2), position(3), &
+      electric(1), electric(2), electric(3)
+    if (ios /= 0) error stop "failed to parse fields.field_table row"
+    index3 = index3 + 1
+  end subroutine parse_field_table_row
+
+  subroutine update_field_spacing(field_grid, index3, position)
+    type(t_FieldGrid), intent(inout) :: field_grid
+    integer, intent(in) :: index3(3)
+    real(dp), intent(in) :: position(3)
+    integer :: axis
+
+    do axis = 1, 3
+      if (index3(axis) == 2 .and. field_grid%spacing(axis) <= 0.0_dp) then
+        field_grid%spacing(axis) = position(axis) - field_grid%lower(axis)
+      end if
+    end do
+  end subroutine update_field_spacing
+
   subroutine initialize_random_seed(seed)
     integer, intent(in) :: seed
     integer, allocatable :: seed_values(:)
@@ -484,6 +584,7 @@ contains
 
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, particle_parallel, &
+    field_grid, &
     domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
@@ -495,6 +596,7 @@ contains
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
     logical, intent(in) :: particle_parallel
+    type(t_FieldGrid), intent(in) :: field_grid
     logical, intent(in) :: domain_configured
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
@@ -513,7 +615,7 @@ contains
     real(dp) :: old_position(3)
 
     !$omp parallel do default(none) &
-    !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, domain_configured, domain_lower, &
+    !$omp& shared(particles, particle_count, field, gravity, dt, particle_parallel, field_grid, domain_configured, domain_lower, &
     !$omp& domain_upper, periodic_axes, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
@@ -521,7 +623,7 @@ contains
     do iparticle = 1, particle_count
       if (particles(iparticle)%status == 0) then
         old_position = particles(iparticle)%position
-        call advance_uniform_particle_with_gravity(particles(iparticle), field, gravity, dt)
+        call advance_particle_with_runtime_field(particles(iparticle), field, field_grid, gravity, dt)
         call accumulate_flux_segment(flux, old_position, particles(iparticle), dt, periodic_axes)
         if (domain_configured) then
           call apply_domain_boundary(particles(iparticle), domain_lower, domain_upper, periodic_axes, boundary)
@@ -554,6 +656,107 @@ contains
     end do
     !$omp end parallel do
   end subroutine advance_active_particles
+
+  subroutine advance_particle_with_runtime_field(particle, uniform_field, field_grid, gravity, dt)
+    type(t_DustParticle), intent(inout) :: particle
+    type(t_UniformField), intent(in) :: uniform_field
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: gravity(3)
+    real(dp), intent(in) :: dt
+    real(dp) :: electric(3)
+    real(dp) :: acceleration(3)
+
+    if (field_grid%enabled) then
+      electric = interpolate_field_grid(field_grid, particle%position)
+    else
+      electric = uniform_field%electric
+    end if
+
+    if (particle%mass <= 0.0_dp) then
+      acceleration = gravity
+    else
+      acceleration = (particle%charge / particle%mass) * &
+        (electric + cross_product(particle%velocity, uniform_field%magnetic)) + gravity
+    end if
+    particle%velocity = particle%velocity + dt * acceleration
+    particle%position = particle%position + dt * particle%velocity
+  end subroutine advance_particle_with_runtime_field
+
+  function interpolate_field_grid(field_grid, position) result(electric)
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: position(3)
+    real(dp) :: electric(3)
+    integer :: i0(3)
+    integer :: i1(3)
+    real(dp) :: frac(3)
+    real(dp) :: wx
+    real(dp) :: wy
+    real(dp) :: wz
+    integer :: ix
+    integer :: iy
+    integer :: iz
+
+    if (.not. field_grid%enabled) then
+      electric = 0.0_dp
+      return
+    end if
+
+    call interpolation_bounds(field_grid, position, i0, i1, frac)
+    electric = 0.0_dp
+    do iz = 0, 1
+      wz = merge(frac(3), 1.0_dp - frac(3), iz == 1)
+      do iy = 0, 1
+        wy = merge(frac(2), 1.0_dp - frac(2), iy == 1)
+        do ix = 0, 1
+          wx = merge(frac(1), 1.0_dp - frac(1), ix == 1)
+          electric = electric + wx * wy * wz * field_value_at(field_grid, [ &
+            merge(i1(1), i0(1), ix == 1), &
+            merge(i1(2), i0(2), iy == 1), &
+            merge(i1(3), i0(3), iz == 1) &
+          ])
+        end do
+      end do
+    end do
+  end function interpolate_field_grid
+
+  subroutine interpolation_bounds(field_grid, position, i0, i1, frac)
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: position(3)
+    integer, intent(out) :: i0(3)
+    integer, intent(out) :: i1(3)
+    real(dp), intent(out) :: frac(3)
+    integer :: axis
+    real(dp) :: coord
+
+    do axis = 1, 3
+      if (field_grid%shape(axis) <= 1 .or. field_grid%spacing(axis) <= 0.0_dp) then
+        i0(axis) = 1
+        i1(axis) = 1
+        frac(axis) = 0.0_dp
+      else
+        coord = (position(axis) - field_grid%lower(axis)) / field_grid%spacing(axis)
+        coord = max(0.0_dp, min(real(field_grid%shape(axis) - 1, dp), coord))
+        i0(axis) = min(field_grid%shape(axis) - 1, int(floor(coord)) + 1)
+        i1(axis) = i0(axis) + 1
+        frac(axis) = coord - real(i0(axis) - 1, dp)
+      end if
+    end do
+  end subroutine interpolation_bounds
+
+  function field_value_at(field_grid, index3) result(electric)
+    type(t_FieldGrid), intent(in) :: field_grid
+    integer, intent(in) :: index3(3)
+    real(dp) :: electric(3)
+    integer :: cell
+
+    cell = index3(1) + (index3(2) - 1) * field_grid%shape(1) + &
+      (index3(3) - 1) * field_grid%shape(1) * field_grid%shape(2)
+    electric = [ &
+      field_grid%electric_x(cell), &
+      field_grid%electric_y(cell), &
+      field_grid%electric_z(cell) &
+    ]
+  end function field_value_at
 
   subroutine accumulate_flux_segment(flux, old_position, particle, dt, periodic_axes)
     type(t_FluxAccumulator), intent(inout) :: flux

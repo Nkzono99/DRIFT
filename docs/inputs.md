@@ -59,6 +59,9 @@ domain 境界面への stick 蓄積は `accumulation_map.csv` に出します。
 `drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face
 由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は
 1 秒あたりのマクロ粒子 weight として扱い、Fortran 側で `dt` を掛けます。
+`fields.field_table` に CSV を指定すると、Python の `drift build-field-table` で
+`field_snapshot.h5` からサンプルした格子電場を Fortran runner が三線形補間して
+使います。
 この Fortran 蓄積出力は、地形 mesh 接続前の 6 境界面ベースの暫定形式です。
 格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 

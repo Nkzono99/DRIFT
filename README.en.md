@@ -14,7 +14,8 @@ Python used for external-data preparation, visualization, and run management.
 - Fortran core: a minimal one-step charged-particle update in uniform fields
 - Fortran runner: `drift_run`, which reads a subset of `drift.toml`, injects dust
   continuously, advances particles in a particle-parallel loop, and writes CSV
-  diagnostics
+  diagnostics. It can also read Python-prepared field/launch table CSV files for
+  grid electric fields and release conditions
 - Python wrapper: `ctypes` entry point for `libdrift.*`
 - fpm / Makefile / setuptools: test, shared-library, and source-package skeleton
 - Python MVP for canonical HDF5 readers, release sampling, equilibrium charging,
@@ -22,7 +23,8 @@ Python used for external-data preparation, visualization, and run management.
   sticking, combined or split HDF5 output, and BEACH charge-history reading /
   target-charge calculation, MPIEMSES3D field/boundary import, raycast
   photoelectron charge increments, plus `drift build-release-kernel` /
-  `drift run` / `drift run-fortran` / `drift import-mpiemses` / `drift validate`
+  `drift build-field-table` / `drift build-launch-table` / `drift run` /
+  `drift run-fortran` / `drift import-mpiemses` / `drift validate`
 - docs / AGENTS.md / `.agents/skills`: development guidance for future specs
 
 ## Requirements

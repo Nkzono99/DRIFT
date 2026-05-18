@@ -13,7 +13,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 
 - Fortran core: 一様電磁場中の荷電粒子を 1 step 前進させる最小 API
 - Fortran runner: `drift.toml` のサブセットを読み、ダストを連続注入して
-  粒子並列ループで時間発展し、CSV 診断を出力する `drift_run`
+  粒子並列ループで時間発展し、CSV 診断を出力する `drift_run`。
+  Python が準備した field/launch table CSV から格子電場と release 条件も読める
 - Python wrapper: `ctypes` で `libdrift.*` をロードする入口
 - fpm / Makefile / setuptools: Fortran テスト、共有ライブラリ、sdist の骨格
 - Python MVP:
@@ -27,7 +28,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` 境界から
     `field_snapshot.h5` を作る `drift import-mpiemses`
   - raycast 光電子設定による地形遮蔽・入射角つきの明示的電荷更新
-  - `drift build-release-kernel`, `drift run`, `drift run-fortran`,
+  - `drift build-release-kernel`, `drift build-field-table`,
+    `drift build-launch-table`, `drift run`, `drift run-fortran`,
     `drift import-mpiemses`, `drift validate`
 - docs / schemas / configs / AGENTS.md / `.agents/skills`: 仕様追加時の開発ガイド
 

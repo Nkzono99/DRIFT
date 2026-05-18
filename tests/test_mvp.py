@@ -10,6 +10,7 @@ import numpy as np
 
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
+from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.run import run_simulation
 from drift.cli.analyze import main as analyze_main
@@ -122,6 +123,30 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(field.wrap_periodic([1.25, 0.0, 0.0]), [-0.75, 0.0, 0.0])
         self.assertTrue(field.contains_nonperiodic([10.0, 0.0, 0.0]))
         np.testing.assert_allclose(field.electric_field_at([1.25, 0.0, 0.0]), [1.25, 0.0, 0.0])
+
+    def test_build_field_table_samples_snapshot_interpolator(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0],
+            z=[0.0],
+            phi=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_x=np.array([[[10.0]], [[20.0]]], dtype=np.float64),
+            electric_y=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_z=np.zeros((2, 1, 1), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+            electric_x_offset=[0.5, 0.0, 0.0],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            table_path = tmp_path / "field_table.csv"
+            field.write(field_path)
+            build_field_table(field_path=str(field_path), output_path=str(table_path))
+            lines = table_path.read_text(encoding="utf-8").strip().splitlines()
+        self.assertEqual(lines[0], "i,j,k,x,y,z,Ex,Ey,Ez")
+        self.assertEqual(len(lines), 3)
+        self.assertIn("1.0000000000000000e+01", lines[1])
+        self.assertIn("1.5000000000000000e+01", lines[2])
 
 
 class MpiemsesImportTests(unittest.TestCase):

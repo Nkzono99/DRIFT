@@ -15,6 +15,7 @@ module drift_particle
     real(dp) :: mass = 1.0_dp
     real(dp) :: charge = 0.0_dp
     real(dp) :: weight = 1.0_dp
+    real(dp) :: source_time = 0.0_dp
     real(dp) :: flight_time = 0.0_dp
     real(dp) :: flight_distance = 0.0_dp
     integer :: source_face = 0

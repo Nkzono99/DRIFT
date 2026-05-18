@@ -117,9 +117,9 @@ drift plot-surface \
 指定すると、周期軸は wrap、非周期軸から出た粒子は escaped として
 `drift_diagnostics.txt` に境界別 count / charge を記録します。さらに
 `[domain] grid_shape` に基づく暫定 `dust_flux.csv` に、個数密度、電荷密度、
-solid volume fraction、個数/電荷/体積 flux を cell ごとに書きます。
+solid volume fraction、個数/電荷/体積 flux を `cell,size_bin` ごとに書きます。
 生成量は `generated_dust.csv` に `source_face` / `size_bin` ごとの
-count / charge / volume として、domain 境界面で stick した dust の
+count / charge / volume と面積あたり flux として、domain 境界面で stick した dust の
 count / charge / volume は `accumulation_map.csv` に保存します。
 `collision.surface_table` がある場合は、地形 surface face ごとの stick 蓄積を
 `accumulation_map.csv` に `face_id` / `size_bin` ごとに保存し、
@@ -269,7 +269,8 @@ accumulation の総量は linear としてスケールします。
 粒子固体体積 `4*pi*a^3/3` で重み付けしたフラックスは
 `dust_volume_flux/Vx/Vy/Vz` に保存します。`dust_density/n_d` は滞在個数密度、
 `dust_density/rho_q` は対応する電荷密度、`dust_density/solid_volume_fraction`
-は dust の固体体積占有率です。
+は dust の固体体積占有率です。Fortran raw 出力から変換した flux product は
+`[i,j,k,size_bin]` 形状で、連続注入粒子の `/particles/source_time` も保持します。
 表面側は `surface_accumulation` に、生成分布 `generated_*`、衝突・付着した
 dust の個数 `impact_count` / `sticking_count`、蓄積電荷量 `impact_charge` /
 `sticking_charge`、体積量 `impact_volume` / `sticking_volume`、面積で割った

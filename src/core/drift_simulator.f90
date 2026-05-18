@@ -20,6 +20,7 @@ module drift_simulator
   type :: t_FluxAccumulator
     logical :: enabled = .false.
     integer :: grid_shape(3) = [1, 1, 1]
+    integer :: nsize = 1
     real(dp) :: lower(3) = 0.0_dp
     real(dp) :: upper(3) = 0.0_dp
     real(dp) :: spacing(3) = 1.0_dp
@@ -164,6 +165,7 @@ contains
     character(len=512) :: source_sink_path
     character(len=512) :: output_directory
     logical :: mpi_split_enabled
+    integer :: size_bin_count
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled)
@@ -174,8 +176,9 @@ contains
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_grid(trim(config%field_table), field_grid)
     call read_charging_table(trim(config%charging_table), charging_table)
-    call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, configured_size_bin_count(config, launch_table))
-    call initialize_flux_accumulator(flux, config)
+    size_bin_count = configured_size_bin_count(config, launch_table)
+    call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, size_bin_count)
+    call initialize_flux_accumulator(flux, config, size_bin_count)
     max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)
     allocate (particles(max_particles))
     particle_count = 0
@@ -200,7 +203,7 @@ contains
     source_sink_path = trim(output_directory)//"/source_to_sink_matrix.csv"
     open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
     write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"// &
-      "source_face,size_bin,status"
+      "source_time,source_face,size_bin,status"
 
     do step = 0, config%max_steps
       old_particle_count = particle_count
@@ -235,7 +238,7 @@ contains
 
     close (trajectory_unit)
     if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
-    call write_generated_csv(trim(generated_path), generation)
+    call write_generated_csv(trim(generated_path), generation, surface_mesh)
     if (surface_mesh%enabled) then
       call write_surface_accumulation_csv(trim(accumulation_path), surface_mesh)
       call write_surface_source_sink_csv(trim(source_sink_path), surface_mesh)
@@ -271,20 +274,22 @@ contains
     close (diagnostics_unit)
   end subroutine run_configured_simulation
 
-  subroutine initialize_flux_accumulator(flux, config)
+  subroutine initialize_flux_accumulator(flux, config, nsize)
     type(t_FluxAccumulator), intent(inout) :: flux
     type(t_DriftConfig), intent(in) :: config
+    integer, intent(in) :: nsize
     integer :: ncell
 
     flux%enabled = config%domain_configured .and. all(config%domain_upper > config%domain_lower)
     if (.not. flux%enabled) return
 
     flux%grid_shape = max(1, config%flux_grid_shape)
+    flux%nsize = max(1, nsize)
     flux%lower = config%domain_lower
     flux%upper = config%domain_upper
     flux%spacing = (flux%upper - flux%lower) / real(flux%grid_shape, dp)
     flux%cell_volume = max(product(flux%spacing), tiny(1.0_dp))
-    ncell = product(flux%grid_shape)
+    ncell = product(flux%grid_shape) * flux%nsize
     allocate ( &
       flux%n_d(ncell), flux%rho_q(ncell), flux%solid_volume_fraction(ncell), &
       flux%gamma_x(ncell), flux%gamma_y(ncell), flux%gamma_z(ncell), &
@@ -490,6 +495,7 @@ contains
       end if
       particles(particle_count)%id = next_particle_id
       particles(particle_count)%weight = particle_weight
+      particles(particle_count)%source_time = real(step, dp) * config%dt
       particles(particle_count)%flight_time = 0.0_dp
       particles(particle_count)%flight_distance = 0.0_dp
       particles(particle_count)%status = 0
@@ -1453,6 +1459,7 @@ contains
     real(dp) :: displacement(3)
     real(dp) :: solid_volume
     integer :: cell
+    integer :: slot
 
     if (.not. flux%enabled) return
     midpoint = 0.5_dp * (old_position + particle%position)
@@ -1461,34 +1468,53 @@ contains
     call minimum_image_displacement(displacement, flux%lower, flux%upper, periodic_axes)
     if (.not. point_inside_domain(midpoint, flux%lower, flux%upper)) return
     cell = flux_cell_index(flux, midpoint)
+    slot = flux_size_slot(flux, cell, particle%size_bin)
     solid_volume = particle_solid_volume(particle%radius)
 
     !$omp atomic update
-    flux%n_d(cell) = flux%n_d(cell) + particle%weight * dt / flux%cell_volume
+    flux%n_d(slot) = flux%n_d(slot) + particle%weight * dt / flux%cell_volume
     !$omp atomic update
-    flux%rho_q(cell) = flux%rho_q(cell) + particle%weight * particle%charge * dt / flux%cell_volume
+    flux%rho_q(slot) = flux%rho_q(slot) + particle%weight * particle%charge * dt / flux%cell_volume
     !$omp atomic update
-    flux%solid_volume_fraction(cell) = flux%solid_volume_fraction(cell) + &
+    flux%solid_volume_fraction(slot) = flux%solid_volume_fraction(slot) + &
       particle%weight * solid_volume * dt / flux%cell_volume
     !$omp atomic update
-    flux%gamma_x(cell) = flux%gamma_x(cell) + particle%weight * displacement(1) / flux%cell_volume
+    flux%gamma_x(slot) = flux%gamma_x(slot) + particle%weight * displacement(1) / flux%cell_volume
     !$omp atomic update
-    flux%gamma_y(cell) = flux%gamma_y(cell) + particle%weight * displacement(2) / flux%cell_volume
+    flux%gamma_y(slot) = flux%gamma_y(slot) + particle%weight * displacement(2) / flux%cell_volume
     !$omp atomic update
-    flux%gamma_z(cell) = flux%gamma_z(cell) + particle%weight * displacement(3) / flux%cell_volume
+    flux%gamma_z(slot) = flux%gamma_z(slot) + particle%weight * displacement(3) / flux%cell_volume
     !$omp atomic update
-    flux%charge_gamma_x(cell) = flux%charge_gamma_x(cell) + particle%weight * particle%charge * displacement(1) / flux%cell_volume
+    flux%charge_gamma_x(slot) = flux%charge_gamma_x(slot) + &
+      particle%weight * particle%charge * displacement(1) / flux%cell_volume
     !$omp atomic update
-    flux%charge_gamma_y(cell) = flux%charge_gamma_y(cell) + particle%weight * particle%charge * displacement(2) / flux%cell_volume
+    flux%charge_gamma_y(slot) = flux%charge_gamma_y(slot) + &
+      particle%weight * particle%charge * displacement(2) / flux%cell_volume
     !$omp atomic update
-    flux%charge_gamma_z(cell) = flux%charge_gamma_z(cell) + particle%weight * particle%charge * displacement(3) / flux%cell_volume
+    flux%charge_gamma_z(slot) = flux%charge_gamma_z(slot) + &
+      particle%weight * particle%charge * displacement(3) / flux%cell_volume
     !$omp atomic update
-    flux%volume_gamma_x(cell) = flux%volume_gamma_x(cell) + particle%weight * solid_volume * displacement(1) / flux%cell_volume
+    flux%volume_gamma_x(slot) = flux%volume_gamma_x(slot) + &
+      particle%weight * solid_volume * displacement(1) / flux%cell_volume
     !$omp atomic update
-    flux%volume_gamma_y(cell) = flux%volume_gamma_y(cell) + particle%weight * solid_volume * displacement(2) / flux%cell_volume
+    flux%volume_gamma_y(slot) = flux%volume_gamma_y(slot) + &
+      particle%weight * solid_volume * displacement(2) / flux%cell_volume
     !$omp atomic update
-    flux%volume_gamma_z(cell) = flux%volume_gamma_z(cell) + particle%weight * solid_volume * displacement(3) / flux%cell_volume
+    flux%volume_gamma_z(slot) = flux%volume_gamma_z(slot) + &
+      particle%weight * solid_volume * displacement(3) / flux%cell_volume
   end subroutine accumulate_flux_segment
+
+  integer function flux_size_slot(flux, cell, size_bin) result(slot)
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: cell
+    integer, intent(in) :: size_bin
+    integer :: size_index
+    integer :: ncell
+
+    ncell = product(flux%grid_shape)
+    size_index = max(1, min(flux%nsize, size_bin + 1))
+    slot = cell + (size_index - 1) * ncell
+  end function flux_size_slot
 
   integer function flux_cell_index(flux, position) result(cell)
     type(t_FluxAccumulator), intent(in) :: flux
@@ -1671,43 +1697,62 @@ contains
     integer :: j
     integer :: k
     integer :: cell
+    integer :: size_index
+    integer :: slot
 
     open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "i,j,k,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz"
+    write (unit, "(A)") "i,j,k,size_bin,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz"
     do k = 1, flux%grid_shape(3)
       do j = 1, flux%grid_shape(2)
         do i = 1, flux%grid_shape(1)
           cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
-          write (unit, "(I0,',',I0,',',I0,12(',',ES24.16))") &
-            i, j, k, &
-            flux%n_d(cell), flux%rho_q(cell), flux%solid_volume_fraction(cell), &
-            flux%gamma_x(cell), flux%gamma_y(cell), flux%gamma_z(cell), &
-            flux%charge_gamma_x(cell), flux%charge_gamma_y(cell), flux%charge_gamma_z(cell), &
-            flux%volume_gamma_x(cell), flux%volume_gamma_y(cell), flux%volume_gamma_z(cell)
+          do size_index = 1, flux%nsize
+            slot = cell + (size_index - 1) * product(flux%grid_shape)
+            write (unit, "(I0,',',I0,',',I0,',',I0,12(',',ES24.16))") &
+              i, j, k, size_index - 1, &
+              flux%n_d(slot), flux%rho_q(slot), flux%solid_volume_fraction(slot), &
+              flux%gamma_x(slot), flux%gamma_y(slot), flux%gamma_z(slot), &
+              flux%charge_gamma_x(slot), flux%charge_gamma_y(slot), flux%charge_gamma_z(slot), &
+              flux%volume_gamma_x(slot), flux%volume_gamma_y(slot), flux%volume_gamma_z(slot)
+          end do
         end do
       end do
     end do
     close (unit)
   end subroutine write_flux_csv
 
-  subroutine write_generated_csv(path, generation)
+  subroutine write_generated_csv(path, generation, surface)
     character(len=*), intent(in) :: path
     type(t_GenerationAccumulator), intent(in) :: generation
+    type(t_SurfaceMesh), intent(in) :: surface
     integer :: unit
     integer :: entry
+    real(dp) :: area
 
     open (newunit=unit, file=path, status="replace", action="write")
     write (unit, "(A)") "source_face,size_bin,generated_count,generated_flux,generated_charge,"// &
       "generated_charge_flux,generated_volume,generated_volume_flux"
     do entry = 1, generation%count
+      area = generation_surface_area(surface, generation%source_face(entry))
       write (unit, "(I0,',',I0,6(',',ES24.16))") &
         generation%source_face(entry), generation%size_bin(entry), &
-        generation%generated_count(entry), generation%generated_count(entry), &
-        generation%generated_charge(entry), generation%generated_charge(entry), &
-        generation%generated_volume(entry), generation%generated_volume(entry)
+        generation%generated_count(entry), generation%generated_count(entry) / area, &
+        generation%generated_charge(entry), generation%generated_charge(entry) / area, &
+        generation%generated_volume(entry), generation%generated_volume(entry) / area
     end do
     close (unit)
   end subroutine write_generated_csv
+
+  real(dp) function generation_surface_area(surface, source_face) result(area)
+    type(t_SurfaceMesh), intent(in) :: surface
+    integer, intent(in) :: source_face
+    integer :: face
+
+    area = 1.0_dp
+    if (.not. surface%enabled) return
+    face = surface_index_for_source(surface, source_face)
+    if (face > 0) area = max(surface%face_area(face), tiny(1.0_dp))
+  end function generation_surface_area
 
   subroutine write_accumulation_csv(path, domain_lower, domain_upper, impact_count, impact_charge, impact_volume)
     character(len=*), intent(in) :: path
@@ -1853,12 +1898,13 @@ contains
 
     do iparticle = 1, particle_count
       cell_id = trajectory_cell_id(flux, particles(iparticle)%position)
-      write (unit, "(I0,',',I0,',',ES24.16,8(',',ES24.16),',',I0,3(',',ES24.16),3(',',I0))") &
+      write (unit, "(I0,',',I0,',',ES24.16,8(',',ES24.16),',',I0,4(',',ES24.16),3(',',I0))") &
         particles(iparticle)%id, step, time, &
         particles(iparticle)%position(1), particles(iparticle)%position(2), particles(iparticle)%position(3), &
         particles(iparticle)%velocity(1), particles(iparticle)%velocity(2), particles(iparticle)%velocity(3), &
         particles(iparticle)%charge, particle_psi(particles(iparticle)), cell_id, &
         particles(iparticle)%weight, particles(iparticle)%radius, particles(iparticle)%mass, &
+        particles(iparticle)%source_time, &
         particles(iparticle)%source_face, particles(iparticle)%size_bin, &
         particles(iparticle)%status
     end do

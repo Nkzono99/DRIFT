@@ -1649,17 +1649,17 @@ layout = "split"
             (source / "dust_trajectories.csv").write_text(
                 "\n".join(
                     [
-                        "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_face,size_bin,status",
-                        "1,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2.0,5.0,4,3.0,1.0e-6,4.0,7,2,0",
-                        "1,1,1.0,1.0,0.0,0.0,1.0,0.0,0.0,2.0,6.0,5,3.0,1.0e-6,4.0,7,2,1",
+                        "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_time,source_face,size_bin,status",
+                        "1,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2.0,5.0,4,3.0,1.0e-6,4.0,0.25,7,2,0",
+                        "1,1,1.0,1.0,0.0,0.0,1.0,0.0,0.0,2.0,6.0,5,3.0,1.0e-6,4.0,0.25,7,2,1",
                     ]
                 )
                 + "\n",
                 encoding="utf-8",
             )
             (source / "dust_flux.csv").write_text(
-                "i,j,k,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
-                "1,1,1,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0\n",
+                "i,j,k,size_bin,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
+                "1,1,1,2,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0\n",
                 encoding="utf-8",
             )
             (source / "generated_dust.csv").write_text(
@@ -1691,11 +1691,13 @@ layout = "split"
             validate_dust_output_schema(output)
             with h5py.File(output / "dust_trajectories.h5", "r") as handle:
                 self.assertEqual(handle["particles/source_face"][0], 7)
+                self.assertEqual(float(handle["particles/source_time"][0]), 0.25)
                 self.assertEqual(handle["trajectory/record_count"][0], 2)
                 self.assertEqual(float(handle["trajectory/psi"][0, 1]), 6.0)
                 self.assertEqual(int(handle["trajectory/cell_id"][0, 1]), 5)
             with h5py.File(output / "dust_flux.h5", "r") as handle:
-                self.assertEqual(handle["dust_volume_flux/Vx"].shape, (1, 1, 1))
+                self.assertEqual(handle["dust_volume_flux/Vx"].shape, (1, 1, 1, 3))
+                self.assertEqual(float(handle["dust_volume_flux/Vx"][0, 0, 0, 2]), 10.0)
             with h5py.File(output / "accumulation_map.h5", "r") as handle:
                 self.assertEqual(handle["surface_accumulation/generated_count"].shape, (8, 3))
                 self.assertEqual(handle["surface_accumulation/impact_count"].shape, (1, 3))
@@ -1717,13 +1719,13 @@ layout = "split"
                 rank_dir.mkdir(parents=True)
                 particle_id = rank + 1
                 rank_dir.joinpath("dust_trajectories.csv").write_text(
-                    "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_face,size_bin,status\n"
-                    f"{particle_id},0,0.0,{rank}.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0,{weight},1.0e-6,1.0,{rank},0,0\n",
+                    "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_time,source_face,size_bin,status\n"
+                    f"{particle_id},0,0.0,{rank}.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0,{weight},1.0e-6,1.0,{rank}.0,{rank},0,0\n",
                     encoding="utf-8",
                 )
                 rank_dir.joinpath("dust_flux.csv").write_text(
-                    "i,j,k,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
-                    f"1,1,1,{weight},0.0,0.0,{weight},0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\n",
+                    "i,j,k,size_bin,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
+                    f"1,1,1,0,{weight},0.0,0.0,{weight},0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\n",
                     encoding="utf-8",
                 )
                 rank_dir.joinpath("generated_dust.csv").write_text(
@@ -1760,13 +1762,14 @@ layout = "split"
             validate_dust_output_schema(output)
             result = Drift(output)
             self.assertEqual(result.particles()["particle_id"].shape, (2,))
-            self.assertEqual(float(result.flux("dust_density", "n_d")[0, 0, 0]), 3.0)
+            self.assertEqual(float(result.flux("dust_density", "n_d")[0, 0, 0, 0]), 3.0)
             self.assertEqual(float(result.surface_accumulation("generated_count")[1, 0]), 2.0)
             self.assertAlmostEqual(float(result.diagnostics()["mean_charge"]), 50.0 / 3.0)
             with h5py.File(output / "dust_trajectories.h5", "r") as handle:
                 self.assertEqual(handle["particles/particle_id"].shape, (2,))
+                self.assertEqual(float(handle["particles/source_time"][1]), 1.0)
             with h5py.File(output / "dust_flux.h5", "r") as handle:
-                self.assertEqual(float(handle["dust_density/n_d"][0, 0, 0]), 3.0)
+                self.assertEqual(float(handle["dust_density/n_d"][0, 0, 0, 0]), 3.0)
             with h5py.File(output / "accumulation_map.h5", "r") as handle:
                 self.assertEqual(float(handle["surface_accumulation/generated_count"][1, 0]), 2.0)
                 self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][1, 1]), 2.0)

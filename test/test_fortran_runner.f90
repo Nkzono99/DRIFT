@@ -15,6 +15,7 @@ program test_fortran_runner
   logical :: found_mean_flight_time
   logical :: found_mean_velocity
   logical :: found_trajectory_header
+  logical :: found_source_time
   logical :: found_flux_header
   logical :: found_generated_header
   logical :: found_launch_table_weight
@@ -25,6 +26,7 @@ program test_fortran_runner
   logical :: found_accumulation_header
   logical :: found_impact_rate
   logical :: found_sticking_boundary
+  logical :: found_surface_generated_flux
   logical :: found_source_sink_matrix
   logical :: found_mpi_rank
   logical :: found_local_macro
@@ -73,16 +75,20 @@ program test_fortran_runner
   open (newunit=unit, file="build/drift-runner-output/dust_trajectories.csv", status="old", action="read")
   nlines = 0
   found_trajectory_header = .false.
+  found_source_time = .false.
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
     nlines = nlines + 1
-    if (index(line, "psi") > 0 .and. index(line, "cell_id") > 0) found_trajectory_header = .true.
+    if (index(line, "psi") > 0 .and. index(line, "cell_id") > 0 .and. &
+        index(line, "source_time") > 0) found_trajectory_header = .true.
+    if (index(line, "5.0000000000000000E-01") > 0) found_source_time = .true.
   end do
   close (unit)
 
   call assert_equal_int("trajectory csv line count", nlines, 13)
-  call assert_true("trajectory csv psi and cell id header", found_trajectory_header)
+  call assert_true("trajectory csv psi, cell id, and source time header", found_trajectory_header)
+  call assert_true("trajectory csv source time", found_source_time)
   call assert_equal_int("particle count", config%macro_particles_per_step * (config%max_steps + 1), 6)
   call assert_close("particle weight", config%source_flux * config%dt / real(config%macro_particles_per_step, dp), 1.0_dp)
 
@@ -180,7 +186,8 @@ program test_fortran_runner
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
     flux_lines = flux_lines + 1
-    if (index(line, "solid_volume_fraction") > 0 .and. index(line, "Jx") > 0 .and. index(line, "Vx") > 0) then
+    if (index(line, "size_bin") > 0 .and. index(line, "solid_volume_fraction") > 0 .and. &
+        index(line, "Jx") > 0 .and. index(line, "Vx") > 0) then
       found_flux_header = .true.
     end if
   end do
@@ -435,6 +442,18 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("surface table collision accumulation", found_surface_collision)
+
+  open (newunit=unit, file="build/drift-surface-output/generated_dust.csv", status="old", action="read")
+  found_surface_generated_flux = .false.
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, "0,0") == 1 .and. index(line, "5.0000000000000000E-01") > 0) then
+      found_surface_generated_flux = .true.
+    end if
+  end do
+  close (unit)
+  call assert_true("surface generated flux uses face area", found_surface_generated_flux)
 
   open (newunit=unit, file="build/drift-surface-output/source_to_sink_matrix.csv", status="old", action="read")
   found_source_sink_matrix = .false.

@@ -116,7 +116,7 @@ def _write_particles(group: Any, data: np.ndarray) -> None:
     group.create_dataset("size", data=_first_by_particle(data, ids, "radius"))
     group.create_dataset("mass", data=_first_by_particle(data, ids, "mass"))
     group.create_dataset("source_face", data=_first_by_particle(data, ids, "source_face").astype(np.int64))
-    group.create_dataset("source_time", data=np.zeros(ids.size, dtype=np.float64))
+    group.create_dataset("source_time", data=_first_by_particle(data, ids, "source_time"))
     status = [_status_name(int(_last_by_particle(data, pid, "status"))) for pid in ids]
     group.create_dataset("status", data=np.asarray(status, dtype=object), dtype=string_dtype)
 
@@ -244,18 +244,24 @@ def _padded_int(records: list[np.ndarray], name: str, max_records: int, *, defau
     return out
 
 
-def _grid_shape(data: np.ndarray) -> tuple[int, int, int]:
+def _grid_shape(data: np.ndarray) -> tuple[int, ...]:
     if data.size == 0 or data.dtype.names is None:
         return (0, 0, 0)
-    return (int(np.max(data["i"])), int(np.max(data["j"])), int(np.max(data["k"])))
+    shape = (int(np.max(data["i"])), int(np.max(data["j"])), int(np.max(data["k"])))
+    if "size_bin" in data.dtype.names:
+        return shape + (int(np.max(data["size_bin"])) + 1,)
+    return shape
 
 
-def _grid_data(data: np.ndarray, shape: tuple[int, int, int], name: str) -> np.ndarray:
+def _grid_data(data: np.ndarray, shape: tuple[int, ...], name: str) -> np.ndarray:
     out = np.zeros(shape, dtype=np.float64)
     if data.size == 0 or name not in (data.dtype.names or ()):
         return out
     for row in data:
-        out[int(row["i"]) - 1, int(row["j"]) - 1, int(row["k"]) - 1] += float(row[name])
+        index = (int(row["i"]) - 1, int(row["j"]) - 1, int(row["k"]) - 1)
+        if "size_bin" in data.dtype.names:
+            index = index + (int(row["size_bin"]),)
+        out[index] += float(row[name])
     return out
 
 

@@ -67,8 +67,9 @@ Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_i
 runner は周期軸を wrap し、非周期軸から出た粒子を escaped として境界面ごとに
 count と charge を診断に出します。`[domain] grid_shape` を指定すると、
 暫定 CSV の `dust_flux.csv` に個数密度、電荷密度、solid volume fraction、
-個数/電荷/体積 flux を cell ごとに出します。生成量は `generated_dust.csv` に
-`source_face` / `size_bin` ごと、stick 蓄積は surface table がある場合は
+個数/電荷/体積 flux を `cell,size_bin` ごとに出します。生成量は
+`generated_dust.csv` に `source_face` / `size_bin` ごとの count と面積あたり
+flux として、stick 蓄積は surface table がある場合は
 地形 face ごと、無い場合は domain 境界面ごとに `accumulation_map.csv` へ出します。
 surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの行を持ち、
 `mean_impact_velocity`、`mean_impact_charge`、別ファイル
@@ -116,6 +117,8 @@ return code log を残します。
 dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
 `drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
 HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
+Fortran CSV に `source_time` と `size_bin` がある場合は、それぞれ
+`/particles/source_time` と flux product の `[i,j,k,size_bin]` 次元として保持します。
 surface table が無い場合の Fortran 蓄積出力は、6 境界面ベースの暫定形式です。
 格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 

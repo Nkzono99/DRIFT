@@ -16,6 +16,8 @@ Initial targets:
 - Accumulation map conservation against the impact diagnostics.
 - BEACH charge-history postprocess into a release kernel with charging-time weights
   and Monte Carlo velocity diagnostics.
+- Prepare-phase end-to-end smoke test covering split grid/surface vdist LUTs,
+  BEACH release-kernel generation, and `drift run`.
 - Canonical HDF5 schema smoke validation for `field_snapshot.h5`,
   `charging_lut.h5`, `release_kernel.h5`, combined `dust_output.h5`,
   and split SPEC output files.
@@ -35,5 +37,6 @@ python -m drift.cli validate --case source_scaling
 python -m drift.cli validate --case flux_conservation
 python -m drift.cli validate --case accumulation_map
 python -m drift.cli validate --case beach_release_kernel
+python -m drift.cli validate --case prepare_pipeline
 python -m drift.cli validate --case hdf5_schema
 ```

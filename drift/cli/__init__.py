@@ -174,7 +174,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help=(
             "validation case: ballistic_gravity, uniform_field, release_sampling, "
             "surface_collision, charging_equilibrium, charge_relaxation, polarization_force, source_scaling, "
-            "flux_conservation, accumulation_map, beach_release_kernel, hdf5_schema "
+            "flux_conservation, accumulation_map, beach_release_kernel, prepare_pipeline, hdf5_schema "
             "(field_snapshot, charging_lut, release_kernel), or all"
         ),
     )

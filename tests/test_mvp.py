@@ -2056,6 +2056,7 @@ J0 = 1.0
             "flux_conservation",
             "accumulation_map",
             "beach_release_kernel",
+            "prepare_pipeline",
             "hdf5_schema",
         ]:
             with self.subTest(name=name):

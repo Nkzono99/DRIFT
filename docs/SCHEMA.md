@@ -21,8 +21,10 @@ and split dust output products. It then checks required groups, datasets, attrib
 basic shape consistency with the lightweight runtime validators in `drift.io.hdf5_schema`.
 `field_snapshot.h5` requires `Ex/Ey/Ez`; optional `Bx/By/Bz` may be present together and
 default to zero magnetic field when omitted.
+`dust_output.h5` `/particles/status` is validated against the SPEC status vocabulary:
+`active`, `escaped`, `impacted`, `stuck`, `terminated`, and `failed`.
 
-Products written by DRIFT include root metadata attributes:
+Canonical validators require root metadata attributes:
 
 - `schema`: canonical schema identifier such as `drift.field_snapshot`
 - `schema_version`: draft schema version, currently `0.1.0-dev`

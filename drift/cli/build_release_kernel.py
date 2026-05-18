@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
@@ -9,6 +10,11 @@ from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.hdf5_schema import (
+    validate_beach_charge_history_schema,
+    validate_charging_lut_schema,
+    validate_field_snapshot_schema,
+)
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.launch.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.launch.beach_postprocess import BeachReleaseDiagnostics, beach_release_diagnostics
@@ -24,6 +30,11 @@ def build_simple_release_kernel(
     charging_lut_path: Optional[str] = None,
 ) -> None:
     config = _load_toml(config_path)
+    validate_field_snapshot_schema(field_path)
+    if beach_path is not None and not Path(beach_path).is_dir():
+        validate_beach_charge_history_schema(beach_path)
+    if charging_lut_path is not None:
+        validate_charging_lut_schema(charging_lut_path)
     field = FieldSnapshot.read(field_path)
     if field.surface.nfaces == 0:
         raise ValueError("field_snapshot surface is required to build a release kernel")

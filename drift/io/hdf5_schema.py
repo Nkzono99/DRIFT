@@ -7,6 +7,8 @@ import numpy as np
 
 from drift.io.metadata import SCHEMA_STATUS, SCHEMA_VERSION, UNIT_SYSTEM
 
+PARTICLE_STATUS_VALUES = {"active", "escaped", "impacted", "stuck", "terminated", "failed"}
+
 
 def _require_h5py():
     try:
@@ -254,6 +256,7 @@ def _validate_particles_and_trajectory(handle: object) -> None:
     for name in particle_fields:
         if particles[name].shape != (nparticle,):
             raise ValueError(f"/particles/{name} must have shape ({nparticle},)")
+    _validate_particle_statuses(particles["status"])
 
     trajectory_fields = ["record_count", "t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi", "cell_id"]
     for name in trajectory_fields:
@@ -266,6 +269,15 @@ def _validate_particles_and_trajectory(handle: object) -> None:
     for name in ["x", "y", "z", "vx", "vy", "vz", "Q", "psi", "cell_id"]:
         if trajectory[name].shape != record_shape:
             raise ValueError(f"/trajectory/{name} must have shape {record_shape}")
+
+
+def _validate_particle_statuses(dataset: object) -> None:
+    statuses = _decode_string_array(dataset[()])
+    invalid = sorted({status for status in statuses if status not in PARTICLE_STATUS_VALUES})
+    if invalid:
+        allowed = ", ".join(sorted(PARTICLE_STATUS_VALUES))
+        found = ", ".join(invalid)
+        raise ValueError(f"/particles/status has unsupported value(s): {found}; allowed: {allowed}")
 
 
 def _validate_flux_groups(handle: object) -> None:
@@ -369,13 +381,19 @@ def _decode_attr(value: object, default: str) -> str:
     return str(value)
 
 
+def _decode_string_array(value: object) -> list[str]:
+    array = np.asarray(value).reshape(-1)
+    return [
+        item.decode("utf-8") if isinstance(item, bytes) else str(item)
+        for item in array
+    ]
+
+
 def _validate_product_metadata(handle: object, schema: str, product: str) -> None:
     names = {"schema", "schema_version", "schema_status", "product", "unit_system"}
-    if not any(name in handle.attrs for name in names):
-        return
     for name in names:
         if name not in handle.attrs:
-            raise ValueError(f"/ attr {name} is required when product metadata is present")
+            raise ValueError(f"/ attr {name} is required")
     expected = {
         "schema": schema,
         "schema_version": SCHEMA_VERSION,

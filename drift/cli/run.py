@@ -12,6 +12,11 @@ from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.hdf5_schema import (
+    validate_charging_lut_schema,
+    validate_field_snapshot_schema,
+    validate_release_kernel_schema,
+)
 from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import ReleaseKernel
 from drift.trajectory.integrator import TrajectoryRunConfig, run_batch
@@ -219,6 +224,9 @@ def run_simulation(
     record_interval = int(time_config.get("output_interval", 1))
     density = float(dust_config.get("density", 3000.0))
 
+    validate_field_snapshot_schema(field_path)
+    validate_charging_lut_schema(charging_lut_path)
+    validate_release_kernel_schema(release_kernel_path)
     field = FieldSnapshot.read(field_path)
     charging_lut = ChargingLUT.read(charging_lut_path)
     release_kernel = ReleaseKernel.read(release_kernel_path)

@@ -851,7 +851,7 @@ peel_factor = 0.25
                 self.assertEqual(_decode_h5_attr(handle["charging_lut/psi_grid"].attrs["unit"]), "V")
             with h5py.File(release_path, "r") as handle:
                 self.assertEqual(_decode_h5_attr(handle["release/J_emit"].attrs["unit"]), "1/(m^2 s)")
-            with self.assertRaises(KeyError):
+            with self.assertRaisesRegex(ValueError, "attr"):
                 validate_field_snapshot_schema(broken_path)
 
 
@@ -2189,6 +2189,24 @@ near_surface = true
                     output_path=str(Path(tmp) / "dust_output.h5"),
                 )
 
+    def test_run_rejects_noncanonical_hdf5_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_without_metadata.h5"
+            config_path = tmp_path / "drift.toml"
+            with h5py.File(field_path, "w"):
+                pass
+            config_path.write_text("", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "/ attr .* is required"):
+                run_simulation(
+                    field_path=str(field_path),
+                    charging_lut_path=str(tmp_path / "missing_charging_lut.h5"),
+                    release_kernel_path=str(tmp_path / "missing_release_kernel.h5"),
+                    config_path=str(config_path),
+                    output_path=str(tmp_path / "dust_output.h5"),
+                )
+
     def test_run_writes_spec_groups(self) -> None:
         field = make_field()
         lut = make_zero_charge_lut(field)
@@ -2341,6 +2359,17 @@ J0 = 1.0
             self.assertIn("diagnostics/total_emission_rate", scaling)
             self.assertIn("flux/dust_density/n_d", scaling)
             self.assertIn("surface_accumulation/generated_count", scaling)
+
+            with h5py.File(output_path, "a") as handle:
+                del handle["particles/status"]
+                string_dtype = h5py.string_dtype(encoding="utf-8")
+                handle["particles"].create_dataset(
+                    "status",
+                    data=np.asarray(["active", "invalid_status", "failed"], dtype=object),
+                    dtype=string_dtype,
+                )
+            with self.assertRaisesRegex(ValueError, "/particles/status"):
+                validate_dust_output_schema(output_path)
 
     def test_validation_cases_run(self) -> None:
         for name in [

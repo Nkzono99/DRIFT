@@ -35,7 +35,15 @@ from drift.trajectory.forces import (
     near_surface_acceleration,
     polarization_acceleration,
 )
-from drift.trajectory.integrator import STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_batch, run_particle
+from drift.trajectory.integrator import (
+    STATUS_ESCAPED,
+    STATUS_STUCK,
+    STATUS_TERMINATED,
+    TrajectoryResult,
+    TrajectoryRunConfig,
+    run_batch,
+    run_particle,
+)
 
 
 def _uniform_field_snapshot(electric: np.ndarray) -> FieldSnapshot:
@@ -531,6 +539,39 @@ def validate_flux_conservation() -> None:
     np.testing.assert_allclose(diagnostics.particle_conservation_error, 0.0, rtol=0.0, atol=1.0e-12)
     np.testing.assert_allclose(diagnostics.total_impact_rate, diagnostics.total_emission_rate, rtol=0.0, atol=1.0e-12)
     np.testing.assert_allclose(diagnostics.total_escape_rate, 0.0, rtol=0.0, atol=1.0e-12)
+
+    field = _uniform_field_snapshot(np.zeros(3, dtype=np.float64))
+    mixed = [
+        _diagnostic_result(0, STATUS_STUCK, 1.0, [0.0, 0.0, 0.0]),
+        _diagnostic_result(1, STATUS_ESCAPED, 2.0, [0.0, 0.0, 11.0]),
+        _diagnostic_result(2, STATUS_TERMINATED, 3.0, [0.0, 0.0, 0.0]),
+    ]
+    diagnostics = compute_diagnostics(mixed, field=field)
+    np.testing.assert_allclose(diagnostics.total_emission_rate, 6.0, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(diagnostics.total_impact_rate, 1.0, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(diagnostics.total_escape_rate, 2.0, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(diagnostics.active_rate, 3.0, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(diagnostics.particle_conservation_error, 0.0, rtol=0.0, atol=1.0e-12)
+    np.testing.assert_allclose(diagnostics.escape_boundary_count[5], 2.0, rtol=0.0, atol=1.0e-12)
+
+
+def _diagnostic_result(particle_id: int, status: str, weight: float, final_position: object) -> TrajectoryResult:
+    position = np.asarray([[0.0, 0.0, 0.0], final_position], dtype=np.float64)
+    return TrajectoryResult(
+        particle_id=particle_id,
+        weight=weight,
+        radius=1.0e-6,
+        mass=1.0,
+        source_face=0,
+        size_bin=0,
+        status=status,
+        time=np.asarray([0.0, 1.0], dtype=np.float64),
+        position=position,
+        velocity=np.zeros((2, 3), dtype=np.float64),
+        charge=np.zeros(2, dtype=np.float64),
+        psi=np.zeros(2, dtype=np.float64),
+        cell_id=np.asarray([0, -1], dtype=np.int64),
+    )
 
 
 def validate_accumulation_map() -> None:

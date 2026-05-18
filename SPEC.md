@@ -1671,7 +1671,7 @@ DRIFT の最重要出力は、
 dust_trajectories.h5
 dust_flux.h5
 accumulation_map.h5
-diagnostics.h5
+drift_diagnostics.h5
 ```
 
 である。

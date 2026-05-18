@@ -12,6 +12,11 @@ from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.run import _load_toml, _section
+from drift.io.hdf5_schema import (
+    validate_charging_lut_schema,
+    validate_field_snapshot_schema,
+    validate_release_kernel_schema,
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,7 @@ def prepare_fortran_run(
         "output": {"directory": str(raw_output)},
     }
     if field is not None:
+        validate_field_snapshot_schema(field)
         field_table = staging / "field_table.csv"
         surface_table = staging / "surface_table.csv"
         build_field_table(field_path=str(field), output_path=str(field_table))
@@ -74,6 +80,7 @@ def prepare_fortran_run(
         overrides.setdefault("fields", {})["field_table"] = str(field_table)
         overrides.setdefault("collision", {})["surface_table"] = str(surface_table)
     if field is not None and release_kernel is not None:
+        validate_release_kernel_schema(release_kernel)
         launch_table = staging / "launch_table.csv"
         build_launch_table(
             field_path=str(field),
@@ -85,6 +92,7 @@ def prepare_fortran_run(
         overrides.setdefault("source", {})["launch_table"] = str(launch_table)
         overrides.setdefault("source", {})["launch_table_repeat"] = True
     if field is not None and charging_lut is not None and release_kernel is not None:
+        validate_charging_lut_schema(charging_lut)
         charging_table = staging / "charging_table.csv"
         build_charging_table(
             field_path=str(field),

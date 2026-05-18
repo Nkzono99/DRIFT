@@ -404,7 +404,7 @@ def _escape_boundary_values(numbers: list[float]) -> np.ndarray:
 
 
 def _status_name(status: int) -> str:
-    return {0: "active", 1: "escaped", 2: "stuck"}.get(int(status), "unknown")
+    return {0: "active", 1: "escaped", 2: "stuck"}.get(int(status), "failed")
 
 
 def main(args: Any) -> int:

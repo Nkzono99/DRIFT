@@ -84,3 +84,11 @@ groups:
     - mean_flight_distance
     - mean_charge
     - mean_velocity
+allowed_values:
+  /particles/status:
+    - active
+    - escaped
+    - impacted
+    - stuck
+    - terminated
+    - failed

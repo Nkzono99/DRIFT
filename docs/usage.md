@@ -83,6 +83,9 @@ diagnostics の HDF5 出力です。`drift analyze` は現時点では
 surface collision、charge relaxation、source scaling、flux conservation、
 accumulation map を確認します。
 
+`[collision] mode` は MVP では `stick` のみ実装済みです。`rebound` や
+`fragmentation` などは仕様上の将来拡張として残し、指定時はエラーにします。
+
 `drift build-release-kernel` は `--beach` を渡すと
 `beach_charge_history.h5` から target charge history を読み、release kernel の
 `/release/diagnostics/t` と `/release/diagnostics/Q_target` に保存します。

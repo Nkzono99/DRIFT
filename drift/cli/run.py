@@ -57,6 +57,7 @@ def run_simulation(
     photo_config = _section(config, "photoemission")
     source_config = _section(config, "source")
     output_config = _section(config, "output")
+    collision_config = _section(config, "collision")
 
     n_particles = int(n_particles_override or run_config.get("n_particles", 1))
     seed = int(run_config.get("random_seed", 0))
@@ -93,6 +94,7 @@ def run_simulation(
         gravity=_gravity(config),
         record_interval=record_interval,
         charging_mode=str(charging_config.get("mode", "equilibrium")),
+        collision_mode=str(collision_config.get("mode", "stick")),
     )
     trajectories = run_batch(
         launch_batch,

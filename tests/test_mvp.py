@@ -293,6 +293,32 @@ class CollisionTests(unittest.TestCase):
         self.assertEqual(result.status, STATUS_STUCK)
         self.assertIsNotNone(result.impact)
 
+    def test_unsupported_collision_mode_errors(self) -> None:
+        field = make_field()
+        lut = make_zero_charge_lut(field)
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        with self.assertRaisesRegex(ValueError, "collision_mode"):
+            run_particle(
+                particle_id=0,
+                position=np.array([0.0, 0.0, 1.0]),
+                velocity=np.array([0.0, 0.0, 0.0]),
+                initial_charge=0.0,
+                radius=1.0e-6,
+                mass=1.0,
+                weight=1.0,
+                source_face=-1,
+                size_bin=0,
+                field=field,
+                charging_model=model,
+                config=TrajectoryRunConfig(
+                    dt=0.05,
+                    max_steps=1,
+                    max_time=0.05,
+                    gravity=np.array([0.0, 0.0, -1.0]),
+                    collision_mode="rebound",
+                ),
+            )
+
 
 class CliRunTests(unittest.TestCase):
     def test_run_writes_spec_groups(self) -> None:

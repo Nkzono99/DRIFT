@@ -29,6 +29,7 @@ class TrajectoryRunConfig:
     record_interval: int = 1
     escape_on_domain_exit: bool = True
     charging_mode: str = "equilibrium"
+    collision_mode: str = "stick"
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,9 @@ def run_particle(
     charging_mode = str(config.charging_mode).lower()
     if charging_mode not in {"equilibrium", "relaxation"}:
         raise ValueError("charging_mode must be 'equilibrium' or 'relaxation'")
+    collision_mode = str(config.collision_mode).lower()
+    if collision_mode != "stick":
+        raise ValueError("only collision_mode='stick' is implemented")
 
     times: list[float] = []
     positions: list[np.ndarray] = []

@@ -45,6 +45,14 @@ drift build-field-table \
 drift build-surface-table \
   --field field_snapshot.h5 \
   --output surface_table.csv
+drift build-vdist-jobs \
+  --field field_snapshot.h5 \
+  --targets surface \
+  --output vdist_jobs.csv
+drift build-vdist-runlist \
+  --jobs vdist_jobs.csv \
+  --output vdist_runlist.csv \
+  --psi -5.0 --psi 0.0 --psi 5.0
 drift build-charging-table \
   --field field_snapshot.h5 \
   --charging-lut charging_lut.h5 \
@@ -125,6 +133,11 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 まで生成します。`charging_lut.h5` がまだ無い場合は、`--vdist-targets`
 (`grid`, `surface`, `both`) に従って `vdist_jobs.csv` を作り、外部
 vdist-solver-fortran で current-phi/charging LUT を作る候補点を記録します。
+同時に `vdist_runlist.csv` と target ごとの `vdist_work/job_*/input.json` も作り、
+`[vdist] command_template` または `--vdist-command-template` があれば `{input_json}`,
+`{output_csv}`, `{target_id}` などを展開した実行コマンドを各行へ保存します。
+vdist-solver-fortran 本体は確率密度 solver の API を返すため、電位掃引と
+電流積分を行う外部ラッパー側で `output_csv` に current table を書く想定です。
 外部 vdist 結果が `node` または `target_id`, `psi`, `j_e`, `j_i` の CSV として
 揃ったら、`drift import-vdist-currents --input vdist_currents.csv --output charging_lut.h5`
 で canonical `charging_lut.h5` に変換できます。

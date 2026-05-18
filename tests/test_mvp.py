@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ from drift.cli.build_field_table import build_field_table
 from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.build_vdist_jobs import build_vdist_jobs
+from drift.cli.build_vdist_runlist import build_vdist_runlist
 from drift.cli.convert_fortran_output import convert_fortran_output
 from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.run_fortran_pipeline import prepare_fortran_run
@@ -228,6 +230,32 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(lut.tau_q, [0.5, 1.5])
         np.testing.assert_allclose(lut.psi_eq, [0.0, 0.5])
 
+    def test_build_vdist_runlist_writes_json_inputs(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="surface")
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                command_template=(
+                    "python solve.py --input {input_json_q} "
+                    "--output {output_csv_q} --target {target_id}"
+                ),
+                psi_grid=[-1.0, 0.0, 1.0],
+            )
+            rows = runlist_path.read_text(encoding="utf-8").strip().splitlines()
+            first_input = tmp_path / "vdist_work" / "job_000000" / "input.json"
+            first_payload = json.loads(first_input.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0], "job_id,target_kind,target_id,input_json,output_csv,workdir,command")
+        self.assertIn("--target 0", rows[1])
+        self.assertEqual(first_payload["target"]["target_kind"], "surface")
+        self.assertEqual(first_payload["psi_grid"], [-1.0, 0.0, 1.0])
+
     def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())
         kernel = ReleaseKernel.from_arrays(
@@ -349,10 +377,15 @@ density = 3000.0
                 field_path=str(field_path),
                 execute=True,
                 vdist_targets="surface",
+                vdist_command_template="python solve.py --input {input_json_q} --output {output_csv_q}",
+                vdist_psi_grid=[-1.0, 0.0, 1.0],
             )
             self.assertTrue((output_path / "vdist_jobs.csv").exists())
+            self.assertTrue((output_path / "vdist_runlist.csv").exists())
+            self.assertTrue((output_path / "vdist_work" / "job_000000" / "input.json").exists())
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
             self.assertEqual(steps["build_vdist_jobs"], "done")
+            self.assertEqual(steps["build_vdist_runlist"], "done")
             self.assertEqual(steps["build_charging_lut_with_vdist_solver"], "pending_external")
 
     def test_prepare_phase_can_build_release_kernel_from_beach(self) -> None:

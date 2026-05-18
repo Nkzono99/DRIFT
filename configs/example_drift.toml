@@ -97,6 +97,13 @@ velocity = [0.0, 0.0, 0.0]
 # launch_table = "launch_table.csv"
 # launch_table_repeat = true
 
+[vdist]
+# prepare phase can turn vdist_jobs.csv into per-target JSON input files and
+# an optional command runlist for an external vdist/current wrapper.
+psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
+# command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
+# workdir = "vdist_work"
+
 [output]
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products
 # under the output directory.

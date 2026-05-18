@@ -42,6 +42,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     vdist_jobs.add_argument("--output", required=True)
     vdist_jobs.add_argument("--targets", choices=["grid", "surface", "both"], default="surface")
 
+    vdist_runlist = subparsers.add_parser("build-vdist-runlist")
+    vdist_runlist.add_argument("--jobs", required=True)
+    vdist_runlist.add_argument("--output", required=True)
+    vdist_runlist.add_argument("--workdir", required=False)
+    vdist_runlist.add_argument("--command-template", required=False)
+    vdist_runlist.add_argument("--psi", type=float, action="append", default=None)
+
     run = subparsers.add_parser("run")
     run.add_argument("--field", required=True)
     run.add_argument("--charging-lut", required=True)
@@ -105,6 +112,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     prepare.add_argument("--beach", required=False)
     prepare.add_argument("--release-config", required=False)
     prepare.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="surface")
+    prepare.add_argument("--vdist-command-template", required=False)
+    prepare.add_argument("--vdist-workdir", required=False)
+    prepare.add_argument("--vdist-psi", type=float, action="append", default=None)
     prepare.add_argument("--execute", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
 
@@ -131,6 +141,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_launch_table import main as command_main
     elif args.command == "build-vdist-jobs":
         from .build_vdist_jobs import main as command_main
+    elif args.command == "build-vdist-runlist":
+        from .build_vdist_runlist import main as command_main
     elif args.command == "run":
         from .run import main as command_main
     elif args.command == "run-fortran":

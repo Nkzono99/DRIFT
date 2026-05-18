@@ -1236,7 +1236,30 @@ drift run \
 
 ---
 
-### 12.3 解析
+### 12.3 prepare phase
+
+```bash
+drift build-vdist-jobs \
+  --field field_snapshot.h5 \
+  --targets surface \
+  --output vdist_jobs.csv
+
+drift build-vdist-runlist \
+  --jobs vdist_jobs.csv \
+  --psi -5.0 \
+  --psi 0.0 \
+  --psi 5.0 \
+  --command-template "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}" \
+  --output vdist_runlist.csv
+
+drift import-vdist-currents \
+  --input vdist_currents.csv \
+  --output charging_lut.h5
+```
+
+---
+
+### 12.4 解析
 
 ```bash
 drift analyze \
@@ -1249,7 +1272,7 @@ drift analyze \
 
 ---
 
-### 12.4 検証
+### 12.5 検証
 
 ```bash
 drift validate \

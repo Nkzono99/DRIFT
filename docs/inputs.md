@@ -106,6 +106,10 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `[source] release_kernel`, `[charging] charging_lut` から Python 側がこれらの
 CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で runner を
 実行してから HDF5 product へ変換します。
+`[vdist] psi_grid`, `command_template`, `workdir` は prepare phase の
+`vdist_runlist.csv` 生成に使います。`command_template` では `{input_json}`,
+`{output_csv}`, `{workdir}`, `{target_id}`, `{target_kind}` と、shell quote 済みの
+`{input_json_q}`, `{output_csv_q}`, `{workdir_q}` を展開できます。
 `drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
 HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
 surface table が無い場合の Fortran 蓄積出力は、6 境界面ベースの暫定形式です。

@@ -10,6 +10,7 @@ from drift.cli.build_launch_table import build_launch_table
 from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.build_surface_table import build_surface_table
 from drift.cli.build_vdist_jobs import build_vdist_jobs
+from drift.cli.build_vdist_runlist import build_vdist_runlist
 from drift.cli.run import _load_toml, _section
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 
@@ -26,6 +27,9 @@ def prepare_phase(
     beach_path: Optional[str] = None,
     release_config_path: Optional[str] = None,
     vdist_targets: str = "surface",
+    vdist_command_template: Optional[str] = None,
+    vdist_workdir: Optional[str] = None,
+    vdist_psi_grid: Optional[list[float]] = None,
     execute: bool = False,
     n_particles: Optional[int] = None,
 ) -> dict[str, Any]:
@@ -42,6 +46,7 @@ def prepare_phase(
     release = _section(config, "release")
     beach = _section(config, "beach_postprocess")
     prepare = _section(config, "prepare")
+    vdist = _section(config, "vdist")
 
     emses_dir = _resolve_optional(mpiemses_output, base_dir) or _resolve_optional(
         mpiemses.get("output_directory"),
@@ -69,6 +74,12 @@ def prepare_phase(
         or _resolve_optional(prepare.get("release_config"), base_dir)
         or _resolve_optional(release.get("config"), base_dir)
     )
+    if vdist_command_template is None and vdist.get("command_template") is not None:
+        vdist_command_template = str(vdist.get("command_template"))
+    if vdist_workdir is None and vdist.get("workdir") is not None:
+        vdist_workdir = str(vdist.get("workdir"))
+    if vdist_psi_grid is None:
+        vdist_psi_grid = _float_list(vdist.get("psi_grid", vdist.get("psi")))
 
     generated_field = output / "field_snapshot.h5"
     generated_release = output / "release_kernel.h5"
@@ -93,6 +104,8 @@ def prepare_phase(
             "field_table": str(output / "field_table.csv"),
             "surface_table": str(output / "surface_table.csv"),
             "vdist_jobs": str(output / "vdist_jobs.csv"),
+            "vdist_runlist": str(output / "vdist_runlist.csv"),
+            "vdist_workdir": str(_vdist_workdir_for_manifest(output, vdist_workdir)),
             "charging_table": str(output / "charging_table.csv"),
             "launch_table": str(output / "launch_table.csv"),
             "manifest": str(output / "prepare_manifest.json"),
@@ -158,6 +171,30 @@ def prepare_phase(
                     field_path=str(field_for_tables),
                     output_path=str(output / "vdist_jobs.csv"),
                     targets=vdist_targets,
+                )
+                _last_step(manifest)["status"] = "done"
+            _record_step(
+                manifest,
+                name="build_vdist_runlist",
+                status=_run_if(execute),
+                inputs={
+                    "vdist_jobs": output / "vdist_jobs.csv",
+                    "command_template": vdist_command_template,
+                    "psi_grid": vdist_psi_grid,
+                },
+                outputs={
+                    "vdist_runlist": output / "vdist_runlist.csv",
+                    "vdist_workdir": _vdist_workdir_for_manifest(output, vdist_workdir),
+                },
+                notes="Each row points to a per-target JSON input and optional command-template expansion.",
+            )
+            if execute:
+                build_vdist_runlist(
+                    jobs_path=str(output / "vdist_jobs.csv"),
+                    output_path=str(output / "vdist_runlist.csv"),
+                    workdir=vdist_workdir,
+                    command_template=None if vdist_command_template is None else str(vdist_command_template),
+                    psi_grid=vdist_psi_grid,
                 )
                 _last_step(manifest)["status"] = "done"
         _record_step(
@@ -261,6 +298,25 @@ def _string_or_none(path: Path | None) -> str | None:
     return None if path is None else str(path)
 
 
+def _float_list(value: object) -> list[float] | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return [float(value)]
+    if isinstance(value, str):
+        return [float(item) for item in value.split(",") if item.strip()]
+    return [float(item) for item in value]
+
+
+def _vdist_workdir_for_manifest(output: Path, workdir: str | None) -> Path:
+    if workdir is None or str(workdir).strip() == "":
+        return output / "vdist_work"
+    path = Path(workdir)
+    if path.is_absolute():
+        return path
+    return output / path
+
+
 def _run_if(execute: bool) -> str:
     return "pending" if not execute else "running"
 
@@ -311,6 +367,9 @@ def main(args: Any) -> int:
         beach_path=args.beach,
         release_config_path=args.release_config,
         vdist_targets=args.vdist_targets,
+        vdist_command_template=args.vdist_command_template,
+        vdist_workdir=args.vdist_workdir,
+        vdist_psi_grid=args.vdist_psi,
         execute=args.execute,
         n_particles=args.n_particles,
     )

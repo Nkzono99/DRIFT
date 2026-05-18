@@ -30,7 +30,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - raycast 光電子設定による地形遮蔽・入射角つきの明示的電荷更新
   - `drift build-release-kernel`, `drift build-field-table`,
     `drift build-surface-table`, `drift build-charging-table`,
-    `drift build-launch-table`, `drift build-vdist-jobs`, `drift run`, `drift run-fortran`,
+    `drift build-launch-table`, `drift build-vdist-jobs`,
+    `drift build-vdist-runlist`, `drift run`, `drift run-fortran`,
     `drift run-fortran-pipeline`, `drift convert-fortran-output`,
     `drift import-mpiemses`, `drift import-vdist-currents`, `drift prepare`,
     `drift validate`

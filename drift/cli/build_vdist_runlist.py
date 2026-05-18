@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import csv
+import json
+import shlex
+from pathlib import Path
+from typing import Any
+
+
+RUNLIST_HEADER = [
+    "job_id",
+    "target_kind",
+    "target_id",
+    "input_json",
+    "output_csv",
+    "workdir",
+    "command",
+]
+
+INTEGER_FIELDS = {"target_id", "i", "j", "k", "face_id", "illumination_flag"}
+
+
+def build_vdist_runlist(
+    *,
+    jobs_path: str,
+    output_path: str,
+    workdir: str | None = None,
+    command_template: str | None = None,
+    psi_grid: list[float] | None = None,
+) -> None:
+    jobs = _read_jobs(Path(jobs_path))
+    if not jobs:
+        raise ValueError("vdist job table has no rows")
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    root = _workdir(output, workdir)
+    root.mkdir(parents=True, exist_ok=True)
+    command = "" if command_template is None else str(command_template)
+    psi = [] if psi_grid is None else [float(value) for value in psi_grid]
+    with output.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(RUNLIST_HEADER)
+        for job_id, row in enumerate(jobs):
+            job_dir = root / f"job_{job_id:06d}"
+            job_dir.mkdir(parents=True, exist_ok=True)
+            input_json = job_dir / "input.json"
+            output_csv = job_dir / "currents.csv"
+            payload = {
+                "schema": "drift.vdist_job",
+                "version": "0.1.0-dev",
+                "job_id": job_id,
+                "target": _parse_row(row),
+                "psi_grid": psi,
+                "expected_output": str(output_csv),
+            }
+            input_json.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            writer.writerow(
+                [
+                    job_id,
+                    row.get("target_kind", ""),
+                    row.get("target_id", ""),
+                    str(input_json),
+                    str(output_csv),
+                    str(job_dir),
+                    _format_command(command, row, job_id, input_json, output_csv, job_dir),
+                ]
+            )
+
+
+def _read_jobs(path: Path) -> list[dict[str, str]]:
+    with path.open("r", encoding="utf-8", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames is None:
+            raise ValueError("vdist job table is missing a header")
+        return [dict(row) for row in reader]
+
+
+def _workdir(output: Path, workdir: str | None) -> Path:
+    if workdir is None or str(workdir).strip() == "":
+        return output.parent / "vdist_work"
+    root = Path(workdir)
+    if not root.is_absolute():
+        root = output.parent / root
+    return root
+
+
+def _parse_row(row: dict[str, str]) -> dict[str, object]:
+    parsed: dict[str, object] = {}
+    for key, value in row.items():
+        text = "" if value is None else str(value).strip()
+        if text == "":
+            parsed[key] = None
+            continue
+        if key in INTEGER_FIELDS:
+            parsed[key] = int(text)
+            continue
+        try:
+            parsed[key] = float(text)
+        except ValueError:
+            parsed[key] = text
+    return parsed
+
+
+def _format_command(
+    template: str,
+    row: dict[str, str],
+    job_id: int,
+    input_json: Path,
+    output_csv: Path,
+    workdir: Path,
+) -> str:
+    if template.strip() == "":
+        return ""
+    values = {
+        key: "" if value is None else str(value)
+        for key, value in row.items()
+    }
+    values.update(
+        {
+            "job_id": str(job_id),
+            "input_json": str(input_json),
+            "output_csv": str(output_csv),
+            "workdir": str(workdir),
+            "input_json_q": shlex.quote(str(input_json)),
+            "output_csv_q": shlex.quote(str(output_csv)),
+            "workdir_q": shlex.quote(str(workdir)),
+        }
+    )
+    try:
+        return template.format(**values)
+    except KeyError as exc:
+        raise ValueError(f"unknown vdist command-template placeholder: {exc.args[0]}") from exc
+
+
+def _parse_psi_values(values: object) -> list[float] | None:
+    if values is None:
+        return None
+    if isinstance(values, str):
+        return [float(item) for item in values.split(",") if item.strip()]
+    return [float(value) for value in values]
+
+
+def main(args: Any) -> int:
+    build_vdist_runlist(
+        jobs_path=args.jobs,
+        output_path=args.output,
+        workdir=args.workdir,
+        command_template=args.command_template,
+        psi_grid=_parse_psi_values(args.psi),
+    )
+    print(f"wrote {args.output}")
+    return 0
+
+
+__all__ = ["RUNLIST_HEADER", "build_vdist_runlist", "main"]

@@ -62,6 +62,11 @@ def build_beach_case_plan(
     assignment_path: str | None = None,
     representative_count: int,
     currents_path: str | None = None,
+    velocity_distribution_path: str | None = None,
+    velocity_distance_metric: str = "hellinger",
+    velocity_weight: float | None = None,
+    feature_weight: float | None = None,
+    velocity_radial_bins: int | None = None,
     neighbors: int = 3,
     sigma: float | None = None,
 ) -> BeachCasePlanSummary:
@@ -76,8 +81,34 @@ def build_beach_case_plan(
     max_neighbors = max(1, min(int(neighbors), n_reps))
 
     features, rows, priority = _surface_feature_matrix(field, currents_path)
-    representative_indices = _select_representatives(features, priority, n_reps)
-    distances = _pairwise_distances(features, features[representative_indices])
+    velocity_features = _read_axisymmetric_velocity_features(
+        velocity_distribution_path,
+        face_count=surface.nfaces,
+        radial_bins=velocity_radial_bins,
+    )
+    if feature_weight is None:
+        resolved_feature_weight = 0.25 if velocity_features is not None else 1.0
+    else:
+        resolved_feature_weight = float(feature_weight)
+    resolved_velocity_weight = 1.0 if velocity_weight is None else float(velocity_weight)
+    representative_indices = _select_representatives(
+        features,
+        priority,
+        n_reps,
+        velocity_features=velocity_features,
+        feature_weight=resolved_feature_weight,
+        velocity_weight=resolved_velocity_weight,
+        velocity_metric=velocity_distance_metric,
+    )
+    distances = _combined_pairwise_distances(
+        features,
+        features[representative_indices],
+        left_velocity=velocity_features,
+        right_velocity=None if velocity_features is None else velocity_features[representative_indices],
+        feature_weight=resolved_feature_weight,
+        velocity_weight=resolved_velocity_weight,
+        velocity_metric=velocity_distance_metric,
+    )
     assignment_rows = _assignment_rows(
         distances=distances,
         representative_indices=representative_indices,
@@ -268,13 +299,134 @@ def _read_current_summary(path: str | None) -> dict[int, dict[str, float]]:
     return summary
 
 
-def _select_representatives(features: np.ndarray, priority: np.ndarray, count: int) -> np.ndarray:
+def _read_axisymmetric_velocity_features(
+    path: str | None,
+    *,
+    face_count: int,
+    radial_bins: int | None,
+) -> np.ndarray | None:
+    if path is None or str(path).strip() == "":
+        return None
+    velocity_path = Path(path)
+    if not velocity_path.exists():
+        raise FileNotFoundError(f"surface velocity distribution not found: {velocity_path}")
+    try:
+        import h5py
+    except ImportError as exc:
+        raise RuntimeError("h5py is required for surface velocity distribution products") from exc
+
+    with h5py.File(velocity_path, "r") as handle:
+        group = handle["surface_velocity_distribution"] if "surface_velocity_distribution" in handle else handle
+        if "axisymmetric_pdf" in group:
+            pdf = np.asarray(group["axisymmetric_pdf"], dtype=np.float64)
+        elif "pdf_axisymmetric" in group:
+            pdf = np.asarray(group["pdf_axisymmetric"], dtype=np.float64)
+        elif "pdf" in group:
+            pdf = _axisymmetrize_pdf(np.asarray(group["pdf"], dtype=np.float64), group, radial_bins)
+        else:
+            raise KeyError("surface velocity distribution requires pdf, axisymmetric_pdf, or pdf_axisymmetric")
+        face_id = (
+            np.asarray(group["face_id"], dtype=np.int64)
+            if "face_id" in group
+            else np.arange(pdf.shape[0], dtype=np.int64)
+        )
+    if pdf.shape[0] != face_id.size:
+        raise ValueError("surface velocity distribution face_id length must match pdf first dimension")
+    if np.any(face_id < 0) or np.any(face_id >= face_count):
+        raise ValueError("surface velocity distribution face_id is outside the field surface face range")
+    features = np.zeros((face_count, int(np.prod(pdf.shape[1:]))), dtype=np.float64)
+    seen = np.zeros(face_count, dtype=bool)
+    flat = pdf.reshape(pdf.shape[0], -1)
+    for row, face in enumerate(face_id):
+        features[int(face)] = flat[row]
+        seen[int(face)] = True
+    if not np.all(seen):
+        missing = np.where(~seen)[0]
+        raise ValueError(f"surface velocity distribution is missing {missing.size} face(s), first={int(missing[0])}")
+    return _normalize_pdf_rows(features)
+
+
+def _axisymmetrize_pdf(pdf: np.ndarray, group: object, radial_bins: int | None) -> np.ndarray:
+    if pdf.ndim == 2:
+        return pdf
+    if pdf.ndim == 3:
+        return pdf
+    if pdf.ndim != 4:
+        raise ValueError("velocity pdf must have shape (face, bin...), with 2 to 4 dimensions")
+    coordinate = str(group.attrs.get("coordinate_system", group.attrs.get("coordinates", ""))).lower()
+    has_phi_axis = any(name in group for name in ("phi_bin_edges", "azimuth_bin_edges"))
+    if "polar" in coordinate or "phi" in coordinate or has_phi_axis:
+        return np.sum(pdf, axis=-1)
+    return _cartesian_tangent_pdf_to_axisymmetric(pdf, group, radial_bins)
+
+
+def _cartesian_tangent_pdf_to_axisymmetric(pdf: np.ndarray, group: object, radial_bins: int | None) -> np.ndarray:
+    _, _, n_t1, n_t2 = pdf.shape
+    t1 = _bin_centers_from_group(group, ("vt1_bin_edges", "v_t1_bin_edges", "tangent1_bin_edges"), n_t1)
+    t2 = _bin_centers_from_group(group, ("vt2_bin_edges", "v_t2_bin_edges", "tangent2_bin_edges"), n_t2)
+    radius = np.sqrt(t1[:, None] ** 2 + t2[None, :] ** 2)
+    bin_count = int(radial_bins) if radial_bins is not None and int(radial_bins) > 0 else max(1, min(n_t1, n_t2))
+    upper = float(np.max(radius))
+    if upper <= 0.0:
+        edges = np.linspace(0.0, 1.0, bin_count + 1)
+    else:
+        edges = np.linspace(0.0, np.nextafter(upper, np.inf), bin_count + 1)
+    output = np.zeros((pdf.shape[0], pdf.shape[1], bin_count), dtype=np.float64)
+    flat_pdf = pdf.reshape(pdf.shape[0], pdf.shape[1], n_t1 * n_t2)
+    flat_radius = radius.reshape(n_t1 * n_t2)
+    for bin_index in range(bin_count):
+        mask = (flat_radius >= edges[bin_index]) & (flat_radius < edges[bin_index + 1])
+        if np.any(mask):
+            output[:, :, bin_index] = np.sum(flat_pdf[:, :, mask], axis=2)
+    return output
+
+
+def _bin_centers_from_group(group: object, names: tuple[str, ...], count: int) -> np.ndarray:
+    for name in names:
+        if name in group:
+            edges = np.asarray(group[name], dtype=np.float64)
+            if edges.shape == (count + 1,):
+                return 0.5 * (edges[:-1] + edges[1:])
+            if edges.shape == (count,):
+                return edges
+            raise ValueError(f"{name} must have length {count} or {count + 1}")
+    return np.arange(count, dtype=np.float64) - 0.5 * (count - 1)
+
+
+def _normalize_pdf_rows(values: np.ndarray) -> np.ndarray:
+    clean = np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
+    clean = np.maximum(clean, 0.0)
+    total = np.sum(clean, axis=1)
+    if np.any(total <= 0.0):
+        bad = int(np.where(total <= 0.0)[0][0])
+        raise ValueError(f"velocity distribution for face {bad} has zero probability mass")
+    return clean / total[:, None]
+
+
+def _select_representatives(
+    features: np.ndarray,
+    priority: np.ndarray,
+    count: int,
+    *,
+    velocity_features: np.ndarray | None,
+    feature_weight: float,
+    velocity_weight: float,
+    velocity_metric: str,
+) -> np.ndarray:
     n_faces = features.shape[0]
     selected: list[int] = []
     priority_norm = _normalize_priority(priority)
     first = int(np.argmax(priority_norm))
     selected.append(first)
-    min_distance = _distance_to(features, features[first])
+    min_distance = _combined_distance_to(
+        features,
+        features[first],
+        velocity_features=velocity_features,
+        velocity_vector=None if velocity_features is None else velocity_features[first],
+        feature_weight=feature_weight,
+        velocity_weight=velocity_weight,
+        velocity_metric=velocity_metric,
+    )
     while len(selected) < count:
         score = min_distance * (0.25 + 0.75 * priority_norm)
         score[selected] = -1.0
@@ -283,7 +435,18 @@ def _select_representatives(features: np.ndarray, priority: np.ndarray, count: i
             remaining = [idx for idx in np.argsort(priority_norm)[::-1] if int(idx) not in selected]
             candidate = int(remaining[0])
         selected.append(candidate)
-        min_distance = np.minimum(min_distance, _distance_to(features, features[candidate]))
+        min_distance = np.minimum(
+            min_distance,
+            _combined_distance_to(
+                features,
+                features[candidate],
+                velocity_features=velocity_features,
+                velocity_vector=None if velocity_features is None else velocity_features[candidate],
+                feature_weight=feature_weight,
+                velocity_weight=velocity_weight,
+                velocity_metric=velocity_metric,
+            ),
+        )
     return np.asarray(selected, dtype=np.int64)
 
 
@@ -337,14 +500,71 @@ def _assignment_stats(rows: list[dict[str, float]], representative_count: int) -
     return {case_id: (int(values[0]), values[1], values[2]) for case_id, values in stats.items()}
 
 
-def _pairwise_distances(left: np.ndarray, right: np.ndarray) -> np.ndarray:
-    diff = left[:, None, :] - right[None, :, :]
-    return np.sqrt(np.sum(diff * diff, axis=2))
+def _combined_pairwise_distances(
+    left_features: np.ndarray,
+    right_features: np.ndarray,
+    *,
+    left_velocity: np.ndarray | None,
+    right_velocity: np.ndarray | None,
+    feature_weight: float,
+    velocity_weight: float,
+    velocity_metric: str,
+) -> np.ndarray:
+    parts: list[np.ndarray] = []
+    if feature_weight > 0.0:
+        diff = left_features[:, None, :] - right_features[None, :, :]
+        parts.append((feature_weight * np.sqrt(np.sum(diff * diff, axis=2))) ** 2)
+    if left_velocity is not None and right_velocity is not None and velocity_weight > 0.0:
+        parts.append((velocity_weight * _distribution_pairwise_distances(left_velocity, right_velocity, velocity_metric)) ** 2)
+    if not parts:
+        return np.zeros((left_features.shape[0], right_features.shape[0]), dtype=np.float64)
+    return np.sqrt(np.sum(parts, axis=0))
 
 
-def _distance_to(features: np.ndarray, vector: np.ndarray) -> np.ndarray:
-    diff = features - vector[None, :]
-    return np.sqrt(np.sum(diff * diff, axis=1))
+def _combined_distance_to(
+    features: np.ndarray,
+    vector: np.ndarray,
+    *,
+    velocity_features: np.ndarray | None,
+    velocity_vector: np.ndarray | None,
+    feature_weight: float,
+    velocity_weight: float,
+    velocity_metric: str,
+) -> np.ndarray:
+    parts: list[np.ndarray] = []
+    if feature_weight > 0.0:
+        diff = features - vector[None, :]
+        parts.append((feature_weight * np.sqrt(np.sum(diff * diff, axis=1))) ** 2)
+    if velocity_features is not None and velocity_vector is not None and velocity_weight > 0.0:
+        parts.append((velocity_weight * _distribution_distance_to(velocity_features, velocity_vector, velocity_metric)) ** 2)
+    if not parts:
+        return np.zeros(features.shape[0], dtype=np.float64)
+    return np.sqrt(np.sum(parts, axis=0))
+
+
+def _distribution_pairwise_distances(left: np.ndarray, right: np.ndarray, metric: str) -> np.ndarray:
+    return np.vstack([_distribution_distance_to(left, row, metric) for row in right]).T
+
+
+def _distribution_distance_to(values: np.ndarray, vector: np.ndarray, metric: str) -> np.ndarray:
+    name = str(metric).lower()
+    if name in {"hellinger", "axisymmetric_hellinger"}:
+        diff = np.sqrt(values) - np.sqrt(vector[None, :])
+        return np.sqrt(0.5 * np.sum(diff * diff, axis=1))
+    if name in {"jensen_shannon", "js", "axisymmetric_jensen_shannon"}:
+        midpoint = 0.5 * (values + vector[None, :])
+        return np.sqrt(0.5 * _kl_divergence(values, midpoint) + 0.5 * _kl_divergence(vector[None, :], midpoint))
+    if name in {"l2", "euclidean", "axisymmetric_l2"}:
+        diff = values - vector[None, :]
+        return np.sqrt(np.sum(diff * diff, axis=1))
+    raise ValueError("velocity distance metric must be hellinger, jensen_shannon, or l2")
+
+
+def _kl_divergence(left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    safe_left = np.where(left > 0.0, left, 1.0)
+    safe_right = np.maximum(right, np.finfo(np.float64).tiny)
+    terms = np.where(left > 0.0, left * np.log(safe_left / safe_right), 0.0)
+    return np.sum(terms, axis=1)
 
 
 def _standardize(values: np.ndarray) -> np.ndarray:
@@ -406,6 +626,11 @@ def main(args: Any) -> int:
         assignment_path=args.assignment,
         representative_count=args.representative_count,
         currents_path=args.currents,
+        velocity_distribution_path=args.velocity_distribution,
+        velocity_distance_metric=args.velocity_distance_metric,
+        velocity_weight=args.velocity_weight,
+        feature_weight=args.feature_weight,
+        velocity_radial_bins=args.velocity_radial_bins,
         neighbors=args.neighbors,
         sigma=args.sigma,
     )

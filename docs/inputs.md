@@ -184,8 +184,13 @@ surface table が無い場合の Fortran 蓄積出力は、6 境界面ベース�
 `beach_case_plan.csv` と `release_kernel_assignment.csv` を出します。
 `beach_case_plan.csv` は BEACH を実行すべき代表 face、`release_kernel_assignment.csv`
 は全 face から代表 case への距離重みです。現段階では canonical HDF5 product ではなく
-staging CSV で、将来 `surface_velocity_distribution.h5` と
-`release_kernel_assignment.h5` に拡張します。
+staging CSV です。`[beach_cases] velocity_distribution` に
+`surface_velocity_distribution.h5` を渡すと、prepare は full velocity distribution を
+法線まわり回転不変な axisymmetric distribution に落として距離を計算します。
+受け付ける最小 HDF5 layout は `/surface_velocity_distribution/face_id` と
+`/surface_velocity_distribution/pdf` です。`pdf` は `(face, v_n, v_t, phi)` か
+`(face, v_n, v_t1, v_t2)`、または既に axisymmetric な `(face, v_n, v_t)` を想定します。
+将来は `release_kernel_assignment.h5` に拡張します。
 
 `configs/example_drift.toml` と `configs/example_release_kernel.toml` は
 SPEC.md の設定例を元にした初期設定です。仕様が固まったら、この文書にキーごとの

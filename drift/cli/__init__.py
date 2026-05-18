@@ -60,6 +60,15 @@ def build_parser() -> argparse.ArgumentParser:
     beach_case_plan.add_argument("--assignment", required=False)
     beach_case_plan.add_argument("--representative-count", type=int, required=True)
     beach_case_plan.add_argument("--currents", required=False)
+    beach_case_plan.add_argument("--velocity-distribution", required=False)
+    beach_case_plan.add_argument(
+        "--velocity-distance-metric",
+        choices=["hellinger", "jensen_shannon", "l2"],
+        default="hellinger",
+    )
+    beach_case_plan.add_argument("--velocity-weight", type=float, default=None)
+    beach_case_plan.add_argument("--feature-weight", type=float, default=None)
+    beach_case_plan.add_argument("--velocity-radial-bins", type=int, default=None)
     beach_case_plan.add_argument("--neighbors", type=int, default=3)
     beach_case_plan.add_argument("--sigma", type=float, default=None)
 

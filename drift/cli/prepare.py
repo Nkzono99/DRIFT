@@ -92,6 +92,11 @@ def prepare_phase(
         or _resolve_optional(prepare.get("release_config"), base_dir)
         or _resolve_optional(release.get("config"), base_dir)
     )
+    surface_velocity_distribution = (
+        _resolve_optional(beach_cases.get("velocity_distribution"), base_dir)
+        or _resolve_optional(beach_cases.get("surface_velocity_distribution"), base_dir)
+        or _resolve_optional(vdist.get("surface_velocity_distribution"), base_dir)
+    )
     if vdist_command_template is None and vdist.get("command_template") is not None:
         vdist_command_template = str(vdist.get("command_template"))
     if vdist_workdir is None and vdist.get("workdir") is not None:
@@ -109,6 +114,10 @@ def prepare_phase(
     if beach_assignment_neighbors is None:
         beach_assignment_neighbors = 3
     beach_assignment_sigma = _optional_float(beach_cases.get("assignment_sigma", beach_cases.get("sigma")))
+    beach_velocity_metric = str(beach_cases.get("velocity_distance_metric", "hellinger"))
+    beach_velocity_weight = _optional_float(beach_cases.get("velocity_weight"))
+    beach_feature_weight = _optional_float(beach_cases.get("feature_weight"))
+    beach_velocity_radial_bins = _optional_int(beach_cases.get("velocity_radial_bins"))
     vdist_target_mode = str(vdist_targets).lower()
     if vdist_target_mode not in {"grid", "surface", "both"}:
         raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
@@ -131,6 +140,7 @@ def prepare_phase(
             "release_kernel": _string_or_none(release_kernel),
             "beach": _string_or_none(beach_history),
             "release_config": _string_or_none(release_config),
+            "surface_velocity_distribution": _string_or_none(surface_velocity_distribution),
         },
         "outputs": {
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
@@ -404,6 +414,11 @@ def prepare_phase(
             output=output,
             representative_count=int(beach_representative_count),
             currents_path=_surface_vdist_currents_for_plan(output, vdist_target_mode),
+            velocity_distribution_path=surface_velocity_distribution,
+            velocity_metric=beach_velocity_metric,
+            velocity_weight=beach_velocity_weight,
+            feature_weight=beach_feature_weight,
+            velocity_radial_bins=beach_velocity_radial_bins,
             neighbors=int(beach_assignment_neighbors),
             sigma=beach_assignment_sigma,
             execute=execute,
@@ -559,6 +574,11 @@ def _prepare_beach_case_plan(
     output: Path,
     representative_count: int,
     currents_path: Path,
+    velocity_distribution_path: Path | None,
+    velocity_metric: str,
+    velocity_weight: float | None,
+    feature_weight: float | None,
+    velocity_radial_bins: int | None,
     neighbors: int,
     sigma: float | None,
     execute: bool,
@@ -576,6 +596,7 @@ def _prepare_beach_case_plan(
                 "field_snapshot": field_for_tables,
                 "representative_count": representative_count,
                 "vdist_surface_currents": currents_path,
+                "surface_velocity_distribution": velocity_distribution_path,
             },
             outputs=outputs,
             notes="Provide a field snapshot before selecting BEACH representative surface cases.",
@@ -591,6 +612,11 @@ def _prepare_beach_case_plan(
             "assignment_neighbors": neighbors,
             "assignment_sigma": sigma,
             "vdist_surface_currents": currents_path,
+            "surface_velocity_distribution": velocity_distribution_path,
+            "velocity_distance_metric": velocity_metric,
+            "velocity_weight": velocity_weight,
+            "feature_weight": feature_weight,
+            "velocity_radial_bins": velocity_radial_bins,
         },
         outputs=outputs,
         notes=(
@@ -605,6 +631,15 @@ def _prepare_beach_case_plan(
             assignment_path=str(output / "release_kernel_assignment.csv"),
             representative_count=representative_count,
             currents_path=str(currents_path) if currents_path.exists() else None,
+            velocity_distribution_path=(
+                str(velocity_distribution_path)
+                if velocity_distribution_path is not None and velocity_distribution_path.exists()
+                else None
+            ),
+            velocity_distance_metric=velocity_metric,
+            velocity_weight=velocity_weight,
+            feature_weight=feature_weight,
+            velocity_radial_bins=velocity_radial_bins,
             neighbors=neighbors,
             sigma=sigma,
         )

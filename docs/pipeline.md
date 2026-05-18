@@ -83,6 +83,10 @@ index を保つ product として扱います。Fortran runner へ渡す段階�
 representative_count = 64
 assignment_neighbors = 3
 # assignment_sigma = 0.0  # 未指定または 0 なら距離分布から自動推定
+# velocity_distribution = "products/surface_velocity_distribution.h5"
+# velocity_distance_metric = "hellinger"
+# velocity_weight = 1.0
+# feature_weight = 0.25
 ```
 
 `representative_count` が正のとき、prepare は `beach_case_plan.csv` と
@@ -141,19 +145,25 @@ surface face 全体
 大きい領域へ重点配置します。優先度の例は
 `area * expected_flux * nearest_distance * release_uncertainty` です。
 
-現在の prepare 実装では、full `surface_velocity_distribution.h5` がまだ無いため、
-surface face の `phi`, `E_n`, `|E_t|`, face area, normal, surface charge,
-illumination, solar incidence と、利用可能なら surface vdist current summary を
-使います。標準化した feature 空間で deterministic farthest-point selection を行い、
-非代表 face は近傍代表 case へ `exp(-(d/sigma)^2)` で割り当てます。
-これは BEACH 本体を実行する前の case plan であり、BEACH 結果を混ぜ込む後処理は
-次段で実装します。
+現在の prepare 実装では、`surface_velocity_distribution.h5` を渡せる場合は
+回転不変な速度分布距離を使います。`pdf(face, v_n, v_t, phi)` は phi 方向を集約し、
+`pdf(face, v_n, v_t1, v_t2)` は `v_t = sqrt(v_t1^2 + v_t2^2)` の radial bin に集約します。
+その後、正規化した axisymmetric distribution に Hellinger 距離
+または Jensen-Shannon 距離を適用します。
+
+`surface_velocity_distribution.h5` が無い場合は、surface face の `phi`, `E_n`,
+`|E_t|`, face area, normal, surface charge, illumination, solar incidence と、
+利用可能なら surface vdist current summary を使います。標準化した feature 空間で
+deterministic farthest-point selection を行い、非代表 face は近傍代表 case へ
+`exp(-(d/sigma)^2)` で割り当てます。これは BEACH 本体を実行する前の case plan であり、
+BEACH 結果を混ぜ込む後処理は次段で実装します。
 
 ## 回転方向の扱い
 
 BEACH 側で周期境界を使い、表面法線まわりの方位角が release 結果の差に繋がらない
-なら、代表 case 選定ではその角度差を距離から除外できます。ただし、既定では
-速度分布そのものを畳み込まず、距離関数側で回転同値性を扱います。
+なら、代表 case 選定ではその角度差を距離から除外できます。平らな周期粒子層 model
+では、法線まわりの回転を同一視するため、prepare は axisymmetric distribution へ
+集約して距離を計算できます。
 
 既定案:
 
@@ -161,22 +171,20 @@ BEACH 側で周期境界を使い、表面法線まわりの方位角が release
 d_rot(P, Q) = min_theta d(P, rotate_around_normal(Q, theta))
 ```
 
-この方法では、速度分布 `P(v_n, v_t1, v_t2)` は保持したまま、距離計算のときだけ
-法線まわりの回転を探索します。代表 case 以外は距離重みで補間するだけなので、
-BEACH の物理入力を変えずに角度位相の違いを無視できます。距離計算は BEACH 実行に
-比べて安いので、離散角度探索や circular cross-correlation を使っても全体コストの
-支配項にはなりにくいです。
-
-オプションとして、物理的等価性が確認できた場合だけ方位角平均を使えます。
+実装済みの既定経路は次です。
 
 ```text
-P_axisym(v_n, v_t) = average_phi P(v_n, v_t, phi)
+P_axisym(v_n, v_t) = sum_phi P(v_n, v_t, phi)
+P_axisym(v_n, v_t) = sum_{v_t1,v_t2 in radial bin} P(v_n, v_t1, v_t2)
+d(P,Q) = Hellinger(normalize(P_axisym), normalize(Q_axisym))
 ```
 
 これは BEACH model、境界条件、局所場、照射条件、micro-geometry が法線まわりの
-回転に対して等価な場合に限って安全です。接線電場の向き、太陽入射方位、非対称な
+回転に対して等価な場合に安全です。接線電場の向き、太陽入射方位、非対称な
 micro-geometry、周期境界と整合しない入力が release に効く場合は、方位角平均で
-情報を落とさず、`d_rot` を使います。
+情報を落とさず、将来的に `d_rot(P, Q) = min_theta d(P, rotate(Q, theta))` 型へ
+切り替えます。
+
 
 ## 代表 Case の距離特徴
 

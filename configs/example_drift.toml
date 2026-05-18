@@ -150,6 +150,13 @@ psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # drift prepare. Non-representative faces are assigned to these cases with
 # distance weights in release_kernel_assignment.csv.
 representative_count = 16
+# Optional full surface velocity distribution product. When present, prepare
+# uses a rotation-invariant axisymmetric velocity-distribution distance.
+# velocity_distribution = "surface_velocity_distribution.h5"
+# velocity_distance_metric = "hellinger" # hellinger, jensen_shannon, or l2
+# velocity_weight = 1.0
+# feature_weight = 0.25
+# velocity_radial_bins = 32
 # assignment_neighbors = 3
 # assignment_sigma = 0.0
 

@@ -19,6 +19,7 @@ from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
 from drift.cli.build_charging_table import build_charging_table
+from drift.cli.build_beach_case_plan import build_beach_case_plan
 from drift.cli.build_field_table import build_field_table
 from drift.cli.build_finbound_table import build_finbound_table
 from drift.cli.build_launch_table import build_launch_table
@@ -193,6 +194,8 @@ class CliParserTests(unittest.TestCase):
                     "beach_case_plan.csv",
                     "--representative-count",
                     "8",
+                    "--velocity-distribution",
+                    "surface_velocity_distribution.h5",
                 ],
                 "build-beach-case-plan",
             ),
@@ -732,6 +735,82 @@ assignment_neighbors = 1
         self.assertEqual(steps["build_beach_case_plan"], "done")
         self.assertIn("beach_case_plan", manifest["outputs"])
         self.assertIn("release_kernel_assignment", manifest["outputs"])
+
+    def test_beach_case_plan_uses_rotation_invariant_velocity_distribution(self) -> None:
+        vertices = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [2.0, 0.0, 0.0],
+                [2.0, 1.0, 0.0],
+            ],
+            dtype=np.float64,
+        )
+        faces = np.array([[0, 1, 2], [1, 3, 4], [1, 4, 2]], dtype=np.int64)
+        field = make_field(surface=SurfaceMesh.from_arrays(vertices=vertices, faces=faces))
+        pdf = np.zeros((3, 1, 2, 2), dtype=np.float64)
+        pdf[0, 0, 0, :] = [0.9, 0.1]
+        pdf[1, 0, 0, :] = [0.1, 0.9]
+        pdf[2, 0, 1, :] = [0.5, 0.5]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            velocity_path = tmp_path / "surface_velocity_distribution.h5"
+            config_path = tmp_path / "drift.toml"
+            plan_path = tmp_path / "beach_case_plan.csv"
+            assignment_path = tmp_path / "release_kernel_assignment.csv"
+            prepare_output = tmp_path / "prepare"
+            field.write(field_path)
+            with h5py.File(velocity_path, "w") as handle:
+                group = handle.create_group("surface_velocity_distribution")
+                group.attrs["coordinate_system"] = "local_normal_polar"
+                group.create_dataset("face_id", data=[0, 1, 2])
+                group.create_dataset("pdf", data=pdf)
+            build_beach_case_plan(
+                field_path=str(field_path),
+                output_path=str(plan_path),
+                assignment_path=str(assignment_path),
+                representative_count=2,
+                velocity_distribution_path=str(velocity_path),
+                feature_weight=0.0,
+                velocity_weight=1.0,
+                neighbors=1,
+            )
+            plan_rows = plan_path.read_text(encoding="utf-8").strip().splitlines()
+            assignment_rows = assignment_path.read_text(encoding="utf-8").strip().splitlines()
+            config_path.write_text(
+                """
+[beach_cases]
+representative_count = 2
+velocity_distribution = "surface_velocity_distribution.h5"
+feature_weight = 0.0
+assignment_neighbors = 1
+""",
+                encoding="utf-8",
+            )
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(prepare_output),
+                field_path=str(field_path),
+                execute=True,
+            )
+            prepare_assignment_rows = (prepare_output / "release_kernel_assignment.csv").read_text(
+                encoding="utf-8"
+            ).strip().splitlines()
+
+        self.assertEqual({int(row.split(",")[1]) for row in plan_rows[1:]}, {0, 2})
+        face1_assignment = assignment_rows[2].split(",")
+        self.assertEqual(int(face1_assignment[0]), 1)
+        self.assertEqual(int(face1_assignment[2]), 0)
+        self.assertEqual(float(face1_assignment[4]), 0.0)
+        self.assertEqual(
+            manifest["inputs"]["surface_velocity_distribution"],
+            str(velocity_path.resolve()),
+        )
+        prepare_face1_assignment = prepare_assignment_rows[2].split(",")
+        self.assertEqual(int(prepare_face1_assignment[2]), 0)
+        self.assertEqual(float(prepare_face1_assignment[4]), 0.0)
 
     def test_prepare_phase_splits_grid_and_surface_vdist_luts_for_beach_release(self) -> None:
         field = make_field(surface=make_surface())

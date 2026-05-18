@@ -226,6 +226,10 @@ prepare は `beach_case_plan.csv` と `release_kernel_assignment.csv` を生成�
 から代表 face を deterministic farthest-point で選び、非代表 face は距離重みで
 代表 case に割り当てます。`--beach-representative-count` は TOML の値を一時的に
 上書きします。
+`[beach_cases] velocity_distribution = "surface_velocity_distribution.h5"` がある場合は、
+`pdf(face, v_n, v_t, phi)` または `pdf(face, v_n, v_t1, v_t2)` を法線まわり回転不変な
+axisymmetric distribution に変換し、Hellinger/Jensen-Shannon/L2 距離で代表点を
+選びます。平らな周期粒子層 model では、この axisymmetric 距離を既定として使います。
 `drift inspect-prepare --input prepare/prepare_manifest.json` は manifest の
 step 数、status 別の件数、pending/missing step、主要出力ファイルの存在確認を
 JSON と stdout に出します。

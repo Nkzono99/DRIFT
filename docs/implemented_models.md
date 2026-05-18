@@ -357,6 +357,10 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 | `[beach_cases] representative_count` / `--beach-representative-count` | 未設定 | BEACH を実行する代表 surface face 数。 |
 | `[beach_cases] assignment_neighbors` | `3` | 非代表 face に割り当てる近傍代表 case 数。 |
 | `[beach_cases] assignment_sigma` | 自動 | 距離重み `exp(-(d/sigma)^2)` の scale。 |
+| `[beach_cases] velocity_distribution` | 未設定 | 回転不変な full velocity distribution 距離に使う `surface_velocity_distribution.h5`。 |
+| `[beach_cases] velocity_distance_metric` | `"hellinger"` | `hellinger`, `jensen_shannon`, `l2`。 |
+| `[beach_cases] velocity_weight` | `1.0` | 速度分布距離の重み。 |
+| `[beach_cases] feature_weight` | `0.25` if velocity exists | 局所場・幾何 feature 距離の重み。 |
 
 ## Fortran Runner Bridge と出力
 

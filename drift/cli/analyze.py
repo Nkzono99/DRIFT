@@ -7,6 +7,8 @@ from typing import Any
 import numpy as np
 
 from drift.analysis import Drift
+from drift.io.field_snapshot import FieldSnapshot
+from drift.surface.geometry import SurfaceMesh
 
 
 def main(args: Any) -> int:
@@ -20,6 +22,7 @@ def main(args: Any) -> int:
     summary_path = output / "summary.txt"
     input_path = Path(args.input)
     source_scales = _source_scales(getattr(args, "source_scale", None))
+    surface = _analysis_surface(getattr(args, "field", None))
     with h5py.File(_product_path(input_path, "drift_diagnostics.h5"), "r") as handle:
         diagnostics = handle["diagnostics"]
         lines = ["DRIFT diagnostics summary"]
@@ -48,6 +51,7 @@ def main(args: Any) -> int:
                     "generated_volume",
                     "generated_volume_flux",
                 ],
+                surface=surface,
             )
             _write_surface_table(
                 output / "impact_surface.csv",
@@ -68,6 +72,7 @@ def main(args: Any) -> int:
                     "mean_impact_velocity",
                     "mean_impact_charge",
                 ],
+                surface=surface,
             )
             _write_source_to_sink(output / "source_to_sink.csv", group)
     if source_scales:
@@ -119,7 +124,19 @@ def _write_flux_totals(path: Path, handle: object) -> None:
             writer.writerow([quantity, f"{total:.16e}"])
 
 
-def _write_surface_table(path: Path, group: object, names: list[str]) -> None:
+def _analysis_surface(field_path: object) -> SurfaceMesh | None:
+    if field_path is None or str(field_path).strip() == "":
+        return None
+    return FieldSnapshot.read(field_path).surface
+
+
+def _write_surface_table(
+    path: Path,
+    group: object,
+    names: list[str],
+    *,
+    surface: SurfaceMesh | None = None,
+) -> None:
     available = [name for name in names if name in group]
     if not available:
         return
@@ -127,14 +144,30 @@ def _write_surface_table(path: Path, group: object, names: list[str]) -> None:
     if len(shape) != 2:
         return
     same_shape = [name for name in available if group[name].shape == shape]
+    geometry = surface is not None and surface.nfaces >= shape[0]
+    geometry_header = ["x", "y", "z", "area", "nx", "ny", "nz"] if geometry else []
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["face_id", "size_bin", *same_shape])
+        writer.writerow(["face_id", *geometry_header, "size_bin", *same_shape])
         for face in range(shape[0]):
+            geometry_values: list[str] = []
+            if geometry:
+                center = surface.face_center[face]
+                normal = surface.face_normal[face]
+                geometry_values = [
+                    f"{float(center[0]):.16e}",
+                    f"{float(center[1]):.16e}",
+                    f"{float(center[2]):.16e}",
+                    f"{float(surface.face_area[face]):.16e}",
+                    f"{float(normal[0]):.16e}",
+                    f"{float(normal[1]):.16e}",
+                    f"{float(normal[2]):.16e}",
+                ]
             for size in range(shape[1]):
                 writer.writerow(
                     [
                         face,
+                        *geometry_values,
                         size,
                         *[f"{float(group[name][face, size]):.16e}" for name in same_shape],
                     ]

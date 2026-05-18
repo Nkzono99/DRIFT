@@ -1521,7 +1521,14 @@ J0 = 1.0
             )
             self.assertGreater(plot_path.stat().st_size, 0)
             analysis_path = tmp_path / "analysis"
-            analyze_main(SimpleNamespace(input=str(output_path), field=None, output=str(analysis_path), source_scale=[0.5, 2.0]))
+            analyze_main(
+                SimpleNamespace(
+                    input=str(output_path),
+                    field=str(field_path),
+                    output=str(analysis_path),
+                    source_scale=[0.5, 2.0],
+                )
+            )
             self.assertTrue((analysis_path / "summary.txt").exists())
             for name in [
                 "escape_boundaries.csv",
@@ -1533,6 +1540,8 @@ J0 = 1.0
             ]:
                 self.assertTrue((analysis_path / name).exists(), name)
             self.assertIn("quantity,total", (analysis_path / "flux_totals.csv").read_text(encoding="utf-8"))
+            generated_surface = (analysis_path / "generated_surface.csv").read_text(encoding="utf-8")
+            self.assertIn("face_id,x,y,z,area,nx,ny,nz,size_bin", generated_surface)
             scaling = (analysis_path / "source_scaling.csv").read_text(encoding="utf-8")
             self.assertIn("scale,quantity,value,scaling", scaling)
             self.assertIn("diagnostics/total_emission_rate", scaling)

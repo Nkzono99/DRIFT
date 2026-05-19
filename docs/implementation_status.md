@@ -8,7 +8,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 - Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化、Fortran bridge 管理。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、raw CSV/text 出力を行う simulation runner。
-- HDF5: Fortran はまだ直接読み書きせず、Python が canonical HDF5 と Fortran CSV bridge を相互変換します。
+- HDF5: Fortran は HDF5 有効ビルドで `field_snapshot.h5` の格子電場を直接読めます。その他の canonical product と output HDF5 は引き続き Python bridge が扱います。
 - `drift run`: Python が bridge を作り、Fortran runner を実行し、結果を HDF5 へ戻す本線です。
 
 ## 実装済み
@@ -27,7 +27,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernel --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Fortran runner | 実装済み | `drift_run`, `drift run-fortran` |
-| Fortran field bridge | 実装済み | `field_table.csv`, trilinear `Ex/Ey/Ez`, uniform `B` |
+| Fortran field bridge | 実装済み | `field_table.csv` または HDF5 有効ビルドの `field_snapshot.h5`, trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernel.h5` |
 | Fortran charging bridge | 実装済み | `charging_table.csv`, fixed/equilibrium/relaxation/photoemission |
 | Fortran finbound collision bridge | 実装済み | `finbound_table.csv`, `finbound%check_collision` |
@@ -43,7 +43,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 未実装 | 当面は Python CSV bridge を正式経路にする。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/drift_hdf5_io.F90`。`field_snapshot.h5` の `/grid/x,y,z,Ex,Ey,Ez` と 1D real64 dataset の read/write。charging/release/output HDF5 は Python bridge 継続。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |

@@ -22,7 +22,7 @@
 | Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
-| `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product から CSV bridge を作り、Fortran runner を実行して HDF5 へ戻す本線。 |
+| `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product から必要な bridge を作り、Fortran runner を実行して HDF5 へ戻す本線。 |
 | Fortran runner | `fpm run drift_run -- drift.toml` または `drift run-fortran` | `src/io/drift_config.f90` のサブセットを読む。シミュレーション本体。 |
 | Fortran pipeline | `drift run-fortran-pipeline --config drift.toml` | `drift run` と同じ bridge 実行経路の明示入口。 |
 | Release kernel builder | `drift build-release-kernel --config ...` | BEACH history または簡易設定から `release_kernel.h5` を作る。 |
@@ -68,8 +68,8 @@ runner が担当します。
 | `[fields] mode` | string | `"uniform"` | pipeline / Fortran | - | `"uniform"` または外部 field product 由来の運用 mode。 |
 | `[fields] electric` | real[3] | `[0,0,0]` | pipeline / Fortran | V/m | 一様電場。field table がある場合も加算できる。 |
 | `[fields] magnetic` | real[3] | `[0,0,0]` | pipeline / Fortran | T | 一様磁場。 |
-| `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline | - | canonical `field_snapshot.h5`。未指定時は DRIFT root の `inputs/` と `prepare/` を探す。 |
-| `[fields] field_table` | path | `""` | Fortran | - | `drift build-field-table` が作る CSV bridge。 |
+| `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / HDF5 有効 Fortran | - | canonical `field_snapshot.h5`。未指定時は DRIFT root の `inputs/` と `prepare/` を探す。Fortran は `/grid/x,y,z,Ex,Ey,Ez` を読む。 |
+| `[fields] field_table` | path | `""` | Fortran | - | `drift build-field-table` が作る CSV bridge。指定時は `field_snapshot` より優先。 |
 | `[fields] plasma_toml` | path | `"inputs/plasma.toml"` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
 | `[fields] emses_output_directory` | path | `""` | prepare | - | MPIEMSES3D 出力 directory。`[mpiemses] output_directory` でも指定可。 |
 | `[mpiemses] output_directory` | path | `""` | prepare | - | `field_snapshot.h5` import 元。 |
@@ -266,4 +266,6 @@ release when W_elec(t, a) >= W_barrier(a)
 | `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |
 | `dust_output.h5` | `drift run`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
-Fortran core が直接 canonical HDF5 を読むまでは、Python が prepare・変換・解析・可視化、Fortran が粒子注入から時間発展までの本体を担当します。
+Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場を直接読めます。
+charging/release/surface/finbound と output HDF5 は Python が bridge・変換・解析・可視化を担当し、
+Fortran が粒子注入から時間発展までの本体を担当します。

@@ -9,8 +9,9 @@ DRIFT は forward のテスト粒子手法を基本にします。ダスト粒�
 ## 現在実装済み
 
 Python 層は canonical HDF5 product を読み、Fortran runner 用の CSV bridge を生成します。
-Fortran runner は bridge 経由で格子電場、帯電 LUT、release kernel、surface collision、
-追加力を読み、連続 source の粒子群を時間正方向に追跡します。
+HDF5 有効ビルドの Fortran runner は `field_snapshot.h5` の格子電場を直接読むこともできます。
+Fortran runner は格子電場、帯電 LUT、release kernel、surface collision、追加力を読み、
+連続 source の粒子群を時間正方向に追跡します。
 基本の運動方程式は次の形です。
 
 ```text

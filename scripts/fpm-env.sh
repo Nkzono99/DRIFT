@@ -30,6 +30,20 @@ if [[ "${build_env}" != "native" ]]; then
   source "${env_file}"
 fi
 
+enable_hdf5="${ENABLE_HDF5:-auto}"
+if [[ "${enable_hdf5}" == "auto" ]]; then
+  if [[ "${build_env}" == "native" ]]; then
+    enable_hdf5="0"
+  else
+    enable_hdf5="1"
+  fi
+fi
+
+if [[ "${enable_hdf5}" == "1" || "${enable_hdf5}" == "true" || "${enable_hdf5}" == "yes" ]]; then
+  FFLAGS="${FFLAGS:-} ${HDF5_FFLAGS:-} -DDRIFT_ENABLE_HDF5"
+  LDFLAGS="${LDFLAGS:-} ${HDF5_LDFLAGS:- -lhdf5_fortran -lhdf5}"
+fi
+
 if [[ -n "${CC:-}" ]]; then export FPM_CC="${FPM_CC:-${CC}}"; fi
 if [[ -n "${CXX:-}" ]]; then export FPM_CXX="${FPM_CXX:-${CXX}}"; fi
 if [[ -n "${FC:-}" ]]; then export FPM_FC="${FPM_FC:-${FC}}"; fi
@@ -48,6 +62,7 @@ fi
 args+=("$@")
 
 echo "[fpm-env] BUILD_ENV=${build_env}"
+echo "[fpm-env] ENABLE_HDF5=${enable_hdf5}"
 if [[ -n "${FPM_FC:-}" ]]; then echo "[fpm-env] FPM_FC=${FPM_FC}"; fi
 if [[ -n "${FPM_FFLAGS:-}" ]]; then echo "[fpm-env] FPM_FFLAGS=${FPM_FFLAGS}"; fi
 if [[ -n "${FPM_LDFLAGS:-}" ]]; then echo "[fpm-env] FPM_LDFLAGS=${FPM_LDFLAGS}"; fi

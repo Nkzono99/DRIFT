@@ -2,6 +2,7 @@ module drift_simulator
   use drift_config, only: t_DriftConfig
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, read_finbound_table, t_FinboundCollisionGeometry
+  use drift_hdf5_io, only: hdf5_is_enabled, read_field_snapshot_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
@@ -98,6 +99,7 @@ contains
     call read_launch_table(trim(config%source_launch_table), launch_table)
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_grid(trim(config%field_table), field_grid)
+    call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     call read_charging_table(trim(config%charging_table), charging_table)
     size_bin_count = configured_size_bin_count(config, launch_table)
     call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, size_bin_count)
@@ -205,6 +207,20 @@ contains
     close (diagnostics_unit)
     call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
+
+  subroutine read_field_snapshot_if_available(path, field_grid)
+    character(len=*), intent(in) :: path
+    type(t_FieldGrid), intent(inout) :: field_grid
+    logical :: exists
+
+    if (field_grid%enabled) return
+    if (len_trim(path) == 0) return
+    if (.not. hdf5_is_enabled()) return
+    inquire (file=trim(path), exist=exists)
+    if (.not. exists) return
+
+    call read_field_snapshot_hdf5(trim(path), field_grid)
+  end subroutine read_field_snapshot_if_available
 
   integer function configured_max_particles(config, launch_table, local_macro_particles_per_step) result(max_particles)
     type(t_DriftConfig), intent(in) :: config

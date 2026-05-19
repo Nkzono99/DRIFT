@@ -10,8 +10,8 @@ Python は prepare、外部シミュレーター出力の整形、HDF5 変換、
 
 - `src/core/`: 粒子、場、積分器、シミュレータ状態など、外部形式に依存しない
   Fortran コア。
-- `src/io/`: `drift.toml`、場データ、軌道出力の読み書き。まずは設定読み込みの
-  サブセットから実装し、HDF5 入出力をここへ寄せます。
+- `src/io/`: `drift.toml`、場データ、軌道出力の読み書き。HDF5 有効ビルドでは
+  `field_snapshot.h5` の格子電場もここで読みます。
 - `drift/`: Python パッケージ。canonical HDF5 データモデル、
   MPIEMSES3D import、CSV/HDF5 bridge、prepare workflow、可視化・解析・実行管理の実装層。
   - `drift/io/`: canonical HDF5 product と schema/metadata 周辺。
@@ -34,7 +34,7 @@ Python は prepare、外部シミュレーター出力の整形、HDF5 変換、
 ## SPEC.md との対応
 
 [SPEC.md](../SPEC.md) の「主要モジュール構成」は維持しますが、実行責務は
-Fortran 側に寄せます。`src/io/` が `drift.toml` と将来の HDF5 入出力を扱い、
+Fortran 側に寄せます。`src/io/` が `drift.toml` と HDF5 入出力を扱い、
 `src/core/` が粒子発生、場補間、帯電、衝突判定、時間発展を担当する方針です。
 Python 側の `drift/io/` は canonical product、`drift/bridge/fortran/` は Fortran
 runner との format 変換、`drift/prepare/` は MPIEMSES3D/vdist/BEACH など外部連携の
@@ -46,12 +46,13 @@ workflow として扱います。
 Python から Fortran の 1 step C ABI を直接呼ぶ wrapper は置かず、Python は
 canonical HDF5 product、CSV bridge、raw 出力変換、解析を担当します。
 
-Fortran 側では `drift_run` が `drift.toml` のサブセットを読み、一様場中で
-ダストを連続注入し、粒子並列の時間発展を行い、CSV 診断を書けます。これは
+Fortran 側では `drift_run` が `drift.toml` のサブセットを読み、一様場または
+格子電場中でダストを連続注入し、粒子並列の時間発展を行い、CSV 診断を書けます。これは
 MPI + OpenMP 版へ拡張するための最小ランナーです。OpenMP 粒子ループと、
 MPI launcher の rank/world 環境変数を使ったrank別粒子分割・rank別CSV出力に
 対応しています。rank別CSVは `drift convert-fortran-output` でHDF5へ集約できます。
-現時点では格子場 HDF5 の Fortran 直接読み込みとHDF5出力は未実装です。
+HDF5 有効ビルドでは `fields.field_snapshot` から `/grid/x,y,z,Ex,Ey,Ez` を直接読めます。
+HDF5 出力 product は引き続き Python 変換で作ります。
 
 Fortran runner は `src/core/drift_simulator.f90` を公開 façade とし、内部責務を
 次のモジュールへ分けています。

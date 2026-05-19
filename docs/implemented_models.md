@@ -10,16 +10,16 @@
 | 項目 | Python layer | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
 | 軌道積分 | 実行管理と HDF5 変換のみ | semi-implicit Euler | `drift/bridge/fortran/pipeline.py`, `src/core/drift_simulation_particles.f90` |
-| 格子電磁場 | HDF5 `field_snapshot.h5` から CSV bridge を生成 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `drift/bridge/fortran/field_table.py`, `src/core/drift_simulation_fields.f90` |
+| 格子電磁場 | HDF5 `field_snapshot.h5` から CSV bridge を生成 | CSV `field_table.csv`、または HDF5 有効ビルドの `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `drift/bridge/fortran/field_table.py`, `src/io/drift_hdf5_io.F90`, `src/core/drift_simulation_fields.f90` |
 | 表面衝突 | finbound/surface bridge を生成 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/core/drift_finbound_collision.f90`, `src/core/drift_simulation_particles.f90` |
 | 帯電 | charging LUT を charging table 化 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/bridge/fortran/charging_table.py`, `src/core/drift_simulation_forces.f90` |
 | 追加力 | パラメータと surface bridge を準備 | polarization, image, ion drag, near-surface | `src/core/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/release/`, `drift/prepare/release_kernel.py` |
 | vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
 
-Fortran は現時点で canonical HDF5 を直接読み書きしません。Python の
-`drift run`、`run-fortran-pipeline`、または `prepare --execute` が HDF5 product から CSV bridge
-を作り、Fortran CSV/text 出力を HDF5 product に戻します。
+Fortran は HDF5 有効ビルドで canonical `field_snapshot.h5` の格子電場を直接読めます。
+`drift run`、`run-fortran-pipeline`、または `prepare --execute` は引き続き
+HDF5 product から CSV bridge を作り、Fortran CSV/text 出力を HDF5 product に戻します。
 このため本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
 粒子注入から時間発展までのシミュレーション本体です。Python の trajectory backend は
 削除済みで、`drift run` は Fortran pipeline の入口です。
@@ -61,7 +61,8 @@ Fortran runner の出力間隔は `output_interval` で、各 snapshot は
 `field_snapshot.h5` は格子座標、電場、任意の磁場、任意の surface mesh、表面電位、
 表面電荷密度、周期軸などを持つ canonical product です。Python はこの product を
 直接補間します。`Bx/By/Bz` が無い product はゼロ磁場として扱います。Fortran runner は
-`field_table.csv`、`finbound_table.csv`、`surface_table.csv` を読み、磁場は
+`field_table.csv` または HDF5 有効ビルドの `field_snapshot.h5`、`finbound_table.csv`、
+`surface_table.csv` を読み、磁場は
 `[fields] magnetic` の一様値を使います。`finbound_table.csv` は一次衝突判定、
 `surface_table.csv` は face 別蓄積、source-to-sink、image/near-surface、
 photoemission、可視化用です。
@@ -354,7 +355,10 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 
 ## Fortran Runner Bridge と出力
 
-Fortran runner の canonical HDF5 直接入出力が入るまで、次の CSV bridge を使います。
+Fortran runner は HDF5 有効ビルドで `fields.field_snapshot` から
+`/grid/x,y,z,Ex,Ey,Ez` を直接読めます。`fields.field_table` が指定されている場合は
+CSV bridge を優先します。charging、release、surface、finbound、output は次の
+CSV bridge と raw 変換を使います。
 公開 façade は `src/core/drift_simulator.f90` の `run_configured_simulation` です。
 内部実装は `drift_simulation_types`, `drift_parallel_runtime`, `drift_runtime_tables`,
 `drift_simulation_source`, `drift_simulation_particles`, `drift_simulation_fields`,

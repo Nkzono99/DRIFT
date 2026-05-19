@@ -1,8 +1,9 @@
 # 使用方法
 
 DRIFT の本線は `drift run` です。Python が外部データを canonical HDF5 product
-と Fortran runner 用 CSV bridge に整え、シミュレーション本体は Fortran runner が
-実行し、Python が raw CSV/text 出力を HDF5 product に戻します。
+と Fortran runner 用 bridge に整え、シミュレーション本体は Fortran runner が
+実行し、Python が raw CSV/text 出力を HDF5 product に戻します。camphor などの
+HDF5 有効ビルドでは、Fortran runner は `field_snapshot.h5` の格子電場も直接読めます。
 
 標準 workflow は次の順番です。
 
@@ -270,6 +271,10 @@ drift run
 | `inputs/charging_lut.h5` | `prepare/vdist/grid/charging_lut.h5` |
 | `inputs/release_kernel.h5` | `prepare/release_kernel/release_kernel.h5` |
 | `inputs/plasma.toml` | config 指定があればそれを優先 |
+
+`drift run` は charging/release/surface/finbound については現在も staging に CSV bridge を
+作ります。格子電場は `fields.field_table` があれば CSV を優先し、無ければ HDF5 有効ビルドで
+`fields.field_snapshot` を直接読みます。
 
 標準出力:
 

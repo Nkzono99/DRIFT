@@ -10,6 +10,7 @@ auto-executables = true
 auto-tests = true
 auto-examples = true
 module-naming = false
+external-modules = ["HDF5", "hdf5"]
 
 [install]
 library = true

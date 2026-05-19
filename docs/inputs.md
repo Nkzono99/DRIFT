@@ -4,6 +4,7 @@
 `drift.toml` とし、Fortran runner が時間刻み、場、ダスト生成、出力設定を読みます。
 Python 層は SPEC の `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` を読み、
 Fortran runner 用の CSV bridge、外部データ準備、HDF5 変換、解析に使います。
+HDF5 有効ビルドの Fortran runner は `field_snapshot.h5` の格子電場を直接読むこともできます。
 実装済みモデル別のパラメータ一覧は [implemented_models.md](implemented_models.md)
 を参照してください。
 キーごとの型、既定値、読み手、単位は [Parameters.md](Parameters.md) にまとめます。
@@ -26,8 +27,8 @@ MPIEMSES3D 連携として、DRIFT simulation root で
 周期軸は `field_snapshot.h5` の grid attributes に `periodic_axes` として保存します。
 Fortran runner では `drift.toml` の `[domain] periodic_axes` を使い、周期軸方向の
 domain exit は wrap、非周期軸方向の domain exit は escape として扱います。
-`field_snapshot.h5` に任意の `Bx/By/Bz` がある場合でも、現状の Fortran bridge は
-電場 CSV と `[fields] magnetic` の一様磁場を使います。
+`field_snapshot.h5` に任意の `Bx/By/Bz` がある場合でも、現状の Fortran runner は
+`Ex/Ey/Ez` と `[fields] magnetic` の一様磁場を使います。
 `plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
 `[[ptcond.boundaries]]` からは MPIEMSES3D の finbound boundary registry に
 合わせて 2 種類の product を作ります。一次 product は
@@ -128,9 +129,12 @@ Fortran runner では `collision.surface_table` と `[near_surface] debye_length
 `macro_particles_per_step` で割るため、全rank合計で元の source flux になります。
 `drift convert-fortran-output` はrank別ディレクトリを含むrootを渡すと、
 rankごとのCSVを合算してHDF5 productへ変換します。
+HDF5 有効ビルドで `fields.field_snapshot` を指定し、`fields.field_table` を空にすると、
+Fortran runner は `/grid/x,y,z,Ex,Ey,Ez` を直接読みます。HDF5 が無効な build では
+この直接読み込みは無視され、一様場または CSV bridge を使います。
 `fields.field_table` に CSV を指定すると、Python の `drift build-field-table` で
 `field_snapshot.h5` からサンプルした格子電場を Fortran runner が三線形補間して
-使います。
+使います。両方ある場合は `field_table` が優先です。
 `collision.finbound_table` に CSV を指定すると、Python の `drift build-finbound-table`
 で `plasma.toml` から書き出した EMSES grid 座標の finbound primitive を
 Fortran runner が読み、`finbound%check_collision` を一次衝突判定に使います。
@@ -193,7 +197,8 @@ Fortran CSV に `source_time` と `size_bin` がある場合は、それぞれ
 surface table が無い場合の Fortran 蓄積出力は、6 境界面ベースの暫定形式です。
 変換時は canonical diagnostics に合わせ、escape boundary の 7 番目 `unknown` を
 ゼロ padding します。
-格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
+格子場 HDF5 の Fortran 直接読み込みは `src/io/drift_hdf5_io.F90` にあります。
+HDF5 出力 product は当面 Python 変換を正式経路にします。
 
 `[beach_cases] representative_count` を指定すると、prepare は
 `prepare/release_kernel/beach_case_plan.csv` と

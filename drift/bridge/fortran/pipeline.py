@@ -177,11 +177,11 @@ def run_fortran_pipeline(
         staging_directory=staging_directory,
         n_particles=n_particles,
     )
-    command_executable = executable or shutil.which("drift_run")
+    command_executable = executable or shutil.which("drift-sim") or shutil.which("drift_run")
     if command_executable:
         command = [command_executable, str(prepared.config_path)]
     else:
-        command = ["fpm", "run", "drift_run", "--", str(prepared.config_path)]
+        command = ["fpm", "run", "drift-sim", "--", str(prepared.config_path)]
     subprocess.run(command, check=True)
     convert_fortran_output(
         input_directory=str(prepared.raw_output_directory),

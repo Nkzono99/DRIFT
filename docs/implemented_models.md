@@ -41,9 +41,11 @@ x_{n+1} = x_n + v_{n+1} dt
 
 を使う semi-implicit Euler です。Fortran では step 内の軌道が線分なので
 `surface_detection_substep` は同じ線分を分割して最初の hit を返す互換パラメータです。
-Fortran runner の出力間隔は `output_interval` で、各 snapshot は
-HDF5 の `/trajectory` record に保存されます。CSV snapshot は `[output] raw_csv = true`
-のデバッグ実行だけ出します。
+Fortran runner の出力間隔は `output_interval` で、dust density/flux と surface
+accumulation の累積 record を HDF5 の `/records` に保存します。粒子軌道は重いので
+既定では出さず、`[output] particle_records = N` を指定した場合だけ最大 `N` record に
+間引いて `/trajectory` へ保存します。CSV snapshot は `[output] raw_csv = true` の
+デバッグ実行だけ出します。
 
 主要パラメータ:
 
@@ -51,7 +53,7 @@ HDF5 の `/trajectory` record に保存されます。CSV snapshot は `[output]
 | --- | --- | --- |
 | `[time] dt` | 必須 | 積分 step 幅。 |
 | `[time] max_steps` | `0` | 最大 step 数。`max_time` と `dt` がある場合は `ceil(max_time/dt)` に補完。 |
-| `[time] output_interval` | `1` | Fortran runner の trajectory 出力間隔。 |
+| `[time] output_interval` | `1` | dust grid / surface mesh record の出力間隔。 |
 | `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Fortran は step 線分を分割する。`[collision]` にも同名で指定可能。 |
 | `[domain] lower`, `upper` | 未設定 | 設定時は非周期軸から出た粒子を escape とする。 |
 | `[domain] periodic_axes` | `[false,false,false]` | true の軸は domain 内へ wrap する。 |
@@ -378,7 +380,7 @@ Fortran 出力:
 
 | 出力 | 内容 |
 | --- | --- |
-| `dust_output.h5` | primary combined HDF5 product。trajectory は `output_interval` ごとの record を持つ。 |
+| `dust_output.h5` | primary combined HDF5 product。grid/surface records は `/records`、粒子軌道は要求時のみ `/trajectory` に入る。 |
 | `drift_diagnostics.txt` | escape/impact count, charge, mean flight time など。 |
 | `dust_trajectories.csv` など | `[output] raw_csv = true` または HDF5 無効ビルド時の fallback/debug 出力。 |
 

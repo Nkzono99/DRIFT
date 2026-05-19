@@ -20,6 +20,7 @@ module drift_config
     character(len=256) :: output_directory = "drift_output"
     character(len=256) :: output_hdf5 = ""
     logical :: output_raw_csv = .false.
+    integer :: output_particle_records = 0
     character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
     character(len=256) :: field_table = ""
@@ -152,6 +153,8 @@ contains
       call parse_string(value, config%output_hdf5)
     case ("output.raw_csv", "output.csv", "output.write_csv")
       call parse_logical(value, config%output_raw_csv)
+    case ("output.particle_records", "output.trajectory_records", "output.particle_trajectory_records")
+      call parse_integer(value, config%output_particle_records)
     case ("fields.mode")
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")

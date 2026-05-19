@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,10 @@ def convert_fortran_output(*, input_directory: str, output_path: str, layout: st
     layout = layout.lower()
     if layout == "auto":
         layout = "split" if output.suffix == "" else "combined"
+    direct_hdf5 = _direct_hdf5_output(source)
+    if direct_hdf5 is not None:
+        _copy_or_split_direct_hdf5(direct_hdf5, output, layout)
+        return
     if layout == "split":
         output.mkdir(parents=True, exist_ok=True)
         _write_split(source, output)
@@ -50,6 +55,61 @@ def convert_fortran_output(*, input_directory: str, output_path: str, layout: st
         _write_combined(source, output)
     else:
         raise ValueError("layout must be 'auto', 'split', or 'combined'")
+
+
+def _direct_hdf5_output(source: Path) -> Path | None:
+    candidate = source / "dust_output.h5"
+    return candidate if candidate.exists() else None
+
+
+def _copy_or_split_direct_hdf5(source: Path, output: Path, layout: str) -> None:
+    if layout == "combined":
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if output.exists() and output.samefile(source):
+            return
+        shutil.copyfile(source, output)
+        return
+    if layout != "split":
+        raise ValueError("layout must be 'auto', 'split', or 'combined'")
+    _split_direct_hdf5(source, output)
+
+
+def _split_direct_hdf5(source: Path, output: Path) -> None:
+    h5py = _require_h5py()
+    output.mkdir(parents=True, exist_ok=True)
+    with h5py.File(source, "r") as src:
+        with h5py.File(output / "dust_trajectories.h5", "w") as dst:
+            write_product_metadata(dst, schema="drift.dust_output", product="dust_trajectories.h5")
+            _copy_hdf5_item(src, dst, "particles")
+            _copy_hdf5_item(src, dst, "trajectory")
+            annotate_units(dst, DUST_TRAJECTORY_UNITS)
+        with h5py.File(output / "dust_flux.h5", "w") as dst:
+            write_product_metadata(dst, schema="drift.dust_output", product="dust_flux.h5")
+            for name in ["dust_density", "dust_flux", "dust_charge_flux", "dust_volume_flux"]:
+                _copy_hdf5_item(src, dst, name)
+            if "records" in src:
+                records = dst.create_group("records")
+                _copy_hdf5_item(src["records"], records, "step")
+                for name in ["dust_density", "dust_flux", "dust_charge_flux", "dust_volume_flux"]:
+                    _copy_hdf5_item(src["records"], records, name)
+            annotate_units(dst, DUST_OUTPUT_UNITS)
+        with h5py.File(output / "accumulation_map.h5", "w") as dst:
+            write_product_metadata(dst, schema="drift.dust_output", product="accumulation_map.h5")
+            _copy_hdf5_item(src, dst, "surface_accumulation")
+            if "records" in src and "surface_accumulation" in src["records"]:
+                records = dst.create_group("records")
+                _copy_hdf5_item(src["records"], records, "step")
+                _copy_hdf5_item(src["records"], records, "surface_accumulation")
+            annotate_units(dst, DUST_OUTPUT_UNITS)
+        with h5py.File(output / "drift_diagnostics.h5", "w") as dst:
+            write_product_metadata(dst, schema="drift.dust_output", product="drift_diagnostics.h5")
+            _copy_hdf5_item(src, dst, "diagnostics")
+            annotate_units(dst, DUST_DIAGNOSTICS_UNITS)
+
+
+def _copy_hdf5_item(source: Any, dest: Any, name: str) -> None:
+    if name in source:
+        source.copy(name, dest)
 
 
 def _write_split(source: Path, output: Path) -> None:

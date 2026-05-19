@@ -39,6 +39,21 @@ module drift_simulation_types
     real(dp), allocatable :: volume_gamma_x(:)
     real(dp), allocatable :: volume_gamma_y(:)
     real(dp), allocatable :: volume_gamma_z(:)
+    integer :: record_count = 0
+    integer :: max_records = 0
+    integer, allocatable :: record_step(:)
+    real(dp), allocatable :: record_n_d(:, :)
+    real(dp), allocatable :: record_rho_q(:, :)
+    real(dp), allocatable :: record_solid_volume_fraction(:, :)
+    real(dp), allocatable :: record_gamma_x(:, :)
+    real(dp), allocatable :: record_gamma_y(:, :)
+    real(dp), allocatable :: record_gamma_z(:, :)
+    real(dp), allocatable :: record_charge_gamma_x(:, :)
+    real(dp), allocatable :: record_charge_gamma_y(:, :)
+    real(dp), allocatable :: record_charge_gamma_z(:, :)
+    real(dp), allocatable :: record_volume_gamma_x(:, :)
+    real(dp), allocatable :: record_volume_gamma_y(:, :)
+    real(dp), allocatable :: record_volume_gamma_z(:, :)
   end type t_FluxAccumulator
 
   type :: t_LaunchTable
@@ -93,6 +108,15 @@ module drift_simulation_types
     real(dp), allocatable :: impact_volume(:, :)
     real(dp), allocatable :: impact_speed(:, :)
     real(dp), allocatable :: source_to_sink(:, :)
+    integer :: record_count = 0
+    integer :: max_records = 0
+    integer :: record_nface = 0
+    integer :: record_nsize = 0
+    integer, allocatable :: record_step(:)
+    real(dp), allocatable :: record_generated_count(:, :, :)
+    real(dp), allocatable :: record_generated_charge(:, :, :)
+    real(dp), allocatable :: record_impact_count(:, :, :)
+    real(dp), allocatable :: record_impact_charge(:, :, :)
   end type t_SurfaceMesh
 
   type :: t_GenerationAccumulator

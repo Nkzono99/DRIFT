@@ -3,14 +3,16 @@ module drift_simulator
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, read_finbound_table, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: hdf5_is_enabled, read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
-    read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, write_dust_output_hdf5
+    hdf5_parallel_is_enabled, read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, &
+    write_dust_output_hdf5, write_dust_output_hdf5_mpi
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_parallel_runtime, only: configure_launch_table_parallel, effective_output_directory, local_macro_count, &
-    resolve_parallel_runtime
+  use drift_parallel_runtime, only: configure_launch_table_parallel, effective_output_directory, &
+    local_macro_count, resolve_parallel_runtime
   use drift_runtime_tables, only: read_charging_table, read_field_grid, read_launch_table, read_surface_mesh
-  use drift_simulation_accumulators, only: accumulate_generation, initialize_flux_accumulator, particle_weight_by_status, &
+  use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, append_surface_record, &
+    initialize_flux_accumulator, initialize_flux_records, initialize_surface_records, particle_weight_by_status, &
     particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory, write_accumulation_csv, write_escape_diagnostics, &
     write_flux_csv, write_generated_csv, write_surface_accumulation_csv, write_surface_source_sink_csv, &
@@ -47,6 +49,8 @@ contains
     type(t_DustParticle), allocatable :: particles(:)
     integer :: max_particles
     integer :: max_records
+    integer :: max_output_records
+    integer :: particle_record_interval
     integer :: particle_count
     integer :: next_particle_id
     integer :: mpi_rank
@@ -93,11 +97,13 @@ contains
     character(len=512) :: source_sink_path
     character(len=512) :: output_directory
     logical :: mpi_split_enabled
+    logical :: mpi_io_enabled
+    logical :: particle_records_enabled
     logical :: write_raw_csv
     integer :: size_bin_count
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
-    call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled)
+    call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled, mpi_io_enabled)
     local_macro_particles_per_step = local_macro_count(config%macro_particles_per_step, mpi_rank, mpi_world_size, mpi_split_enabled)
     call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, mpi_split_enabled, output_directory)
     call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
@@ -112,9 +118,14 @@ contains
     call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, size_bin_count)
     call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh, size_bin_count)
     call read_finbound_table(trim(config%collision_finbound_table), finbound_geometry)
-    call initialize_flux_accumulator(flux, config, size_bin_count)
+    call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
+    max_output_records = configured_output_record_count(config)
+    call initialize_flux_records(flux, max_output_records)
+    call initialize_surface_records(surface_mesh, max_output_records)
     max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)
-    max_records = configured_max_records(config)
+    particle_records_enabled = config%output_particle_records > 0
+    max_records = configured_particle_max_records(config)
+    particle_record_interval = configured_particle_record_interval(config, max_records)
     allocate (particles(max_particles))
     call initialize_trajectory_history(trajectory_history, max_particles, max_records)
     particle_count = 0
@@ -159,11 +170,18 @@ contains
         end do
       end if
 
-      if (mod(step, max(1, config%output_interval)) == 0) then
+      if (particle_records_enabled .and. should_record_particle_step(step, config%max_steps, particle_record_interval)) then
         call append_trajectory_snapshot(trajectory_history, particles, particle_count, real(step, dp) * config%dt, flux)
+      end if
+      if (mod(step, max(1, config%output_interval)) == 0) then
+        call append_flux_record(flux, step)
+        call append_surface_record(surface_mesh, generation, step)
         if (write_raw_csv) then
           call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
         end if
+      else if (step == config%max_steps) then
+        call append_flux_record(flux, step)
+        call append_surface_record(surface_mesh, generation, step)
       end if
       if (step == config%max_steps) exit
 
@@ -224,7 +242,7 @@ contains
     write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
     close (diagnostics_unit)
     call write_hdf5_output_if_requested( &
-      config, trim(output_directory), mpi_split_enabled, particles, particle_count, trajectory_history, &
+      config, trim(output_directory), mpi_split_enabled, mpi_io_enabled, particles, particle_count, trajectory_history, &
       flux, surface_mesh, generation, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &
@@ -307,7 +325,7 @@ contains
   end subroutine read_surface_mesh_if_available
 
   subroutine write_hdf5_output_if_requested( &
-    config, output_directory, mpi_split_enabled, particles, particle_count, history, flux, surface, generation, &
+    config, output_directory, mpi_split_enabled, mpi_io_enabled, particles, particle_count, history, flux, surface, generation, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
     escape_boundary_count, escape_boundary_charge &
@@ -315,6 +333,7 @@ contains
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: mpi_split_enabled
+    logical, intent(in) :: mpi_io_enabled
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     type(t_TrajectoryHistory), intent(in) :: history
@@ -340,26 +359,40 @@ contains
       return
     end if
 
-    output_path = resolved_hdf5_output_path(config, output_directory, mpi_split_enabled)
+    output_path = resolved_hdf5_output_path(config, output_directory, mpi_split_enabled, mpi_io_enabled)
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    call write_dust_output_hdf5( &
-      trim(output_path), particles, particle_count, history, flux, surface, generation, &
-      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-      escape_boundary_count, escape_boundary_charge &
-    )
+    if (mpi_io_enabled .and. hdf5_parallel_is_enabled()) then
+      call write_dust_output_hdf5_mpi( &
+        trim(output_path), particles, particle_count, history, flux, surface, generation, &
+        total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+        conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+        escape_boundary_count, escape_boundary_charge &
+      )
+    else
+      call write_dust_output_hdf5( &
+        trim(output_path), particles, particle_count, history, flux, surface, generation, &
+        total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+        conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+        escape_boundary_count, escape_boundary_charge &
+      )
+    end if
   end subroutine write_hdf5_output_if_requested
 
-  pure function resolved_hdf5_output_path(config, output_directory, mpi_split_enabled) result(output_path)
+  pure function resolved_hdf5_output_path(config, output_directory, mpi_split_enabled, mpi_io_enabled) result(output_path)
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: mpi_split_enabled
+    logical, intent(in) :: mpi_io_enabled
     character(len=512) :: output_path
 
     if (len_trim(config%output_hdf5) == 0) then
-      output_path = trim(output_directory)//"/dust_output.h5"
-    else if (mpi_split_enabled) then
+      if (mpi_io_enabled) then
+        output_path = trim(config%output_directory)//"/dust_output.h5"
+      else
+        output_path = trim(output_directory)//"/dust_output.h5"
+      end if
+    else if (mpi_split_enabled .and. .not. mpi_io_enabled) then
       output_path = trim(output_directory)//"/"//trim(basename(config%output_hdf5))
     else
       output_path = trim(config%output_hdf5)
@@ -382,15 +415,43 @@ contains
     end if
   end function configured_max_particles
 
-  integer function configured_max_records(config) result(max_records)
+  integer function configured_particle_max_records(config) result(max_records)
+    type(t_DriftConfig), intent(in) :: config
+
+    if (config%output_particle_records <= 0) then
+      max_records = 0
+    else
+      max_records = min(config%output_particle_records, max(1, config%max_steps + 1))
+    end if
+  end function configured_particle_max_records
+
+  integer function configured_output_record_count(config) result(max_records)
     type(t_DriftConfig), intent(in) :: config
     integer :: interval
 
     interval = max(1, config%output_interval)
     max_records = config%max_steps / interval + 1
     if (mod(config%max_steps, interval) /= 0) max_records = max_records + 1
-    max_records = max(1, max_records)
-  end function configured_max_records
+  end function configured_output_record_count
+
+  integer function configured_particle_record_interval(config, max_records) result(interval)
+    type(t_DriftConfig), intent(in) :: config
+    integer, intent(in) :: max_records
+
+    if (max_records <= 1) then
+      interval = max(1, config%max_steps)
+    else
+      interval = max(1, ceiling(real(max(1, config%max_steps), dp) / real(max_records - 1, dp)))
+    end if
+  end function configured_particle_record_interval
+
+  logical function should_record_particle_step(step, max_steps, interval) result(record)
+    integer, intent(in) :: step
+    integer, intent(in) :: max_steps
+    integer, intent(in) :: interval
+
+    record = step == 0 .or. step == max_steps .or. mod(step, max(1, interval)) == 0
+  end function should_record_particle_step
 
   integer function configured_size_bin_count(config, launch_table) result(nsize)
     type(t_DriftConfig), intent(in) :: config

@@ -116,7 +116,7 @@ record_impact_velocity = true
 # lower = [0.0, 0.0, 0.0]
 # upper = [128.0, 128.0, 128.0]
 periodic_axes = [false, false, false]
-# grid_shape controls the provisional Fortran dust_flux.csv accumulator.
+# grid_shape is used only when no field_snapshot grid is available.
 grid_shape = [32, 32, 32]
 
 [source]
@@ -196,6 +196,9 @@ directory = "run"
 # raw_csv is for debugging and legacy bridge checks. HDF5-enabled drift-sim writes
 # directory/dust_output.h5 by default.
 raw_csv = false
+# Particle trajectory records are heavy. Keep 0 for normal grid/surface output.
+# Set to a positive max record count only for detailed trajectory debugging.
+particle_records = 0
 
 [parallel]
 # OpenMP particle loop.

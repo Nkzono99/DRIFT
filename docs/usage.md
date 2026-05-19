@@ -121,7 +121,8 @@ root/
 
 `run/` は最終成果物の置き場ではありません。`run/staging/` には `drift run` が作る
 一時 bridge と Fortran 用 TOML、`run/raw/` には Fortran runner が直接吐く
-CSV/text が入ります。正式な dust simulation output は `output/` に置かれます。
+`dust_output.h5` と diagnostics text が入ります。正式な dust simulation output は
+`output/` に置かれます。
 
 `drift init` は既存ファイルを `--force` なしでは上書きしません。
 
@@ -308,14 +309,25 @@ directory = "run"
 hdf5 = "output/dust_output.h5"
 ```
 
-`[time] output_interval` ごとに trajectory record が HDF5 の
-`/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存されます。各粒子の有効 record 数は
-`/trajectory/record_count` で確認します。CSV が必要なデバッグ実行だけ
+`[time] output_interval` ごとに grid 蓄積量を `/records/dust_density`,
+`/records/dust_flux`, `/records/dust_charge_flux`, `/records/dust_volume_flux` へ保存します。
+dataset shape は final field と同じ `(x, y, z, size_bin)` に record 軸を最後へ足した形です。
+record step は `/records/step` で確認します。`fields.field_snapshot` がある場合、grid 蓄積は
+MPIEMSES 由来の field grid に自動で合わせます。無い場合だけ `[domain] grid_shape` を使います。
+
+粒子軌道は重いため、標準では `/particles` と `/trajectory` は空です。必要なときだけ
+`[output] particle_records = N` を指定します。この場合、最大 `N` 個の step record に間引いて
+`/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存します。CSV が必要なデバッグ実行だけ
 `[output] raw_csv = true` を指定します。HDF5 無効ビルドでは CSV が fallback です。
 
-MPI particle split 実行では、現状は rank ごとに
-`<output.directory>/rank_000000/dust_output.h5` のような rank-local HDF5 を書きます。
-同一 HDF5 ファイルへの collective MPI-IO 集約は今後の実装対象です。
+`collision.finbound_table` と `collision.surface_table` は併用できます。衝突判定は finbound を優先し、
+蓄積・release の count/charge は surface mesh face 上に記録します。surface mesh がある場合は
+`/records/surface_accumulation/{generated_count,generated_charge,impact_count,impact_charge}` に
+face/size_bin 別の累積時系列も出ます。
+
+MPI particle split 実行では、MPI 対応 HDF5 が有効なビルドなら ranks が
+`<output.directory>/dust_output.h5` へ collective に粒子 data を書き、grid/diagnostics は集約して
+同じファイルへ置きます。MPI-HDF5 が無い場合は rank-local HDF5 へ fallback します。
 
 明示的に渡す場合:
 

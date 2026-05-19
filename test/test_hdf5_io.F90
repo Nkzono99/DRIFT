@@ -4,6 +4,7 @@ program test_hdf5_io
     read_real64_vector_hdf5, write_dust_output_hdf5, write_real64_vector_hdf5
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
+  use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulator, only: run_configured_simulation
   use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_SurfaceMesh, t_TrajectoryHistory
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory
@@ -65,6 +66,8 @@ contains
     particles(1)%mass = 1.0_dp
     particles(1)%weight = 2.0_dp
     particles(1)%status = 0
+    call initialize_trajectory_history(history, 1, 1)
+    call append_trajectory_snapshot(history, particles, 1, 0.0_dp, flux)
     call write_dust_output_hdf5( &
       path, particles, 1, history, flux, surface, generation, &
       2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, &
@@ -102,8 +105,10 @@ contains
     integer :: hdferr
     integer(HID_T) :: file_id
     integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
     integer :: record_count(1)
     integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
     logical :: exists
 
     call execute_command_line("rm -rf build/test-hdf5-default-output")
@@ -140,10 +145,12 @@ contains
     call assert_equal_int("default HDF5 h5fopen", hdferr, 0)
     call h5dopen_f(file_id, "/trajectory/record_count", dataset_id, hdferr)
     call assert_equal_int("default HDF5 record_count open", hdferr, 0)
-    dims = [1_HSIZE_T]
-    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, record_count, dims, hdferr)
-    call assert_equal_int("default HDF5 record_count read", hdferr, 0)
-    call assert_equal_int("default HDF5 record count", record_count(1), 2)
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call assert_equal_int("default HDF5 record_count space", hdferr, 0)
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call assert_true("default HDF5 record_count dims status", hdferr >= 0)
+    call assert_equal_int("default HDF5 particle records disabled", int(dims(1)), 0)
+    call h5sclose_f(space_id, hdferr)
     call h5dclose_f(dataset_id, hdferr)
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)

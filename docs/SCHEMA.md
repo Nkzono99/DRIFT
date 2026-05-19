@@ -11,7 +11,7 @@ Initial schema targets:
 - [`beach_charge_history.h5`](../schemas/beach_charge_history.schema.yaml)
 - [`dust_output.h5`](../schemas/dust_output.schema.yaml) with groups `/particles`, `/trajectory`,
   `/surface_accumulation`, `/dust_density`, `/dust_flux`,
-  `/dust_charge_flux`, `/dust_volume_flux`, and `/diagnostics`
+  `/dust_charge_flux`, `/dust_volume_flux`, optional `/records`, and `/diagnostics`
 - split SPEC products: `dust_trajectories.h5`, `dust_flux.h5`,
   `accumulation_map.h5`, and `drift_diagnostics.h5`
 
@@ -38,3 +38,6 @@ Canonical validators require root metadata attributes:
 Major numeric datasets also carry a `unit` attribute. Count-like output quantities are
 weighted by superparticle source rate where applicable, so `*_count` products in the
 steady-source output use rate units such as `1/s`.
+`/records/step` stores the simulation step for time records. Grid record datasets mirror
+the final grid dataset shape and append the record axis last. Surface record datasets
+mirror the final `(face, size_bin)` shape and append the record axis last.

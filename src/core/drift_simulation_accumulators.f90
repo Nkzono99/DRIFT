@@ -4,29 +4,44 @@ module drift_simulation_accumulators
   use drift_particle, only: t_DustParticle
   use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, surface_index_for_source, &
     surface_size_index, vector_norm, wrap_periodic_point
-  use drift_simulation_types, only: t_FluxAccumulator, t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh
   implicit none
   private
-  public :: initialize_flux_accumulator, accumulate_generation, accumulate_surface_impact, &
+  public :: initialize_flux_accumulator, initialize_flux_records, initialize_surface_records, &
+    append_flux_record, append_surface_record, accumulate_generation, accumulate_surface_impact, &
     accumulate_flux_segment, flux_cell_index, particle_solid_volume, particle_weight_by_status, &
     particle_weighted_means
 
 contains
 
-  subroutine initialize_flux_accumulator(flux, config, nsize)
+  subroutine initialize_flux_accumulator(flux, config, nsize, field_grid)
     type(t_FluxAccumulator), intent(inout) :: flux
     type(t_DriftConfig), intent(in) :: config
     integer, intent(in) :: nsize
+    type(t_FieldGrid), intent(in), optional :: field_grid
     integer :: ncell
 
-    flux%enabled = config%domain_configured .and. all(config%domain_upper > config%domain_lower)
+    flux%enabled = .false.
+    if (present(field_grid)) then
+      if (field_grid%enabled .and. all(field_grid%shape > 0) .and. all(field_grid%spacing > 0.0_dp)) then
+        flux%enabled = .true.
+        flux%grid_shape = field_grid%shape
+        flux%lower = field_grid%lower
+        flux%spacing = field_grid%spacing
+        flux%upper = flux%lower + flux%spacing * real(flux%grid_shape, dp)
+      end if
+    end if
+    if (.not. flux%enabled) then
+      flux%enabled = config%domain_configured .and. all(config%domain_upper > config%domain_lower)
+      if (.not. flux%enabled) return
+      flux%grid_shape = max(1, config%flux_grid_shape)
+      flux%lower = config%domain_lower
+      flux%upper = config%domain_upper
+      flux%spacing = (flux%upper - flux%lower) / real(flux%grid_shape, dp)
+    end if
     if (.not. flux%enabled) return
 
-    flux%grid_shape = max(1, config%flux_grid_shape)
     flux%nsize = max(1, nsize)
-    flux%lower = config%domain_lower
-    flux%upper = config%domain_upper
-    flux%spacing = (flux%upper - flux%lower) / real(flux%grid_shape, dp)
     flux%cell_volume = max(product(flux%spacing), tiny(1.0_dp))
     ncell = product(flux%grid_shape) * flux%nsize
     allocate ( &
@@ -48,6 +63,132 @@ contains
     flux%volume_gamma_y = 0.0_dp
     flux%volume_gamma_z = 0.0_dp
   end subroutine initialize_flux_accumulator
+
+  subroutine initialize_flux_records(flux, max_records)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    integer, intent(in) :: max_records
+    integer :: nslot
+
+    flux%record_count = 0
+    flux%max_records = 0
+    if (.not. flux%enabled .or. max_records <= 0) return
+    nslot = product(flux%grid_shape) * flux%nsize
+    flux%max_records = max_records
+    allocate ( &
+      flux%record_step(max_records), &
+      flux%record_n_d(nslot, max_records), flux%record_rho_q(nslot, max_records), &
+      flux%record_solid_volume_fraction(nslot, max_records), &
+      flux%record_gamma_x(nslot, max_records), flux%record_gamma_y(nslot, max_records), &
+      flux%record_gamma_z(nslot, max_records), &
+      flux%record_charge_gamma_x(nslot, max_records), flux%record_charge_gamma_y(nslot, max_records), &
+      flux%record_charge_gamma_z(nslot, max_records), &
+      flux%record_volume_gamma_x(nslot, max_records), flux%record_volume_gamma_y(nslot, max_records), &
+      flux%record_volume_gamma_z(nslot, max_records) &
+    )
+    flux%record_step = 0
+    flux%record_n_d = 0.0_dp
+    flux%record_rho_q = 0.0_dp
+    flux%record_solid_volume_fraction = 0.0_dp
+    flux%record_gamma_x = 0.0_dp
+    flux%record_gamma_y = 0.0_dp
+    flux%record_gamma_z = 0.0_dp
+    flux%record_charge_gamma_x = 0.0_dp
+    flux%record_charge_gamma_y = 0.0_dp
+    flux%record_charge_gamma_z = 0.0_dp
+    flux%record_volume_gamma_x = 0.0_dp
+    flux%record_volume_gamma_y = 0.0_dp
+    flux%record_volume_gamma_z = 0.0_dp
+  end subroutine initialize_flux_records
+
+  subroutine append_flux_record(flux, step)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    integer, intent(in) :: step
+    integer :: record
+
+    if (.not. allocated(flux%record_step)) return
+    if (flux%record_count >= flux%max_records) return
+    record = flux%record_count + 1
+    flux%record_count = record
+    flux%record_step(record) = step
+    flux%record_n_d(:, record) = flux%n_d
+    flux%record_rho_q(:, record) = flux%rho_q
+    flux%record_solid_volume_fraction(:, record) = flux%solid_volume_fraction
+    flux%record_gamma_x(:, record) = flux%gamma_x
+    flux%record_gamma_y(:, record) = flux%gamma_y
+    flux%record_gamma_z(:, record) = flux%gamma_z
+    flux%record_charge_gamma_x(:, record) = flux%charge_gamma_x
+    flux%record_charge_gamma_y(:, record) = flux%charge_gamma_y
+    flux%record_charge_gamma_z(:, record) = flux%charge_gamma_z
+    flux%record_volume_gamma_x(:, record) = flux%volume_gamma_x
+    flux%record_volume_gamma_y(:, record) = flux%volume_gamma_y
+    flux%record_volume_gamma_z(:, record) = flux%volume_gamma_z
+  end subroutine append_flux_record
+
+  subroutine initialize_surface_records(surface, max_records)
+    type(t_SurfaceMesh), intent(inout) :: surface
+    integer, intent(in) :: max_records
+    integer :: nface
+    integer :: nsize
+
+    surface%record_count = 0
+    surface%max_records = 0
+    surface%record_nface = 0
+    surface%record_nsize = 0
+    if (.not. surface%enabled .or. max_records <= 0) return
+    nface = max(1, maxval(surface%face_id(1:surface%nfaces)) + 1)
+    nsize = max(1, surface%nsize)
+    surface%max_records = max_records
+    surface%record_nface = nface
+    surface%record_nsize = nsize
+    allocate ( &
+      surface%record_step(max_records), &
+      surface%record_generated_count(nface, nsize, max_records), &
+      surface%record_generated_charge(nface, nsize, max_records), &
+      surface%record_impact_count(nface, nsize, max_records), &
+      surface%record_impact_charge(nface, nsize, max_records) &
+    )
+    surface%record_step = 0
+    surface%record_generated_count = 0.0_dp
+    surface%record_generated_charge = 0.0_dp
+    surface%record_impact_count = 0.0_dp
+    surface%record_impact_charge = 0.0_dp
+  end subroutine initialize_surface_records
+
+  subroutine append_surface_record(surface, generation, step)
+    type(t_SurfaceMesh), intent(inout) :: surface
+    type(t_GenerationAccumulator), intent(in) :: generation
+    integer, intent(in) :: step
+    integer :: record
+    integer :: entry
+    integer :: face
+    integer :: size_slot
+
+    if (.not. allocated(surface%record_step)) return
+    if (surface%record_count >= surface%max_records) return
+    record = surface%record_count + 1
+    surface%record_count = record
+    surface%record_step(record) = step
+
+    do entry = 1, generation%count
+      face = generation%source_face(entry) + 1
+      size_slot = generation%size_bin(entry) + 1
+      if (face < 1 .or. face > surface%record_nface) cycle
+      if (size_slot < 1 .or. size_slot > surface%record_nsize) cycle
+      surface%record_generated_count(face, size_slot, record) = &
+        surface%record_generated_count(face, size_slot, record) + generation%generated_count(entry)
+      surface%record_generated_charge(face, size_slot, record) = &
+        surface%record_generated_charge(face, size_slot, record) + generation%generated_charge(entry)
+    end do
+    do face = 1, surface%nfaces
+      if (surface%face_id(face) + 1 < 1 .or. surface%face_id(face) + 1 > surface%record_nface) cycle
+      do size_slot = 1, min(surface%nsize, surface%record_nsize)
+        surface%record_impact_count(surface%face_id(face) + 1, size_slot, record) = &
+          surface%impact_count(face, size_slot)
+        surface%record_impact_charge(surface%face_id(face) + 1, size_slot, record) = &
+          surface%impact_charge(face, size_slot)
+      end do
+    end do
+  end subroutine append_surface_record
 
   subroutine accumulate_generation(generation, particle)
     type(t_GenerationAccumulator), intent(inout) :: generation

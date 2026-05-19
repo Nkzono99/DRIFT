@@ -1,5 +1,6 @@
 program drift_sim
   use drift_config, only: read_drift_config, t_DriftConfig
+  use drift_mpi_runtime, only: finalize_mpi_runtime
   use drift_simulator, only: run_configured_simulation
   implicit none
 
@@ -16,4 +17,5 @@ program drift_sim
 
   call read_drift_config(trim(config_path), config)
   call run_configured_simulation(config)
+  call finalize_mpi_runtime()
 end program drift_sim

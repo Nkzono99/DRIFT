@@ -159,11 +159,26 @@ DUST_DIAGNOSTICS_UNITS = {
     "/diagnostics/escape_boundary_charge": "C/s",
 }
 
+GRID_RECORD_UNITS = {
+    "/records/step": "1",
+    **{f"/records/{path[1:]}": unit for path, unit in DUST_FLUX_UNITS.items()},
+}
+
+SURFACE_RECORD_UNITS = {
+    "/records/step": "1",
+    "/records/surface_accumulation/generated_count": "1/s",
+    "/records/surface_accumulation/generated_charge": "C/s",
+    "/records/surface_accumulation/impact_count": "1/s",
+    "/records/surface_accumulation/impact_charge": "C/s",
+}
+
 DUST_OUTPUT_UNITS = {
     **DUST_TRAJECTORY_UNITS,
     **DUST_FLUX_UNITS,
     **SURFACE_ACCUMULATION_UNITS,
     **DUST_DIAGNOSTICS_UNITS,
+    **GRID_RECORD_UNITS,
+    **SURFACE_RECORD_UNITS,
 }
 
 

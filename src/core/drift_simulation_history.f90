@@ -27,6 +27,7 @@ contains
     if (allocated(history%q)) deallocate (history%q)
     if (allocated(history%psi)) deallocate (history%psi)
     if (allocated(history%cell_id)) deallocate (history%cell_id)
+    if (history%max_particles <= 0 .or. history%max_records <= 0) return
     allocate ( &
       history%record_count(history%max_particles), &
       history%t(history%max_particles, history%max_records), &
@@ -62,6 +63,7 @@ contains
     integer :: iparticle
     integer :: record
 
+    if (.not. allocated(history%record_count)) return
     do iparticle = 1, min(particle_count, history%max_particles)
       record = history%record_count(iparticle) + 1
       if (record > history%max_records) cycle

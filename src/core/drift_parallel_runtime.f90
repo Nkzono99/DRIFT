@@ -1,46 +1,66 @@
 module drift_parallel_runtime
   use drift_config, only: t_DriftConfig
+  use drift_mpi_runtime, only: mpi_runtime_is_active, mpi_runtime_is_enabled, start_mpi_runtime
   use drift_simulation_types, only: t_LaunchTable
   implicit none
   private
   public :: resolve_parallel_runtime, local_macro_count, effective_output_directory, &
-    configure_launch_table_parallel
+    configure_launch_table_parallel, parallel_hdf5_is_active
 
 contains
 
-  subroutine resolve_parallel_runtime(config, rank, world_size, split_enabled)
+  subroutine resolve_parallel_runtime(config, rank, world_size, split_enabled, mpi_io_enabled)
     type(t_DriftConfig), intent(in) :: config
     integer, intent(out) :: rank
     integer, intent(out) :: world_size
     logical, intent(out) :: split_enabled
+    logical, intent(out), optional :: mpi_io_enabled
+    logical :: mpi_active
+    logical :: mpi_requested
+    logical :: rank_from_env
+    logical :: size_from_env
 
     rank = config%parallel_rank
+    rank_from_env = .false.
     if (rank < 0) then
       call read_first_env_integer(rank, [ &
         character(len=32) :: "OMPI_COMM_WORLD_RANK", "PMI_RANK", "SLURM_PROCID", "MV2_COMM_WORLD_RANK" &
-      ])
+      ], rank_from_env)
     end if
     world_size = config%parallel_world_size
+    size_from_env = .false.
     if (world_size <= 0) then
       call read_first_env_integer(world_size, [ &
         character(len=32) :: "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS", "MV2_COMM_WORLD_SIZE" &
-      ])
+      ], size_from_env)
     end if
+    mpi_requested = config%mpi_particle_split .and. mpi_runtime_is_enabled() .and. (rank_from_env .or. size_from_env)
+    call start_mpi_runtime(mpi_requested, rank, world_size, mpi_active)
     if (rank < 0) rank = 0
     if (world_size <= 0) world_size = 1
     if (rank >= world_size) rank = modulo(rank, world_size)
     split_enabled = config%mpi_particle_split .and. world_size > 1
+    if (present(mpi_io_enabled)) mpi_io_enabled = split_enabled .and. mpi_active
   end subroutine resolve_parallel_runtime
 
-  subroutine read_first_env_integer(value, names)
+  logical function parallel_hdf5_is_active() result(active)
+    active = mpi_runtime_is_active()
+  end function parallel_hdf5_is_active
+
+  subroutine read_first_env_integer(value, names, found_any)
     integer, intent(inout) :: value
     character(len=*), intent(in) :: names(:)
+    logical, intent(out), optional :: found_any
     integer :: i
     logical :: found
 
+    if (present(found_any)) found_any = .false.
     do i = 1, size(names)
       call read_env_integer(trim(names(i)), value, found)
-      if (found) return
+      if (found) then
+        if (present(found_any)) found_any = .true.
+        return
+      end if
     end do
   end subroutine read_first_env_integer
 

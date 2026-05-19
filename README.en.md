@@ -24,7 +24,8 @@ Python used for external-data preparation, visualization, and run management.
   and finbound-compatible boundary import in EMSES grid coordinates, raycast
   photoelectron metadata, split prepare-phase vdist LUT generation for
   MPIEMSES3D grid targets and BEACH surface release gates, plus
-  `drift init` / `drift scaffold` / `drift pre-sim` /
+  `drift init` / `drift scaffold` / `drift build-kernels` /
+  `drift build-charging-kernels` / `drift build-release-kernels` / `drift pre-sim` /
   `drift build-release-kernel` /
   `drift build-field-table` / `drift build-surface-table` /
   `drift build-charging-table` / `drift build-launch-table` / `drift run` /

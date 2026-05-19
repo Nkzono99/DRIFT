@@ -12,7 +12,9 @@ from drift.workspace import (
     PLASMA_TOML,
     PREPARE_DIR,
     PREPARE_MANIFEST,
+    PREPARE_RELEASE_KERNEL,
     RAW_OUTPUT_DIR,
+    RELEASE_CONFIG_FILE,
     STAGING_DIR,
 )
 
@@ -89,6 +91,15 @@ def build_parser() -> argparse.ArgumentParser:
     beach_case_plan.add_argument("--velocity-radial-bins", type=int, default=None)
     beach_case_plan.add_argument("--neighbors", type=int, default=3)
     beach_case_plan.add_argument("--sigma", type=float, default=None)
+
+    build_kernels = subparsers.add_parser("build-kernels")
+    _add_build_kernel_arguments(build_kernels)
+
+    build_charging_kernels = subparsers.add_parser("build-charging-kernels")
+    _add_build_kernel_arguments(build_charging_kernels)
+
+    build_release_kernels = subparsers.add_parser("build-release-kernels")
+    _add_build_kernel_arguments(build_release_kernels)
 
     run_vdist = subparsers.add_parser("run-vdist-runlist")
     run_vdist.add_argument("--runlist", required=True)
@@ -203,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--release-kernel", required=False)
     prepare.add_argument("--beach", required=False)
     prepare.add_argument("--release-config", required=False)
-    prepare.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="surface")
+    prepare.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="both")
     prepare.add_argument("--vdist-command-template", required=False)
     prepare.add_argument("--vdist-workdir", required=False)
     prepare.add_argument("--vdist-psi", type=float, action="append", default=None)
@@ -246,12 +257,23 @@ def _add_prepare_like_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--release-kernel", required=False)
     parser.add_argument("--beach", required=False)
     parser.add_argument("--release-config", required=False)
-    parser.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="surface")
+    parser.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="both")
     parser.add_argument("--vdist-command-template", required=False)
     parser.add_argument("--vdist-workdir", required=False)
     parser.add_argument("--vdist-psi", type=float, action="append", default=None)
     parser.add_argument("--beach-representative-count", type=int, default=None)
     parser.add_argument("--n-particles", type=int, default=None)
+
+
+def _add_build_kernel_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--prepare", default=str(PREPARE_DIR))
+    parser.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="both")
+    parser.add_argument("--allow-missing", action="store_true")
+    parser.add_argument("--field", default=str(FIELD_SNAPSHOT))
+    parser.add_argument("--beach", required=False)
+    parser.add_argument("--release-config", default=str(RELEASE_CONFIG_FILE))
+    parser.add_argument("--charging-lut", required=False)
+    parser.add_argument("--output", required=False)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -277,6 +299,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from drift.prepare.vdist_runlist import main as command_main
     elif args.command == "build-beach-case-plan":
         from drift.prepare.beach_case_plan import main as command_main
+    elif args.command in {"build-kernels", "build-charging-kernels", "build-release-kernels"}:
+        from .build_kernels import main as command_main
     elif args.command == "run-vdist-runlist":
         from drift.prepare.run_vdist_runlist import main as command_main
     elif args.command == "run":

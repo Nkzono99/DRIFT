@@ -9,7 +9,11 @@ from drift.workspace import (
     CONFIG_FILE,
     INPUT_DIR,
     OUTPUT_DIR,
+    PREPARE_BRIDGE_DIR,
     PREPARE_DIR,
+    PREPARE_RELEASE_KERNEL_DIR,
+    PREPARE_VDIST_GRID_DIR,
+    PREPARE_VDIST_SURFACE_DIR,
     RAW_OUTPUT_DIR,
     RELEASE_CONFIG_FILE,
     STAGING_DIR,
@@ -25,7 +29,18 @@ def init_workspace(
 ) -> Path:
     root_path = Path(root).expanduser().resolve()
     root_path.mkdir(parents=True, exist_ok=True)
-    for directory in (INPUT_DIR, PREPARE_DIR, RAW_OUTPUT_DIR, STAGING_DIR, OUTPUT_DIR, ANALYSIS_DIR):
+    for directory in (
+        INPUT_DIR,
+        PREPARE_DIR,
+        PREPARE_BRIDGE_DIR,
+        PREPARE_VDIST_GRID_DIR / "work",
+        PREPARE_VDIST_SURFACE_DIR / "work",
+        PREPARE_RELEASE_KERNEL_DIR,
+        RAW_OUTPUT_DIR,
+        STAGING_DIR,
+        OUTPUT_DIR,
+        ANALYSIS_DIR,
+    ):
         (root_path / directory).mkdir(parents=True, exist_ok=True)
     _copy_template(
         config_template or _repo_root() / "configs" / "example_drift.toml",

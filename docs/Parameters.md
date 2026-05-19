@@ -18,8 +18,9 @@
 | 読み手 | 主な入力 | 備考 |
 |---|---|---|
 | Workspace setup | `drift init <drift-root>` | 標準 directory と `drift.toml`, `release_kernel.toml` を配置する。 |
-| Scaffold | `drift scaffold` | CLI 引数が TOML より優先。vdist job、BEACH 代表 case、CSV bridge など DRIFT 内部生成物を作る。 |
-| Pre-simulation | `drift pre-sim` | scaffold 済みの vdist `job.sh` を実行し、current table と LUT を import する。BEACH history があれば release kernel も作る。 |
+| Scaffold | `drift scaffold` | CLI 引数が TOML より優先。標準では grid/surface の vdist job、BEACH 代表 case、CSV bridge など DRIFT 内部生成物を作る。 |
+| Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
+| Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
 | `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product から CSV bridge を作り、Fortran runner を実行して HDF5 へ戻す本線。 |
 | Fortran runner | `fpm run drift_run -- drift.toml` または `drift run-fortran` | `src/io/drift_config.f90` のサブセットを読む。シミュレーション本体。 |
@@ -93,7 +94,7 @@ MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_ta
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
 | `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source 速度。 |
-| `[source] release_kernel` | path | - | prepare/pipeline | - | `release_kernel.h5`。未指定時は `inputs/release_kernel.h5` と `prepare/release_kernel.h5` を探す。 |
+| `[source] release_kernel` | path | - | prepare/pipeline | - | `release_kernel.h5`。未指定時は `inputs/release_kernel.h5` と `prepare/release_kernel/release_kernel.h5` を探す。 |
 | `[source] launch_table` | path | `""` | Fortran | - | release kernel 由来の CSV bridge。 |
 | `[source] launch_table_repeat` | logical | `true` | Fortran | - | launch table を使い切った後に繰り返すか。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
@@ -105,9 +106,9 @@ MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_ta
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
-| `[charging] charging_lut` / `lut` | path | - | Python pipeline | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/charging_lut.h5` を探す。 |
+| `[charging] charging_lut` / `lut` | path | - | Python pipeline | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。 |
 | `[charging] charging_table` | path | `""` | Fortran | - | `Q_eq`, `psi_eq`, `tau_Q` の CSV bridge。 |
-| `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/` と `prepare/` を探す。 |
+| `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/surface_charging_lut.h5` と `prepare/vdist/surface/surface_charging_lut.h5` を探す。 |
 | `[photoemission] Jph0` / `current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
 | `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
 | `[photoemission] explicit_charging` | logical | `false` | prepare/pipeline / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
@@ -165,7 +166,7 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 |---|---|---:|---|
 | `[vdist] psi_grid` / `psi` | real[] | - | potential sweep grid。 |
 | `[vdist] command_template` | string | - | 外部 vdist/current wrapper 実行コマンド。 |
-| `[vdist] workdir` | path | `prepare/vdist_work` | job ごとの `input.json` / `output.csv` 作業 directory。 |
+| `[vdist] workdir` | path | `prepare/vdist/<target>/work` | job ごとの `input.json` / `output.csv` 作業 directory。通常は未指定でよい。 |
 | `[vdist] surface_velocity_distribution` | path | - | `[beach_cases] velocity_distribution` の alias。 |
 | `[vdist_velocity_range] enabled` | logical | `false` | target JSON に speed range hint を追加。 |
 | `[vdist_velocity_range] reference` | string | `"z_upper"` | 既知速度分布の境界。`z_upper`, `z_lower`, `domain`。 |
@@ -252,9 +253,9 @@ release when W_elec(t, a) >= W_barrier(a)
 | Product / CSV | 生成 CLI | 消費側 | 内容 |
 |---|---|---|---|
 | `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare | EMSES grid 座標の場、surface、metadata。 |
-| `prepare/charging_lut.h5` | `drift import-vdist-currents`, `drift pre-sim` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
-| `prepare/surface_charging_lut.h5` | `drift pre-sim --vdist-targets surface/both` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
-| `prepare/release_kernel.h5` | `drift build-release-kernel` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
+| `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
+| `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
+| `prepare/release_kernel/release_kernel.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
 | `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
 | `finbound_table.csv` | `drift build-finbound-table` | Fortran | EMSES grid 座標の finbound primitive。 |
 | `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |

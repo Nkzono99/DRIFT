@@ -1259,35 +1259,39 @@ drift build-vdist-jobs \
   --output vdist_jobs.csv
 
 drift build-vdist-runlist \
-  --jobs vdist_jobs.csv \
+  --jobs prepare/vdist/grid/jobs.csv \
   --psi -5.0 \
   --psi 0.0 \
   --psi 5.0 \
   --command-template "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}" \
-  --output vdist_runlist.csv
+  --output prepare/vdist/grid/runlist.csv
 
 drift run-vdist-runlist \
-  --runlist vdist_runlist.csv \
-  --log vdist_execution.csv
+  --runlist prepare/vdist/grid/runlist.csv \
+  --log prepare/vdist/grid/execution.csv
 
 drift collect-vdist-currents \
-  --runlist vdist_runlist.csv \
-  --output vdist_currents.csv
+  --runlist prepare/vdist/grid/runlist.csv \
+  --output prepare/vdist/grid/currents.csv
 
 drift import-vdist-currents \
-  --input vdist_currents.csv \
-  --output charging_lut.h5
+  --input prepare/vdist/grid/currents.csv \
+  --output prepare/vdist/grid/charging_lut.h5
 
 drift inspect-charging-lut \
-  --input charging_lut.h5 \
+  --input prepare/vdist/grid/charging_lut.h5 \
   --output charging_lut_summary.json
 ```
 
 同じ流れは `drift prepare --execute --run-vdist` でも実行できる。`drift.toml` の
 `[vdist] command_template` または CLI の `--vdist-command-template` で、各 target の
 `output_csv` に `psi,j_e,j_i` を含む current table を書く外部 wrapper を指定する。
-成功時は prepare directory に `vdist_execution.csv`, `vdist_currents.csv`,
-`charging_lut.h5` を生成し、`prepare_manifest.json` に各 step を記録する。
+標準 workflow では `drift scaffold` が `prepare/vdist/{grid,surface}/work/job_*/job.sh`
+を作り、外部 scheduler で実行したあと `drift build-kernels` が
+`prepare/vdist/grid/charging_lut.h5`,
+`prepare/vdist/surface/surface_charging_lut.h5`,
+`prepare/release_kernel/release_kernel.h5` を生成する。`drift pre-sim` は同じ
+処理をローカル実行まで続ける補助経路で、`prepare_manifest.json` に各 step を記録する。
 
 ---
 

@@ -17,7 +17,7 @@ output_interval = 100
 mode = "uniform"
 field_snapshot = "inputs/field_snapshot.h5"
 # Optional bridge for the current Fortran runner:
-# drift build-field-table --field inputs/field_snapshot.h5 --output prepare/field_table.csv
+# drift build-field-table --field inputs/field_snapshot.h5 --output prepare/bridge/field_table.csv
 # field_table = "field_table.csv"
 plasma_toml = "inputs/plasma.toml"
 emses_output_directory = "MPIEMSES3D_OUTPUT"
@@ -40,8 +40,8 @@ density = 3000.0
 # photoelectron charging.
 mode = "equilibrium"
 # Optional bridge for the current Fortran runner:
-# drift build-charging-table --field inputs/field_snapshot.h5 --charging-lut prepare/charging_lut.h5 \
-#   --release-kernel prepare/release_kernel.h5 --output prepare/charging_table.csv
+# drift build-charging-table --field inputs/field_snapshot.h5 --charging-lut prepare/vdist/grid/charging_lut.h5 \
+#   --release-kernel prepare/release_kernel/release_kernel.h5 --output prepare/bridge/charging_table.csv
 # charging_table = "charging_table.csv"
 # charging_lut = "inputs/charging_lut.h5"
 # surface_charging_lut = "inputs/surface_charging_lut.h5"
@@ -104,10 +104,10 @@ record_impact_velocity = true
 # Equivalent location for surface_detection_substep if you prefer collision-local settings.
 # surface_detection_substep = 1.0e-5
 # Primary EMSES-grid collision bridge for the Fortran runner:
-# drift build-finbound-table --plasma-toml inputs/plasma.toml --field inputs/field_snapshot.h5 --output prepare/finbound_table.csv
+# drift build-finbound-table --plasma-toml inputs/plasma.toml --field inputs/field_snapshot.h5 --output prepare/bridge/finbound_table.csv
 # finbound_table = "finbound_table.csv"
 # Optional derived mesh bridge for accumulation, near-surface/image/photoemission, and visualization:
-# drift build-surface-table --field inputs/field_snapshot.h5 --output prepare/surface_table.csv
+# drift build-surface-table --field inputs/field_snapshot.h5 --output prepare/bridge/surface_table.csv
 # surface_table = "surface_table.csv"
 
 [domain]
@@ -131,22 +131,20 @@ end_step = -1
 position = [0.0, 0.0, 1.0]
 velocity = [0.0, 0.0, 0.0]
 # Optional bridge from canonical release_kernel.h5 to Fortran runner:
-# drift build-launch-table --field inputs/field_snapshot.h5 --release-kernel prepare/release_kernel.h5 \
-#   --config drift.toml --output prepare/launch_table.csv
+# drift build-launch-table --field inputs/field_snapshot.h5 --release-kernel prepare/release_kernel/release_kernel.h5 \
+#   --config drift.toml --output prepare/bridge/launch_table.csv
 # launch_table = "launch_table.csv"
 # launch_table_repeat = true
 # release_kernel = "inputs/release_kernel.h5"
 
 [vdist]
-# scaffold can turn vdist_jobs.csv into per-target JSON input files and
-# optional job.sh scripts for an external vdist/current wrapper. With
-# drift pre-sim, those scripts are executed and imported as charging_lut.h5
-# when the wrapper writes psi,j_e,j_i CSV rows. With --vdist-targets both,
-# grid targets populate charging_lut.h5 and surface targets populate
-# surface_charging_lut.h5 for BEACH release-gate checks.
+# drift scaffold creates prepare/vdist/grid/work and prepare/vdist/surface/work
+# job directories with input.json and optional job.sh files for an external
+# vdist/current wrapper. After the jobs write psi,j_e,j_i CSV rows, use
+# drift build-charging-kernels or drift build-kernels to create the LUT products.
 psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
-# workdir = "vdist_work"
+# workdir is normally omitted; scaffold uses prepare/vdist/<target>/work.
 
 [vdist_velocity_range]
 # Optional speed-range hint for vdist input JSON. The target speed bound is

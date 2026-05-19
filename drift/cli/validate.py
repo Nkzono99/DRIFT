@@ -517,14 +517,14 @@ J0 = 1.0
         )
         run_simulation(
             field_path=str(field_path),
-            charging_lut_path=str(prepare_dir / "charging_lut.h5"),
-            release_kernel_path=str(prepare_dir / "release_kernel.h5"),
+            charging_lut_path=str(prepare_dir / "vdist" / "grid" / "charging_lut.h5"),
+            release_kernel_path=str(prepare_dir / "release_kernel" / "release_kernel.h5"),
             config_path=str(run_config_path),
             output_path=str(output_path),
         )
         validate_dust_output_schema(output_path)
-        validate_charging_lut_schema(prepare_dir / "charging_lut.h5")
-        validate_release_kernel_schema(prepare_dir / "release_kernel.h5")
+        validate_charging_lut_schema(prepare_dir / "vdist" / "grid" / "charging_lut.h5")
+        validate_release_kernel_schema(prepare_dir / "release_kernel" / "release_kernel.h5")
         steps = {step["name"]: step["status"] for step in manifest["steps"]}
         if steps.get("import_grid_vdist_currents") != "done":
             raise AssertionError("prepare pipeline did not import grid vdist currents")

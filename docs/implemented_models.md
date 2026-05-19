@@ -296,23 +296,24 @@ release when W_elec(t, a) >= W_barrier(a)
 
 `drift scaffold` は `prepare_manifest.json` に入力、出力、step status を記録し、
 DRIFT 内部で作れる vdist job/runlist、BEACH case plan、bridge table を生成します。
-`drift pre-sim` は生成済み runlist の `job.sh` を実行して current table を集約し、
-charging LUT へ import します。
+標準では job.sh を持つディレクトリだけを外部 scheduler へ投入し、完了後に
+`drift build-kernels` で current table を集約して product へ import します。
+`drift pre-sim` はローカルで実行できる runlist を scaffold から実行まで続ける補助経路です。
 
 基本フロー:
 
 ```text
 MPIEMSES3D output + plasma.toml -> field_snapshot.h5
-field_snapshot.h5 -> field_table.csv, surface_table.csv
-plasma.toml -> finbound_table.csv
-field_snapshot.h5 + psi_grid -> vdist_jobs.csv
-vdist_jobs.csv + command_template -> vdist_runlist.csv
-vdist output_csv -> vdist_currents.csv -> charging_lut.h5
-field_snapshot.h5 + surface vdist current summary -> beach_case_plan.csv
-beach_case_plan.csv -> release_kernel_assignment.csv
-BEACH output + release config -> release_kernel.h5
-release_kernel.h5 -> launch_table.csv
-charging_lut.h5 -> charging_table.csv
+inputs/field_snapshot.h5 -> prepare/bridge/field_table.csv, prepare/bridge/surface_table.csv
+inputs/plasma.toml -> prepare/bridge/finbound_table.csv
+inputs/field_snapshot.h5 + psi_grid -> prepare/vdist/{grid,surface}/jobs.csv
+jobs.csv + command_template -> prepare/vdist/{grid,surface}/runlist.csv
+vdist output_csv -> currents.csv -> prepare/vdist/{grid,surface}/*.h5
+field_snapshot.h5 + surface vdist current summary -> prepare/release_kernel/beach_case_plan.csv
+beach_case_plan.csv -> prepare/release_kernel/release_kernel_assignment.csv
+BEACH output + release config -> prepare/release_kernel/release_kernel.h5
+release_kernel.h5 -> prepare/bridge/launch_table.csv
+charging_lut.h5 -> prepare/bridge/charging_table.csv
 ```
 
 `--vdist-targets both` では、飛翔中の粒子帯電用 grid LUT と、BEACH surface release
@@ -320,8 +321,8 @@ gate 用 surface LUT を分けます。
 
 | target | jobs | currents | LUT |
 | --- | --- | --- | --- |
-| grid | `vdist_grid_jobs.csv` | `vdist_grid_currents.csv` | `charging_lut.h5` |
-| surface | `vdist_surface_jobs.csv` | `vdist_surface_currents.csv` | `surface_charging_lut.h5` |
+| grid | `prepare/vdist/grid/jobs.csv` | `prepare/vdist/grid/currents.csv` | `prepare/vdist/grid/charging_lut.h5` |
+| surface | `prepare/vdist/surface/jobs.csv` | `prepare/vdist/surface/currents.csv` | `prepare/vdist/surface/surface_charging_lut.h5` |
 
 runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}`,
 `{target_id}`, `{target_kind}` と、shell quote 済みの `{input_json_q}`,
@@ -334,8 +335,8 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 | --- | --- | --- |
 | `[vdist] psi_grid` / `--psi` | 未設定 | potential sweep grid。 |
 | `[vdist] command_template` | 未設定 | 外部 vdist/current wrapper 実行コマンド。 |
-| `[vdist] workdir` | `prepare/vdist_work` | job input/output の作業ディレクトリ。 |
-| `--vdist-targets` | `"surface"` | `grid`, `surface`, `both`。 |
+| `[vdist] workdir` | `prepare/vdist/<target>/work` | job input/output の作業ディレクトリ。通常は未指定でよい。 |
+| `--vdist-targets` | `"both"` | `grid`, `surface`, `both`。 |
 | `--run-vdist` | `false` | runlist を実行し LUT import まで進める。 |
 | `[charging] surface_charging_lut` | 未設定 | BEACH release gate 用の surface LUT。 |
 | `[vdist_velocity_range] enabled` | `false` | target JSON に energy-bound speed range を追加。 |

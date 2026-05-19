@@ -25,6 +25,7 @@ from drift.bridge.fortran.pipeline import prepare_fortran_run
 from drift.bridge.fortran.surface_table import build_surface_table
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
+from drift.cli.build_kernels import build_charging_kernels
 from drift.cli.import_mpiemses import main as import_mpiemses_main
 from drift.cli.init import init_workspace
 from drift.cli.inspect_charging_lut import inspect_charging_lut
@@ -168,6 +169,9 @@ class CliParserTests(unittest.TestCase):
             (["init", "drift_case"], "init"),
             (["scaffold"], "scaffold"),
             (["pre-sim"], "pre-sim"),
+            (["build-kernels"], "build-kernels"),
+            (["build-charging-kernels"], "build-charging-kernels"),
+            (["build-release-kernels", "--beach", "beach_charge_history.h5"], "build-release-kernels"),
             (["run"], "run"),
             (["import-mpiemses", "MPIEMSES3D_RUN"], "import-mpiemses"),
             (["inspect-field"], "inspect-field"),
@@ -210,6 +214,8 @@ class CliParserTests(unittest.TestCase):
         for argv, command in cases:
             with self.subTest(command=command):
                 self.assertEqual(parser.parse_args(argv).command, command)
+        self.assertEqual(parser.parse_args(["scaffold"]).vdist_targets, "both")
+        self.assertEqual(parser.parse_args(["prepare"]).vdist_targets, "both")
 
 
 class FieldSnapshotTests(unittest.TestCase):
@@ -415,8 +421,8 @@ class FieldSnapshotTests(unittest.TestCase):
                 psi_grid=[-1.0, 0.0, 1.0],
             )
             rows = runlist_path.read_text(encoding="utf-8").strip().splitlines()
-            first_input = tmp_path / "vdist_work" / "job_000000" / "input.json"
-            first_script = tmp_path / "vdist_work" / "job_000000" / "job.sh"
+            first_input = tmp_path / "work" / "job_000000" / "input.json"
+            first_script = tmp_path / "work" / "job_000000" / "job.sh"
             first_payload = json.loads(first_input.read_text(encoding="utf-8"))
             first_script_text = first_script.read_text(encoding="utf-8")
         self.assertEqual(rows[0], "job_id,target_kind,target_id,input_json,output_csv,workdir,command")
@@ -471,7 +477,7 @@ class FieldSnapshotTests(unittest.TestCase):
                 velocity_range_config=velocity_config,
             )
             build_vdist_runlist(jobs_path=str(jobs_path), output_path=str(runlist_path))
-            payload = json.loads((tmp_path / "vdist_work" / "job_000000" / "input.json").read_text(encoding="utf-8"))
+            payload = json.loads((tmp_path / "work" / "job_000000" / "input.json").read_text(encoding="utf-8"))
 
         species = payload["target"]["velocity_range"]["species"][0]
         expected_speed_max = np.sqrt(19.0) * 1.1 + 1.0
@@ -494,10 +500,11 @@ class FieldSnapshotTests(unittest.TestCase):
             build_vdist_runlist(
                 jobs_path=str(jobs_path),
                 output_path=str(runlist_path),
+                workdir="work",
                 psi_grid=[-1.0, 0.0],
             )
             for job_id in range(2):
-                current_path = tmp_path / "vdist_work" / f"job_{job_id:06d}" / "currents.csv"
+                current_path = tmp_path / "work" / f"job_{job_id:06d}" / "currents.csv"
                 current_path.write_text(
                     "psi,j_e,j_i,tau_Q,psi_eq\n"
                     f"-1.0,{-2.0 - job_id},1.0,0.5,0.0\n"
@@ -542,6 +549,37 @@ class FieldSnapshotTests(unittest.TestCase):
             log_text = log_path.read_text(encoding="utf-8")
         self.assertIn("return_code", log_text)
         self.assertIn("0.0,-1.0,1.0", collected_text)
+
+    def test_build_charging_kernels_collects_standard_scaffold_outputs(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prepare_dir = tmp_path / "prepare"
+            target_dir = prepare_dir / "vdist" / "grid"
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = target_dir / "jobs.csv"
+            runlist_path = target_dir / "runlist.csv"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="grid")
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                workdir="work",
+                psi_grid=[-1.0, 0.0],
+            )
+            for job_dir in sorted((target_dir / "work").glob("job_*")):
+                current_path = job_dir / "currents.csv"
+                current_path.write_text(
+                    "psi,j_e,j_i,tau_Q,psi_eq\n"
+                    "-1.0,-2.0,1.0,0.5,0.0\n"
+                    "0.0,-1.0,1.0,0.5,0.0\n",
+                    encoding="utf-8",
+                )
+            built = build_charging_kernels(prepare_dir=prepare_dir, targets="grid")
+            lut = ChargingLUT.read(prepare_dir / "vdist" / "grid" / "charging_lut.h5")
+
+        self.assertEqual(built, [prepare_dir / "vdist" / "grid" / "charging_lut.h5"])
+        self.assertEqual(lut.node_count, int(np.prod(field.shape)))
 
     def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())
@@ -674,11 +712,11 @@ zssurf = 0.0
                 n_particles=8,
             )
             self.assertTrue((output_path / "prepare_manifest.json").exists())
-            self.assertTrue((output_path / "field_table.csv").exists())
-            self.assertTrue((output_path / "finbound_table.csv").exists())
-            self.assertTrue((output_path / "surface_table.csv").exists())
-            self.assertTrue((output_path / "launch_table.csv").exists())
-            self.assertTrue((output_path / "charging_table.csv").exists())
+            self.assertTrue((output_path / "bridge" / "field_table.csv").exists())
+            self.assertTrue((output_path / "bridge" / "finbound_table.csv").exists())
+            self.assertTrue((output_path / "bridge" / "surface_table.csv").exists())
+            self.assertTrue((output_path / "bridge" / "launch_table.csv").exists())
+            self.assertTrue((output_path / "bridge" / "charging_table.csv").exists())
             self.assertEqual(manifest["steps"][-1]["status"], "done")
             self.assertIn("build_finbound_table", [step["name"] for step in manifest["steps"]])
             self.assertIn("build_launch_table", [step["name"] for step in manifest["steps"]])
@@ -727,11 +765,14 @@ speed_quantile = 2.0
                 vdist_command_template="python solve.py --input {input_json_q} --output {output_csv_q}",
                 vdist_psi_grid=[-1.0, 0.0, 1.0],
             )
-            self.assertTrue((output_path / "vdist_jobs.csv").exists())
-            self.assertTrue((output_path / "vdist_runlist.csv").exists())
-            self.assertTrue((output_path / "vdist_work" / "job_000000" / "input.json").exists())
+            self.assertTrue((output_path / "vdist" / "surface" / "jobs.csv").exists())
+            self.assertTrue((output_path / "vdist" / "surface" / "runlist.csv").exists())
+            self.assertTrue((output_path / "vdist" / "surface" / "work" / "job_000000" / "input.json").exists())
+            self.assertTrue((output_path / "vdist" / "surface" / "work" / "job_000000" / "job.sh").exists())
             first_payload = json.loads(
-                (output_path / "vdist_work" / "job_000000" / "input.json").read_text(encoding="utf-8")
+                (output_path / "vdist" / "surface" / "work" / "job_000000" / "input.json").read_text(
+                    encoding="utf-8"
+                )
             )
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
             self.assertEqual(steps["build_vdist_jobs"], "done")
@@ -769,16 +810,19 @@ speed_quantile = 2.0
                 vdist_command_template=_python_script_command(writer_path, "{output_csv_q}"),
                 vdist_psi_grid=[-1.0, 0.0],
             )
-            lut = ChargingLUT.read(output_path / "charging_lut.h5")
+            lut = ChargingLUT.read(output_path / "vdist" / "surface" / "surface_charging_lut.h5")
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
-            self.assertTrue((output_path / "vdist_execution.csv").exists())
-            self.assertTrue((output_path / "vdist_currents.csv").exists())
+            self.assertTrue((output_path / "vdist" / "surface" / "execution.csv").exists())
+            self.assertTrue((output_path / "vdist" / "surface" / "currents.csv").exists())
             self.assertEqual(lut.node_count, field.surface.nfaces)
             self.assertEqual(steps["run_vdist_runlist"], "done")
             self.assertEqual(steps["collect_vdist_currents"], "done")
             self.assertEqual(steps["import_vdist_currents"], "done")
             self.assertNotIn("build_charging_lut_with_vdist_solver", steps)
-            self.assertEqual(manifest["inputs"]["charging_lut"], str(output_path / "charging_lut.h5"))
+            self.assertEqual(
+                manifest["inputs"]["charging_lut"],
+                str(output_path / "vdist" / "surface" / "surface_charging_lut.h5"),
+            )
 
     def test_prepare_phase_builds_beach_case_plan_from_drift_toml_count(self) -> None:
         field = make_field(electric=(1.0, 0.0, 2.0), surface=make_surface())
@@ -805,8 +849,10 @@ assignment_neighbors = 1
                 field_path=str(field_path),
                 execute=True,
             )
-            plan = (output_path / "beach_case_plan.csv").read_text(encoding="utf-8").strip().splitlines()
-            assignment = (output_path / "release_kernel_assignment.csv").read_text(
+            plan = (output_path / "release_kernel" / "beach_case_plan.csv").read_text(
+                encoding="utf-8"
+            ).strip().splitlines()
+            assignment = (output_path / "release_kernel" / "release_kernel_assignment.csv").read_text(
                 encoding="utf-8"
             ).strip().splitlines()
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
@@ -876,9 +922,9 @@ assignment_neighbors = 1
                 field_path=str(field_path),
                 execute=True,
             )
-            prepare_assignment_rows = (prepare_output / "release_kernel_assignment.csv").read_text(
-                encoding="utf-8"
-            ).strip().splitlines()
+            prepare_assignment_rows = (
+                prepare_output / "release_kernel" / "release_kernel_assignment.csv"
+            ).read_text(encoding="utf-8").strip().splitlines()
 
         self.assertEqual({int(row.split(",")[1]) for row in plan_rows[1:]}, {0, 2})
         face1_assignment = assignment_rows[2].split(",")
@@ -975,18 +1021,21 @@ peel_factor = 0.25
                 vdist_psi_grid=[-1.0, 0.0],
                 n_particles=4,
             )
-            grid_lut = ChargingLUT.read(output_path / "charging_lut.h5")
-            surface_lut = ChargingLUT.read(output_path / "surface_charging_lut.h5")
-            kernel = ReleaseKernel.read(output_path / "release_kernel.h5")
-            charging_table = (output_path / "charging_table.csv").read_text(encoding="utf-8")
+            grid_lut = ChargingLUT.read(output_path / "vdist" / "grid" / "charging_lut.h5")
+            surface_lut = ChargingLUT.read(output_path / "vdist" / "surface" / "surface_charging_lut.h5")
+            kernel = ReleaseKernel.read(output_path / "release_kernel" / "release_kernel.h5")
+            charging_table = (output_path / "bridge" / "charging_table.csv").read_text(encoding="utf-8")
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
 
         self.assertEqual(grid_lut.node_count, int(np.prod(field.shape)))
         self.assertEqual(surface_lut.node_count, field.surface.nfaces)
         self.assertEqual(steps["import_grid_vdist_currents"], "done")
         self.assertEqual(steps["import_surface_vdist_currents"], "done")
-        self.assertEqual(manifest["inputs"]["charging_lut"], str(output_path / "charging_lut.h5"))
-        self.assertEqual(manifest["inputs"]["surface_charging_lut"], str(output_path / "surface_charging_lut.h5"))
+        self.assertEqual(manifest["inputs"]["charging_lut"], str(output_path / "vdist" / "grid" / "charging_lut.h5"))
+        self.assertEqual(
+            manifest["inputs"]["surface_charging_lut"],
+            str(output_path / "vdist" / "surface" / "surface_charging_lut.h5"),
+        )
         self.assertIn("Q_eq_release", kernel.diagnostics)
         self.assertGreater(float(kernel.diagnostics["Q_eq_release"][0, 0]), 0.0)
         self.assertIn("0.0000000000000000e+00", charging_table)
@@ -1057,9 +1106,9 @@ peel_factor = 0.25
                 execute=True,
                 n_particles=4,
             )
-            self.assertTrue((output_path / "release_kernel.h5").exists())
-            self.assertTrue((output_path / "launch_table.csv").exists())
-            self.assertTrue((output_path / "charging_table.csv").exists())
+            self.assertTrue((output_path / "release_kernel" / "release_kernel.h5").exists())
+            self.assertTrue((output_path / "bridge" / "launch_table.csv").exists())
+            self.assertTrue((output_path / "bridge" / "charging_table.csv").exists())
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
             self.assertEqual(steps["build_release_kernel_from_beach"], "done")
 
@@ -1251,6 +1300,10 @@ ray_azimuth_angle_deg = 0.0
             self.assertTrue((root / "release_kernel.toml").exists())
             self.assertTrue((root / "inputs").is_dir())
             self.assertTrue((root / "prepare").is_dir())
+            self.assertTrue((root / "prepare" / "bridge").is_dir())
+            self.assertTrue((root / "prepare" / "vdist" / "grid" / "work").is_dir())
+            self.assertTrue((root / "prepare" / "vdist" / "surface" / "work").is_dir())
+            self.assertTrue((root / "prepare" / "release_kernel").is_dir())
             self.assertTrue((root / "run" / "raw").is_dir())
             self.assertTrue((root / "run" / "staging").is_dir())
             self.assertTrue((root / "output").is_dir())

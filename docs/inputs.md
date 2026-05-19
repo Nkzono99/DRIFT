@@ -153,7 +153,7 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で runner を
 実行してから HDF5 product へ変換します。
 `[vdist] psi_grid`, `command_template`, `workdir` は prepare phase の
-`vdist_runlist.csv` 生成に使います。`command_template` では `{input_json}`,
+`prepare/vdist/<target>/runlist.csv` 生成に使います。`command_template` では `{input_json}`,
 `{output_csv}`, `{workdir}`, `{target_id}`, `{target_kind}` と、shell quote 済みの
 `{input_json_q}`, `{output_csv_q}`, `{workdir_q}` を展開できます。
 `build-vdist-runlist` は command template から job ごとの `job.sh` を生成します。
@@ -161,10 +161,12 @@ CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で 
 return code log を残します。
 各 job の `output_csv` は `drift collect-vdist-currents` で `node = job_id` の
 dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
-`drift pre-sim` は同じ処理を pre-simulation phase 内で続けて実行し、
-`prepare/vdist_execution.csv`, `prepare/vdist_currents.csv`,
-`prepare/charging_lut.h5` を生成します。
-`[vdist_velocity_range]` を使うと、`vdist_work/job_*/input.json` の
+標準 workflow では `drift scaffold` で job ディレクトリを作り、外部 scheduler で
+`job.sh` を実行したあと `drift build-kernels` で
+`prepare/vdist/grid/charging_lut.h5` と
+`prepare/vdist/surface/surface_charging_lut.h5` を生成します。
+`drift pre-sim` は同じ処理を pre-simulation phase 内で続けて実行する補助コマンドです。
+`[vdist_velocity_range]` を使うと、`prepare/vdist/<target>/work/job_*/input.json` の
 `target.velocity_range` に次を入れます。
 
 ```text
@@ -176,8 +178,8 @@ speed_max = v_max * (1 + margin_fraction) + margin_speed
 `reference_phi_mode = "accelerating_extreme"` は正電荷では上端面の最大 `phi`、負電荷では
 最小 `phi` を使い、速度範囲を保守的に広げます。
 `--vdist-targets both` では MPIEMSES3D grid ごとの current-phi LUT を
-`charging_lut.h5` に、BEACH surface face ごとの release 判定用 LUT を
-`surface_charging_lut.h5` に分けて生成します。field/current/release kernel は
+`prepare/vdist/grid/charging_lut.h5` に、BEACH surface face ごとの release 判定用 LUT を
+`prepare/vdist/surface/surface_charging_lut.h5` に分けて生成します。field/current/release kernel は
 EMSES grid 座標の node/face index を保った product として扱い、Fortran runner へ
 渡すときだけ `field_table.csv`, `charging_table.csv`, `launch_table.csv`,
 `finbound_table.csv` へ bridge します。`[charging] surface_charging_lut`

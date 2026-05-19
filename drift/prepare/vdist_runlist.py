@@ -81,7 +81,7 @@ def _read_jobs(path: Path) -> list[dict[str, str]]:
 
 def _workdir(output: Path, workdir: str | None) -> Path:
     if workdir is None or str(workdir).strip() == "":
-        return output.parent / "vdist_work"
+        return output.parent / "work"
     root = Path(workdir)
     if not root.is_absolute():
         root = output.parent / root

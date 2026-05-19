@@ -15,7 +15,21 @@ fpm build
 fpm test
 ```
 
-`make build` と `make test` は fpm の薄いラッパーです。
+`make build` と `make test` は fpm の wrapper です。既定の `BUILD_ENV=auto` では、
+hostname が `camphor*` の場合だけ `env/camphor.env` を読み、Intel MPI wrapper と
+MPIEMSES3D と同系統の最適化 flag で build します。それ以外の環境では native fpm
+として動きます。
+
+```bash
+make build
+make test
+make opt-report BUILD_ENV=camphor
+make build BUILD_ENV=camphor OPENMP=1
+make check BUILD_ENV=camphor   # IPO を切った確認 build
+```
+
+camphor 以外で明示的に同じ設定を試す場合は `BUILD_ENV=camphor` を指定します。
+module 環境が無い場合は失敗します。
 
 ## Windows での開発
 

@@ -182,6 +182,11 @@ representative_count = 16
 # velocity_radial_bins = 32
 # assignment_neighbors = 3
 # assignment_sigma = 0.0
+# Optional BEACH representative-case job script. When set, drift scaffold writes
+# prepare/release_kernel/work/case_*/job.sh. Without it, scaffold still writes
+# case input.json files for external workflow integration.
+# command_template = "python run_beach_case.py --input {input_json_q} --output {output_h5_q}"
+# workdir is normally omitted; scaffold uses prepare/release_kernel/work.
 
 [output]
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products

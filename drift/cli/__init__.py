@@ -92,6 +92,13 @@ def build_parser() -> argparse.ArgumentParser:
     beach_case_plan.add_argument("--neighbors", type=int, default=3)
     beach_case_plan.add_argument("--sigma", type=float, default=None)
 
+    beach_case_work = subparsers.add_parser("build-beach-case-work")
+    beach_case_work.add_argument("--plan", required=True)
+    beach_case_work.add_argument("--workdir", required=True)
+    beach_case_work.add_argument("--command-template", required=False)
+    beach_case_work.add_argument("--release-config", required=False)
+    beach_case_work.add_argument("--assignment", required=False)
+
     build_kernels = subparsers.add_parser("build-kernels")
     _add_build_kernel_arguments(build_kernels)
 
@@ -219,6 +226,8 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--vdist-workdir", required=False)
     prepare.add_argument("--vdist-psi", type=float, action="append", default=None)
     prepare.add_argument("--beach-representative-count", type=int, default=None)
+    prepare.add_argument("--beach-command-template", required=False)
+    prepare.add_argument("--beach-workdir", required=False)
     prepare.add_argument("--execute", action="store_true")
     prepare.add_argument("--run-vdist", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
@@ -262,6 +271,8 @@ def _add_prepare_like_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--vdist-workdir", required=False)
     parser.add_argument("--vdist-psi", type=float, action="append", default=None)
     parser.add_argument("--beach-representative-count", type=int, default=None)
+    parser.add_argument("--beach-command-template", required=False)
+    parser.add_argument("--beach-workdir", required=False)
     parser.add_argument("--n-particles", type=int, default=None)
 
 
@@ -299,6 +310,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from drift.prepare.vdist_runlist import main as command_main
     elif args.command == "build-beach-case-plan":
         from drift.prepare.beach_case_plan import main as command_main
+    elif args.command == "build-beach-case-work":
+        from drift.prepare.beach_case_work import main as command_main
     elif args.command in {"build-kernels", "build-charging-kernels", "build-release-kernels"}:
         from .build_kernels import main as command_main
     elif args.command == "run-vdist-runlist":

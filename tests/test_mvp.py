@@ -205,6 +205,16 @@ class CliParserTests(unittest.TestCase):
                 ],
                 "build-beach-case-plan",
             ),
+            (
+                [
+                    "build-beach-case-work",
+                    "--plan",
+                    "beach_case_plan.csv",
+                    "--workdir",
+                    "prepare/release_kernel/work",
+                ],
+                "build-beach-case-work",
+            ),
             (["analyze", "--input", "dust_output", "--output", "analysis"], "analyze"),
             (
                 ["plot-surface", "--input", "dust_output", "--field", "field_snapshot.h5", "--output", "plot.png"],
@@ -848,6 +858,7 @@ assignment_neighbors = 1
                 output_directory=str(output_path),
                 field_path=str(field_path),
                 execute=True,
+                beach_command_template="python run_beach.py --input {input_json_q} --output {output_h5_q}",
             )
             plan = (output_path / "release_kernel" / "beach_case_plan.csv").read_text(
                 encoding="utf-8"
@@ -856,12 +867,19 @@ assignment_neighbors = 1
                 encoding="utf-8"
             ).strip().splitlines()
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
+            case_input = output_path / "release_kernel" / "work" / "case_000000" / "input.json"
+            case_script = output_path / "release_kernel" / "work" / "case_000000" / "job.sh"
+            case_payload = json.loads(case_input.read_text(encoding="utf-8"))
+            case_script_text = case_script.read_text(encoding="utf-8")
 
         self.assertEqual(len(plan), 2)
         self.assertEqual(len(assignment), field.surface.nfaces + 1)
         self.assertEqual(steps["build_beach_case_plan"], "done")
         self.assertIn("beach_case_plan", manifest["outputs"])
         self.assertIn("release_kernel_assignment", manifest["outputs"])
+        self.assertEqual(case_payload["case_id"], 0)
+        self.assertEqual(case_payload["expected_output"], str(case_input.with_name("beach_charge_history.h5")))
+        self.assertIn("--output", case_script_text)
 
     def test_beach_case_plan_uses_rotation_invariant_velocity_distribution(self) -> None:
         vertices = np.array(
@@ -1304,6 +1322,7 @@ ray_azimuth_angle_deg = 0.0
             self.assertTrue((root / "prepare" / "vdist" / "grid" / "work").is_dir())
             self.assertTrue((root / "prepare" / "vdist" / "surface" / "work").is_dir())
             self.assertTrue((root / "prepare" / "release_kernel").is_dir())
+            self.assertTrue((root / "prepare" / "release_kernel" / "work").is_dir())
             self.assertTrue((root / "run" / "raw").is_dir())
             self.assertTrue((root / "run" / "staging").is_dir())
             self.assertTrue((root / "output").is_dir())

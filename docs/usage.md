@@ -47,24 +47,75 @@ drift init drift_case
 cd drift_case
 ```
 
-標準ディレクトリは次の通りです。
+標準ディレクトリは次の通りです。`drift scaffold` は `prepare/` 以下の
+vdist / release-kernel pre-simulation 用ディレクトリを作り、`drift run` は
+`run/` を一時実行領域として使います。
 
-| path | 役割 |
-|---|---|
-| `drift.toml` | dust simulation と scaffold の主設定 |
-| `release_kernel.toml` | BEACH 結果から release kernel を作る設定 |
-| `inputs/field_snapshot.h5` | MPIEMSES3D などから import した背景場 |
-| `inputs/plasma.toml` | import 時に見つかった MPIEMSES3D `plasma.toml` のコピー |
-| `inputs/charging_lut.h5` | 既存の charging LUT を持ち込む場合の置き場所 |
-| `inputs/release_kernel.h5` | 既存の release kernel を持ち込む場合の置き場所 |
-| `prepare/bridge/` | Fortran runner 用 CSV bridge |
-| `prepare/vdist/grid/` | 飛翔中帯電用 vdist job と `charging_lut.h5` |
-| `prepare/vdist/surface/` | BEACH release gate 用 vdist job と `surface_charging_lut.h5` |
-| `prepare/release_kernel/` | BEACH case plan、assignment、`release_kernel.h5` |
-| `run/raw/` | Fortran runner の raw CSV/text 出力 |
-| `run/staging/` | `drift run` が作る一時 bridge と prepared TOML |
-| `output/dust_output.h5` | combined HDF5 出力 |
-| `analysis/` | 解析 CSV、summary、plot |
+```text
+root/
+├── drift.toml
+├── release_kernel.toml
+├── inputs/
+│   ├── field_snapshot.h5
+│   ├── plasma.toml
+│   ├── charging_lut.h5              # 既存 product を持ち込む場合
+│   └── release_kernel.h5            # 既存 product を持ち込む場合
+├── prepare/
+│   ├── prepare_manifest.json
+│   ├── field_summary.json
+│   ├── bridge/
+│   │   ├── field_table.csv
+│   │   ├── finbound_table.csv
+│   │   ├── surface_table.csv
+│   │   ├── charging_table.csv
+│   │   └── launch_table.csv
+│   ├── vdist/
+│   │   ├── grid/
+│   │   │   ├── jobs.csv
+│   │   │   ├── runlist.csv
+│   │   │   ├── execution.csv
+│   │   │   ├── currents.csv
+│   │   │   ├── charging_lut.h5
+│   │   │   └── work/
+│   │   │       └── job_000000/
+│   │   │           ├── input.json
+│   │   │           ├── job.sh
+│   │   │           └── currents.csv
+│   │   └── surface/
+│   │       ├── jobs.csv
+│   │       ├── runlist.csv
+│   │       ├── execution.csv
+│   │       ├── currents.csv
+│   │       ├── surface_charging_lut.h5
+│   │       └── work/
+│   │           └── job_000000/
+│   │               ├── input.json
+│   │               ├── job.sh
+│   │               └── currents.csv
+│   └── release_kernel/
+│       ├── beach_case_plan.csv
+│       ├── release_kernel_assignment.csv
+│       ├── release_kernel.h5
+│       └── work/
+│           └── case_000000/
+│               ├── input.json
+│               ├── job.sh
+│               └── beach_charge_history.h5
+├── run/
+│   ├── staging/
+│   └── raw/
+├── output/
+│   └── dust_output.h5
+└── analysis/
+```
+
+`prepare/vdist/grid/charging_lut.h5` は dust simulation が読みます。
+`prepare/vdist/surface/surface_charging_lut.h5` は BEACH 由来の release kernel を
+作るときの release gate 用です。dust simulation が直接読むのは grid LUT です。
+
+`run/` は最終成果物の置き場ではありません。`run/staging/` には `drift run` が作る
+一時 bridge と Fortran 用 TOML、`run/raw/` には Fortran runner が直接吐く
+CSV/text が入ります。正式な dust simulation output は `output/` に置かれます。
 
 `drift init` は既存ファイルを `--force` なしでは上書きしません。
 
@@ -127,6 +178,8 @@ drift scaffold
 | `prepare/vdist/surface/work/job_*/job.sh` | command template 指定時の実行 script |
 | `prepare/release_kernel/beach_case_plan.csv` | BEACH 代表 case plan |
 | `prepare/release_kernel/release_kernel_assignment.csv` | 非代表 face の割当 |
+| `prepare/release_kernel/work/case_*/input.json` | BEACH representative case input |
+| `prepare/release_kernel/work/case_*/job.sh` | command template 指定時の BEACH 実行 script |
 
 確認:
 
@@ -148,14 +201,16 @@ vdist は、`prepare/vdist/*/work/job_*/job.sh` を実行します。投入対�
 選びます。例:
 
 ```bash
-find prepare/vdist -name job.sh -print
+find prepare -name job.sh -print
 ```
 
 ローカルでまとめて実行するだけなら、補助コマンドとして `drift pre-sim` も使えます。
 HPC scheduler に投げる場合は、`job.sh` を自分の投入方法で実行してください。
 
-BEACH 本体も DRIFT の外部です。BEACH 側の workflow を実行し、完了後の
-charge history または output directory を `drift build-release-kernels` に渡します。
+BEACH 本体も DRIFT の外部です。`[beach_cases].command_template` を設定している場合は
+`prepare/release_kernel/work/case_*/job.sh` も投入対象になります。完了後の
+`beach_charge_history.h5` または BEACH output directory を `drift build-release-kernels`
+に渡します。
 
 ## 6. Build Kernels
 
@@ -178,6 +233,10 @@ BEACH 結果から release kernel を作ります。
 drift build-release-kernels \
   --beach /path/to/beach_charge_history_or_output
 ```
+
+`prepare/release_kernel/work/case_*/beach_charge_history.h5` が 1 つだけある場合は
+`--beach` を省略できます。複数の representative case 結果がある場合は、現段階では
+対象の charge history または BEACH output directory を `--beach` で明示します。
 
 標準出力:
 
@@ -314,7 +373,7 @@ drift import-mpiemses /path/to/MPIEMSES3D_CASE
 
 drift scaffold
 
-# Submit or run prepare/vdist/*/work/job_*/job.sh here.
+# Submit or run prepare/**/work/*/job.sh here.
 # Run BEACH externally if beach_charge_history_or_output is not ready yet.
 
 drift build-kernels \

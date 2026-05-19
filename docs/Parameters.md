@@ -185,6 +185,8 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[beach_cases] velocity_weight` | real | `1` | 速度分布距離の重み。 |
 | `[beach_cases] feature_weight` | real | `0.25` if velocity exists | 場・幾何 feature 距離の重み。 |
 | `[beach_cases] velocity_radial_bins` | integer | 自動 | Cartesian tangent velocity を軸対称化する radial bin 数。 |
+| `[beach_cases] command_template` | string | - | `prepare/release_kernel/work/case_*` に作る BEACH job script。`{input_json_q}`, `{output_h5_q}`, `{case_id}`, `{representative_face}` などを展開できる。 |
+| `[beach_cases] workdir` | path | `prepare/release_kernel/work` | BEACH representative case の `input.json` / `beach_charge_history.h5` 作業 directory。通常は未指定でよい。 |
 
 vdist speed range hint は、リウビルの定理に基づく energy bound を初期版として使います。
 
@@ -256,6 +258,7 @@ release when W_elec(t, a) >= W_barrier(a)
 | `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
 | `prepare/release_kernel/release_kernel.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
+| `prepare/release_kernel/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
 | `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
 | `finbound_table.csv` | `drift build-finbound-table` | Fortran | EMSES grid 座標の finbound primitive。 |
 | `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |

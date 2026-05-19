@@ -72,6 +72,22 @@ def _default_release_gate_lut(prepare_dir: Path) -> Path | None:
     return None
 
 
+def _default_beach_path(prepare_dir: Path) -> Path | None:
+    workdir = prepare_dir / "release_kernel" / "work"
+    if not workdir.exists():
+        return None
+    candidates: list[Path] = []
+    for case_dir in sorted(workdir.glob("case_*")):
+        history = case_dir / "beach_charge_history.h5"
+        if history.exists():
+            candidates.append(history)
+        elif (case_dir / "mesh_triangles.csv").exists():
+            candidates.append(case_dir)
+    if len(candidates) > 1:
+        raise ValueError("multiple BEACH case outputs found; pass --beach explicitly")
+    return candidates[0] if candidates else None
+
+
 def _targets(value: str) -> tuple[str, ...]:
     text = str(value).lower()
     if text == "both":
@@ -105,12 +121,22 @@ def main(args: Any) -> int:
             )
         )
     if args.command == "build-release-kernels" and not args.beach:
-        raise ValueError("build-release-kernels requires --beach")
-    if args.command in {"build-kernels", "build-release-kernels"} and args.beach:
+        args.beach = _default_beach_path(Path(args.prepare))
+        if not args.beach:
+            raise ValueError("build-release-kernels requires --beach or a standard BEACH output under prepare/release_kernel/work")
+    if args.command in {"build-kernels", "build-release-kernels"}:
+        beach_path = args.beach or _default_beach_path(Path(args.prepare))
+        if beach_path is None:
+            if args.command == "build-release-kernels":
+                raise ValueError("build-release-kernels requires --beach")
+            beach_path = None
+    else:
+        beach_path = None
+    if args.command in {"build-kernels", "build-release-kernels"} and beach_path is not None:
         built.append(
             build_release_kernels(
                 field_path=args.field,
-                beach_path=args.beach,
+                beach_path=beach_path,
                 release_config_path=args.release_config,
                 output_path=release_output,
                 prepare_dir=args.prepare,

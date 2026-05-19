@@ -21,18 +21,30 @@ case-A/
     charging_lut.h5
     release_kernel.h5
   prepare/
-    finbound_table.csv
-    surface_table.csv
-    field_table.csv
-    charging_table.csv
-    launch_table.csv
-    vdist_grid_runlist.csv
-    vdist_surface_runlist.csv
-    beach_case_plan.csv
-    release_kernel_assignment.csv
-    charging_lut.h5
-    surface_charging_lut.h5
-    release_kernel.h5
+    bridge/
+      finbound_table.csv
+      surface_table.csv
+      field_table.csv
+      charging_table.csv
+      launch_table.csv
+    vdist/
+      grid/
+        jobs.csv
+        runlist.csv
+        currents.csv
+        charging_lut.h5
+        work/job_000000/{input.json,job.sh,currents.csv}
+      surface/
+        jobs.csv
+        runlist.csv
+        currents.csv
+        surface_charging_lut.h5
+        work/job_000000/{input.json,job.sh,currents.csv}
+    release_kernel/
+      beach_case_plan.csv
+      release_kernel_assignment.csv
+      release_kernel.h5
+      work/case_000000/{input.json,job.sh,beach_charge_history.h5}
     prepare_manifest.json
   run/
     raw/

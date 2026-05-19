@@ -196,7 +196,10 @@ surface table が無い場合の Fortran 蓄積出力は、6 境界面ベース�
 格子場 HDF5 の Fortran 直接読み込みと HDF5 出力は今後 `src/io/` に追加します。
 
 `[beach_cases] representative_count` を指定すると、prepare は
-`beach_case_plan.csv` と `release_kernel_assignment.csv` を出します。
+`prepare/release_kernel/beach_case_plan.csv` と
+`prepare/release_kernel/release_kernel_assignment.csv` を出し、
+`prepare/release_kernel/work/case_*/input.json` を作ります。
+`[beach_cases] command_template` があれば `case_*/job.sh` も作ります。
 `beach_case_plan.csv` は BEACH を実行すべき代表 face、`release_kernel_assignment.csv`
 は全 face から代表 case への距離重みです。現段階では canonical HDF5 product ではなく
 staging CSV です。`[beach_cases] velocity_distribution` に

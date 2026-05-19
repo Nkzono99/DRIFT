@@ -22,6 +22,8 @@ def main(args: Any) -> int:
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
         beach_representative_count=args.beach_representative_count,
+        beach_command_template=args.beach_command_template,
+        beach_workdir=args.beach_workdir,
         execute=True,
         run_vdist=True,
         n_particles=args.n_particles,

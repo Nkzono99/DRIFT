@@ -28,7 +28,8 @@ Python used for external-data preparation, visualization, and run management.
   `drift build-charging-kernels` / `drift build-release-kernels` / `drift pre-sim` /
   `drift build-release-kernel` /
   `drift build-field-table` / `drift build-surface-table` /
-  `drift build-charging-table` / `drift build-launch-table` / `drift run` /
+  `drift build-charging-table` / `drift build-launch-table` /
+  `drift build-beach-case-work` / `drift run` /
   `drift run-fortran` / `drift run-fortran-pipeline` /
   `drift convert-fortran-output` /
   `drift import-mpiemses` / `drift validate`

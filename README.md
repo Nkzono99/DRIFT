@@ -33,7 +33,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
     `drift build-charging-kernels`, `drift build-release-kernels`, `drift pre-sim`,
     `drift build-release-kernel`, `drift build-field-table`,
     `drift build-surface-table`, `drift build-charging-table`,
-    `drift build-launch-table`, `drift build-vdist-jobs`,
+    `drift build-launch-table`, `drift build-vdist-jobs`, `drift build-beach-case-work`,
     `drift build-vdist-runlist`, `drift collect-vdist-currents`,
     `drift run-vdist-runlist`, `drift run`, `drift run-fortran`,
     `drift run-fortran-pipeline`, `drift convert-fortran-output`,

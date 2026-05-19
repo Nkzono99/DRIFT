@@ -311,6 +311,7 @@ jobs.csv + command_template -> prepare/vdist/{grid,surface}/runlist.csv
 vdist output_csv -> currents.csv -> prepare/vdist/{grid,surface}/*.h5
 field_snapshot.h5 + surface vdist current summary -> prepare/release_kernel/beach_case_plan.csv
 beach_case_plan.csv -> prepare/release_kernel/release_kernel_assignment.csv
+beach_case_plan.csv -> prepare/release_kernel/work/case_*/input.json, job.sh
 BEACH output + release config -> prepare/release_kernel/release_kernel.h5
 release_kernel.h5 -> prepare/bridge/launch_table.csv
 charging_lut.h5 -> prepare/bridge/charging_table.csv

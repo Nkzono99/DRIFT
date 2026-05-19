@@ -22,6 +22,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid` |
 | vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface` |
 | grid/surface split vdist scaffold/build | 実装済み | `drift scaffold`, `drift build-kernels` |
+| BEACH representative case work scaffold | 実装済み | `drift scaffold`, `drift build-beach-case-work` |
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernel --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |

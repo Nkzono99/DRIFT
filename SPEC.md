@@ -1292,6 +1292,9 @@ drift inspect-charging-lut \
 `prepare/vdist/surface/surface_charging_lut.h5`,
 `prepare/release_kernel/release_kernel.h5` を生成する。`drift pre-sim` は同じ
 処理をローカル実行まで続ける補助経路で、`prepare_manifest.json` に各 step を記録する。
+BEACH 代表 case を使う場合、`drift scaffold` は
+`prepare/release_kernel/work/case_*/input.json` を作り、
+`[beach_cases].command_template` があれば同じ directory に `job.sh` も作る。
 
 ---
 

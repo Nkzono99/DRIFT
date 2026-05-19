@@ -12,6 +12,7 @@ from drift.bridge.fortran.surface_table import build_surface_table
 from drift.config import load_toml as _load_toml
 from drift.config import section as _section
 from drift.prepare.beach_case_plan import build_beach_case_plan
+from drift.prepare.beach_case_work import build_beach_case_work
 from drift.prepare.collect_vdist_currents import collect_vdist_currents
 from drift.prepare.import_vdist_currents import import_vdist_currents
 from drift.prepare.release_kernel import build_simple_release_kernel
@@ -50,6 +51,8 @@ def prepare_phase(
     vdist_workdir: Optional[str] = None,
     vdist_psi_grid: Optional[list[float]] = None,
     beach_representative_count: Optional[int] = None,
+    beach_command_template: Optional[str] = None,
+    beach_workdir: Optional[str] = None,
     execute: bool = False,
     run_vdist: bool = False,
     n_particles: Optional[int] = None,
@@ -159,6 +162,10 @@ def prepare_phase(
     beach_velocity_weight = _optional_float(beach_cases.get("velocity_weight"))
     beach_feature_weight = _optional_float(beach_cases.get("feature_weight"))
     beach_velocity_radial_bins = _optional_int(beach_cases.get("velocity_radial_bins"))
+    if beach_command_template is None and beach_cases.get("command_template") is not None:
+        beach_command_template = str(beach_cases.get("command_template"))
+    if beach_workdir is None and beach_cases.get("workdir") is not None:
+        beach_workdir = str(beach_cases.get("workdir"))
     vdist_target_mode = str(vdist_targets).lower()
     if vdist_target_mode not in {"grid", "surface", "both"}:
         raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
@@ -219,6 +226,7 @@ def prepare_phase(
             "vdist_surface_currents": str(surface_vdist["currents"]),
             "beach_case_plan": str(release_dir / "beach_case_plan.csv"),
             "release_kernel_assignment": str(release_dir / "release_kernel_assignment.csv"),
+            "release_kernel_workdir": str(_release_workdir_for_manifest(release_dir, beach_workdir)),
             "charging_lut": str(grid_vdist["lut"]) if charging_lut is None else str(charging_lut),
             "surface_charging_lut": (
                 str(surface_vdist["lut"])
@@ -481,6 +489,9 @@ def prepare_phase(
             velocity_radial_bins=beach_velocity_radial_bins,
             neighbors=int(beach_assignment_neighbors),
             sigma=beach_assignment_sigma,
+            command_template=beach_command_template,
+            workdir=beach_workdir,
+            release_config=release_config,
             execute=execute,
         )
 
@@ -642,6 +653,15 @@ def _surface_vdist_currents_for_plan(output: Path, target_mode: str) -> Path:
     return _vdist_paths(output, target_mode if target_mode in {"grid", "surface"} else "surface")["currents"]
 
 
+def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Path:
+    if workdir is None or str(workdir).strip() == "":
+        return release_dir / "work"
+    path = Path(workdir)
+    if path.is_absolute():
+        return path
+    return release_dir / path
+
+
 def _vdist_paths(output: Path, target: str) -> dict[str, Path]:
     root = output / "vdist" / target
     lut_name = "charging_lut.h5" if target == "grid" else "surface_charging_lut.h5"
@@ -670,11 +690,18 @@ def _prepare_beach_case_plan(
     velocity_radial_bins: int | None,
     neighbors: int,
     sigma: float | None,
+    command_template: str | None,
+    workdir: str | None,
+    release_config: Path | None,
     execute: bool,
 ) -> None:
+    plan_path = output / "beach_case_plan.csv"
+    assignment_path = output / "release_kernel_assignment.csv"
+    case_workdir = _release_workdir_for_manifest(output, workdir)
     outputs = {
-        "beach_case_plan": output / "beach_case_plan.csv",
-        "release_kernel_assignment": output / "release_kernel_assignment.csv",
+        "beach_case_plan": plan_path,
+        "release_kernel_assignment": assignment_path,
+        "release_kernel_workdir": case_workdir,
     }
     if field_for_tables is None:
         _record_step(
@@ -706,6 +733,7 @@ def _prepare_beach_case_plan(
             "velocity_weight": velocity_weight,
             "feature_weight": feature_weight,
             "velocity_radial_bins": velocity_radial_bins,
+            "command_template": command_template,
         },
         outputs=outputs,
         notes=(
@@ -716,8 +744,8 @@ def _prepare_beach_case_plan(
     if execute:
         build_beach_case_plan(
             field_path=str(field_for_tables),
-            output_path=str(output / "beach_case_plan.csv"),
-            assignment_path=str(output / "release_kernel_assignment.csv"),
+            output_path=str(plan_path),
+            assignment_path=str(assignment_path),
             representative_count=representative_count,
             currents_path=str(currents_path) if currents_path.exists() else None,
             velocity_distribution_path=(
@@ -731,6 +759,13 @@ def _prepare_beach_case_plan(
             velocity_radial_bins=velocity_radial_bins,
             neighbors=neighbors,
             sigma=sigma,
+        )
+        build_beach_case_work(
+            plan_path=plan_path,
+            workdir=case_workdir,
+            command_template=command_template,
+            release_config_path=release_config,
+            assignment_path=assignment_path,
         )
         _last_step(manifest)["status"] = "done"
 
@@ -903,6 +938,8 @@ def main(args: Any) -> int:
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
         beach_representative_count=args.beach_representative_count,
+        beach_command_template=args.beach_command_template,
+        beach_workdir=args.beach_workdir,
         execute=args.execute,
         run_vdist=args.run_vdist,
         n_particles=args.n_particles,

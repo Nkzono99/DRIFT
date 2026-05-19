@@ -202,7 +202,7 @@ surface table が無い場合の Fortran 蓄積出力は、6 境界面ベース�
 変換時は canonical diagnostics に合わせ、escape boundary の 7 番目 `unknown` を
 ゼロ padding します。
 格子場 HDF5 の Fortran 直接読み込みと combined `dust_output.h5` の直接書き込みは
-`src/io/drift_hdf5_io.F90` にあります。Python 変換は split product 化と CSV fallback 用です。
+`src/io/hdf5/drift_hdf5_io.F90` にあります。Python 変換は split product 化と CSV fallback 用です。
 
 `[beach_cases] representative_count` を指定すると、prepare は
 `prepare/release_kernel/beach_case_plan.csv` と

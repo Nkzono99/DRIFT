@@ -9,11 +9,11 @@
 
 | 項目 | Python layer | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
-| 軌道積分 | 実行管理と HDF5 変換のみ | semi-implicit Euler | `drift/bridge/fortran/pipeline.py`, `src/core/drift_simulation_particles.f90` |
-| 格子電磁場 | HDF5 `field_snapshot.h5` から CSV bridge を生成 | CSV `field_table.csv`、または HDF5 有効ビルドの `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `drift/bridge/fortran/field_table.py`, `src/io/drift_hdf5_io.F90`, `src/core/drift_simulation_fields.f90` |
-| 表面衝突 | finbound/surface bridge を生成 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/core/drift_finbound_collision.f90`, `src/core/drift_simulation_particles.f90` |
-| 帯電 | charging LUT を charging table 化 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/bridge/fortran/charging_table.py`, `src/core/drift_simulation_forces.f90` |
-| 追加力 | パラメータと surface bridge を準備 | polarization, image, ion drag, near-surface | `src/core/drift_simulation_forces.f90` |
+| 軌道積分 | 実行管理と HDF5 変換のみ | semi-implicit Euler | `drift/bridge/fortran/pipeline.py`, `src/physics/particles/drift_simulation_particles.f90` |
+| 格子電磁場 | HDF5 `field_snapshot.h5` から CSV bridge を生成 | CSV `field_table.csv`、または HDF5 有効ビルドの `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `drift/bridge/fortran/field_table.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
+| 表面衝突 | finbound/surface bridge を生成 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
+| 帯電 | charging LUT を charging table 化 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/bridge/fortran/charging_table.py`, `src/physics/forces/drift_simulation_forces.f90` |
+| 追加力 | パラメータと surface bridge を準備 | polarization, image, ion drag, near-surface | `src/physics/forces/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/release/`, `drift/prepare/release_kernel.py` |
 | vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
 
@@ -362,7 +362,7 @@ Fortran runner は HDF5 有効ビルドで `fields.field_snapshot` から
 `/grid/x,y,z,Ex,Ey,Ez` を直接読めます。`fields.field_table` が指定されている場合は
 CSV bridge を優先します。charging、release、surface、finbound、output は次の
 CSV bridge と raw 変換を使います。
-公開 façade は `src/core/drift_simulator.f90` の `run_configured_simulation` です。
+公開 façade は `src/main/driver/drift_simulator.f90` の `run_configured_simulation` です。
 内部実装は `drift_simulation_types`, `drift_parallel_runtime`, `drift_runtime_tables`,
 `drift_simulation_source`, `drift_simulation_particles`, `drift_simulation_fields`,
 `drift_simulation_forces`, `drift_simulation_geometry`, `drift_simulation_accumulators`,

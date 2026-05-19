@@ -43,7 +43,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 部分実装 | `src/io/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、`release_kernel.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid/surface は `/records` に出す。MPI-HDF5 では shared file への particle hyperslab と final aggregate に対応。shared `/records` 集約は未実装。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、`release_kernel.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid/surface は `/records` に出す。MPI-HDF5 では shared file への particle hyperslab と final aggregate に対応。shared `/records` 集約は未実装。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
@@ -54,7 +54,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 ## モジュール分割
 
-`src/core/drift_simulator.f90` は公開 façade です。内部実装は次へ分離済みです。
+`src/main/driver/drift_simulator.f90` は公開 façade です。内部実装は次へ分離済みです。
 
 | モジュール | 役割 |
 | --- | --- |

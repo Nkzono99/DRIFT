@@ -12,7 +12,7 @@
 - 詳細仕様: [SPEC.md](SPEC.md) を一次ドラフトとする。実装時はこの仕様との
   対応を崩さない。
 - 主要構成:
-  - Fortran コア/runner: `src/core/`, `src/io/`, `app/`
+  - Fortran コア/runner: `src/core/`, `src/main/`, `src/physics/`, `src/io/`, `src/mpi/`, `app/`
   - Python prepare/bridge/解析層: `drift/`
   - 入出力 schema と設定例: `schemas/`, `configs/`
   - テスト: `test/test_*.f90`
@@ -27,9 +27,9 @@
 
 ## 重要ファイル
 
-- `src/core/drift_particle.f90`
+- `src/core/types/drift_particle.f90`
   - ダスト粒子の最小データモデル。
-- `src/core/drift_integrator.f90`
+- `src/core/utils/drift_integrator.f90`
   - forward 積分器。現状は一様場用の 1 step 更新。
 - `drift/io/field_snapshot.py`, `drift/io/charging_lut.py`,
   `drift/io/release_kernel.py`

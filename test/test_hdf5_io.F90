@@ -5,7 +5,7 @@ program test_hdf5_io
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulator, only: run_configured_simulation
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_SurfaceMesh
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_SurfaceMesh, t_TrajectoryHistory
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory
 #ifdef DRIFT_ENABLE_HDF5
   use HDF5
@@ -18,6 +18,7 @@ program test_hdf5_io
   call assert_true("HDF5 enabled", hdf5_is_enabled())
   call test_vector_roundtrip()
   call test_dust_output_write()
+  call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
   call test_python_field_snapshot_read()
   print *, "test_hdf5_io: all tests passed."
@@ -48,6 +49,7 @@ contains
     type(t_FluxAccumulator) :: flux
     type(t_SurfaceMesh) :: surface
     type(t_GenerationAccumulator) :: generation
+    type(t_TrajectoryHistory) :: history
     integer(HID_T) :: file_id
     integer(HID_T) :: dataset_id
     integer(HID_T) :: space_id
@@ -64,7 +66,7 @@ contains
     particles(1)%weight = 2.0_dp
     particles(1)%status = 0
     call write_dust_output_hdf5( &
-      path, particles, 1, flux, surface, generation, &
+      path, particles, 1, history, flux, surface, generation, &
       2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, &
       0.0_dp, 0.0_dp, 0.0_dp, 0.5_dp, &
       [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp], &
@@ -90,6 +92,62 @@ contains
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)
   end subroutine test_dust_output_write
+
+  subroutine test_runner_default_hdf5_output()
+    character(len=*), parameter :: config_path = "build/test_hdf5_default_output.toml"
+    character(len=*), parameter :: output_hdf5 = "build/test-hdf5-default-output/dust_output.h5"
+    character(len=*), parameter :: output_csv = "build/test-hdf5-default-output/dust_trajectories.csv"
+    type(t_DriftConfig) :: config
+    integer :: unit
+    integer :: hdferr
+    integer(HID_T) :: file_id
+    integer(HID_T) :: dataset_id
+    integer :: record_count(1)
+    integer(HSIZE_T) :: dims(1)
+    logical :: exists
+
+    call execute_command_line("rm -rf build/test-hdf5-default-output")
+    open (newunit=unit, file=config_path, status="replace", action="write")
+    write (unit, "(A)") "[time]"
+    write (unit, "(A)") "dt = 0.1"
+    write (unit, "(A)") "max_steps = 1"
+    write (unit, "(A)") "output_interval = 1"
+    write (unit, "(A)") "[forces]"
+    write (unit, "(A)") "gravity = false"
+    write (unit, "(A)") "[dust]"
+    write (unit, "(A)") "mass = 1.0"
+    write (unit, "(A)") "charge = 0.0"
+    write (unit, "(A)") "[source]"
+    write (unit, "(A)") "flux = 1.0"
+    write (unit, "(A)") "macro_particles_per_step = 1"
+    write (unit, "(A)") "end_step = 0"
+    write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
+    write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+    write (unit, "(A)") "[output]"
+    write (unit, "(A)") "directory = ""build/test-hdf5-default-output"""
+    close (unit)
+
+    call read_drift_config(config_path, config)
+    call run_configured_simulation(config)
+
+    inquire (file=output_hdf5, exist=exists)
+    call assert_true("default HDF5 output exists", exists)
+    inquire (file=output_csv, exist=exists)
+    call assert_true("default HDF5 output skips CSV", .not. exists)
+
+    call h5open_f(hdferr)
+    call h5fopen_f(output_hdf5, H5F_ACC_RDONLY_F, file_id, hdferr)
+    call assert_equal_int("default HDF5 h5fopen", hdferr, 0)
+    call h5dopen_f(file_id, "/trajectory/record_count", dataset_id, hdferr)
+    call assert_equal_int("default HDF5 record_count open", hdferr, 0)
+    dims = [1_HSIZE_T]
+    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, record_count, dims, hdferr)
+    call assert_equal_int("default HDF5 record_count read", hdferr, 0)
+    call assert_equal_int("default HDF5 record count", record_count(1), 2)
+    call h5dclose_f(dataset_id, hdferr)
+    call h5fclose_f(file_id, hdferr)
+    call h5close_f(hdferr)
+  end subroutine test_runner_default_hdf5_output
 
   subroutine test_field_snapshot_read()
     character(len=*), parameter :: path = "build/test_hdf5_io_field_snapshot.h5"
@@ -274,6 +332,7 @@ contains
     write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-hdf5-runner-output"""
+    write (unit, "(A)") "raw_csv = true"
     close (unit)
 
     call read_drift_config(config_path, config)
@@ -397,6 +456,7 @@ contains
     write (unit, "(A)") "output_interval = 1"
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-hdf5-direct-products/raw"""
+    write (unit, "(A)") "raw_csv = true"
     write (unit, "(A)") "hdf5 = """//output_hdf5//""""
     write (unit, "(A)") "[fields]"
     write (unit, "(A)") "field_snapshot = ""build/test-hdf5-direct-products/field_snapshot.h5"""

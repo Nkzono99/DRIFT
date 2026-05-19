@@ -58,7 +58,7 @@ runner が担当します。
 | `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
 | `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
 | `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
-| `[time] output_interval` | integer | `1` | Fortran | step | `dust_trajectories.csv` の snapshot 間隔。 |
+| `[time] output_interval` | integer | `1` | Fortran | step | HDF5 `/trajectory` record の snapshot 間隔。 |
 | `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。`[collision]` にも同名で指定可。 |
 
 ## 場・MPIEMSES3D 連携
@@ -155,8 +155,9 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[collision] finbound_table` | path | `""` | Fortran | `finbound%check_collision` 用の一次衝突 product。 |
 | `[collision] surface_table` | path | `""` | prepare/pipeline / Fortran | 派生 mesh product。蓄積、source-to-sink、追加力、photoemission。 |
 | `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
-| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | raw CSV/text 出力先。Fortran MPI rank split では `rank_000000` 形式を作る。 |
-| `[output] hdf5` / `file` / `path` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。 |
+| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。Fortran MPI rank split では `rank_000000` 形式を作る。 |
+| `[output] hdf5` / `file` / `path` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
+| `[output] raw_csv` / `csv` / `write_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も出す。HDF5 無効ビルドでは fallback として CSV を出す。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] mpi_particle_split` | logical | `true` | Fortran | MPI launcher 環境変数から rank/world を推定し source 粒子を分担。 |
 | `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |

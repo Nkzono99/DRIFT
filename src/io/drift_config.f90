@@ -19,6 +19,7 @@ module drift_config
     real(dp) :: surface_detection_substep = 0.0_dp
     character(len=256) :: output_directory = "drift_output"
     character(len=256) :: output_hdf5 = ""
+    logical :: output_raw_csv = .false.
     character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
     character(len=256) :: field_table = ""
@@ -149,6 +150,8 @@ contains
       call parse_string(value, config%output_directory)
     case ("output.hdf5", "output.file", "output.path")
       call parse_string(value, config%output_hdf5)
+    case ("output.raw_csv", "output.csv", "output.write_csv")
+      call parse_logical(value, config%output_raw_csv)
     case ("fields.mode")
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")

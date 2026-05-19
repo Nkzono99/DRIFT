@@ -99,6 +99,7 @@ program test_fortran_runner
   write (unit, "(A)") "grid_shape = [2, 1, 1]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-runner-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(path, config)
@@ -178,6 +179,7 @@ program test_fortran_runner
   write (unit, "(A)") "mpi_particle_split = true"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-mpi-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(mpi_path, config)
@@ -278,6 +280,7 @@ program test_fortran_runner
   write (unit, "(A)") "mode = ""stick"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-impact-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(impact_path, config)
@@ -326,6 +329,7 @@ program test_fortran_runner
   write (unit, "(A)") "launch_table_repeat = false"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-table-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(table_path, config)
@@ -371,6 +375,7 @@ program test_fortran_runner
   write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-field-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(field_path, config)
@@ -411,6 +416,7 @@ program test_fortran_runner
   write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-polarization-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(polarization_path, config)
@@ -455,6 +461,7 @@ program test_fortran_runner
   write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-no-electrostatic-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(electrostatic_path, config)
@@ -508,6 +515,7 @@ program test_fortran_runner
   write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-ion-drag-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(ion_drag_path, config)
@@ -555,6 +563,7 @@ program test_fortran_runner
   write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-charge-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(charge_path, config)
@@ -614,6 +623,7 @@ program test_fortran_runner
   write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-image-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(image_path, config)
@@ -664,6 +674,7 @@ program test_fortran_runner
   write (unit, "(A)") "surface_table = ""build/charged_surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-near-surface-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(near_surface_path, config)
@@ -707,6 +718,7 @@ program test_fortran_runner
   write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-surface-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(surface_path, config)
@@ -772,6 +784,7 @@ program test_fortran_runner
   write (unit, "(A)") "finbound_table = ""build/finbound_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-finbound-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(finbound_path, config)
@@ -815,6 +828,7 @@ program test_fortran_runner
   write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-photo-output"""
+  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(photo_path, config)

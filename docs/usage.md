@@ -294,21 +294,28 @@ launch 条件、`charging.charging_lut` から charging table を読みます。
 
 | path | 内容 |
 |---|---|
-| `run/raw/` | Fortran raw CSV/text |
+| `run/raw/dust_output.h5` | `drift-sim` の combined HDF5 product |
+| `run/raw/drift_diagnostics.txt` | human-readable diagnostics |
 | `run/staging/` | run 用 bridge と `drift_fortran.toml` |
-| `output/dust_output.h5` | combined HDF5 product |
 
-`drift-sim` で HDF5 output を直接書く場合は、`drift.toml` に次を指定します。
+HDF5 有効ビルドの `drift-sim` は、`[output] hdf5` を省略した場合も
+`[output] directory` の下へ `dust_output.h5` を直接書きます。別の場所へ置く場合だけ
+次を指定します。
 
 ```toml
 [output]
-directory = "run/raw"
+directory = "run"
 hdf5 = "output/dust_output.h5"
 ```
 
-Fortran 直書きの `dust_output.h5` は現時点では各粒子の最終状態を trajectory の
-1 record として保存します。全 snapshot 履歴が必要な場合は raw CSV も残すか、
-`drift run` / `drift convert-fortran-output` の変換経路を使います。
+`[time] output_interval` ごとに trajectory record が HDF5 の
+`/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存されます。各粒子の有効 record 数は
+`/trajectory/record_count` で確認します。CSV が必要なデバッグ実行だけ
+`[output] raw_csv = true` を指定します。HDF5 無効ビルドでは CSV が fallback です。
+
+MPI particle split 実行では、現状は rank ごとに
+`<output.directory>/rank_000000/dust_output.h5` のような rank-local HDF5 を書きます。
+同一 HDF5 ファイルへの collective MPI-IO 集約は今後の実装対象です。
 
 明示的に渡す場合:
 

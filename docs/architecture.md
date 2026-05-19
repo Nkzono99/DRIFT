@@ -48,12 +48,13 @@ Python から Fortran の 1 step C ABI を直接呼ぶ wrapper は置かず、Py
 canonical HDF5 product、CSV bridge、raw 出力変換、解析を担当します。
 
 Fortran 側では `drift-sim` が `drift.toml` のサブセットを読み、一様場または
-格子電場中でダストを連続注入し、粒子並列の時間発展を行い、CSV 診断を書けます。これは
+格子電場中でダストを連続注入し、粒子並列の時間発展を行い、combined HDF5 と
+text diagnostics を書けます。これは
 MPI + OpenMP 版へ拡張するための最小ランナーです。OpenMP 粒子ループと、
-MPI launcher の rank/world 環境変数を使ったrank別粒子分割・rank別CSV出力に
-対応しています。rank別CSVは `drift convert-fortran-output` でHDF5へ集約できます。
+MPI launcher の rank/world 環境変数を使ったrank別粒子分割・rank別HDF5出力に
+対応しています。raw CSV は `[output] raw_csv = true` のデバッグ実行だけ出します。
 HDF5 有効ビルドでは `fields.field_snapshot`、`source.release_kernel`、
-`charging.charging_lut` を直接読み、`output.hdf5` へ combined `dust_output.h5` を直接書けます。
+`charging.charging_lut` を直接読み、combined `dust_output.h5` を直接書けます。
 
 Fortran runner は `src/core/drift_simulator.f90` を公開 façade とし、内部責務を
 次のモジュールへ分けています。

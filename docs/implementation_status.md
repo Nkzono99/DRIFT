@@ -7,7 +7,7 @@
 SPEC v0.1 MVP として必要な本線は実装済みです。
 
 - Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化、Fortran bridge 管理。
-- Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、raw CSV/text 出力と HDF5 output を行う simulation runner。
+- Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、HDF5 output と text diagnostics を行う simulation runner。
 - HDF5: Fortran は HDF5 有効ビルドで `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` を直接読み、combined `dust_output.h5` を直接書けます。
 - `drift run`: Python が bridge を作り、Fortran runner を実行し、結果を HDF5 へ戻す本線です。
 
@@ -43,7 +43,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 部分実装 | `src/io/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、`release_kernel.h5`、combined `dust_output.h5`。direct output の trajectory は現時点では最終状態 1 record。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、`release_kernel.h5`、combined `dust_output.h5`。`output_interval` ごとの trajectory record を直接書く。MPI split は現時点では rank-local HDF5。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |

@@ -42,7 +42,8 @@ x_{n+1} = x_n + v_{n+1} dt
 を使う semi-implicit Euler です。Fortran では step 内の軌道が線分なので
 `surface_detection_substep` は同じ線分を分割して最初の hit を返す互換パラメータです。
 Fortran runner の出力間隔は `output_interval` で、各 snapshot は
-`dust_trajectories.csv` に保存されます。
+HDF5 の `/trajectory` record に保存されます。CSV snapshot は `[output] raw_csv = true`
+のデバッグ実行だけ出します。
 
 主要パラメータ:
 
@@ -373,16 +374,13 @@ CSV bridge と raw 変換を使います。
 | `charging_table.csv` | `drift build-charging-table` | `Q_eq`, `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | release kernel 由来の発射条件。 |
 
-Fortran raw 出力:
+Fortran 出力:
 
 | 出力 | 内容 |
 | --- | --- |
-| `dust_trajectories.csv` | particle snapshot。`source_time`, `source_face`, `size_bin`, `status` を含む。 |
-| `dust_flux.csv` | domain grid の個数密度、電荷密度、solid volume fraction、個数/電荷/体積 flux。 |
-| `generated_dust.csv` | source face/size bin ごとの生成 count, charge, volume, flux。 |
-| `accumulation_map.csv` | surface face または domain boundary ごとの stick 蓄積。 |
-| `source_to_sink_matrix.csv` | source face から sink face への count 行列。 |
+| `dust_output.h5` | primary combined HDF5 product。trajectory は `output_interval` ごとの record を持つ。 |
 | `drift_diagnostics.txt` | escape/impact count, charge, mean flight time など。 |
+| `dust_trajectories.csv` など | `[output] raw_csv = true` または HDF5 無効ビルド時の fallback/debug 出力。 |
 
 `drift convert-fortran-output` は raw 出力を combined `dust_output.h5` または SPEC 名の
 split HDF5 product に変換します。

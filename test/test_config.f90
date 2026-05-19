@@ -81,6 +81,7 @@ program test_config
   write (unit, "(A)") "surface_table = ""surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-config-output"""
+  write (unit, "(A)") "raw_csv = true"
   write (unit, "(A)") "hdf5 = ""output/dust_output.h5"""
   write (unit, "(A)") "[parallel]"
   write (unit, "(A)") "particle_parallel = false"
@@ -153,6 +154,7 @@ program test_config
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
   call assert_true("collision surface parsed", trim(config%collision_surface_table) == "surface_table.csv")
   call assert_true("output hdf5 parsed", trim(config%output_hdf5) == "output/dust_output.h5")
+  call assert_true("output raw csv parsed", config%output_raw_csv)
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
   call assert_true("mpi split parsed", config%mpi_particle_split)
   call assert_equal_int("parallel rank parsed", config%parallel_rank, 1)

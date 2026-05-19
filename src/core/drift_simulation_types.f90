@@ -11,6 +11,7 @@ module drift_simulation_types
   public :: t_ChargingTable
   public :: t_SurfaceMesh
   public :: t_GenerationAccumulator
+  public :: t_TrajectoryHistory
 
   type :: t_DriftSimulation
     type(t_UniformField) :: field
@@ -103,4 +104,20 @@ module drift_simulation_types
     real(dp), allocatable :: generated_charge(:)
     real(dp), allocatable :: generated_volume(:)
   end type t_GenerationAccumulator
+
+  type :: t_TrajectoryHistory
+    integer :: max_particles = 0
+    integer :: max_records = 0
+    integer, allocatable :: record_count(:)
+    real(dp), allocatable :: t(:, :)
+    real(dp), allocatable :: x(:, :)
+    real(dp), allocatable :: y(:, :)
+    real(dp), allocatable :: z(:, :)
+    real(dp), allocatable :: vx(:, :)
+    real(dp), allocatable :: vy(:, :)
+    real(dp), allocatable :: vz(:, :)
+    real(dp), allocatable :: q(:, :)
+    real(dp), allocatable :: psi(:, :)
+    integer, allocatable :: cell_id(:, :)
+  end type t_TrajectoryHistory
 end module drift_simulation_types

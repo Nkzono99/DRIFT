@@ -15,10 +15,11 @@ module drift_simulator
   use drift_simulation_output, only: ensure_output_directory, write_accumulation_csv, write_escape_diagnostics, &
     write_flux_csv, write_generated_csv, write_surface_accumulation_csv, write_surface_source_sink_csv, &
     write_trajectory_snapshot
+  use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: advance_active_particles
   use drift_simulation_source, only: inject_particles, initialize_random_seed
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
-    t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh
+    t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   implicit none
   private
 
@@ -45,6 +46,7 @@ contains
     type(t_UniformField) :: field
     type(t_DustParticle), allocatable :: particles(:)
     integer :: max_particles
+    integer :: max_records
     integer :: particle_count
     integer :: next_particle_id
     integer :: mpi_rank
@@ -82,6 +84,7 @@ contains
     type(t_SurfaceMesh) :: surface_mesh
     type(t_FinboundCollisionGeometry) :: finbound_geometry
     type(t_GenerationAccumulator) :: generation
+    type(t_TrajectoryHistory) :: trajectory_history
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
@@ -90,6 +93,7 @@ contains
     character(len=512) :: source_sink_path
     character(len=512) :: output_directory
     logical :: mpi_split_enabled
+    logical :: write_raw_csv
     integer :: size_bin_count
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
@@ -110,7 +114,9 @@ contains
     call read_finbound_table(trim(config%collision_finbound_table), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count)
     max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)
+    max_records = configured_max_records(config)
     allocate (particles(max_particles))
+    call initialize_trajectory_history(trajectory_history, max_particles, max_records)
     particle_count = 0
     next_particle_id = mpi_rank * max_particles + 1
     total_generated_weight = 0.0_dp
@@ -131,9 +137,12 @@ contains
     generated_path = trim(output_directory)//"/generated_dust.csv"
     accumulation_path = trim(output_directory)//"/accumulation_map.csv"
     source_sink_path = trim(output_directory)//"/source_to_sink_matrix.csv"
-    open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
-    write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"// &
-      "source_time,source_face,size_bin,status"
+    write_raw_csv = config%output_raw_csv .or. .not. hdf5_is_enabled()
+    if (write_raw_csv) then
+      open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
+      write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"// &
+        "source_time,source_face,size_bin,status"
+    end if
 
     do step = 0, config%max_steps
       old_particle_count = particle_count
@@ -151,7 +160,10 @@ contains
       end if
 
       if (mod(step, max(1, config%output_interval)) == 0) then
-        call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
+        call append_trajectory_snapshot(trajectory_history, particles, particle_count, real(step, dp) * config%dt, flux)
+        if (write_raw_csv) then
+          call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
+        end if
       end if
       if (step == config%max_steps) exit
 
@@ -173,17 +185,19 @@ contains
       )
     end do
 
-    close (trajectory_unit)
-    if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
-    call write_generated_csv(trim(generated_path), generation, surface_mesh)
-    if (surface_mesh%enabled) then
-      call write_surface_accumulation_csv(trim(accumulation_path), surface_mesh)
-      call write_surface_source_sink_csv(trim(source_sink_path), surface_mesh)
-    else if (config%domain_configured) then
-      call write_accumulation_csv( &
-      trim(accumulation_path), config%domain_lower, config%domain_upper, &
-      impact_boundary_count, impact_boundary_charge, impact_boundary_volume &
-      )
+    if (write_raw_csv) then
+      close (trajectory_unit)
+      if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
+      call write_generated_csv(trim(generated_path), generation, surface_mesh)
+      if (surface_mesh%enabled) then
+        call write_surface_accumulation_csv(trim(accumulation_path), surface_mesh)
+        call write_surface_source_sink_csv(trim(source_sink_path), surface_mesh)
+      else if (config%domain_configured) then
+        call write_accumulation_csv( &
+          trim(accumulation_path), config%domain_lower, config%domain_upper, &
+          impact_boundary_count, impact_boundary_charge, impact_boundary_volume &
+        )
+      end if
     end if
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     call particle_weighted_means( &
@@ -210,7 +224,8 @@ contains
     write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
     close (diagnostics_unit)
     call write_hdf5_output_if_requested( &
-      config, particles, particle_count, flux, surface_mesh, generation, &
+      config, trim(output_directory), mpi_split_enabled, particles, particle_count, trajectory_history, &
+      flux, surface_mesh, generation, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &
       mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
@@ -292,14 +307,17 @@ contains
   end subroutine read_surface_mesh_if_available
 
   subroutine write_hdf5_output_if_requested( &
-    config, particles, particle_count, flux, surface, generation, &
+    config, output_directory, mpi_split_enabled, particles, particle_count, history, flux, surface, generation, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
     escape_boundary_count, escape_boundary_charge &
   )
     type(t_DriftConfig), intent(in) :: config
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: mpi_split_enabled
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
+    type(t_TrajectoryHistory), intent(in) :: history
     type(t_FluxAccumulator), intent(in) :: flux
     type(t_SurfaceMesh), intent(in) :: surface
     type(t_GenerationAccumulator), intent(in) :: generation
@@ -317,19 +335,36 @@ contains
     character(len=512) :: output_path
     character(len=512) :: output_parent
 
-    if (len_trim(config%output_hdf5) == 0) return
-    if (.not. hdf5_is_enabled()) error stop "output.hdf5 requires DRIFT_ENABLE_HDF5"
+    if (.not. hdf5_is_enabled()) then
+      if (len_trim(config%output_hdf5) > 0) error stop "output.hdf5 requires DRIFT_ENABLE_HDF5"
+      return
+    end if
 
-    output_path = trim(config%output_hdf5)
+    output_path = resolved_hdf5_output_path(config, output_directory, mpi_split_enabled)
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
     call write_dust_output_hdf5( &
-      trim(output_path), particles, particle_count, flux, surface, generation, &
+      trim(output_path), particles, particle_count, history, flux, surface, generation, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
       escape_boundary_count, escape_boundary_charge &
     )
   end subroutine write_hdf5_output_if_requested
+
+  pure function resolved_hdf5_output_path(config, output_directory, mpi_split_enabled) result(output_path)
+    type(t_DriftConfig), intent(in) :: config
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: mpi_split_enabled
+    character(len=512) :: output_path
+
+    if (len_trim(config%output_hdf5) == 0) then
+      output_path = trim(output_directory)//"/dust_output.h5"
+    else if (mpi_split_enabled) then
+      output_path = trim(output_directory)//"/"//trim(basename(config%output_hdf5))
+    else
+      output_path = trim(config%output_hdf5)
+    end if
+  end function resolved_hdf5_output_path
 
   integer function configured_max_particles(config, launch_table, local_macro_particles_per_step) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
@@ -346,6 +381,16 @@ contains
       max_particles = max(1, min(max_particles, launch_table%count))
     end if
   end function configured_max_particles
+
+  integer function configured_max_records(config) result(max_records)
+    type(t_DriftConfig), intent(in) :: config
+    integer :: interval
+
+    interval = max(1, config%output_interval)
+    max_records = config%max_steps / interval + 1
+    if (mod(config%max_steps, interval) /= 0) max_records = max_records + 1
+    max_records = max(1, max_records)
+  end function configured_max_records
 
   integer function configured_size_bin_count(config, launch_table) result(nsize)
     type(t_DriftConfig), intent(in) :: config
@@ -374,5 +419,23 @@ contains
       end if
     end do
   end function parent_directory
+
+  pure function basename(path) result(name)
+    character(len=*), intent(in) :: path
+    character(len=512) :: name
+    integer :: pos
+
+    name = trim(path)
+    do pos = len_trim(path), 1, -1
+      if (path(pos:pos) == "/") then
+        if (pos < len_trim(path)) then
+          name = path(pos + 1:)
+        else
+          name = "dust_output.h5"
+        end if
+        return
+      end if
+    end do
+  end function basename
 
 end module drift_simulator

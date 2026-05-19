@@ -192,7 +192,10 @@ representative_count = 16
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products
 # under the output directory.
 layout = "combined"
-directory = "run/raw"
+directory = "run"
+# raw_csv is for debugging and legacy bridge checks. HDF5-enabled drift-sim writes
+# directory/dust_output.h5 by default.
+raw_csv = false
 
 [parallel]
 # OpenMP particle loop.

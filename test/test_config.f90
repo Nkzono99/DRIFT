@@ -58,6 +58,7 @@ program test_config
   write (unit, "(A)") "[charging]"
   write (unit, "(A)") "mode = ""relaxation"""
   write (unit, "(A)") "charging_table = ""charging_table.csv"""
+  write (unit, "(A)") "charging_lut = ""charging_lut.h5"""
   write (unit, "(A)") "[photoemission]"
   write (unit, "(A)") "explicit_charging = true"
   write (unit, "(A)") "current_density = 1.5"
@@ -67,6 +68,7 @@ program test_config
   write (unit, "(A)") "position = [0.0, 1.0, 2.0]"
   write (unit, "(A)") "velocity = [3.0, 4.0, 5.0]"
   write (unit, "(A)") "launch_table = ""launch_table.csv"""
+  write (unit, "(A)") "release_kernel = ""release_kernel.h5"""
   write (unit, "(A)") "launch_table_repeat = false"
   write (unit, "(A)") "[domain]"
   write (unit, "(A)") "lower = [-1.0, -2.0, -3.0]"
@@ -79,6 +81,7 @@ program test_config
   write (unit, "(A)") "surface_table = ""surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-config-output"""
+  write (unit, "(A)") "hdf5 = ""output/dust_output.h5"""
   write (unit, "(A)") "[parallel]"
   write (unit, "(A)") "particle_parallel = false"
   write (unit, "(A)") "mpi_particle_split = true"
@@ -108,12 +111,14 @@ program test_config
   call assert_close("dust charge", config%dust_charge, 5.0_dp)
   call assert_true("charging mode parsed", trim(config%charging_mode) == "relaxation")
   call assert_true("charging table parsed", trim(config%charging_table) == "charging_table.csv")
+  call assert_true("charging lut parsed", trim(config%charging_lut) == "charging_lut.h5")
   call assert_true("explicit photoemission parsed", config%photoemission_explicit_charging)
   call assert_close("photoemission current density", config%photoemission_current_density, 1.5_dp)
   call assert_close("source flux", config%source_flux, 8.0_dp)
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
   call assert_close_vec("source position", config%source_position, [0.0_dp, 1.0_dp, 2.0_dp])
   call assert_true("launch table parsed", trim(config%source_launch_table) == "launch_table.csv")
+  call assert_true("release kernel parsed", trim(config%source_release_kernel) == "release_kernel.h5")
   call assert_true("launch table repeat parsed", .not. config%source_launch_table_repeat)
   call assert_true("domain configured", config%domain_configured)
   call assert_close_vec("domain lower", config%domain_lower, [-1.0_dp, -2.0_dp, -3.0_dp])
@@ -147,6 +152,7 @@ program test_config
   call assert_close("near surface cutoff distance parsed", config%near_surface_cutoff_distance, 3.0_dp)
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
   call assert_true("collision surface parsed", trim(config%collision_surface_table) == "surface_table.csv")
+  call assert_true("output hdf5 parsed", trim(config%output_hdf5) == "output/dust_output.h5")
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
   call assert_true("mpi split parsed", config%mpi_particle_split)
   call assert_equal_int("parallel rank parsed", config%parallel_rank, 1)

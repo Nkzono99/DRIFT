@@ -1,10 +1,11 @@
 program test_hdf5_io
   use drift_config, only: read_drift_config, t_DriftConfig
   use drift_hdf5_io, only: hdf5_is_enabled, read_field_snapshot_hdf5, &
-    read_real64_vector_hdf5, write_real64_vector_hdf5
+    read_real64_vector_hdf5, write_dust_output_hdf5, write_real64_vector_hdf5
   use drift_kinds, only: dp
+  use drift_particle, only: t_DustParticle
   use drift_simulator, only: run_configured_simulation
-  use drift_simulation_types, only: t_FieldGrid
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_SurfaceMesh
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory
 #ifdef DRIFT_ENABLE_HDF5
   use HDF5
@@ -16,6 +17,7 @@ program test_hdf5_io
 #ifdef DRIFT_ENABLE_HDF5
   call assert_true("HDF5 enabled", hdf5_is_enabled())
   call test_vector_roundtrip()
+  call test_dust_output_write()
   call test_field_snapshot_read()
   call test_python_field_snapshot_read()
   print *, "test_hdf5_io: all tests passed."
@@ -39,6 +41,55 @@ contains
     call assert_equal_int("vector length", size(actual), size(expected))
     call assert_close_vec("vector values", actual, expected)
   end subroutine test_vector_roundtrip
+
+  subroutine test_dust_output_write()
+    character(len=*), parameter :: path = "build/test_hdf5_io_dust_output.h5"
+    type(t_DustParticle) :: particles(1)
+    type(t_FluxAccumulator) :: flux
+    type(t_SurfaceMesh) :: surface
+    type(t_GenerationAccumulator) :: generation
+    integer(HID_T) :: file_id
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(2)
+    integer(HSIZE_T) :: maxdims(2)
+    integer :: hdferr
+    integer :: rank
+
+    particles(1)%id = 42
+    particles(1)%position = [1.0_dp, 2.0_dp, 3.0_dp]
+    particles(1)%velocity = [0.5_dp, 0.0_dp, -0.5_dp]
+    particles(1)%radius = 1.0e-6_dp
+    particles(1)%mass = 1.0_dp
+    particles(1)%weight = 2.0_dp
+    particles(1)%status = 0
+    call write_dust_output_hdf5( &
+      path, particles, 1, flux, surface, generation, &
+      2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, &
+      0.0_dp, 0.0_dp, 0.0_dp, 0.5_dp, &
+      [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp], &
+      [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp] &
+    )
+
+    call h5open_f(hdferr)
+    call h5fopen_f(path, H5F_ACC_RDONLY_F, file_id, hdferr)
+    call assert_equal_int("dust_output h5fopen", hdferr, 0)
+    call h5dopen_f(file_id, "/trajectory/x", dataset_id, hdferr)
+    call assert_equal_int("dust_output trajectory x", hdferr, 0)
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call assert_equal_int("dust_output trajectory space", hdferr, 0)
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call assert_equal_int("dust_output trajectory rank status", hdferr, 0)
+    call assert_equal_int("dust_output trajectory rank", rank, 2)
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call assert_true("dust_output trajectory dims status", hdferr >= 0)
+    call assert_equal_int("dust_output trajectory nparticle", int(dims(2)), 1)
+    call assert_equal_int("dust_output trajectory nrecord", int(dims(1)), 1)
+    call h5sclose_f(space_id, hdferr)
+    call h5dclose_f(dataset_id, hdferr)
+    call h5fclose_f(file_id, hdferr)
+    call h5close_f(hdferr)
+  end subroutine test_dust_output_write
 
   subroutine test_field_snapshot_read()
     character(len=*), parameter :: path = "build/test_hdf5_io_field_snapshot.h5"
@@ -124,7 +175,12 @@ contains
     write (unit, "(A)") "    g.create_dataset('Ez', data=ez)"
     close (unit)
 
-    call execute_command_line("python "//script_path, exitstat=exitstat)
+    if (len_trim(python_executable()) == 0) then
+      print *, "test_hdf5_io: skipped Python-created field_snapshot check."
+      return
+    end if
+
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
     if (exitstat /= 0) then
       print *, "test_hdf5_io: skipped Python-created field_snapshot check."
       return
@@ -148,6 +204,24 @@ contains
     call assert_close("python field Ez flattened", field_grid%electric_z(cell), expected + 2000.0_dp)
     call test_runner_field_snapshot_input(field_path)
   end subroutine test_python_field_snapshot_read
+
+  character(len=256) function python_executable() result(command)
+    logical :: exists
+
+    command = ""
+    inquire (file=".venv/bin/python", exist=exists)
+    if (exists) then
+      command = ".venv/bin/python"
+      return
+    end if
+    inquire (file="/usr/bin/python3", exist=exists)
+    if (exists) then
+      command = "/usr/bin/python3"
+      return
+    end if
+    inquire (file="/usr/bin/python", exist=exists)
+    if (exists) command = "/usr/bin/python"
+  end function python_executable
 
   subroutine test_runner_field_snapshot_input(field_snapshot)
     character(len=*), intent(in) :: field_snapshot

@@ -22,8 +22,8 @@
 | Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
-| `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product から必要な bridge を作り、Fortran runner を実行して HDF5 へ戻す本線。 |
-| Fortran runner | `fpm run drift_run -- drift.toml` または `drift run-fortran` | `src/io/drift_config.f90` のサブセットを読む。シミュレーション本体。 |
+| `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product の path 解決、必要な staging、Fortran runner 実行、解析向け出力管理を行う本線。 |
+| Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | HDF5 有効ビルドでは input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
 | Fortran pipeline | `drift run-fortran-pipeline --config drift.toml` | `drift run` と同じ bridge 実行経路の明示入口。 |
 | Release kernel builder | `drift build-release-kernel --config ...` | BEACH history または簡易設定から `release_kernel.h5` を作る。 |
 
@@ -94,7 +94,7 @@ MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_ta
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
 | `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source 速度。 |
-| `[source] release_kernel` | path | - | prepare/pipeline | - | `release_kernel.h5`。未指定時は `inputs/release_kernel.h5` と `prepare/release_kernel/release_kernel.h5` を探す。 |
+| `[source] release_kernel` / `[release] kernel` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernel.h5`。未指定時は `inputs/release_kernel.h5` と `prepare/release_kernel/release_kernel.h5` を探す。CSV launch table が無い場合、Fortran runner が直接 sample する。 |
 | `[source] launch_table` | path | `""` | Fortran | - | release kernel 由来の CSV bridge。 |
 | `[source] launch_table_repeat` | logical | `true` | Fortran | - | launch table を使い切った後に繰り返すか。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
@@ -106,7 +106,7 @@ MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_ta
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
-| `[charging] charging_lut` / `lut` | path | - | Python pipeline | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。 |
+| `[charging] charging_lut` / `lut` | path | - | pipeline / HDF5 有効 Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。CSV charging table が無い場合、Fortran runner が直接読む。 |
 | `[charging] charging_table` | path | `""` | Fortran | - | `Q_eq`, `psi_eq`, `tau_Q` の CSV bridge。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/surface_charging_lut.h5` と `prepare/vdist/surface/surface_charging_lut.h5` を探す。 |
 | `[photoemission] Jph0` / `current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
@@ -155,7 +155,8 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[collision] finbound_table` | path | `""` | Fortran | `finbound%check_collision` 用の一次衝突 product。 |
 | `[collision] surface_table` | path | `""` | prepare/pipeline / Fortran | 派生 mesh product。蓄積、source-to-sink、追加力、photoemission。 |
 | `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
-| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | 出力先。Fortran MPI rank split では `rank_000000` 形式を作る。 |
+| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | raw CSV/text 出力先。Fortran MPI rank split では `rank_000000` 形式を作る。 |
+| `[output] hdf5` / `file` / `path` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] mpi_particle_split` | logical | `true` | Fortran | MPI launcher 環境変数から rank/world を推定し source 粒子を分担。 |
 | `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |
@@ -264,8 +265,9 @@ release when W_elec(t, a) >= W_barrier(a)
 | `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |
 | `charging_table.csv` | `drift build-charging-table` | Fortran | `Q_eq`, `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |
-| `dust_output.h5` | `drift run`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
+| `dust_output.h5` | `drift run`, `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
-Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場を直接読めます。
-charging/release/surface/finbound と output HDF5 は Python が bridge・変換・解析・可視化を担当し、
-Fortran が粒子注入から時間発展までの本体を担当します。
+Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場と surface mesh、
+`release_kernel.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
+Python は import、scaffold、pre-simulation、解析、可視化、必要に応じた CSV bridge と
+raw 出力変換を担当します。

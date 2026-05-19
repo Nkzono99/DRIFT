@@ -2,7 +2,8 @@ module drift_simulator
   use drift_config, only: t_DriftConfig
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, read_finbound_table, t_FinboundCollisionGeometry
-  use drift_hdf5_io, only: hdf5_is_enabled, read_field_snapshot_hdf5
+  use drift_hdf5_io, only: hdf5_is_enabled, read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
+    read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, write_dust_output_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
@@ -97,12 +98,15 @@ contains
     call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, mpi_split_enabled, output_directory)
     call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
     call read_launch_table(trim(config%source_launch_table), launch_table)
+    call read_release_kernel_if_available(config, launch_table)
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_grid(trim(config%field_table), field_grid)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     call read_charging_table(trim(config%charging_table), charging_table)
+    call read_charging_lut_if_available(config, field_grid, charging_table)
     size_bin_count = configured_size_bin_count(config, launch_table)
     call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, size_bin_count)
+    call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh, size_bin_count)
     call read_finbound_table(trim(config%collision_finbound_table), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count)
     max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)
@@ -205,8 +209,40 @@ contains
     write (diagnostics_unit, "(A,I0)") "max_steps=", config%max_steps
     write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
     close (diagnostics_unit)
+    call write_hdf5_output_if_requested( &
+      config, particles, particle_count, flux, surface_mesh, generation, &
+      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+      total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &
+      mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      escape_boundary_count, escape_boundary_charge &
+    )
     call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
+
+  subroutine read_release_kernel_if_available(config, launch_table)
+    type(t_DriftConfig), intent(in) :: config
+    type(t_LaunchTable), intent(inout) :: launch_table
+    logical :: release_exists
+    logical :: field_exists
+    integer :: nlaunch
+    real(dp) :: source_scale
+
+    if (launch_table%enabled) return
+    if (.not. hdf5_is_enabled()) return
+    if (len_trim(config%source_release_kernel) == 0 .or. len_trim(config%field_snapshot) == 0) return
+    inquire (file=trim(config%source_release_kernel), exist=release_exists)
+    inquire (file=trim(config%field_snapshot), exist=field_exists)
+    if (.not. release_exists .or. .not. field_exists) return
+
+    nlaunch = max(config%run_n_particles, config%macro_particles_per_step)
+    if (nlaunch <= 0) nlaunch = 1
+    source_scale = 1.0_dp
+    if (config%source_flux > 0.0_dp) source_scale = config%source_flux
+    call read_release_kernel_launch_table_hdf5( &
+      trim(config%source_release_kernel), trim(config%field_snapshot), config%dust_density, &
+      config%dust_mass, nlaunch, source_scale, launch_table &
+    )
+  end subroutine read_release_kernel_if_available
 
   subroutine read_field_snapshot_if_available(path, field_grid)
     character(len=*), intent(in) :: path
@@ -221,6 +257,79 @@ contains
 
     call read_field_snapshot_hdf5(trim(path), field_grid)
   end subroutine read_field_snapshot_if_available
+
+  subroutine read_charging_lut_if_available(config, field_grid, charging_table)
+    type(t_DriftConfig), intent(in) :: config
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_ChargingTable), intent(inout) :: charging_table
+    logical :: lut_exists
+    logical :: release_exists
+
+    if (charging_table%enabled) return
+    if (.not. field_grid%enabled) return
+    if (.not. hdf5_is_enabled()) return
+    if (len_trim(config%charging_lut) == 0 .or. len_trim(config%source_release_kernel) == 0) return
+    inquire (file=trim(config%charging_lut), exist=lut_exists)
+    inquire (file=trim(config%source_release_kernel), exist=release_exists)
+    if (.not. lut_exists .or. .not. release_exists) return
+
+    call read_charging_lut_table_hdf5(trim(config%charging_lut), trim(config%source_release_kernel), field_grid, charging_table)
+  end subroutine read_charging_lut_if_available
+
+  subroutine read_surface_mesh_if_available(path, surface_mesh, size_bin_count)
+    character(len=*), intent(in) :: path
+    type(t_SurfaceMesh), intent(inout) :: surface_mesh
+    integer, intent(in) :: size_bin_count
+    logical :: exists
+
+    if (surface_mesh%enabled) return
+    if (len_trim(path) == 0) return
+    if (.not. hdf5_is_enabled()) return
+    inquire (file=trim(path), exist=exists)
+    if (.not. exists) return
+
+    call read_surface_mesh_hdf5(trim(path), surface_mesh, size_bin_count)
+  end subroutine read_surface_mesh_if_available
+
+  subroutine write_hdf5_output_if_requested( &
+    config, particles, particle_count, flux, surface, generation, &
+    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    escape_boundary_count, escape_boundary_charge &
+  )
+    type(t_DriftConfig), intent(in) :: config
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_FluxAccumulator), intent(in) :: flux
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_GenerationAccumulator), intent(in) :: generation
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: conservation_error
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+    character(len=512) :: output_path
+    character(len=512) :: output_parent
+
+    if (len_trim(config%output_hdf5) == 0) return
+    if (.not. hdf5_is_enabled()) error stop "output.hdf5 requires DRIFT_ENABLE_HDF5"
+
+    output_path = trim(config%output_hdf5)
+    output_parent = parent_directory(trim(output_path))
+    if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
+    call write_dust_output_hdf5( &
+      trim(output_path), particles, particle_count, flux, surface, generation, &
+      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      escape_boundary_count, escape_boundary_charge &
+    )
+  end subroutine write_hdf5_output_if_requested
 
   integer function configured_max_particles(config, launch_table, local_macro_particles_per_step) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
@@ -249,5 +358,21 @@ contains
       nsize = max(nsize, maxval(launch_table%size_bin(1:launch_table%count)) + 1)
     end if
   end function configured_size_bin_count
+
+  pure function parent_directory(path) result(parent)
+    character(len=*), intent(in) :: path
+    character(len=512) :: parent
+    integer :: index_slash
+    integer :: pos
+
+    parent = ""
+    do pos = len_trim(path), 1, -1
+      if (path(pos:pos) == "/") then
+        index_slash = pos
+        if (index_slash > 1) parent = path(:index_slash - 1)
+        return
+      end if
+    end do
+  end function parent_directory
 
 end module drift_simulator

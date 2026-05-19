@@ -1,9 +1,14 @@
 # 使用方法
 
-DRIFT の本線は `drift run` です。Python が外部データを canonical HDF5 product
-と Fortran runner 用 bridge に整え、シミュレーション本体は Fortran runner が
-実行し、Python が raw CSV/text 出力を HDF5 product に戻します。camphor などの
-HDF5 有効ビルドでは、Fortran runner は `field_snapshot.h5` の格子電場も直接読めます。
+DRIFT の標準入口は Python CLI の `drift` です。`drift` は DRIFT root の管理、
+MPIEMSES3D import、vdist / BEACH pre-simulation、解析、可視化を担当します。
+ダスト飛翔シミュレーション本体は Fortran runner が担当します。
+
+HDF5 有効ビルドでは、Fortran runner は `field_snapshot.h5`,
+`charging_lut.h5`, `release_kernel.h5` を直接読み、`dust_output.h5` も直接書けます。
+Python CLI 経由で実行する場合は `drift run`、Fortran 実行ファイルだけで完結させる
+場合は `drift-sim drift.toml` を使います。Python CLI の `drift` と名前が衝突するため、
+Fortran executable は `drift-sim` とします。
 
 標準 workflow は次の順番です。
 
@@ -13,7 +18,7 @@ HDF5 有効ビルドでは、Fortran runner は `field_snapshot.h5` の格子電
 4. scaffold: `drift scaffold` で vdist / BEACH / bridge の雛形と `job.sh` を作る
 5. external jobs: 必要な `job.sh` を自分の環境で投入して実行する
 6. build kernels: `drift build-kernels` で vdist / BEACH 結果を product 化する
-7. dust-simulation: `drift run`
+7. dust-simulation: `drift run` または `drift-sim drift.toml`
 8. analysis
 
 コマンド例は `pip install -e .` 後の `drift` コマンドを前提にします。未インストールの
@@ -258,12 +263,19 @@ release gate に使い、無ければ `prepare/vdist/grid/charging_lut.h5` を�
 ## 7. Dust-Simulation
 
 標準場所に product が揃ったら、Fortran runner でダスト飛翔を計算します。
+Python workflow として実行する場合:
 
 ```bash
 drift run
 ```
 
-`drift run` は標準では次を読みます。
+Fortran executable だけで実行する場合:
+
+```bash
+drift-sim drift.toml
+```
+
+`drift run` と `drift-sim` は標準では次を読みます。
 
 | input | fallback |
 |---|---|
@@ -272,9 +284,11 @@ drift run
 | `inputs/release_kernel.h5` | `prepare/release_kernel/release_kernel.h5` |
 | `inputs/plasma.toml` | config 指定があればそれを優先 |
 
-`drift run` は charging/release/surface/finbound については現在も staging に CSV bridge を
-作ります。格子電場は `fields.field_table` があれば CSV を優先し、無ければ HDF5 有効ビルドで
-`fields.field_snapshot` を直接読みます。
+`drift run` は Python 側で path 解決と staging を行います。`drift-sim` は
+`drift.toml` に書かれた path をそのまま読みます。HDF5 有効ビルドの `drift-sim` は
+`fields.field_snapshot` から grid field と surface mesh、`source.release_kernel` から
+launch 条件、`charging.charging_lut` から charging table を読みます。CSV bridge が明示
+されている場合は CSV が優先されます。
 
 標準出力:
 
@@ -283,6 +297,18 @@ drift run
 | `run/raw/` | Fortran raw CSV/text |
 | `run/staging/` | run 用 bridge と `drift_fortran.toml` |
 | `output/dust_output.h5` | combined HDF5 product |
+
+`drift-sim` で HDF5 output を直接書く場合は、`drift.toml` に次を指定します。
+
+```toml
+[output]
+directory = "run/raw"
+hdf5 = "output/dust_output.h5"
+```
+
+Fortran 直書きの `dust_output.h5` は現時点では各粒子の最終状態を trajectory の
+1 record として保存します。全 snapshot 履歴が必要な場合は raw CSV も残すか、
+`drift run` / `drift convert-fortran-output` の変換経路を使います。
 
 明示的に渡す場合:
 

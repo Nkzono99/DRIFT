@@ -18,6 +18,7 @@ module drift_config
     integer :: output_interval = 1
     real(dp) :: surface_detection_substep = 0.0_dp
     character(len=256) :: output_directory = "drift_output"
+    character(len=256) :: output_hdf5 = ""
     character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
     character(len=256) :: field_table = ""
@@ -54,6 +55,7 @@ module drift_config
     real(dp) :: dust_charge = 0.0_dp
     character(len=256) :: charging_mode = "fixed"
     character(len=256) :: charging_table = ""
+    character(len=256) :: charging_lut = ""
     logical :: photoemission_explicit_charging = .false.
     real(dp) :: photoemission_current_density = 0.0_dp
     real(dp) :: source_flux = 0.0_dp
@@ -63,6 +65,7 @@ module drift_config
     real(dp) :: source_position(3) = 0.0_dp
     real(dp) :: source_velocity(3) = 0.0_dp
     character(len=256) :: source_launch_table = ""
+    character(len=256) :: source_release_kernel = ""
     logical :: source_launch_table_repeat = .true.
     logical :: domain_configured = .false.
     real(dp) :: domain_lower(3) = 0.0_dp
@@ -83,7 +86,7 @@ contains
 
   subroutine read_drift_config(path, config)
     character(len=*), intent(in) :: path
-    type(t_DriftConfig), intent(inout) :: config
+    type(t_DriftConfig), intent(out) :: config
     integer :: unit
     integer :: ios
     integer :: eqpos
@@ -92,7 +95,6 @@ contains
     character(len=128) :: key
     character(len=384) :: value
 
-    config = t_DriftConfig()
     section = ""
     open (newunit=unit, file=path, status="old", action="read", iostat=ios)
     if (ios /= 0) then
@@ -145,6 +147,8 @@ contains
       call parse_real(value, config%surface_detection_substep)
     case ("output.directory")
       call parse_string(value, config%output_directory)
+    case ("output.hdf5", "output.file", "output.path")
+      call parse_string(value, config%output_hdf5)
     case ("fields.mode")
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")
@@ -228,6 +232,8 @@ contains
       call parse_string(value, config%charging_mode)
     case ("charging.charging_table")
       call parse_string(value, config%charging_table)
+    case ("charging.charging_lut", "charging.lut")
+      call parse_string(value, config%charging_lut)
     case ("photoemission.explicit_charging")
       call parse_logical(value, config%photoemission_explicit_charging)
     case ("photoemission.current_density", "photoemission.Jph0")
@@ -246,6 +252,8 @@ contains
       call parse_real_vector3(value, config%source_velocity)
     case ("source.launch_table")
       call parse_string(value, config%source_launch_table)
+    case ("source.release_kernel", "release.kernel")
+      call parse_string(value, config%source_release_kernel)
     case ("source.launch_table_repeat")
       call parse_logical(value, config%source_launch_table_repeat)
     case ("domain.lower")

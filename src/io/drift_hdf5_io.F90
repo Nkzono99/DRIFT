@@ -1,11 +1,17 @@
 module drift_hdf5_io
   use drift_kinds, only: dp
-  use drift_simulation_types, only: t_FieldGrid
+  use drift_particle, only: t_DustParticle
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, &
+    t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh
   implicit none
   private
   public :: hdf5_is_enabled
   public :: read_field_snapshot_hdf5
+  public :: read_charging_lut_table_hdf5
+  public :: read_release_kernel_launch_table_hdf5
+  public :: read_surface_mesh_hdf5
   public :: read_real64_vector_hdf5
+  public :: write_dust_output_hdf5
   public :: write_real64_vector_hdf5
 
 contains
@@ -29,6 +35,57 @@ contains
     if (allocated(field_grid%electric_y)) deallocate (field_grid%electric_y)
     if (allocated(field_grid%electric_z)) deallocate (field_grid%electric_z)
   end subroutine reset_field_grid
+
+  subroutine reset_launch_table(table)
+    type(t_LaunchTable), intent(inout) :: table
+
+    table%enabled = .false.
+    table%count = 0
+    table%cursor = 1
+    table%stride = 1
+    if (allocated(table%position)) deallocate (table%position)
+    if (allocated(table%velocity)) deallocate (table%velocity)
+    if (allocated(table%radius)) deallocate (table%radius)
+    if (allocated(table%mass)) deallocate (table%mass)
+    if (allocated(table%charge)) deallocate (table%charge)
+    if (allocated(table%weight_rate)) deallocate (table%weight_rate)
+    if (allocated(table%source_face)) deallocate (table%source_face)
+    if (allocated(table%size_bin)) deallocate (table%size_bin)
+  end subroutine reset_launch_table
+
+  subroutine reset_charging_table(table)
+    type(t_ChargingTable), intent(inout) :: table
+
+    table%enabled = .false.
+    table%shape = [0, 0, 0]
+    table%nsize = 0
+    table%lower = 0.0_dp
+    table%spacing = 1.0_dp
+    if (allocated(table%q_eq)) deallocate (table%q_eq)
+    if (allocated(table%psi_eq)) deallocate (table%psi_eq)
+    if (allocated(table%tau_q)) deallocate (table%tau_q)
+  end subroutine reset_charging_table
+
+  subroutine reset_surface_mesh(surface, nsize)
+    type(t_SurfaceMesh), intent(inout) :: surface
+    integer, intent(in) :: nsize
+
+    surface%enabled = .false.
+    surface%nfaces = 0
+    surface%nsize = max(1, nsize)
+    if (allocated(surface%face_id)) deallocate (surface%face_id)
+    if (allocated(surface%triangle)) deallocate (surface%triangle)
+    if (allocated(surface%face_area)) deallocate (surface%face_area)
+    if (allocated(surface%face_normal)) deallocate (surface%face_normal)
+    if (allocated(surface%surface_charge_density)) deallocate (surface%surface_charge_density)
+    if (allocated(surface%illumination_flag)) deallocate (surface%illumination_flag)
+    if (allocated(surface%solar_incidence_angle)) deallocate (surface%solar_incidence_angle)
+    if (allocated(surface%impact_count)) deallocate (surface%impact_count)
+    if (allocated(surface%impact_charge)) deallocate (surface%impact_charge)
+    if (allocated(surface%impact_volume)) deallocate (surface%impact_volume)
+    if (allocated(surface%impact_speed)) deallocate (surface%impact_speed)
+    if (allocated(surface%source_to_sink)) deallocate (surface%source_to_sink)
+  end subroutine reset_surface_mesh
 
 #ifdef DRIFT_ENABLE_HDF5
 
@@ -63,6 +120,289 @@ contains
 
     call assign_field_grid(x, y, z, ex, ey, ez, field_grid)
   end subroutine read_field_snapshot_hdf5
+
+  subroutine read_surface_mesh_hdf5(path, surface, nsize)
+    use HDF5
+    character(len=*), intent(in) :: path
+    type(t_SurfaceMesh), intent(inout) :: surface
+    integer, intent(in) :: nsize
+    integer(HID_T) :: file_id
+    integer :: hdferr
+    real(dp), allocatable :: vertices(:, :)
+    integer, allocatable :: faces(:, :)
+    real(dp), allocatable :: face_area(:)
+    real(dp), allocatable :: face_normal(:, :)
+    real(dp), allocatable :: surface_charge_density(:)
+    real(dp), allocatable :: solar_incidence_angle(:)
+    integer, allocatable :: illumination_flag(:)
+    integer :: face
+    integer :: vertex
+    integer :: vertex_id
+
+    call reset_surface_mesh(surface, nsize)
+    if (len_trim(path) == 0) return
+
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5fopen_f(trim(path), H5F_ACC_RDONLY_F, file_id, hdferr)
+    call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
+    if (.not. dataset_exists(file_id, "/surface/vertices") .or. .not. dataset_exists(file_id, "/surface/faces")) then
+      call h5fclose_f(file_id, hdferr)
+      call require_ok(hdferr, "h5fclose_f")
+      call h5close_f(hdferr)
+      call require_ok(hdferr, "h5close_f")
+      return
+    end if
+    call read_real64_2d_dataset(file_id, "/surface/vertices", vertices)
+    call read_int32_2d_dataset(file_id, "/surface/faces", faces)
+    call read_real64_1d_dataset(file_id, "/surface/face_area", face_area)
+    call read_real64_2d_dataset(file_id, "/surface/face_normal", face_normal)
+    call read_real64_1d_dataset(file_id, "/surface/surface_charge_density", surface_charge_density)
+    call read_int32_1d_dataset(file_id, "/surface/illumination_flag", illumination_flag)
+    call read_real64_1d_dataset(file_id, "/surface/solar_incidence_angle", solar_incidence_angle)
+    call h5fclose_f(file_id, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f")
+
+    if (size(faces, 2) /= 3 .or. size(vertices, 2) /= 3) error stop "field_snapshot surface shape mismatch"
+    surface%nfaces = size(faces, 1)
+    surface%nsize = max(1, nsize)
+    allocate ( &
+      surface%face_id(surface%nfaces), surface%triangle(3, 3, surface%nfaces), surface%face_area(surface%nfaces), &
+      surface%face_normal(3, surface%nfaces), surface%surface_charge_density(surface%nfaces), &
+      surface%illumination_flag(surface%nfaces), surface%solar_incidence_angle(surface%nfaces), &
+      surface%impact_count(surface%nfaces, surface%nsize), surface%impact_charge(surface%nfaces, surface%nsize), &
+      surface%impact_volume(surface%nfaces, surface%nsize), surface%impact_speed(surface%nfaces, surface%nsize), &
+      surface%source_to_sink(surface%nfaces, surface%nfaces) &
+    )
+    do face = 1, surface%nfaces
+      surface%face_id(face) = face - 1
+      do vertex = 1, 3
+        vertex_id = faces(face, vertex) + 1
+        if (vertex_id < 1 .or. vertex_id > size(vertices, 1)) error stop "field_snapshot surface face index out of range"
+        surface%triangle(:, vertex, face) = vertices(vertex_id, :)
+      end do
+      surface%face_area(face) = face_area(face)
+      surface%face_normal(:, face) = face_normal(face, :)
+      surface%surface_charge_density(face) = surface_charge_density(face)
+      surface%illumination_flag(face) = illumination_flag(face)
+      surface%solar_incidence_angle(face) = solar_incidence_angle(face)
+    end do
+    surface%impact_count = 0.0_dp
+    surface%impact_charge = 0.0_dp
+    surface%impact_volume = 0.0_dp
+    surface%impact_speed = 0.0_dp
+    surface%source_to_sink = 0.0_dp
+    surface%enabled = surface%nfaces > 0
+  end subroutine read_surface_mesh_hdf5
+
+  subroutine read_release_kernel_launch_table_hdf5( &
+    release_path, field_path, dust_density, fallback_mass, n_launches, source_scale, table &
+  )
+    use HDF5
+    character(len=*), intent(in) :: release_path
+    character(len=*), intent(in) :: field_path
+    real(dp), intent(in) :: dust_density
+    real(dp), intent(in) :: fallback_mass
+    integer, intent(in) :: n_launches
+    real(dp), intent(in) :: source_scale
+    type(t_LaunchTable), intent(inout) :: table
+    integer(HID_T) :: release_file
+    integer(HID_T) :: field_file
+    integer :: hdferr
+    integer, allocatable :: face_id(:)
+    integer, allocatable :: size_bin(:)
+    integer, allocatable :: faces(:, :)
+    real(dp), allocatable :: vertices(:, :)
+    real(dp), allocatable :: face_center(:, :)
+    real(dp), allocatable :: face_area(:)
+    real(dp), allocatable :: face_normal(:, :)
+    real(dp), allocatable :: j_emit(:, :)
+    real(dp), allocatable :: source_weight(:, :)
+    real(dp), allocatable :: launch_height(:, :)
+    real(dp), allocatable :: radius(:)
+    real(dp) :: speed
+    real(dp) :: charge
+    real(dp), allocatable :: weights(:)
+    real(dp) :: total_rate
+    real(dp) :: threshold
+    real(dp) :: running
+    integer :: launch
+    integer :: face_slot
+    integer :: size_slot
+    integer :: flat
+    integer :: nflat
+    integer :: nface
+    integer :: nsize
+
+    call reset_launch_table(table)
+    if (len_trim(release_path) == 0 .or. len_trim(field_path) == 0) return
+    if (n_launches <= 0) return
+
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5fopen_f(trim(release_path), H5F_ACC_RDONLY_F, release_file, hdferr)
+    call require_ok(hdferr, "h5fopen_f("//trim(release_path)//")")
+    call h5fopen_f(trim(field_path), H5F_ACC_RDONLY_F, field_file, hdferr)
+    call require_ok(hdferr, "h5fopen_f("//trim(field_path)//")")
+
+    call read_int32_1d_dataset(release_file, "/release/face_id", face_id)
+    call read_int32_1d_dataset(release_file, "/release/size_bin", size_bin)
+    call read_real64_2d_dataset(release_file, "/release/J_emit", j_emit)
+    call read_real64_2d_dataset(release_file, "/release/source_weight", source_weight)
+    call read_real64_2d_dataset(release_file, "/release/launch_height", launch_height)
+    call read_real64_1d_dataset(release_file, "/release/radius", radius)
+    speed = read_optional_scalar(release_file, "/release/velocity/value", 0.0_dp)
+    charge = read_optional_scalar(release_file, "/release/charge/value", 0.0_dp)
+
+    call read_real64_2d_dataset(field_file, "/surface/vertices", vertices)
+    call read_int32_2d_dataset(field_file, "/surface/faces", faces)
+    call read_real64_2d_dataset(field_file, "/surface/face_center", face_center)
+    call read_real64_1d_dataset(field_file, "/surface/face_area", face_area)
+    call read_real64_2d_dataset(field_file, "/surface/face_normal", face_normal)
+
+    call h5fclose_f(field_file, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5fclose_f(release_file, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f")
+
+    nface = size(face_id)
+    nsize = size(size_bin)
+    if (any(shape(j_emit) /= [nface, nsize])) error stop "release_kernel J_emit shape mismatch"
+    if (size(radius) /= nsize) error stop "release_kernel radius shape mismatch"
+    nflat = nface * nsize
+    allocate (weights(nflat))
+    flat = 0
+    total_rate = 0.0_dp
+    do face_slot = 1, nface
+      do size_slot = 1, nsize
+        flat = flat + 1
+        weights(flat) = max(0.0_dp, j_emit(face_slot, size_slot) * source_weight(face_slot, size_slot) * &
+          face_area(face_id(face_slot) + 1) * max(source_scale, 0.0_dp))
+        total_rate = total_rate + weights(flat)
+      end do
+    end do
+    if (total_rate <= 0.0_dp) return
+
+    allocate ( &
+      table%position(3, n_launches), table%velocity(3, n_launches), table%radius(n_launches), &
+      table%mass(n_launches), table%charge(n_launches), table%weight_rate(n_launches), &
+      table%source_face(n_launches), table%size_bin(n_launches) &
+    )
+    do launch = 1, n_launches
+      call random_number(threshold)
+      threshold = threshold * total_rate
+      running = 0.0_dp
+      flat = 0
+      do face_slot = 1, nface
+        do size_slot = 1, nsize
+          flat = flat + 1
+          running = running + weights(flat)
+          if (threshold <= running .or. flat == nflat) exit
+        end do
+        if (threshold <= running .or. flat == nflat) exit
+      end do
+      table%source_face(launch) = face_id(face_slot)
+      table%size_bin(launch) = size_bin(size_slot)
+      table%radius(launch) = radius(size_slot)
+      table%mass(launch) = mass_for_radius(dust_density, fallback_mass, table%radius(launch))
+      table%charge(launch) = charge
+      table%position(:, launch) = face_center(face_id(face_slot) + 1, :) + &
+        launch_height(face_slot, size_slot) * face_normal(face_id(face_slot) + 1, :)
+      table%velocity(:, launch) = speed * face_normal(face_id(face_slot) + 1, :)
+      table%weight_rate(launch) = total_rate / real(n_launches, dp)
+    end do
+    table%enabled = .true.
+    table%count = n_launches
+    table%cursor = 1
+    table%stride = 1
+  end subroutine read_release_kernel_launch_table_hdf5
+
+  subroutine read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table)
+    use HDF5
+    character(len=*), intent(in) :: lut_path
+    character(len=*), intent(in) :: release_path
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_ChargingTable), intent(inout) :: table
+    integer(HID_T) :: lut_file
+    integer(HID_T) :: release_file
+    integer :: hdferr
+    real(dp), allocatable :: psi_grid(:)
+    real(dp), allocatable :: j_e(:, :)
+    real(dp), allocatable :: j_i(:, :)
+    real(dp), allocatable :: psi_eq(:, :)
+    real(dp), allocatable :: tau_q(:, :)
+    real(dp), allocatable :: radius(:)
+    integer, allocatable :: size_bin(:)
+    integer :: node
+    integer :: size_slot
+    integer :: slot
+    integer :: nnode
+    integer :: nsize
+    real(dp) :: psi
+
+    call reset_charging_table(table)
+    if (.not. field_grid%enabled) return
+    if (len_trim(lut_path) == 0 .or. len_trim(release_path) == 0) return
+
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5fopen_f(trim(lut_path), H5F_ACC_RDONLY_F, lut_file, hdferr)
+    call require_ok(hdferr, "h5fopen_f("//trim(lut_path)//")")
+    call h5fopen_f(trim(release_path), H5F_ACC_RDONLY_F, release_file, hdferr)
+    call require_ok(hdferr, "h5fopen_f("//trim(release_path)//")")
+    call read_real64_1d_dataset(lut_file, "/charging_lut/psi_grid", psi_grid)
+    call read_real64_2d_dataset(lut_file, "/charging_lut/j_e", j_e)
+    call read_real64_2d_dataset(lut_file, "/charging_lut/j_i", j_i)
+    if (dataset_exists(lut_file, "/charging_lut/psi_eq")) then
+      call read_node_size_dataset(lut_file, "/charging_lut/psi_eq", psi_eq)
+    else
+      allocate (psi_eq(0, 0))
+    end if
+    if (dataset_exists(lut_file, "/charging_lut/tau_Q")) then
+      call read_node_size_dataset(lut_file, "/charging_lut/tau_Q", tau_q)
+    else
+      allocate (tau_q(0, 0))
+    end if
+    call read_real64_1d_dataset(release_file, "/release/radius", radius)
+    call read_int32_1d_dataset(release_file, "/release/size_bin", size_bin)
+    call h5fclose_f(release_file, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5fclose_f(lut_file, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f")
+
+    nnode = product(field_grid%shape)
+    nsize = size(radius)
+    if (size(j_e, 1) < nnode .or. size(j_i, 1) < nnode) error stop "charging_lut node count is smaller than field grid"
+    allocate (table%q_eq(nnode * nsize), table%psi_eq(nnode * nsize), table%tau_q(nnode * nsize))
+    table%shape = field_grid%shape
+    table%nsize = nsize
+    table%lower = field_grid%lower
+    table%spacing = field_grid%spacing
+    do size_slot = 1, nsize
+      do node = 1, nnode
+        slot = node + (size_slot - 1) * nnode
+        if (size(psi_eq, 1) >= node) then
+          psi = psi_eq(node, min(size_slot, max(1, size(psi_eq, 2))))
+        else
+          psi = equilibrium_psi_from_currents(psi_grid, j_e(node, :), j_i(node, :), radius(size_slot))
+        end if
+        table%psi_eq(slot) = psi
+        table%q_eq(slot) = 4.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * radius(size_slot) * psi
+        if (size(tau_q, 1) >= node) then
+          table%tau_q(slot) = tau_q(node, min(size_slot, max(1, size(tau_q, 2))))
+        else
+          table%tau_q(slot) = 0.0_dp
+        end if
+      end do
+    end do
+    table%enabled = .true.
+  end subroutine read_charging_lut_table_hdf5
 
   subroutine read_real64_vector_hdf5(path, dataset, data)
     use HDF5
@@ -114,6 +454,709 @@ contains
     call h5close_f(hdferr)
     call require_ok(hdferr, "h5close_f")
   end subroutine write_real64_vector_hdf5
+
+  subroutine write_dust_output_hdf5( &
+    path, particles, particle_count, flux, surface, generation, &
+    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    escape_boundary_count, escape_boundary_charge &
+  )
+    use HDF5
+    character(len=*), intent(in) :: path
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_FluxAccumulator), intent(in) :: flux
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_GenerationAccumulator), intent(in) :: generation
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: conservation_error
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+    integer(HID_T) :: file_id
+    integer(HID_T) :: group_id
+    integer :: hdferr
+
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr)
+    call require_ok(hdferr, "h5fcreate_f("//trim(path)//")")
+    call write_product_metadata(file_id)
+
+    call h5gcreate_f(file_id, "/particles", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/particles)")
+    call write_particles_group(group_id, particles, particle_count)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/particles)")
+
+    call h5gcreate_f(file_id, "/trajectory", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/trajectory)")
+    call write_trajectory_group(group_id, particles, particle_count, flux)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/trajectory)")
+
+    call h5gcreate_f(file_id, "/dust_density", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/dust_density)")
+    call write_flux_density_group(group_id, flux)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/dust_density)")
+
+    call h5gcreate_f(file_id, "/dust_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/dust_flux)")
+    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/dust_flux)")
+
+    call h5gcreate_f(file_id, "/dust_charge_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/dust_charge_flux)")
+    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/dust_charge_flux)")
+
+    call h5gcreate_f(file_id, "/dust_volume_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/dust_volume_flux)")
+    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/dust_volume_flux)")
+
+    call h5gcreate_f(file_id, "/surface_accumulation", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/surface_accumulation)")
+    call write_surface_accumulation_group(group_id, surface, generation)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/surface_accumulation)")
+
+    call h5gcreate_f(file_id, "/diagnostics", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/diagnostics)")
+    call write_diagnostics_group( &
+      group_id, total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      escape_boundary_count, escape_boundary_charge &
+    )
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/diagnostics)")
+
+    call h5fclose_f(file_id, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f")
+  end subroutine write_dust_output_hdf5
+
+  subroutine write_product_metadata(file_id)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+
+    call write_string_attribute(file_id, "schema", "drift.dust_output")
+    call write_string_attribute(file_id, "schema_version", "0.1.0-dev")
+    call write_string_attribute(file_id, "schema_status", "draft")
+    call write_string_attribute(file_id, "product", "dust_output.h5")
+    call write_string_attribute(file_id, "unit_system", "SI")
+  end subroutine write_product_metadata
+
+  subroutine write_particles_group(group_id, particles, particle_count)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    integer, allocatable :: ints(:)
+    real(dp), allocatable :: reals(:)
+    character(len=16), allocatable :: statuses(:)
+    integer :: iparticle
+
+    allocate (ints(particle_count), reals(particle_count), statuses(particle_count))
+    do iparticle = 1, particle_count
+      ints(iparticle) = particles(iparticle)%id
+      reals(iparticle) = particles(iparticle)%weight
+      statuses(iparticle) = status_name(particles(iparticle)%status)
+    end do
+    call write_int32_1d_dataset(group_id, "particle_id", ints)
+    call write_real64_1d_output_dataset(group_id, "weight", reals)
+    do iparticle = 1, particle_count
+      reals(iparticle) = particles(iparticle)%radius
+    end do
+    call write_real64_1d_output_dataset(group_id, "size", reals)
+    do iparticle = 1, particle_count
+      reals(iparticle) = particles(iparticle)%mass
+    end do
+    call write_real64_1d_output_dataset(group_id, "mass", reals)
+    do iparticle = 1, particle_count
+      ints(iparticle) = particles(iparticle)%source_face
+      reals(iparticle) = particles(iparticle)%source_time
+    end do
+    call write_int32_1d_dataset(group_id, "source_face", ints)
+    call write_real64_1d_output_dataset(group_id, "source_time", reals)
+    call write_string_1d_dataset(group_id, "status", statuses)
+  end subroutine write_particles_group
+
+  subroutine write_trajectory_group(group_id, particles, particle_count, flux)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, allocatable :: record_count(:)
+    integer, allocatable :: int_matrix(:, :)
+    real(dp), allocatable :: matrix(:, :)
+    integer :: iparticle
+
+    allocate (record_count(particle_count), matrix(particle_count, 1), int_matrix(particle_count, 1))
+    record_count = 1
+    call write_int32_1d_dataset(group_id, "record_count", record_count)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%source_time + particles(iparticle)%flight_time
+    end do
+    call write_real64_2d_output_dataset(group_id, "t", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%position(1)
+    end do
+    call write_real64_2d_output_dataset(group_id, "x", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%position(2)
+    end do
+    call write_real64_2d_output_dataset(group_id, "y", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%position(3)
+    end do
+    call write_real64_2d_output_dataset(group_id, "z", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%velocity(1)
+    end do
+    call write_real64_2d_output_dataset(group_id, "vx", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%velocity(2)
+    end do
+    call write_real64_2d_output_dataset(group_id, "vy", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%velocity(3)
+    end do
+    call write_real64_2d_output_dataset(group_id, "vz", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particles(iparticle)%charge
+    end do
+    call write_real64_2d_output_dataset(group_id, "Q", matrix)
+    do iparticle = 1, particle_count
+      matrix(iparticle, 1) = particle_potential(particles(iparticle))
+      int_matrix(iparticle, 1) = trajectory_cell_id(flux, particles(iparticle)%position)
+    end do
+    call write_real64_2d_output_dataset(group_id, "psi", matrix)
+    call write_int32_2d_output_dataset(group_id, "cell_id", int_matrix)
+  end subroutine write_trajectory_group
+
+  subroutine write_flux_density_group(group_id, flux)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_FluxAccumulator), intent(in) :: flux
+
+    call write_flux_flat_dataset(group_id, "n_d", flux, flux%n_d)
+    call write_flux_flat_dataset(group_id, "rho_q", flux, flux%rho_q)
+    call write_flux_flat_dataset(group_id, "solid_volume_fraction", flux, flux%solid_volume_fraction)
+  end subroutine write_flux_density_group
+
+  subroutine write_flux_vector_group(group_id, flux, name_x, name_y, name_z)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_FluxAccumulator), intent(in) :: flux
+    character(len=*), intent(in) :: name_x
+    character(len=*), intent(in) :: name_y
+    character(len=*), intent(in) :: name_z
+
+    select case (trim(name_x))
+    case ("Gamma_x")
+      call write_flux_flat_dataset(group_id, name_x, flux, flux%gamma_x)
+      call write_flux_flat_dataset(group_id, name_y, flux, flux%gamma_y)
+      call write_flux_flat_dataset(group_id, name_z, flux, flux%gamma_z)
+    case ("Jx")
+      call write_flux_flat_dataset(group_id, name_x, flux, flux%charge_gamma_x)
+      call write_flux_flat_dataset(group_id, name_y, flux, flux%charge_gamma_y)
+      call write_flux_flat_dataset(group_id, name_z, flux, flux%charge_gamma_z)
+    case default
+      call write_flux_flat_dataset(group_id, name_x, flux, flux%volume_gamma_x)
+      call write_flux_flat_dataset(group_id, name_y, flux, flux%volume_gamma_y)
+      call write_flux_flat_dataset(group_id, name_z, flux, flux%volume_gamma_z)
+    end select
+  end subroutine write_flux_vector_group
+
+  subroutine write_surface_accumulation_group(group_id, surface, generation)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_GenerationAccumulator), intent(in) :: generation
+    real(dp), allocatable :: generated_count(:, :)
+    real(dp), allocatable :: generated_charge(:, :)
+    real(dp), allocatable :: generated_volume(:, :)
+    real(dp), allocatable :: generated_flux(:, :)
+    real(dp), allocatable :: generated_charge_flux(:, :)
+    real(dp), allocatable :: generated_volume_flux(:, :)
+    real(dp), allocatable :: impact_count(:, :)
+    real(dp), allocatable :: impact_charge(:, :)
+    real(dp), allocatable :: impact_volume(:, :)
+    real(dp), allocatable :: impact_flux(:, :)
+    real(dp), allocatable :: impact_charge_flux(:, :)
+    real(dp), allocatable :: impact_volume_flux(:, :)
+    real(dp), allocatable :: mean_impact_velocity(:, :)
+    real(dp), allocatable :: mean_impact_charge(:, :)
+    real(dp), allocatable :: source_to_sink(:, :)
+    real(dp) :: area
+    integer :: nface
+    integer :: nsize
+    integer :: entry
+    integer :: face
+    integer :: size_slot
+
+    call accumulation_shape(surface, generation, nface, nsize)
+    allocate ( &
+      generated_count(nface, nsize), generated_charge(nface, nsize), generated_volume(nface, nsize), &
+      generated_flux(nface, nsize), generated_charge_flux(nface, nsize), generated_volume_flux(nface, nsize), &
+      impact_count(nface, nsize), impact_charge(nface, nsize), impact_volume(nface, nsize), &
+      impact_flux(nface, nsize), impact_charge_flux(nface, nsize), impact_volume_flux(nface, nsize), &
+      mean_impact_velocity(nface, nsize), mean_impact_charge(nface, nsize), source_to_sink(nface, nface) &
+    )
+    generated_count = 0.0_dp
+    generated_charge = 0.0_dp
+    generated_volume = 0.0_dp
+    generated_flux = 0.0_dp
+    generated_charge_flux = 0.0_dp
+    generated_volume_flux = 0.0_dp
+    impact_count = 0.0_dp
+    impact_charge = 0.0_dp
+    impact_volume = 0.0_dp
+    impact_flux = 0.0_dp
+    impact_charge_flux = 0.0_dp
+    impact_volume_flux = 0.0_dp
+    mean_impact_velocity = 0.0_dp
+    mean_impact_charge = 0.0_dp
+    source_to_sink = 0.0_dp
+
+    do entry = 1, generation%count
+      face = generation%source_face(entry) + 1
+      size_slot = generation%size_bin(entry) + 1
+      if (face < 1 .or. face > nface .or. size_slot < 1 .or. size_slot > nsize) cycle
+      generated_count(face, size_slot) = generated_count(face, size_slot) + generation%generated_count(entry)
+      generated_charge(face, size_slot) = generated_charge(face, size_slot) + generation%generated_charge(entry)
+      generated_volume(face, size_slot) = generated_volume(face, size_slot) + generation%generated_volume(entry)
+    end do
+    if (surface%enabled) then
+      do face = 1, surface%nfaces
+        if (surface%face_id(face) + 1 < 1 .or. surface%face_id(face) + 1 > nface) cycle
+        do size_slot = 1, min(surface%nsize, nsize)
+          impact_count(surface%face_id(face) + 1, size_slot) = surface%impact_count(face, size_slot)
+          impact_charge(surface%face_id(face) + 1, size_slot) = surface%impact_charge(face, size_slot)
+          impact_volume(surface%face_id(face) + 1, size_slot) = surface%impact_volume(face, size_slot)
+          mean_impact_velocity(surface%face_id(face) + 1, size_slot) = &
+            safe_divide(surface%impact_speed(face, size_slot), surface%impact_count(face, size_slot))
+          mean_impact_charge(surface%face_id(face) + 1, size_slot) = &
+            safe_divide(surface%impact_charge(face, size_slot), surface%impact_count(face, size_slot))
+        end do
+      end do
+      do face = 1, min(surface%nfaces, nface)
+        do size_slot = 1, min(surface%nfaces, nface)
+          source_to_sink(surface%face_id(face) + 1, surface%face_id(size_slot) + 1) = &
+            surface%source_to_sink(face, size_slot)
+        end do
+      end do
+    end if
+    do face = 1, nface
+      area = surface_area_for_output(surface, face - 1)
+      generated_flux(face, :) = generated_count(face, :) / area
+      generated_charge_flux(face, :) = generated_charge(face, :) / area
+      generated_volume_flux(face, :) = generated_volume(face, :) / area
+      impact_flux(face, :) = impact_count(face, :) / area
+      impact_charge_flux(face, :) = impact_charge(face, :) / area
+      impact_volume_flux(face, :) = impact_volume(face, :) / area
+    end do
+
+    call write_real64_2d_output_dataset(group_id, "generated_count", generated_count)
+    call write_real64_2d_output_dataset(group_id, "generated_flux", generated_flux)
+    call write_real64_2d_output_dataset(group_id, "generated_charge", generated_charge)
+    call write_real64_2d_output_dataset(group_id, "generated_charge_flux", generated_charge_flux)
+    call write_real64_2d_output_dataset(group_id, "generated_volume", generated_volume)
+    call write_real64_2d_output_dataset(group_id, "generated_volume_flux", generated_volume_flux)
+    call write_real64_2d_output_dataset(group_id, "impact_count", impact_count)
+    call write_real64_2d_output_dataset(group_id, "impact_flux", impact_flux)
+    call write_real64_2d_output_dataset(group_id, "impact_charge", impact_charge)
+    call write_real64_2d_output_dataset(group_id, "impact_charge_flux", impact_charge_flux)
+    call write_real64_2d_output_dataset(group_id, "impact_volume", impact_volume)
+    call write_real64_2d_output_dataset(group_id, "impact_volume_flux", impact_volume_flux)
+    call write_real64_2d_output_dataset(group_id, "sticking_count", impact_count)
+    call write_real64_2d_output_dataset(group_id, "sticking_flux", impact_flux)
+    call write_real64_2d_output_dataset(group_id, "sticking_charge", impact_charge)
+    call write_real64_2d_output_dataset(group_id, "sticking_charge_flux", impact_charge_flux)
+    call write_real64_2d_output_dataset(group_id, "sticking_volume", impact_volume)
+    call write_real64_2d_output_dataset(group_id, "sticking_volume_flux", impact_volume_flux)
+    call write_real64_2d_output_dataset(group_id, "mean_impact_velocity", mean_impact_velocity)
+    call write_real64_2d_output_dataset(group_id, "mean_impact_charge", mean_impact_charge)
+    call write_real64_2d_output_dataset(group_id, "source_to_sink_matrix", source_to_sink)
+  end subroutine write_surface_accumulation_group
+
+  subroutine write_diagnostics_group( &
+    group_id, total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    escape_boundary_count, escape_boundary_charge &
+  )
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: conservation_error
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+    character(len=5) :: names(6)
+
+    names = ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"]
+    call write_real64_scalar_dataset(group_id, "total_emission_rate", total_generated_weight)
+    call write_real64_scalar_dataset(group_id, "total_impact_rate", total_impact_weight)
+    call write_real64_scalar_dataset(group_id, "total_escape_rate", total_escape_weight)
+    call write_real64_scalar_dataset(group_id, "active_rate", total_active_weight)
+    call write_real64_scalar_dataset(group_id, "particle_conservation_error", conservation_error)
+    call write_real64_scalar_dataset(group_id, "mean_flight_time", mean_flight_time)
+    call write_real64_scalar_dataset(group_id, "mean_flight_distance", mean_flight_distance)
+    call write_real64_scalar_dataset(group_id, "mean_charge", mean_charge)
+    call write_real64_scalar_dataset(group_id, "mean_velocity", mean_velocity)
+    call write_string_1d_dataset(group_id, "escape_boundary_name", names)
+    call write_real64_1d_output_dataset(group_id, "escape_boundary_count", escape_boundary_count)
+    call write_real64_1d_output_dataset(group_id, "escape_boundary_charge", escape_boundary_charge)
+  end subroutine write_diagnostics_group
+
+  subroutine write_string_attribute(object_id, name, value)
+    use HDF5
+    integer(HID_T), intent(in) :: object_id
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in) :: value
+    integer(HID_T) :: type_id
+    integer(HID_T) :: space_id
+    integer(HID_T) :: attr_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [1_HSIZE_T]
+    call h5screate_f(H5S_SCALAR_F, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_f(attribute)")
+    call h5tcopy_f(H5T_FORTRAN_S1, type_id, hdferr)
+    call require_ok(hdferr, "h5tcopy_f(attribute)")
+    call h5tset_size_f(type_id, int(max(1, len_trim(value)), SIZE_T), hdferr)
+    call require_ok(hdferr, "h5tset_size_f(attribute)")
+    call h5acreate_f(object_id, trim(name), type_id, space_id, attr_id, hdferr)
+    call require_ok(hdferr, "h5acreate_f("//trim(name)//")")
+    call h5awrite_f(attr_id, type_id, trim(value), dims, hdferr)
+    call require_ok(hdferr, "h5awrite_f("//trim(name)//")")
+    call h5aclose_f(attr_id, hdferr)
+    call require_ok(hdferr, "h5aclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5tclose_f(type_id, hdferr)
+    call require_ok(hdferr, "h5tclose_f")
+  end subroutine write_string_attribute
+
+  subroutine write_real64_scalar_dataset(group_id, name, value)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: value
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [1_HSIZE_T]
+    call h5screate_f(H5S_SCALAR_F, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, value, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_real64_scalar_dataset
+
+  subroutine write_real64_1d_output_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: data(:)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(data), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, data, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_real64_1d_output_dataset
+
+  subroutine write_int32_1d_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: data(:)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(data), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, data, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_int32_1d_dataset
+
+  subroutine write_string_1d_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in) :: data(:)
+    integer(HID_T) :: type_id
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(data), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5tcopy_f(H5T_FORTRAN_S1, type_id, hdferr)
+    call require_ok(hdferr, "h5tcopy_f("//trim(name)//")")
+    call h5tset_size_f(type_id, int(len(data), SIZE_T), hdferr)
+    call require_ok(hdferr, "h5tset_size_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), type_id, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, type_id, data, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5tclose_f(type_id, hdferr)
+    call require_ok(hdferr, "h5tclose_f")
+  end subroutine write_string_1d_dataset
+
+  subroutine write_real64_2d_output_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: data(:, :)
+    real(dp), allocatable :: raw(:, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(2)
+    integer :: hdferr
+    integer :: i
+    integer :: j
+
+    allocate (raw(size(data, 2), size(data, 1)))
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        raw(j, i) = data(i, j)
+      end do
+    end do
+    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T)]
+    call h5screate_simple_f(2, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_real64_2d_output_dataset
+
+  subroutine write_int32_2d_output_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: data(:, :)
+    integer, allocatable :: raw(:, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(2)
+    integer :: hdferr
+    integer :: i
+    integer :: j
+
+    allocate (raw(size(data, 2), size(data, 1)))
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        raw(j, i) = data(i, j)
+      end do
+    end do
+    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T)]
+    call h5screate_simple_f(2, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, raw, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_int32_2d_output_dataset
+
+  subroutine write_flux_flat_dataset(group_id, name, flux, values)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), allocatable, intent(in) :: values(:)
+    real(dp), allocatable :: raw(:, :, :, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(4)
+    integer :: hdferr
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: size_slot
+    integer :: cell
+    integer :: slot
+
+    if (flux%enabled .and. allocated(values)) then
+      allocate (raw(flux%nsize, flux%grid_shape(3), flux%grid_shape(2), flux%grid_shape(1)))
+      do i = 1, flux%grid_shape(1)
+        do j = 1, flux%grid_shape(2)
+          do k = 1, flux%grid_shape(3)
+            cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+            do size_slot = 1, flux%nsize
+              slot = cell + (size_slot - 1) * product(flux%grid_shape)
+              raw(size_slot, k, j, i) = values(slot)
+            end do
+          end do
+        end do
+      end do
+    else
+      allocate (raw(1, 1, 1, 1))
+      raw = 0.0_dp
+    end if
+    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T), &
+      int(size(raw, 3), HSIZE_T), int(size(raw, 4), HSIZE_T)]
+    call h5screate_simple_f(4, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_flux_flat_dataset
+
+  subroutine accumulation_shape(surface, generation, nface, nsize)
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_GenerationAccumulator), intent(in) :: generation
+    integer, intent(out) :: nface
+    integer, intent(out) :: nsize
+
+    nface = 1
+    nsize = 1
+    if (surface%enabled) then
+      nface = max(nface, maxval(surface%face_id(1:surface%nfaces)) + 1)
+      nsize = max(nsize, surface%nsize)
+    end if
+    if (generation%count > 0) then
+      nface = max(nface, maxval(generation%source_face(1:generation%count)) + 1)
+      nsize = max(nsize, maxval(generation%size_bin(1:generation%count)) + 1)
+    end if
+  end subroutine accumulation_shape
+
+  real(dp) function surface_area_for_output(surface, face_id) result(area)
+    type(t_SurfaceMesh), intent(in) :: surface
+    integer, intent(in) :: face_id
+    integer :: face
+
+    area = 1.0_dp
+    if (.not. surface%enabled) return
+    do face = 1, surface%nfaces
+      if (surface%face_id(face) == face_id) then
+        area = max(surface%face_area(face), tiny(1.0_dp))
+        return
+      end if
+    end do
+  end function surface_area_for_output
+
+  integer function trajectory_cell_id(flux, position) result(cell_id)
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), intent(in) :: position(3)
+    integer :: ijk(3)
+    integer :: axis
+
+    cell_id = -1
+    if (.not. flux%enabled) return
+    if (any(position < flux%lower) .or. any(position > flux%upper)) return
+    do axis = 1, 3
+      ijk(axis) = int(floor((position(axis) - flux%lower(axis)) / flux%spacing(axis))) + 1
+      ijk(axis) = max(1, min(flux%grid_shape(axis), ijk(axis)))
+    end do
+    cell_id = ijk(1) + (ijk(2) - 1) * flux%grid_shape(1) + &
+      (ijk(3) - 1) * flux%grid_shape(1) * flux%grid_shape(2) - 1
+  end function trajectory_cell_id
+
+  real(dp) function particle_potential(particle) result(psi)
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+
+    if (particle%radius > 0.0_dp) then
+      psi = particle%charge / (4.0_dp * pi * epsilon_0 * particle%radius)
+    else
+      psi = 0.0_dp
+    end if
+  end function particle_potential
+
+  character(len=16) function status_name(status) result(name)
+    integer, intent(in) :: status
+
+    select case (status)
+    case (0)
+      name = "active"
+    case (1)
+      name = "escaped"
+    case (2)
+      name = "stuck"
+    case default
+      name = "failed"
+    end select
+  end function status_name
+
+  real(dp) function safe_divide(total, weight) result(value)
+    real(dp), intent(in) :: total
+    real(dp), intent(in) :: weight
+
+    if (weight > 0.0_dp) then
+      value = total / weight
+    else
+      value = 0.0_dp
+    end if
+  end function safe_divide
 
   subroutine read_real64_1d_dataset(file_id, dataset, data)
     use HDF5
@@ -186,6 +1229,256 @@ contains
     call h5dclose_f(dataset_id, hdferr)
     call require_ok(hdferr, "h5dclose_f")
   end subroutine read_real64_3d_dataset
+
+  subroutine read_real64_2d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), allocatable, intent(out) :: data(:, :)
+    real(dp), allocatable :: raw(:, :)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(2)
+    integer(HSIZE_T) :: maxdims(2)
+    integer :: hdferr
+    integer :: rank
+    integer :: i
+    integer :: j
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 2) error stop "HDF5 dataset rank mismatch for 2D read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (raw(int(dims(1)), int(dims(2))))
+    call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    allocate (data(int(dims(2)), int(dims(1))))
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        data(i, j) = raw(j, i)
+      end do
+    end do
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_real64_2d_dataset
+
+  subroutine read_int32_1d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer, allocatable, intent(out) :: data(:)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer :: hdferr
+    integer :: rank
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 1) error stop "HDF5 dataset rank mismatch for 1D integer read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (data(int(dims(1))))
+    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, data, dims, hdferr)
+    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_int32_1d_dataset
+
+  subroutine read_int32_2d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer, allocatable, intent(out) :: data(:, :)
+    integer, allocatable :: raw(:, :)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(2)
+    integer(HSIZE_T) :: maxdims(2)
+    integer :: hdferr
+    integer :: rank
+    integer :: i
+    integer :: j
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 2) error stop "HDF5 dataset rank mismatch for 2D integer read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (raw(int(dims(1)), int(dims(2))))
+    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, raw, dims, hdferr)
+    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    allocate (data(int(dims(2)), int(dims(1))))
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        data(i, j) = raw(j, i)
+      end do
+    end do
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_int32_2d_dataset
+
+  subroutine read_node_size_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), allocatable, intent(out) :: data(:, :)
+    real(dp), allocatable :: vector(:)
+
+    if (dataset_rank(file_id, dataset) == 1) then
+      call read_real64_1d_dataset(file_id, dataset, vector)
+      allocate (data(size(vector), 1))
+      data(:, 1) = vector
+    else
+      call read_real64_2d_dataset(file_id, dataset, data)
+    end if
+  end subroutine read_node_size_dataset
+
+  integer function dataset_rank(file_id, dataset) result(rank)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer :: hdferr
+
+    rank = -1
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    if (hdferr /= 0) return
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end function dataset_rank
+
+  logical function dataset_exists(file_id, dataset) result(exists)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer :: hdferr
+
+    call h5eset_auto_f(0, hdferr)
+    call h5lexists_f(file_id, trim(dataset), exists, hdferr)
+    call h5eset_auto_f(1, hdferr)
+    if (hdferr /= 0) exists = .false.
+  end function dataset_exists
+
+  real(dp) function read_optional_scalar(file_id, dataset, default_value) result(value)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), intent(in) :: default_value
+
+    value = default_value
+    if (.not. dataset_exists(file_id, dataset)) return
+    call read_real64_scalar_or_first_dataset(file_id, dataset, value)
+  end function read_optional_scalar
+
+  subroutine read_real64_scalar_or_first_dataset(file_id, dataset, value)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), intent(out) :: value
+    real(dp), allocatable :: values(:)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer :: hdferr
+    integer :: rank
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank == 0) then
+      dims = [1_HSIZE_T]
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, value, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    else if (rank == 1) then
+      call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+      call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+      allocate (values(int(dims(1))))
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, values, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+      if (size(values) > 0) value = values(1)
+    else
+      error stop "HDF5 dataset rank mismatch for scalar read"
+    end if
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_real64_scalar_or_first_dataset
+
+  real(dp) function mass_for_radius(dust_density, fallback_mass, radius) result(mass)
+    real(dp), intent(in) :: dust_density
+    real(dp), intent(in) :: fallback_mass
+    real(dp), intent(in) :: radius
+
+    if (dust_density > 0.0_dp) then
+      mass = dust_density * (4.0_dp / 3.0_dp) * acos(-1.0_dp) * radius**3
+    else
+      mass = fallback_mass
+    end if
+  end function mass_for_radius
+
+  real(dp) function equilibrium_psi_from_currents(psi_grid, electron, ion, radius) result(psi)
+    real(dp), intent(in) :: psi_grid(:)
+    real(dp), intent(in) :: electron(:)
+    real(dp), intent(in) :: ion(:)
+    real(dp), intent(in) :: radius
+    real(dp) :: current0
+    real(dp) :: current1
+    real(dp) :: area
+    integer :: i
+    integer :: best
+
+    area = acos(-1.0_dp) * radius**2
+    best = 1
+    do i = 1, size(psi_grid)
+      if (abs(area * (electron(i) + ion(i))) < abs(area * (electron(best) + ion(best)))) best = i
+    end do
+    psi = psi_grid(best)
+    do i = 1, size(psi_grid) - 1
+      current0 = area * (electron(i) + ion(i))
+      current1 = area * (electron(i + 1) + ion(i + 1))
+      if (current0 == 0.0_dp) then
+        psi = psi_grid(i)
+        return
+      end if
+      if (current0 * current1 < 0.0_dp) then
+        psi = psi_grid(i) - current0 * (psi_grid(i + 1) - psi_grid(i)) / (current1 - current0)
+        return
+      end if
+    end do
+  end function equilibrium_psi_from_currents
 
   subroutine assign_field_grid(x, y, z, ex, ey, ez, field_grid)
     real(dp), intent(in) :: x(:)
@@ -260,6 +1553,37 @@ contains
     call reset_field_grid(field_grid)
   end subroutine read_field_snapshot_hdf5
 
+  subroutine read_surface_mesh_hdf5(path, surface, nsize)
+    character(len=*), intent(in) :: path
+    type(t_SurfaceMesh), intent(inout) :: surface
+    integer, intent(in) :: nsize
+
+    call reset_surface_mesh(surface, nsize)
+  end subroutine read_surface_mesh_hdf5
+
+  subroutine read_release_kernel_launch_table_hdf5( &
+    release_path, field_path, dust_density, fallback_mass, n_launches, source_scale, table &
+  )
+    character(len=*), intent(in) :: release_path
+    character(len=*), intent(in) :: field_path
+    real(dp), intent(in) :: dust_density
+    real(dp), intent(in) :: fallback_mass
+    integer, intent(in) :: n_launches
+    real(dp), intent(in) :: source_scale
+    type(t_LaunchTable), intent(inout) :: table
+
+    call reset_launch_table(table)
+  end subroutine read_release_kernel_launch_table_hdf5
+
+  subroutine read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table)
+    character(len=*), intent(in) :: lut_path
+    character(len=*), intent(in) :: release_path
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_ChargingTable), intent(inout) :: table
+
+    call reset_charging_table(table)
+  end subroutine read_charging_lut_table_hdf5
+
   subroutine read_real64_vector_hdf5(path, dataset, data)
     character(len=*), intent(in) :: path
     character(len=*), intent(in) :: dataset
@@ -275,6 +1599,33 @@ contains
 
     error stop "DRIFT was built without HDF5 support"
   end subroutine write_real64_vector_hdf5
+
+  subroutine write_dust_output_hdf5( &
+    path, particles, particle_count, flux, surface, generation, &
+    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    escape_boundary_count, escape_boundary_charge &
+  )
+    character(len=*), intent(in) :: path
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_FluxAccumulator), intent(in) :: flux
+    type(t_SurfaceMesh), intent(in) :: surface
+    type(t_GenerationAccumulator), intent(in) :: generation
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: conservation_error
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+
+    error stop "DRIFT was built without HDF5 support"
+  end subroutine write_dust_output_hdf5
 
 #endif
 

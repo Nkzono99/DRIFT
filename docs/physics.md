@@ -44,9 +44,9 @@ W_adh_eff = chi_peel * N_contact * W_adh
 等半径の球-球接触では `R* = a/2`、粒子-平面接触では `R* = a` です。
 BEACH の mesh charge から静電仕事を計算する場合、点電荷 Coulomb 力は二重計上を
 避けるため実力には足さず、`F_C/F_adh` は診断用途に限定します。
-`drift build-release-kernel` はこのモデルから `F_adh_mean`, `W_adh_mean`,
+`drift build-release-kernels` はこのモデルから `F_adh_mean`, `W_adh_mean`,
 `R_star_adh`, `adhesion_contact_count`, `adhesion_peel_factor` を
-`release_kernel.h5` の diagnostics に保存します。
+`release_kernels.h5` の diagnostics に保存します。
 
 ## 帯電モード
 

@@ -12,7 +12,7 @@ from drift.workspace import (
     PLASMA_TOML,
     PREPARE_DIR,
     PREPARE_MANIFEST,
-    PREPARE_RELEASE_KERNEL,
+    PREPARE_RELEASE_KERNELS,
     RAW_OUTPUT_DIR,
     RELEASE_CONFIG_FILE,
     STAGING_DIR,
@@ -27,13 +27,6 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--config-template", required=False)
     init.add_argument("--release-config-template", required=False)
     init.add_argument("--force", action="store_true")
-
-    build = subparsers.add_parser("build-release-kernel")
-    build.add_argument("--field", required=True)
-    build.add_argument("--beach", required=False)
-    build.add_argument("--charging-lut", required=False)
-    build.add_argument("--config", required=True)
-    build.add_argument("--output", required=True)
 
     field_table = subparsers.add_parser("build-field-table")
     field_table.add_argument("--field", required=True)
@@ -51,12 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
     charging_table = subparsers.add_parser("build-charging-table")
     charging_table.add_argument("--field", required=True)
     charging_table.add_argument("--charging-lut", required=True)
-    charging_table.add_argument("--release-kernel", required=True)
+    charging_table.add_argument("--release-kernels", dest="release_kernel", required=True)
     charging_table.add_argument("--output", required=True)
 
     launch_table = subparsers.add_parser("build-launch-table")
     launch_table.add_argument("--field", required=True)
-    launch_table.add_argument("--release-kernel", required=True)
+    launch_table.add_argument("--release-kernels", dest="release_kernel", required=True)
     launch_table.add_argument("--config", required=True)
     launch_table.add_argument("--output", required=True)
     launch_table.add_argument("--n-particles", type=int, default=None)
@@ -117,7 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser("run")
     run.add_argument("--field", required=False)
     run.add_argument("--charging-lut", required=False)
-    run.add_argument("--release-kernel", required=False)
+    run.add_argument("--release-kernels", dest="release_kernel", required=False)
     run.add_argument("--config", default=str(CONFIG_FILE))
     run.add_argument("--output", default=str(DUST_OUTPUT))
     run.add_argument("--raw-output", default=str(RAW_OUTPUT_DIR))
@@ -135,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_fortran_pipeline.add_argument("--output", required=True)
     run_fortran_pipeline.add_argument("--field", required=False)
     run_fortran_pipeline.add_argument("--charging-lut", required=False)
-    run_fortran_pipeline.add_argument("--release-kernel", required=False)
+    run_fortran_pipeline.add_argument("--release-kernels", dest="release_kernel", required=False)
     run_fortran_pipeline.add_argument("--raw-output", required=False)
     run_fortran_pipeline.add_argument("--staging", required=False)
     run_fortran_pipeline.add_argument("--executable", required=False)
@@ -194,7 +187,7 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_charging.add_argument("--input", required=True)
     inspect_charging.add_argument("--output", required=False)
 
-    inspect_release = subparsers.add_parser("inspect-release-kernel")
+    inspect_release = subparsers.add_parser("inspect-release-kernels")
     inspect_release.add_argument("--input", required=True)
     inspect_release.add_argument("--output", required=False)
     inspect_release.add_argument("--field", required=False)
@@ -218,7 +211,7 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--field", required=False)
     prepare.add_argument("--charging-lut", required=False)
     prepare.add_argument("--surface-charging-lut", required=False)
-    prepare.add_argument("--release-kernel", required=False)
+    prepare.add_argument("--release-kernels", dest="release_kernel", required=False)
     prepare.add_argument("--beach", required=False)
     prepare.add_argument("--release-config", required=False)
     prepare.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="both")
@@ -263,7 +256,7 @@ def _add_prepare_like_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--field", required=False)
     parser.add_argument("--charging-lut", required=False)
     parser.add_argument("--surface-charging-lut", required=False)
-    parser.add_argument("--release-kernel", required=False)
+    parser.add_argument("--release-kernels", dest="release_kernel", required=False)
     parser.add_argument("--beach", required=False)
     parser.add_argument("--release-config", required=False)
     parser.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="both")
@@ -292,8 +285,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "init":
         from .init import main as command_main
-    elif args.command == "build-release-kernel":
-        from drift.prepare.release_kernel import main as command_main
     elif args.command == "build-field-table":
         from drift.bridge.fortran.field_table import main as command_main
     elif args.command == "build-surface-table":
@@ -338,8 +329,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from drift.prepare.import_vdist_currents import main as command_main
     elif args.command == "inspect-charging-lut":
         from .inspect_charging_lut import main as command_main
-    elif args.command == "inspect-release-kernel":
-        from .inspect_release_kernel import main as command_main
+    elif args.command == "inspect-release-kernels":
+        from .inspect_release_kernels import main as command_main
     elif args.command == "inspect-beach":
         from .inspect_beach import main as command_main
     elif args.command == "collect-vdist-currents":

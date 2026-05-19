@@ -1,17 +1,19 @@
-schema: drift.release_kernel
+schema: drift.release_kernels
 version: 0.1.0-dev
 status: draft
 root_attrs:
-  schema: drift.release_kernel
+  schema: drift.release_kernels
   schema_version: 0.1.0-dev
   schema_status: draft
-  product: release_kernel.h5
+  product: release_kernels.h5
   unit_system: SI
 required_groups:
   - /release
-  - /release/velocity
-  - /release/direction
-  - /release/charge
+  - /representatives
+  - /representatives/velocity
+  - /representatives/direction
+  - /representatives/charge
+  - /assignment
 required_datasets:
   /release:
     - face_id
@@ -23,6 +25,19 @@ required_datasets:
 optional_datasets:
   /release:
     - radius_edges
+  /representatives:
+    - representative_id
+    - face_id
+  /representatives/velocity:
+    - value
+  /representatives/charge:
+    - value
+  /assignment:
+    - face_id
+    - representative_id
+    - rank
+    - weight
+    - distance
   /release/diagnostics:
     - F_adh_mean
     - W_adh_mean
@@ -58,16 +73,10 @@ supported_radius_sampling:
   - bin_center
   - uniform
   - log_uniform
-supported_distributions:
+supported_representative_distributions:
   velocity:
-    - constant
-    - histogram
-    - lognormal
+    - constant_by_representative_size
   direction:
     - surface_normal
-    - cone
-    - histogram
   charge:
-    - constant
-    - histogram
-    - normal
+    - constant_by_representative_size

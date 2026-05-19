@@ -17,7 +17,7 @@ Initial targets:
 - Fortran bridge smoke test covering canonical HDF5 input validation, generated
   CSV bridge tables/config, and Fortran raw CSV to canonical HDF5 conversion.
 - Canonical HDF5 schema smoke validation for `field_snapshot.h5`,
-  `charging_lut.h5`, `release_kernel.h5`, combined `dust_output.h5`,
+  `charging_lut.h5`, `release_kernels.h5`, combined `dust_output.h5`,
   and split SPEC output files.
 
 Implemented CLI validation cases:

@@ -22,9 +22,9 @@ from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
     validate_dust_output_schema,
     validate_field_snapshot_schema,
-    validate_release_kernel_schema,
+    validate_release_kernels_schema,
 )
-from drift.io.release_kernel import DistributionSpec, ReleaseKernel
+from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.surface.geometry import SurfaceMesh
 
 
@@ -78,37 +78,21 @@ def _script_command(path: Path, *args: str) -> str:
 
 def validate_release_sampling() -> None:
     field = _surface_field()
-    kernel = ReleaseKernel.from_arrays(
+    kernel = ReleaseKernels.from_arrays(
         face_id=[0, 1],
         size_bin=[0],
         j_emit=np.array([[1.0], [3.0]], dtype=np.float64),
         launch_height=np.array([[0.1], [0.1]], dtype=np.float64),
         radius=[1.0e-6],
-        velocity=DistributionSpec(
-            representation="histogram",
-            values={
-                "bin_edges": np.array([1.0, 2.0, 4.0], dtype=np.float64),
-                "pdf": np.array([1.0, 3.0], dtype=np.float64),
-            },
-            attrs={},
-        ),
-        direction=DistributionSpec(
-            representation="histogram",
-            values={
-                "theta_bin_edges": np.array([0.0, 0.1, 0.6], dtype=np.float64),
-                "phi_bin_edges": np.array([0.0, 2.0 * np.pi], dtype=np.float64),
-                "pdf": np.array([[1.0], [3.0]], dtype=np.float64),
-            },
-            attrs={},
-        ),
-        charge=DistributionSpec(
-            representation="histogram",
-            values={
-                "bin_edges": np.array([-2.0e-15, -1.0e-15, 3.0e-15], dtype=np.float64),
-                "pdf": np.array([2.0, 1.0], dtype=np.float64),
-            },
-            attrs={},
-        ),
+        representative_id=[0, 1],
+        representative_face_id=[0, 1],
+        representative_velocity=np.array([[1.0], [3.0]], dtype=np.float64),
+        representative_charge=np.array([[-2.0e-15], [3.0e-15]], dtype=np.float64),
+        assignment_face_id=[0, 1],
+        assignment_representative_id=[0, 1],
+        assignment_rank=[0, 0],
+        assignment_weight=[1.0, 1.0],
+        assignment_distance=[0.0, 0.0],
     )
     batch = kernel.sample_launches(
         field,
@@ -122,7 +106,7 @@ def validate_release_sampling() -> None:
     speed = np.linalg.norm(batch.velocity, axis=1)
     fraction_high_speed = float(np.mean(speed >= 2.0))
     if not 0.72 < fraction_high_speed < 0.78:
-        raise AssertionError(f"unexpected velocity histogram fraction: {fraction_high_speed}")
+        raise AssertionError(f"unexpected representative velocity fraction: {fraction_high_speed}")
     normals = field.surface.face_normal[batch.source_face]
     direction = np.divide(
         batch.velocity,
@@ -131,12 +115,11 @@ def validate_release_sampling() -> None:
         where=speed[:, None] > 0.0,
     )
     theta = np.arccos(np.clip(np.sum(direction * normals, axis=1), -1.0, 1.0))
-    fraction_wide_angle = float(np.mean(theta >= 0.1))
-    if not 0.72 < fraction_wide_angle < 0.78:
-        raise AssertionError(f"unexpected direction histogram fraction: {fraction_wide_angle}")
-    fraction_negative_bin = float(np.mean(batch.charge < -1.0e-15))
-    if not 0.63 < fraction_negative_bin < 0.70:
-        raise AssertionError(f"unexpected charge histogram fraction: {fraction_negative_bin}")
+    if float(np.max(theta)) > 1.0e-12:
+        raise AssertionError("representative launch direction should follow surface normal")
+    fraction_positive_charge = float(np.mean(batch.charge > 0.0))
+    if not 0.72 < fraction_positive_charge < 0.78:
+        raise AssertionError(f"unexpected representative charge fraction: {fraction_positive_charge}")
 
 
 def validate_charging_equilibrium() -> None:
@@ -179,7 +162,7 @@ def validate_charging_equilibrium() -> None:
 
 def validate_source_scaling() -> None:
     field = _surface_field()
-    kernel = ReleaseKernel.from_arrays(
+    kernel = ReleaseKernels.from_arrays(
         face_id=[0],
         size_bin=[0],
         j_emit=np.array([[1.0]], dtype=np.float64),
@@ -232,7 +215,7 @@ def validate_hdf5_schema() -> None:
         tmp_path = Path(tmp)
         field_path = tmp_path / "field_snapshot.h5"
         lut_path = tmp_path / "charging_lut.h5"
-        release_path = tmp_path / "release_kernel.h5"
+        release_path = tmp_path / "release_kernels.h5"
         beach_path = tmp_path / "beach_charge_history.h5"
         dust_output_path = tmp_path / "dust_output.h5"
         split_output_path = tmp_path / "split_output"
@@ -258,7 +241,7 @@ def validate_hdf5_schema() -> None:
             target_flag=np.asarray([0, 1], dtype=np.int8),
             selected_snapshot_ids=np.array([0, 1], dtype=np.int64),
         ).write(beach_path)
-        ReleaseKernel.from_arrays(
+        ReleaseKernels.from_arrays(
             face_id=[0, 1],
             size_bin=[0],
             j_emit=np.ones((2, 1), dtype=np.float64),
@@ -280,7 +263,7 @@ def validate_hdf5_schema() -> None:
         validate_field_snapshot_schema(field_path)
         validate_charging_lut_schema(lut_path)
         validate_beach_charge_history_schema(beach_path)
-        validate_release_kernel_schema(release_path)
+        validate_release_kernels_schema(release_path)
 
         raw_path = tmp_path / "fortran_raw"
         _write_synthetic_fortran_raw(raw_path)
@@ -328,7 +311,7 @@ def validate_beach_release_kernel() -> None:
         field_path = tmp_path / "field_snapshot.h5"
         beach_path = tmp_path / "beach_charge_history.h5"
         config_path = tmp_path / "release_kernel.toml"
-        release_path = tmp_path / "release_kernel.h5"
+        release_path = tmp_path / "release_kernels.h5"
         field.write(field_path)
         history.write(beach_path)
         config_path.write_text(
@@ -387,8 +370,8 @@ seed = 19
             output_path=str(release_path),
             beach_path=str(beach_path),
         )
-        validate_release_kernel_schema(release_path)
-        kernel = ReleaseKernel.read(release_path)
+        validate_release_kernels_schema(release_path)
+        kernel = ReleaseKernels.read(release_path)
 
     np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0e-12, 4.0e-12])
     for name in [
@@ -403,12 +386,12 @@ seed = 19
             raise AssertionError(f"missing BEACH release diagnostic: {name}")
     if not np.any(kernel.j_emit > 0.0):
         raise AssertionError("expected BEACH charging-time weights to produce nonzero J_emit")
-    if kernel.velocity.representation == "constant":
-        value = float(np.asarray(kernel.velocity.values["value"]))
-        if value <= 0.0:
-            raise AssertionError("expected BEACH release to produce positive launch speed")
-    elif kernel.velocity.representation != "histogram":
-        raise AssertionError(f"unexpected velocity representation: {kernel.velocity.representation}")
+    if kernel.representative_velocity.shape[0] < 1 or kernel.representative_velocity.shape[1] != kernel.size_bin.size:
+        raise AssertionError("representative velocity has unexpected shape")
+    if not np.any(kernel.representative_velocity > 0.0):
+        raise AssertionError("expected BEACH release to produce positive representative launch speed")
+    if kernel.assignment_distance.shape != kernel.assignment_weight.shape:
+        raise AssertionError("assignment distance and weight shape mismatch")
 
 
 def validate_prepare_pipeline() -> None:
@@ -518,13 +501,13 @@ J0 = 1.0
         run_simulation(
             field_path=str(field_path),
             charging_lut_path=str(prepare_dir / "vdist" / "grid" / "charging_lut.h5"),
-            release_kernel_path=str(prepare_dir / "release_kernel" / "release_kernel.h5"),
+            release_kernel_path=str(prepare_dir / "release_kernels" / "release_kernels.h5"),
             config_path=str(run_config_path),
             output_path=str(output_path),
         )
         validate_dust_output_schema(output_path)
         validate_charging_lut_schema(prepare_dir / "vdist" / "grid" / "charging_lut.h5")
-        validate_release_kernel_schema(prepare_dir / "release_kernel" / "release_kernel.h5")
+        validate_release_kernels_schema(prepare_dir / "release_kernels" / "release_kernels.h5")
         steps = {step["name"]: step["status"] for step in manifest["steps"]}
         if steps.get("import_grid_vdist_currents") != "done":
             raise AssertionError("prepare pipeline did not import grid vdist currents")
@@ -536,7 +519,7 @@ J0 = 1.0
 
 def validate_fortran_pipeline_bridge() -> None:
     field = _surface_field()
-    kernel = ReleaseKernel.from_arrays(
+    kernel = ReleaseKernels.from_arrays(
         face_id=[0, 1],
         size_bin=[0],
         j_emit=np.ones((2, 1), dtype=np.float64),
@@ -550,7 +533,7 @@ def validate_fortran_pipeline_bridge() -> None:
         tmp_path = Path(tmp)
         field_path = tmp_path / "field_snapshot.h5"
         lut_path = tmp_path / "charging_lut.h5"
-        release_path = tmp_path / "release_kernel.h5"
+        release_path = tmp_path / "release_kernels.h5"
         config_path = tmp_path / "drift.toml"
         raw_path = tmp_path / "fortran_raw"
         staging_path = tmp_path / "fortran_stage"
@@ -575,7 +558,7 @@ field_snapshot = "field_snapshot.h5"
 charging_lut = "charging_lut.h5"
 
 [source]
-release_kernel = "release_kernel.h5"
+release_kernels = "release_kernels.h5"
 
 [dust]
 density = 3000.0

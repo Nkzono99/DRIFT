@@ -26,7 +26,6 @@ Python used for external-data preparation, visualization, and run management.
   MPIEMSES3D grid targets and BEACH surface release gates, plus
   `drift init` / `drift scaffold` / `drift build-kernels` /
   `drift build-charging-kernels` / `drift build-release-kernels` / `drift pre-sim` /
-  `drift build-release-kernel` /
   `drift build-field-table` / `drift build-surface-table` /
   `drift build-charging-table` / `drift build-launch-table` /
   `drift build-beach-case-work` / `drift run` /

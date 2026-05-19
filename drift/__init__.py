@@ -5,7 +5,7 @@ __all__ = [
     "DistributionSpec",
     "Drift",
     "FieldSnapshot",
-    "ReleaseKernel",
+    "ReleaseKernels",
 ]
 __version__ = "0.1.0.dev0"
 
@@ -15,13 +15,13 @@ def __getattr__(name: str):
         from .analysis import Drift
 
         return Drift
-    if name in {"ChargingLUT", "DistributionSpec", "FieldSnapshot", "ReleaseKernel"}:
-        from .io import ChargingLUT, DistributionSpec, FieldSnapshot, ReleaseKernel
+    if name in {"ChargingLUT", "DistributionSpec", "FieldSnapshot", "ReleaseKernels"}:
+        from .io import ChargingLUT, DistributionSpec, FieldSnapshot, ReleaseKernels
 
         return {
             "ChargingLUT": ChargingLUT,
             "DistributionSpec": DistributionSpec,
             "FieldSnapshot": FieldSnapshot,
-            "ReleaseKernel": ReleaseKernel,
+            "ReleaseKernels": ReleaseKernels,
         }[name]
     raise AttributeError(f"module 'drift' has no attribute {name!r}")

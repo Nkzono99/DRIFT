@@ -5,7 +5,7 @@ from typing import Any, Union
 
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
-from drift.io.release_kernel import ReleaseKernel
+from drift.io.release_kernel import ReleaseKernels
 
 
 HEADER = "node,i,j,k,x,y,z,size_bin,radius,Q_eq,psi_eq,tau_Q"
@@ -16,7 +16,7 @@ def write_charging_table(
     *,
     field: FieldSnapshot,
     lut: ChargingLUT,
-    release_kernel: ReleaseKernel,
+    release_kernel: ReleaseKernels,
 ) -> None:
     from drift.charging.equilibrium import EquilibriumChargingModel
 
@@ -71,7 +71,7 @@ def build_charging_table(
         output_path,
         field=FieldSnapshot.read(field_path),
         lut=ChargingLUT.read(charging_lut_path),
-        release_kernel=ReleaseKernel.read(release_kernel_path),
+        release_kernel=ReleaseKernels.read(release_kernel_path),
     )
 
 

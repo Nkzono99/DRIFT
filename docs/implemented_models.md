@@ -14,7 +14,7 @@
 | 表面衝突 | finbound/surface bridge を生成 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
 | 帯電 | charging LUT を charging table 化 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/bridge/fortran/charging_table.py`, `src/physics/forces/drift_simulation_forces.f90` |
 | 追加力 | パラメータと surface bridge を準備 | polarization, image, ion drag, near-surface | `src/physics/forces/drift_simulation_forces.f90` |
-| BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/release/`, `drift/prepare/release_kernel.py` |
+| BEACH release kernel | 実装済み | HDF5 有効時は代表 kernel と assignment を Fortran が sampling。CSV bridge では launch table 化 | `drift/release/`, `drift/prepare/release_kernel.py` |
 | vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
 
 Fortran は HDF5 有効ビルドで canonical `field_snapshot.h5` の格子電場を直接読めます。
@@ -255,8 +255,8 @@ face normal です。`sigma_s == 0`, bad normal, surface なし、`Q == 0`,
 
 ## BEACH Release Kernel
 
-`drift build-release-kernel --beach` は BEACH charge history から release diagnostics
-を作り、`release_kernel.h5` に埋め込みます。BEACH path が directory の場合は
+`drift build-release-kernels --beach` は BEACH charge history から release diagnostics
+を作り、`release_kernels.h5` に埋め込みます。BEACH path が directory の場合は
 BEACH Python API を優先し、無い環境では `summary.txt`, `charges.csv`,
 `mesh_triangles.csv`, `charge_history.csv`, `mesh_potential.csv` を直接読みます。
 
@@ -313,11 +313,11 @@ inputs/plasma.toml -> prepare/bridge/finbound_table.csv
 inputs/field_snapshot.h5 + psi_grid -> prepare/vdist/{grid,surface}/jobs.csv
 jobs.csv + command_template -> prepare/vdist/{grid,surface}/runlist.csv
 vdist output_csv -> currents.csv -> prepare/vdist/{grid,surface}/*.h5
-field_snapshot.h5 + surface vdist current summary -> prepare/release_kernel/beach_case_plan.csv
-beach_case_plan.csv -> prepare/release_kernel/release_kernel_assignment.csv
-beach_case_plan.csv -> prepare/release_kernel/work/case_*/input.json, job.sh
-BEACH output + release config -> prepare/release_kernel/release_kernel.h5
-release_kernel.h5 -> prepare/bridge/launch_table.csv
+field_snapshot.h5 + surface vdist current summary -> prepare/release_kernels/beach_case_plan.csv
+beach_case_plan.csv -> prepare/release_kernels/release_kernel_assignment.csv
+beach_case_plan.csv -> prepare/release_kernels/work/case_*/input.json, job.sh
+BEACH output + release config -> prepare/release_kernels/release_kernels.h5
+release_kernels.h5 -> Fortran direct sampling or prepare/bridge/launch_table.csv
 charging_lut.h5 -> prepare/bridge/charging_table.csv
 ```
 

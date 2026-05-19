@@ -267,9 +267,9 @@ I_\mathrm{ph}(\psi;\mathbf{x})
 
 ---
 
-### 5.3 `release_kernel.h5`
+### 5.3 `release_kernels.h5`
 
-DRIFT の `build-release-kernel` で生成される。
+DRIFT の `build-release-kernels` で生成される。
 または外部で生成して DRIFT に渡してもよい。
 
 表面セル・粒径ビンごとの source condition を持つ。
@@ -619,7 +619,7 @@ drift/
       validate.py
 
   schemas/
-    release_kernel.schema.yaml
+    release_kernels.schema.yaml
     dust_output.schema.yaml
 
   configs/
@@ -810,7 +810,7 @@ DRIFT の launch sampler は、
 
 ## 9. BEACH 後処理による release kernel 生成
 
-DRIFT の `build-release-kernel` は、BEACH の mesh charge history から release kernel を生成する。
+DRIFT の `build-release-kernels` は、BEACH の mesh charge history から release kernel を生成する。
 
 ### 9.1 基本入力
 
@@ -1214,15 +1214,15 @@ rolling on surface
 ### 12.1 release kernel 生成
 
 ```bash
-drift build-release-kernel \
+drift build-release-kernels \
   --field field_snapshot.h5 \
   --beach beach_charge_history.h5 \
   --charging-lut charging_lut.h5 \
   --config release_kernel.toml \
-  --output release_kernel.h5
+  --output release_kernels.h5
 
-drift inspect-release-kernel \
-  --input release_kernel.h5 \
+drift inspect-release-kernels \
+  --input release_kernels.h5 \
   --output release_kernel_summary.json
 
 drift inspect-beach \
@@ -1243,7 +1243,7 @@ drift inspect-field \
 drift run \
   --field field_snapshot.h5 \
   --charging-lut charging_lut.h5 \
-  --release-kernel release_kernel.h5 \
+  --release-kernels release_kernels.h5 \
   --config drift.toml \
   --output dust_output.h5
 ```
@@ -1290,10 +1290,10 @@ drift inspect-charging-lut \
 を作り、外部 scheduler で実行したあと `drift build-kernels` が
 `prepare/vdist/grid/charging_lut.h5`,
 `prepare/vdist/surface/surface_charging_lut.h5`,
-`prepare/release_kernel/release_kernel.h5` を生成する。`drift pre-sim` は同じ
+`prepare/release_kernels/release_kernels.h5` を生成する。`drift pre-sim` は同じ
 処理をローカル実行まで続ける補助経路で、`prepare_manifest.json` に各 step を記録する。
 BEACH 代表 case を使う場合、`drift scaffold` は
-`prepare/release_kernel/work/case_*/input.json` を作り、
+`prepare/release_kernels/work/case_*/input.json` を作り、
 `[beach_cases].command_template` があれば同じ directory に `job.sh` も作る。
 
 ---
@@ -1632,7 +1632,7 @@ DRIFT の設計原則は以下。
 最初に作る実装は以下でよい。
 
 ```text
-1. release_kernel.h5 を手書きまたは簡易生成できるようにする
+1. release_kernels.h5 を手書きまたは簡易生成できるようにする
 2. field_snapshot.h5 を読む
 3. charging_lut.h5 を読む
 4. surface face から粒子を発射する
@@ -1668,7 +1668,7 @@ DRIFT の最重要入力は、
 ```text
 field_snapshot.h5
 charging_lut.h5
-release_kernel.h5
+release_kernels.h5
 ```
 
 である。

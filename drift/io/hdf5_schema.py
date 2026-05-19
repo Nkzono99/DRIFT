@@ -100,10 +100,10 @@ def validate_charging_lut_schema(path: Union[str, Path]) -> None:
             raise ValueError("/charging_lut/statistical_error must have the same shape as /charging_lut/j_e")
 
 
-def validate_release_kernel_schema(path: Union[str, Path]) -> None:
+def validate_release_kernels_schema(path: Union[str, Path]) -> None:
     h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
-        _validate_product_metadata(handle, "drift.release_kernel", "release_kernel.h5")
+        _validate_product_metadata(handle, "drift.release_kernels", "release_kernels.h5")
         _require_group(handle, "release")
         release = handle["release"]
         for name in ["face_id", "size_bin", "J_emit", "source_weight", "launch_height", "radius"]:
@@ -127,13 +127,32 @@ def validate_release_kernel_schema(path: Union[str, Path]) -> None:
         if sampling not in {"bin_center", "uniform", "log_uniform"}:
             raise ValueError(f"unsupported /release radius_sampling: {sampling}")
 
-        for name, allowed in [
-            ("velocity", {"constant", "histogram", "lognormal", "normal"}),
-            ("direction", {"surface_normal", "cone", "histogram"}),
-            ("charge", {"constant", "histogram", "normal", "lognormal"}),
-        ]:
-            _require_group(release, name)
-            _validate_distribution(release[name], f"/release/{name}", allowed)
+        _require_group(handle, "representatives")
+        representatives = handle["representatives"]
+        for name in ["representative_id", "face_id"]:
+            _require_dataset(representatives, name)
+        _require_rank(representatives["representative_id"], 1, "/representatives/representative_id")
+        _require_rank(representatives["face_id"], 1, "/representatives/face_id")
+        nrep = representatives["representative_id"].shape[0]
+        if representatives["face_id"].shape != (nrep,):
+            raise ValueError(f"/representatives/face_id must have shape ({nrep},)")
+        for group_name in ["velocity", "charge"]:
+            _require_group(representatives, group_name)
+            group = representatives[group_name]
+            _require_dataset(group, "value")
+            if group["value"].shape != (nrep, nsize):
+                raise ValueError(f"/representatives/{group_name}/value must have shape ({nrep}, {nsize})")
+        _require_group(representatives, "direction")
+
+        _require_group(handle, "assignment")
+        assignment = handle["assignment"]
+        for name in ["face_id", "representative_id", "rank", "weight", "distance"]:
+            _require_dataset(assignment, name)
+            _require_rank(assignment[name], 1, f"/assignment/{name}")
+        nassign = assignment["face_id"].shape[0]
+        for name in ["representative_id", "rank", "weight", "distance"]:
+            if assignment[name].shape != (nassign,):
+                raise ValueError(f"/assignment/{name} must have shape ({nassign},)")
 
         if "diagnostics" in release:
             _validate_release_diagnostics(release["diagnostics"], nface, nsize)
@@ -527,5 +546,5 @@ __all__ = [
     "validate_charging_lut_schema",
     "validate_dust_output_schema",
     "validate_field_snapshot_schema",
-    "validate_release_kernel_schema",
+    "validate_release_kernels_schema",
 ]

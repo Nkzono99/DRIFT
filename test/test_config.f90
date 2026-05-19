@@ -68,7 +68,7 @@ program test_config
   write (unit, "(A)") "position = [0.0, 1.0, 2.0]"
   write (unit, "(A)") "velocity = [3.0, 4.0, 5.0]"
   write (unit, "(A)") "launch_table = ""launch_table.csv"""
-  write (unit, "(A)") "release_kernel = ""release_kernel.h5"""
+  write (unit, "(A)") "release_kernels = ""release_kernels.h5"""
   write (unit, "(A)") "launch_table_repeat = false"
   write (unit, "(A)") "[domain]"
   write (unit, "(A)") "lower = [-1.0, -2.0, -3.0]"
@@ -119,7 +119,7 @@ program test_config
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
   call assert_close_vec("source position", config%source_position, [0.0_dp, 1.0_dp, 2.0_dp])
   call assert_true("launch table parsed", trim(config%source_launch_table) == "launch_table.csv")
-  call assert_true("release kernel parsed", trim(config%source_release_kernel) == "release_kernel.h5")
+  call assert_true("release kernel parsed", trim(config%source_release_kernel) == "release_kernels.h5")
   call assert_true("launch table repeat parsed", .not. config%source_launch_table_repeat)
   call assert_true("domain configured", config%domain_configured)
   call assert_close_vec("domain lower", config%domain_lower, [-1.0_dp, -2.0_dp, -3.0_dp])

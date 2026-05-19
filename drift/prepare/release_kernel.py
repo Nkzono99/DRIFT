@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 from typing import Any, Optional
 
@@ -16,7 +17,7 @@ from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
     validate_field_snapshot_schema,
 )
-from drift.io.release_kernel import DistributionSpec, ReleaseKernel
+from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
 from drift.release.stochastic import weighted_histogram_distribution
@@ -29,11 +30,14 @@ def build_simple_release_kernel(
     output_path: str,
     beach_path: Optional[str] = None,
     charging_lut_path: Optional[str] = None,
+    assignment_path: Optional[str] = None,
 ) -> None:
     config = _load_toml(config_path)
     validate_field_snapshot_schema(field_path)
-    if beach_path is not None and not Path(beach_path).is_dir():
-        validate_beach_charge_history_schema(beach_path)
+    beach_paths = _expand_beach_paths(beach_path)
+    for path in beach_paths:
+        if not Path(path).is_dir():
+            validate_beach_charge_history_schema(path)
     if charging_lut_path is not None:
         validate_charging_lut_schema(charging_lut_path)
     field = FieldSnapshot.read(field_path)
@@ -67,23 +71,37 @@ def build_simple_release_kernel(
     velocity = _scalar_distribution_from_launch(launch, prefix="speed", default=speed)
     charge_distribution = _scalar_distribution_from_launch(launch, prefix="charge", default=charge)
     direction = _direction_distribution_from_launch(launch)
-    beach_result = _beach_diagnostics(
-        beach_path,
-        beach,
-        radii=radii,
-        nface=field.surface.nfaces,
-        launch_height=launch_height,
-        adhesion_model=adhesion_model,
-        dust_density=float(dust.get("density", 3000.0)),
-        energy_partition=float(energy.get("mean", 1.0)),
-        peeling_config=peeling,
-        energy_config=energy,
-        overcharge_config=overcharge,
-        monte_carlo_config=monte_carlo,
+    beach_results = [
+        _beach_diagnostics(
+            path,
+            beach,
+            radii=radii,
+            nface=field.surface.nfaces,
+            launch_height=launch_height,
+            adhesion_model=adhesion_model,
+            dust_density=float(dust.get("density", 3000.0)),
+            energy_partition=float(energy.get("mean", 1.0)),
+            peeling_config=peeling,
+            energy_config=energy,
+            overcharge_config=overcharge,
+            monte_carlo_config=monte_carlo,
+        )
+        for path in beach_paths
+    ]
+    beach_result = (
+        beach_results[0]
+        if beach_results
+        else BeachReleaseDiagnostics(diagnostics={}, velocity_samples=np.asarray([], dtype=np.float64))
     )
     diagnostics.update(beach_result.diagnostics)
-    if _use_beach_charging_time(source, beach_result, size_bin.size):
-        j_emit *= beach_result.emission_rate_by_size[None, :]
+    assignment = _read_assignment(assignment_path, face_id)
+    if _use_any_beach_charging_time(source, beach_results, size_bin.size):
+        j_emit *= _face_emission_rate_from_assignments(
+            assignment,
+            beach_results,
+            nface=face_id.size,
+            nsize=size_bin.size,
+        )
     if charging_lut_path is not None:
         q_eq_release = _release_equilibrium_charge(field, charging_lut_path, face_id, radii, size_bin)
         diagnostics["Q_eq_release"] = q_eq_release
@@ -98,8 +116,22 @@ def build_simple_release_kernel(
             weights=beach_result.sample_weight,
             default=speed,
         )
+    representative_ids = assignment["representative_id"]
+    representative_faces = assignment["representative_face"]
+    representative_velocity = _representative_velocity_values(
+        representative_ids,
+        beach_results,
+        fallback=velocity,
+        nsize=size_bin.size,
+    )
+    representative_charge = _representative_values_from_distribution(
+        charge_distribution,
+        count=representative_ids.size,
+        nsize=size_bin.size,
+        positive=False,
+    )
 
-    kernel = ReleaseKernel.from_arrays(
+    kernel = ReleaseKernels.from_arrays(
         face_id=face_id,
         size_bin=size_bin,
         j_emit=j_emit,
@@ -111,9 +143,181 @@ def build_simple_release_kernel(
         velocity=velocity,
         direction=direction,
         charge=charge_distribution,
+        representative_id=representative_ids,
+        representative_face_id=representative_faces,
+        representative_velocity=representative_velocity,
+        representative_charge=representative_charge,
+        assignment_face_id=assignment["face_id"],
+        assignment_representative_id=assignment["assignment_representative_id"],
+        assignment_rank=assignment["rank"],
+        assignment_weight=assignment["weight"],
+        assignment_distance=assignment["distance"],
         diagnostics=diagnostics,
     )
     kernel.write(output_path)
+
+
+def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dict[str, np.ndarray]:
+    if assignment_path is None or not Path(assignment_path).exists():
+        return {
+            "representative_id": np.asarray([0], dtype=np.int64),
+            "representative_face": np.asarray([int(face_id[0]) if face_id.size else 0], dtype=np.int64),
+            "face_id": np.asarray(face_id, dtype=np.int64),
+            "assignment_representative_id": np.zeros(face_id.size, dtype=np.int64),
+            "rank": np.zeros(face_id.size, dtype=np.int64),
+            "weight": np.ones(face_id.size, dtype=np.float64),
+            "distance": np.zeros(face_id.size, dtype=np.float64),
+        }
+    rows: list[dict[str, str]] = []
+    with Path(assignment_path).open("r", encoding="utf-8", newline="") as stream:
+        rows.extend(csv.DictReader(stream))
+    if not rows:
+        raise ValueError("release kernel assignment CSV has no rows")
+    case_ids = np.asarray([int(float(row["case_id"])) for row in rows], dtype=np.int64)
+    representative_faces_by_case: dict[int, int] = {}
+    for row, case_id in zip(rows, case_ids):
+        representative_faces_by_case.setdefault(int(case_id), int(float(row["representative_face"])))
+    representative_ids = np.asarray(sorted(representative_faces_by_case), dtype=np.int64)
+    representative_faces = np.asarray(
+        [representative_faces_by_case[int(case_id)] for case_id in representative_ids],
+        dtype=np.int64,
+    )
+    return {
+        "representative_id": representative_ids,
+        "representative_face": representative_faces,
+        "face_id": np.asarray([int(float(row["face_id"])) for row in rows], dtype=np.int64),
+        "assignment_representative_id": case_ids,
+        "rank": np.asarray([int(float(row.get("rank", 0))) for row in rows], dtype=np.int64),
+        "weight": np.asarray([float(row.get("weight", 1.0)) for row in rows], dtype=np.float64),
+        "distance": np.asarray([float(row.get("distance", 0.0)) for row in rows], dtype=np.float64),
+    }
+
+
+def _expand_beach_paths(beach_path: Optional[object]) -> list[str]:
+    if beach_path is None:
+        return []
+    if isinstance(beach_path, (list, tuple)):
+        return [str(path) for path in beach_path]
+    path = Path(str(beach_path))
+    if path.is_dir() and any(path.glob("case_*")):
+        candidates: list[Path] = []
+        for case_dir in sorted(path.glob("case_*")):
+            history = case_dir / "beach_charge_history.h5"
+            if history.exists():
+                candidates.append(history)
+            elif (case_dir / "mesh_triangles.csv").exists():
+                candidates.append(case_dir)
+        return [str(candidate) for candidate in candidates]
+    return [str(path)]
+
+
+def _use_any_beach_charging_time(
+    source: dict[str, object],
+    beach_results: list[BeachReleaseDiagnostics],
+    nsize: int,
+) -> bool:
+    return any(_use_beach_charging_time(source, result, nsize) for result in beach_results)
+
+
+def _face_emission_rate_from_assignments(
+    assignment: dict[str, np.ndarray],
+    beach_results: list[BeachReleaseDiagnostics],
+    *,
+    nface: int,
+    nsize: int,
+) -> np.ndarray:
+    if not beach_results:
+        return np.ones((nface, nsize), dtype=np.float64)
+    by_rep = {
+        int(rep): result
+        for rep, result in zip(assignment["representative_id"], beach_results)
+    }
+    rate = np.zeros((nface, nsize), dtype=np.float64)
+    weight_sum = np.zeros(nface, dtype=np.float64)
+    for face, rep, weight in zip(
+        assignment["face_id"],
+        assignment["assignment_representative_id"],
+        assignment["weight"],
+    ):
+        result = by_rep.get(int(rep), beach_results[0])
+        emission = np.asarray(result.emission_rate_by_size, dtype=np.float64)
+        if emission.shape != (nsize,):
+            emission = np.ones(nsize, dtype=np.float64)
+        face_index = int(face)
+        if 0 <= face_index < nface:
+            w = max(float(weight), 0.0)
+            rate[face_index] += w * emission
+            weight_sum[face_index] += w
+    valid = weight_sum > 0.0
+    rate[valid] /= weight_sum[valid, None]
+    fallback = np.asarray(beach_results[0].emission_rate_by_size, dtype=np.float64)
+    if fallback.shape != (nsize,):
+        fallback = np.ones(nsize, dtype=np.float64)
+    rate[~valid] = fallback
+    return rate
+
+
+def _representative_velocity_values(
+    representative_ids: np.ndarray,
+    beach_results: list[BeachReleaseDiagnostics],
+    *,
+    fallback: DistributionSpec,
+    nsize: int,
+) -> np.ndarray:
+    if not beach_results:
+        return _representative_values_from_distribution(
+            fallback,
+            count=representative_ids.size,
+            nsize=nsize,
+            positive=True,
+        )
+    values = np.zeros((representative_ids.size, nsize), dtype=np.float64)
+    fallback_values = _representative_values_from_distribution(
+        fallback,
+        count=1,
+        nsize=nsize,
+        positive=True,
+    )[0]
+    for slot in range(representative_ids.size):
+        result = beach_results[min(slot, len(beach_results) - 1)]
+        samples = np.asarray(result.velocity_samples, dtype=np.float64)
+        weights = np.asarray(result.sample_weight, dtype=np.float64)
+        if samples.ndim == 2 and samples.shape[1] == nsize and np.any(samples > 0.0):
+            if weights.shape == samples.shape:
+                numerator = np.sum(samples * weights, axis=0)
+                denominator = np.sum(weights, axis=0)
+                values[slot] = np.divide(
+                    numerator,
+                    denominator,
+                    out=np.zeros(nsize, dtype=np.float64),
+                    where=denominator > 0.0,
+                )
+            else:
+                values[slot] = np.mean(samples, axis=0)
+        else:
+            values[slot] = fallback_values
+    return values
+
+
+def _representative_values_from_distribution(
+    spec: DistributionSpec,
+    *,
+    count: int,
+    nsize: int,
+    positive: bool,
+) -> np.ndarray:
+    if spec.representation == "constant":
+        value = float(np.asarray(spec.values.get("value", 0.0)))
+    elif spec.representation == "histogram":
+        edges = np.asarray(spec.values["bin_edges"], dtype=np.float64)
+        pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
+        centers = 0.5 * (edges[:-1] + edges[1:])
+        value = float(np.sum(centers * pdf) / max(np.sum(pdf), np.finfo(np.float64).tiny))
+    else:
+        value = float(spec.attrs.get("mean", 0.0))
+    if positive:
+        value = max(0.0, value)
+    return np.full((int(count), int(nsize)), value, dtype=np.float64)
 
 
 def _beach_diagnostics(

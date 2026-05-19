@@ -67,7 +67,7 @@ MPI launcher の rank/world 環境変数を使った粒子分割、MPI runtime s
 MPI-HDF5 shared output に対応しています。MPI-HDF5 が使えない場合は
 rank別HDF5出力へ fallback します。raw CSV は `[output] raw_csv = true` の
 デバッグ実行だけ出します。
-HDF5 有効ビルドでは `fields.field_snapshot`、`source.release_kernel`、
+HDF5 有効ビルドでは `fields.field_snapshot`、`source.release_kernels`、
 `charging.charging_lut` を直接読み、combined `dust_output.h5` を直接書けます。
 
 Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade とし、内部責務を
@@ -85,7 +85,7 @@ Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade と�
 - `drift_simulation_accumulators` (`src/physics/particles/`): flux、生成量、衝突量、統計量。
 - `drift_simulation_output` (`src/io/diagnostics/`): CSV/text raw 出力。
 
-Python 側では `FieldSnapshot`, `ChargingLUT`, `ReleaseKernel`,
+Python 側では `FieldSnapshot`, `ChargingLUT`, `ReleaseKernels`,
 `BeachChargeHistory`、bridge table 生成、Fortran raw 出力の HDF5 変換、
 解析 accessor を実装しています。BEACH の z-sweep と Monte Carlo release kernel
 生成も Python 後処理として実装済みです。時間発展、帯電更新、追加力、衝突判定は

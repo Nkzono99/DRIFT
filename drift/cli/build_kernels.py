@@ -9,7 +9,7 @@ from drift.prepare.release_kernel import build_simple_release_kernel
 from drift.workspace import (
     FIELD_SNAPSHOT,
     PREPARE_DIR,
-    PREPARE_RELEASE_KERNEL,
+    PREPARE_RELEASE_KERNELS,
     RELEASE_CONFIG_FILE,
 )
 
@@ -41,7 +41,7 @@ def build_release_kernels(
     field_path: str | Path = FIELD_SNAPSHOT,
     beach_path: str | Path,
     release_config_path: str | Path = RELEASE_CONFIG_FILE,
-    output_path: str | Path = PREPARE_RELEASE_KERNEL,
+    output_path: str | Path = PREPARE_RELEASE_KERNELS,
     prepare_dir: str | Path = PREPARE_DIR,
     charging_lut_path: str | Path | None = None,
 ) -> Path:
@@ -58,6 +58,7 @@ def build_release_kernels(
         output_path=str(output),
         beach_path=str(beach_path),
         charging_lut_path=None if gate_lut is None else str(gate_lut),
+        assignment_path=str(Path(prepare_dir) / "release_kernels" / "release_kernel_assignment.csv"),
     )
     return output
 
@@ -73,7 +74,7 @@ def _default_release_gate_lut(prepare_dir: Path) -> Path | None:
 
 
 def _default_beach_path(prepare_dir: Path) -> Path | None:
-    workdir = prepare_dir / "release_kernel" / "work"
+    workdir = prepare_dir / "release_kernels" / "work"
     if not workdir.exists():
         return None
     candidates: list[Path] = []
@@ -84,7 +85,7 @@ def _default_beach_path(prepare_dir: Path) -> Path | None:
         elif (case_dir / "mesh_triangles.csv").exists():
             candidates.append(case_dir)
     if len(candidates) > 1:
-        raise ValueError("multiple BEACH case outputs found; pass --beach explicitly")
+        return workdir
     return candidates[0] if candidates else None
 
 
@@ -111,7 +112,7 @@ def main(args: Any) -> int:
     built: list[Path] = []
     release_output = args.output
     if release_output is None:
-        release_output = Path(args.prepare) / "release_kernel" / "release_kernel.h5"
+        release_output = Path(args.prepare) / "release_kernels" / "release_kernels.h5"
     if args.command in {"build-kernels", "build-charging-kernels"}:
         built.extend(
             build_charging_kernels(
@@ -123,7 +124,7 @@ def main(args: Any) -> int:
     if args.command == "build-release-kernels" and not args.beach:
         args.beach = _default_beach_path(Path(args.prepare))
         if not args.beach:
-            raise ValueError("build-release-kernels requires --beach or a standard BEACH output under prepare/release_kernel/work")
+            raise ValueError("build-release-kernels requires --beach or a standard BEACH output under prepare/release_kernels/work")
     if args.command in {"build-kernels", "build-release-kernels"}:
         beach_path = args.beach or _default_beach_path(Path(args.prepare))
         if beach_path is None:

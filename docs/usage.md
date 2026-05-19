@@ -5,7 +5,7 @@ MPIEMSES3D import、vdist / BEACH pre-simulation、解析、可視化を担当�
 ダスト飛翔シミュレーション本体は Fortran runner が担当します。
 
 HDF5 有効ビルドでは、Fortran runner は `field_snapshot.h5`,
-`charging_lut.h5`, `release_kernel.h5` を直接読み、`dust_output.h5` も直接書けます。
+`charging_lut.h5`, `release_kernels.h5` を直接読み、`dust_output.h5` も直接書けます。
 Python CLI 経由で実行する場合は `drift run`、Fortran 実行ファイルだけで完結させる
 場合は `drift-sim drift.toml` を使います。Python CLI の `drift` と名前が衝突するため、
 Fortran executable は `drift-sim` とします。
@@ -68,7 +68,7 @@ root/
 │   ├── field_snapshot.h5
 │   ├── plasma.toml
 │   ├── charging_lut.h5              # 既存 product を持ち込む場合
-│   └── release_kernel.h5            # 既存 product を持ち込む場合
+│   └── release_kernels.h5            # 既存 product を持ち込む場合
 ├── prepare/
 │   ├── prepare_manifest.json
 │   ├── field_summary.json
@@ -101,10 +101,10 @@ root/
 │   │               ├── input.json
 │   │               ├── job.sh
 │   │               └── currents.csv
-│   └── release_kernel/
+│   └── release_kernels/
 │       ├── beach_case_plan.csv
 │       ├── release_kernel_assignment.csv
-│       ├── release_kernel.h5
+│       ├── release_kernels.h5
 │       └── work/
 │           └── case_000000/
 │               ├── input.json
@@ -186,10 +186,10 @@ drift scaffold
 | `prepare/vdist/surface/runlist.csv` | surface job 一覧 |
 | `prepare/vdist/surface/work/job_*/input.json` | surface vdist job input |
 | `prepare/vdist/surface/work/job_*/job.sh` | command template 指定時の実行 script |
-| `prepare/release_kernel/beach_case_plan.csv` | BEACH 代表 case plan |
-| `prepare/release_kernel/release_kernel_assignment.csv` | 非代表 face の割当 |
-| `prepare/release_kernel/work/case_*/input.json` | BEACH representative case input |
-| `prepare/release_kernel/work/case_*/job.sh` | command template 指定時の BEACH 実行 script |
+| `prepare/release_kernels/beach_case_plan.csv` | BEACH 代表 case plan |
+| `prepare/release_kernels/release_kernel_assignment.csv` | 非代表 face の割当 |
+| `prepare/release_kernels/work/case_*/input.json` | BEACH representative case input |
+| `prepare/release_kernels/work/case_*/job.sh` | command template 指定時の BEACH 実行 script |
 
 確認:
 
@@ -218,7 +218,7 @@ find prepare -name job.sh -print
 HPC scheduler に投げる場合は、`job.sh` を自分の投入方法で実行してください。
 
 BEACH 本体も DRIFT の外部です。`[beach_cases].command_template` を設定している場合は
-`prepare/release_kernel/work/case_*/job.sh` も投入対象になります。完了後の
+`prepare/release_kernels/work/case_*/job.sh` も投入対象になります。完了後の
 `beach_charge_history.h5` または BEACH output directory を `drift build-release-kernels`
 に渡します。
 
@@ -244,15 +244,15 @@ drift build-release-kernels \
   --beach /path/to/beach_charge_history_or_output
 ```
 
-`prepare/release_kernel/work/case_*/beach_charge_history.h5` が 1 つだけある場合は
-`--beach` を省略できます。複数の representative case 結果がある場合は、現段階では
-対象の charge history または BEACH output directory を `--beach` で明示します。
+`prepare/release_kernels/work/case_*/beach_charge_history.h5` がある場合は
+`--beach` を省略できます。複数の representative case 結果がある場合は、
+`release_kernel_assignment.csv` の `case_id` と対応する代表 kernel として読み込みます。
 
 標準出力:
 
 | product | 内容 |
 |---|---|
-| `prepare/release_kernel/release_kernel.h5` | dust source / launch distribution |
+| `prepare/release_kernels/release_kernels.h5` | dust source / launch distribution |
 
 vdist と BEACH 結果がどちらも揃っている場合は、まとめて実行できます。
 
@@ -285,12 +285,12 @@ drift-sim drift.toml
 |---|---|
 | `inputs/field_snapshot.h5` | `prepare/field_snapshot.h5` |
 | `inputs/charging_lut.h5` | `prepare/vdist/grid/charging_lut.h5` |
-| `inputs/release_kernel.h5` | `prepare/release_kernel/release_kernel.h5` |
+| `inputs/release_kernels.h5` | `prepare/release_kernels/release_kernels.h5` |
 | `inputs/plasma.toml` | config 指定があればそれを優先 |
 
 `drift run` は Python 側で path 解決と staging を行います。`drift-sim` は
 `drift.toml` に書かれた path をそのまま読みます。HDF5 有効ビルドの `drift-sim` は
-`fields.field_snapshot` から grid field と surface mesh、`source.release_kernel` から
+`fields.field_snapshot` から grid field と surface mesh、`source.release_kernels` から
 launch 条件、`charging.charging_lut` から charging table を読みます。CSV bridge が明示
 されている場合は CSV が優先されます。
 
@@ -339,7 +339,7 @@ drift run \
   --config drift.toml \
   --field inputs/field_snapshot.h5 \
   --charging-lut prepare/vdist/grid/charging_lut.h5 \
-  --release-kernel prepare/release_kernel/release_kernel.h5 \
+  --release-kernels prepare/release_kernels/release_kernels.h5 \
   --raw-output run/raw/ \
   --staging run/staging/ \
   --output output/dust_output.h5
@@ -407,7 +407,7 @@ cd drift_case
 mkdir -p inputs
 cp /path/to/field_snapshot.h5 inputs/field_snapshot.h5
 cp /path/to/charging_lut.h5 inputs/charging_lut.h5
-cp /path/to/release_kernel.h5 inputs/release_kernel.h5
+cp /path/to/release_kernels.h5 inputs/release_kernels.h5
 
 drift run
 drift analyze \

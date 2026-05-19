@@ -8,7 +8,7 @@ Initial schema targets:
 
 - [`field_snapshot.h5`](../schemas/field_snapshot.schema.yaml)
 - [`charging_lut.h5`](../schemas/charging_lut.schema.yaml)
-- [`release_kernel.h5`](../schemas/release_kernel.schema.yaml)
+- [`release_kernels.h5`](../schemas/release_kernels.schema.yaml)
 - [`beach_charge_history.h5`](../schemas/beach_charge_history.schema.yaml)
 - [`dust_output.h5`](../schemas/dust_output.schema.yaml) with groups `/particles`, `/trajectory`,
   `/surface_accumulation`, `/dust_density`, `/dust_flux`,

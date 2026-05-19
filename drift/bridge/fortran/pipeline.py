@@ -17,7 +17,7 @@ from drift.config import section as _section
 from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
     validate_field_snapshot_schema,
-    validate_release_kernel_schema,
+    validate_release_kernels_schema,
 )
 from drift.workspace import (
     CHARGING_LUT,
@@ -25,8 +25,8 @@ from drift.workspace import (
     PLASMA_TOML,
     PREPARE_CHARGING_LUT,
     PREPARE_FIELD_SNAPSHOT,
-    PREPARE_RELEASE_KERNEL,
-    RELEASE_KERNEL,
+    PREPARE_RELEASE_KERNELS,
+    RELEASE_KERNELS,
 )
 
 
@@ -89,11 +89,11 @@ def prepare_fortran_run(
         charging_lut = _first_existing_default(workspace_dir, CHARGING_LUT, PREPARE_CHARGING_LUT)
     release_kernel = _resolve_optional(release_kernel_path, base_dir)
     if release_kernel is None:
-        release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernel"), base_dir))
+        release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernels"), base_dir))
     if release_kernel is None:
-        release_kernel = _existing_or_none(_resolve_optional(release.get("kernel"), base_dir))
+        release_kernel = _existing_or_none(_resolve_optional(release.get("kernels"), base_dir))
     if release_kernel is None:
-        release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNEL, PREPARE_RELEASE_KERNEL)
+        release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNELS, PREPARE_RELEASE_KERNELS)
 
     overrides: dict[str, dict[str, object]] = {
         "output": {"directory": str(raw_output)},
@@ -117,7 +117,7 @@ def prepare_fortran_run(
         )
         overrides.setdefault("collision", {})["finbound_table"] = str(finbound_table)
     if field is not None and release_kernel is not None:
-        validate_release_kernel_schema(release_kernel)
+        validate_release_kernels_schema(release_kernel)
         launch_table = staging / "launch_table.csv"
         launch_count = _launch_count(config, n_particles)
         build_launch_table(

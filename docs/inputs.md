@@ -2,7 +2,7 @@
 
 詳細仕様は [../SPEC.md](../SPEC.md) を一次ドラフトとします。本線の実行設定は
 `drift.toml` とし、Fortran runner が時間刻み、場、ダスト生成、出力設定を読みます。
-Python 層は SPEC の `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` を読み、
+Python 層は SPEC の `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を読み、
 Fortran runner 用の CSV bridge、外部データ準備、HDF5 変換、解析に使います。
 HDF5 有効ビルドの Fortran runner は `field_snapshot.h5` の格子電場を直接読むこともできます。
 実装済みモデル別のパラメータ一覧は [implemented_models.md](implemented_models.md)
@@ -73,7 +73,7 @@ van der Waals 付着モデルです。`hamaker_constant`, `contact_distance`,
 `cutoff_distance`, `roughness_factor`, `contact_geometry`, `contact_count`,
 `peel_factor` から pull-off force と付着仕事を計算し、release kernel diagnostics
 に保存します。
-`drift build-release-kernel --beach` は、パスがディレクトリなら BEACH の
+`drift build-release-kernels --beach` は、パスがディレクトリなら BEACH の
 Python API `load_fortran_result` を優先し、API が無い環境では `summary.txt`,
 `charges.csv`, `mesh_triangles.csv`, `charge_history.csv`, `mesh_potential.csv` を直接読みます。
 パスが HDF5 ファイルなら DRIFT canonical `beach_charge_history.h5` として
@@ -121,7 +121,7 @@ Fortran runner では `collision.surface_table` と `[near_surface] debye_length
 必須の table や length scale が不足する force option は、サイレントに無視せず
 設定読込時にエラーにします。
 また `source.launch_table` に CSV を指定すると、Python の
-`drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face
+`drift build-launch-table` で `release_kernels.h5` からサンプルした surface-face
 由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は
 1 秒あたりのマクロ粒子 weight として扱い、Fortran 側で `dt` を掛けます。
 `[parallel] mpi_particle_split = true` では、MPI runtime が有効な build なら
@@ -156,7 +156,7 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が使い、`equilibrium` または
 `relaxation` 帯電を行います。
 `drift run-fortran-pipeline` を使う場合は、`[fields] field_snapshot`,
-`[source] release_kernel`, `[charging] charging_lut` から Python 側がこれらの
+`[source] release_kernels`, `[charging] charging_lut` から Python 側がこれらの
 CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で runner を
 実行してから HDF5 product へ変換します。
 `[vdist] psi_grid`, `command_template`, `workdir` は prepare phase の
@@ -191,7 +191,7 @@ EMSES grid 座標の node/face index を保った product として扱い、Fort
 渡すときだけ `field_table.csv`, `charging_table.csv`, `launch_table.csv`,
 `finbound_table.csv` へ bridge します。`[charging] surface_charging_lut`
 または `--surface-charging-lut` で既存の surface LUT を渡すと、
-`drift build-release-kernel --beach` の `Q_eq_release` と
+`drift build-release-kernels --beach` の `Q_eq_release` と
 `release_allowed_by_charging_lut` は surface face index を使って評価されます。
 `drift convert-fortran-output` は direct `dust_output.h5` をそのまま combined/split
 product として扱えます。HDF5 無効 build や debug CSV 実行では Fortran CSV/text 出力を
@@ -205,9 +205,9 @@ surface table が無い場合の Fortran 蓄積出力は、6 境界面ベース�
 `src/io/hdf5/drift_hdf5_io.F90` にあります。Python 変換は split product 化と CSV fallback 用です。
 
 `[beach_cases] representative_count` を指定すると、prepare は
-`prepare/release_kernel/beach_case_plan.csv` と
-`prepare/release_kernel/release_kernel_assignment.csv` を出し、
-`prepare/release_kernel/work/case_*/input.json` を作ります。
+`prepare/release_kernels/beach_case_plan.csv` と
+`prepare/release_kernels/release_kernel_assignment.csv` を出し、
+`prepare/release_kernels/work/case_*/input.json` を作ります。
 `[beach_cases] command_template` があれば `case_*/job.sh` も作ります。
 `beach_case_plan.csv` は BEACH を実行すべき代表 face、`release_kernel_assignment.csv`
 は全 face から代表 case への距離重みです。現段階では canonical HDF5 product ではなく

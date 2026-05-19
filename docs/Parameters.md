@@ -7,7 +7,7 @@
 | ファイル | 用途 |
 |---|---|
 | `configs/example_drift.toml` | 本線の飛翔シミュレーション、prepare phase、Fortran runner bridge の設定例。 |
-| `configs/example_release_kernel.toml` | BEACH charge history から `release_kernel.h5` を作る設定例。 |
+| `configs/example_release_kernel.toml` | BEACH charge history から `release_kernels.h5` を作る設定例。 |
 | `plasma.toml` | MPIEMSES3D 側の入力。DRIFT は grid、周期境界、finbound、surface、emission 情報を読む。 |
 | `docs/implemented_models.md` | 実装済みモデルと式の詳細リファレンス。 |
 | `docs/pipeline.md` | MPIEMSES3D、vdist、BEACH、DRIFT の運用 pipeline。 |
@@ -25,7 +25,7 @@
 | `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product の path 解決、必要な staging、Fortran runner 実行、解析向け出力管理を行う本線。 |
 | Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | HDF5 有効ビルドでは input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
 | Fortran pipeline | `drift run-fortran-pipeline --config drift.toml` | `drift run` と同じ bridge 実行経路の明示入口。 |
-| Release kernel builder | `drift build-release-kernel --config ...` | BEACH history または簡易設定から `release_kernel.h5` を作る。 |
+| Release kernel builder | `drift build-release-kernels --config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
 
 以下の表で `pipeline` は Python CLI が bridge 生成、path 解決、HDF5 変換のために
 読むことを指します。時間発展、力、衝突、蓄積のシミュレーション本体は Fortran
@@ -94,7 +94,7 @@ MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_ta
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
 | `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source 速度。 |
-| `[source] release_kernel` / `[release] kernel` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernel.h5`。未指定時は `inputs/release_kernel.h5` と `prepare/release_kernel/release_kernel.h5` を探す。CSV launch table が無い場合、Fortran runner が直接 sample する。 |
+| `[source] release_kernels` / `[release] kernels` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。CSV launch table が無い場合、Fortran runner が直接 sample する。 |
 | `[source] launch_table` | path | `""` | Fortran | - | release kernel 由来の CSV bridge。 |
 | `[source] launch_table_repeat` | logical | `true` | Fortran | - | launch table を使い切った後に繰り返すか。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
@@ -188,8 +188,8 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[beach_cases] velocity_weight` | real | `1` | 速度分布距離の重み。 |
 | `[beach_cases] feature_weight` | real | `0.25` if velocity exists | 場・幾何 feature 距離の重み。 |
 | `[beach_cases] velocity_radial_bins` | integer | 自動 | Cartesian tangent velocity を軸対称化する radial bin 数。 |
-| `[beach_cases] command_template` | string | - | `prepare/release_kernel/work/case_*` に作る BEACH job script。`{input_json_q}`, `{output_h5_q}`, `{case_id}`, `{representative_face}` などを展開できる。 |
-| `[beach_cases] workdir` | path | `prepare/release_kernel/work` | BEACH representative case の `input.json` / `beach_charge_history.h5` 作業 directory。通常は未指定でよい。 |
+| `[beach_cases] command_template` | string | - | `prepare/release_kernels/work/case_*` に作る BEACH job script。`{input_json_q}`, `{output_h5_q}`, `{case_id}`, `{representative_face}` などを展開できる。 |
+| `[beach_cases] workdir` | path | `prepare/release_kernels/work` | BEACH representative case の `input.json` / `beach_charge_history.h5` 作業 directory。通常は未指定でよい。 |
 
 vdist speed range hint は、リウビルの定理に基づく energy bound を初期版として使います。
 
@@ -251,7 +251,7 @@ W_barrier = W_adh + m g h_launch
 release when W_elec(t, a) >= W_barrier(a)
 ```
 
-最初に barrier を越えた時刻を線形補間し、`Q_crit_mean`, `t_charge_mean`, `launch_probability`, `J_emit_charging_weight` を `release_kernel.h5` の diagnostics に保存します。
+最初に barrier を越えた時刻を線形補間し、`Q_crit_mean`, `t_charge_mean`, `launch_probability`, `J_emit_charging_weight` を `release_kernels.h5` の diagnostics に保存します。
 
 ## 生成物と bridge table
 
@@ -260,8 +260,8 @@ release when W_elec(t, a) >= W_barrier(a)
 | `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare | EMSES grid 座標の場、surface、metadata。 |
 | `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
-| `prepare/release_kernel/release_kernel.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
-| `prepare/release_kernel/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
+| `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
+| `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
 | `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
 | `finbound_table.csv` | `drift build-finbound-table` | Fortran | EMSES grid 座標の finbound primitive。 |
 | `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |
@@ -270,6 +270,6 @@ release when W_elec(t, a) >= W_barrier(a)
 | `dust_output.h5` | `drift run`, `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
 Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場と surface mesh、
-`release_kernel.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
+`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
 Python は import、scaffold、pre-simulation、解析、可視化、必要に応じた CSV bridge と
 raw 出力変換を担当します。

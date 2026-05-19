@@ -8,7 +8,7 @@ import numpy as np
 from drift.config import load_toml, section
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import LaunchBatch
-from drift.io.release_kernel import ReleaseKernel
+from drift.io.release_kernel import ReleaseKernels
 
 
 HEADER = "x,y,z,vx,vy,vz,radius,mass,charge,weight_rate,source_face,size_bin"
@@ -63,7 +63,7 @@ def build_launch_table(
     scale = float(source_scale if source_scale is not None else source_config.get("J0", 1.0))
 
     field = FieldSnapshot.read(field_path)
-    release_kernel = ReleaseKernel.read(release_kernel_path)
+    release_kernel = ReleaseKernels.read(release_kernel_path)
     launches = release_kernel.sample_launches(
         field,
         n_particles=n_launches,

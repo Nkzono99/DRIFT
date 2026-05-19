@@ -75,7 +75,7 @@ class LaunchBatch:
 
 
 @dataclass(frozen=True)
-class ReleaseKernel:
+class ReleaseKernels:
     face_id: np.ndarray
     size_bin: np.ndarray
     j_emit: np.ndarray
@@ -84,9 +84,15 @@ class ReleaseKernel:
     radius: np.ndarray
     radius_edges: Optional[np.ndarray]
     radius_sampling: str
-    velocity: DistributionSpec
-    direction: DistributionSpec
-    charge: DistributionSpec
+    representative_id: np.ndarray
+    representative_face_id: np.ndarray
+    representative_velocity: np.ndarray
+    representative_charge: np.ndarray
+    assignment_face_id: np.ndarray
+    assignment_representative_id: np.ndarray
+    assignment_rank: np.ndarray
+    assignment_weight: np.ndarray
+    assignment_distance: np.ndarray
     diagnostics: dict[str, np.ndarray] = field(default_factory=dict)
 
     @classmethod
@@ -105,7 +111,16 @@ class ReleaseKernel:
         direction: Optional[DistributionSpec] = None,
         charge: Optional[DistributionSpec] = None,
         diagnostics: Optional[dict[str, object]] = None,
-    ) -> "ReleaseKernel":
+        representative_id: Optional[object] = None,
+        representative_face_id: Optional[object] = None,
+        representative_velocity: Optional[object] = None,
+        representative_charge: Optional[object] = None,
+        assignment_face_id: Optional[object] = None,
+        assignment_representative_id: Optional[object] = None,
+        assignment_rank: Optional[object] = None,
+        assignment_weight: Optional[object] = None,
+        assignment_distance: Optional[object] = None,
+    ) -> "ReleaseKernels":
         faces = np.asarray(face_id, dtype=np.int64)
         sizes = np.asarray(size_bin, dtype=np.int64)
         emit = np.asarray(j_emit, dtype=np.float64)
@@ -129,6 +144,42 @@ class ReleaseKernel:
         for name, array in [("source_weight", weight), ("launch_height", height)]:
             if array.shape != emit.shape:
                 raise ValueError(f"{name} must have shape {emit.shape}")
+        rep_id = (
+            np.asarray(representative_id, dtype=np.int64)
+            if representative_id is not None
+            else np.asarray([0], dtype=np.int64)
+        )
+        rep_face = (
+            np.asarray(representative_face_id, dtype=np.int64)
+            if representative_face_id is not None
+            else np.asarray([int(faces[0]) if faces.size else 0], dtype=np.int64)
+        )
+        if rep_id.ndim != 1 or rep_face.shape != rep_id.shape:
+            raise ValueError("representative_id and representative_face_id must be 1D arrays with the same shape")
+        velocity_value = _representative_scalar_values(
+            representative_velocity,
+            velocity or DistributionSpec.constant(0.0),
+            rep_id.size,
+            sizes.size,
+            positive=True,
+        )
+        charge_value = _representative_scalar_values(
+            representative_charge,
+            charge or DistributionSpec.constant(0.0),
+            rep_id.size,
+            sizes.size,
+            positive=False,
+        )
+        assign_face, assign_rep, assign_rank, assign_weight, assign_distance = _normalize_assignment(
+            faces,
+            rep_id,
+            rep_face,
+            assignment_face_id,
+            assignment_representative_id,
+            assignment_rank,
+            assignment_weight,
+            assignment_distance,
+        )
         return cls(
             face_id=np.ascontiguousarray(faces),
             size_bin=np.ascontiguousarray(sizes),
@@ -138,9 +189,15 @@ class ReleaseKernel:
             radius=np.ascontiguousarray(radii),
             radius_edges=None if edges is None else np.ascontiguousarray(edges),
             radius_sampling=sampling,
-            velocity=velocity or DistributionSpec.constant(0.0),
-            direction=direction or DistributionSpec(representation="surface_normal", values={}, attrs={}),
-            charge=charge or DistributionSpec.constant(0.0),
+            representative_id=np.ascontiguousarray(rep_id),
+            representative_face_id=np.ascontiguousarray(rep_face),
+            representative_velocity=np.ascontiguousarray(velocity_value),
+            representative_charge=np.ascontiguousarray(charge_value),
+            assignment_face_id=np.ascontiguousarray(assign_face),
+            assignment_representative_id=np.ascontiguousarray(assign_rep),
+            assignment_rank=np.ascontiguousarray(assign_rank),
+            assignment_weight=np.ascontiguousarray(assign_weight),
+            assignment_distance=np.ascontiguousarray(assign_distance),
             diagnostics={
                 name: np.asarray(value)
                 for name, value in (diagnostics or {}).items()
@@ -148,10 +205,12 @@ class ReleaseKernel:
         )
 
     @classmethod
-    def read(cls, path: Union[str, Path]) -> "ReleaseKernel":
+    def read(cls, path: Union[str, Path]) -> "ReleaseKernels":
         h5py = _require_h5py()
         with h5py.File(path, "r") as handle:
             release = handle["release"]
+            representatives = handle["representatives"]
+            assignment = handle["assignment"]
             return cls.from_arrays(
                 face_id=np.asarray(release["face_id"]),
                 size_bin=np.asarray(release["size_bin"]),
@@ -161,9 +220,15 @@ class ReleaseKernel:
                 radius=_optional(release, "radius"),
                 radius_edges=_optional(release, "radius_edges"),
                 radius_sampling=_decode_attr(release.attrs.get("radius_sampling"), "bin_center"),
-                velocity=DistributionSpec.read(release["velocity"], "constant"),
-                direction=DistributionSpec.read(release["direction"], "surface_normal"),
-                charge=DistributionSpec.read(release["charge"], "constant"),
+                representative_id=np.asarray(representatives["representative_id"]),
+                representative_face_id=np.asarray(representatives["face_id"]),
+                representative_velocity=np.asarray(representatives["velocity"]["value"]),
+                representative_charge=np.asarray(representatives["charge"]["value"]),
+                assignment_face_id=np.asarray(assignment["face_id"]),
+                assignment_representative_id=np.asarray(assignment["representative_id"]),
+                assignment_rank=np.asarray(assignment["rank"]),
+                assignment_weight=np.asarray(assignment["weight"]),
+                assignment_distance=np.asarray(assignment["distance"]),
                 diagnostics={
                     name: np.asarray(release["diagnostics"][name])
                     for name in release["diagnostics"].keys()
@@ -175,7 +240,7 @@ class ReleaseKernel:
     def write(self, path: Union[str, Path]) -> None:
         h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
-            write_product_metadata(handle, schema="drift.release_kernel", product="release_kernel.h5")
+            write_product_metadata(handle, schema="drift.release_kernels", product="release_kernels.h5")
             release = handle.create_group("release")
             release.create_dataset("face_id", data=self.face_id)
             release.create_dataset("size_bin", data=self.size_bin)
@@ -186,9 +251,23 @@ class ReleaseKernel:
             release.attrs["radius_sampling"] = self.radius_sampling
             if self.radius_edges is not None:
                 release.create_dataset("radius_edges", data=self.radius_edges)
-            self.velocity.write(release.create_group("velocity"))
-            self.direction.write(release.create_group("direction"))
-            self.charge.write(release.create_group("charge"))
+            representatives = handle.create_group("representatives")
+            representatives.create_dataset("representative_id", data=self.representative_id)
+            representatives.create_dataset("face_id", data=self.representative_face_id)
+            velocity = representatives.create_group("velocity")
+            velocity.attrs["representation"] = "constant_by_representative_size"
+            velocity.create_dataset("value", data=self.representative_velocity)
+            charge = representatives.create_group("charge")
+            charge.attrs["representation"] = "constant_by_representative_size"
+            charge.create_dataset("value", data=self.representative_charge)
+            direction = representatives.create_group("direction")
+            direction.attrs["representation"] = "surface_normal"
+            assignment = handle.create_group("assignment")
+            assignment.create_dataset("face_id", data=self.assignment_face_id)
+            assignment.create_dataset("representative_id", data=self.assignment_representative_id)
+            assignment.create_dataset("rank", data=self.assignment_rank)
+            assignment.create_dataset("weight", data=self.assignment_weight)
+            assignment.create_dataset("distance", data=self.assignment_distance)
             if self.diagnostics:
                 diagnostics = release.create_group("diagnostics")
                 for name, value in self.diagnostics.items():
@@ -240,10 +319,11 @@ class ReleaseKernel:
         height = self.launch_height[face_slot, size_slot]
         position = centers + height[:, None] * normals
 
-        speed = _sample_scalar_distribution(self.velocity, rng, n_particles, positive=True)
-        direction = _sample_direction_distribution(self.direction, normals, rng)
+        rep_slot = self._sample_representative_slots(source_face, rng)
+        speed = self.representative_velocity[rep_slot, size_slot]
+        direction = np.ascontiguousarray(normals, dtype=np.float64)
         velocity = speed[:, None] * direction
-        charge = _sample_scalar_distribution(self.charge, rng, n_particles, positive=False)
+        charge = self.representative_charge[rep_slot, size_slot]
         weight = np.full(n_particles, total_rate / float(n_particles), dtype=np.float64)
 
         return LaunchBatch(
@@ -256,6 +336,23 @@ class ReleaseKernel:
             source_face=np.ascontiguousarray(source_face, dtype=np.int64),
             size_bin=np.ascontiguousarray(size_bin, dtype=np.int64),
         )
+
+    def _sample_representative_slots(self, source_face: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        rep_index = {int(rep): slot for slot, rep in enumerate(self.representative_id)}
+        slots = np.zeros(source_face.shape, dtype=np.int64)
+        for index, face in enumerate(source_face):
+            rows = np.where(self.assignment_face_id == int(face))[0]
+            if rows.size == 0:
+                nearest = int(np.argmin(np.abs(self.representative_face_id - int(face))))
+                slots[index] = nearest
+                continue
+            weights = np.maximum(self.assignment_weight[rows], 0.0)
+            if float(np.sum(weights)) <= 0.0:
+                row = rows[0]
+            else:
+                row = int(rng.choice(rows, p=weights / np.sum(weights)))
+            slots[index] = rep_index.get(int(self.assignment_representative_id[row]), 0)
+        return slots
 
     def _sample_radius(self, size_slot: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         if self.radius_sampling == "bin_center" or self.radius_edges is None:
@@ -302,6 +399,83 @@ def _sample_scalar_distribution(
         samples = rng.normal(mean, std, size=count)
         return np.maximum(samples, 0.0) if positive else samples
     raise ValueError(f"unsupported scalar distribution: {rep}")
+
+
+def _representative_scalar_values(
+    values: Optional[object],
+    spec: DistributionSpec,
+    nrep: int,
+    nsize: int,
+    *,
+    positive: bool,
+) -> np.ndarray:
+    if values is not None:
+        array = np.asarray(values, dtype=np.float64)
+        if array.shape == (nrep, nsize):
+            return np.maximum(array, 0.0) if positive else array
+        if array.shape == (nsize,):
+            tiled = np.tile(array[None, :], (nrep, 1))
+            return np.maximum(tiled, 0.0) if positive else tiled
+        raise ValueError(f"representative scalar values must have shape ({nrep}, {nsize}) or ({nsize},)")
+    if spec.representation == "constant":
+        value = float(np.asarray(spec.values.get("value", 0.0)))
+        if positive:
+            value = max(0.0, value)
+        return np.full((nrep, nsize), value, dtype=np.float64)
+    if spec.representation == "histogram":
+        edges = np.asarray(spec.values["bin_edges"], dtype=np.float64)
+        pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
+        centers = 0.5 * (edges[:-1] + edges[1:])
+        value = float(np.sum(centers * pdf) / max(np.sum(pdf), np.finfo(np.float64).tiny))
+        if positive:
+            value = max(0.0, value)
+        return np.full((nrep, nsize), value, dtype=np.float64)
+    if spec.representation in {"normal", "lognormal"}:
+        value = float(spec.attrs.get("mean", 0.0))
+        if positive:
+            value = max(0.0, value)
+        return np.full((nrep, nsize), value, dtype=np.float64)
+    return np.zeros((nrep, nsize), dtype=np.float64)
+
+
+def _normalize_assignment(
+    faces: np.ndarray,
+    representative_id: np.ndarray,
+    representative_face_id: np.ndarray,
+    assignment_face_id: Optional[object],
+    assignment_representative_id: Optional[object],
+    assignment_rank: Optional[object],
+    assignment_weight: Optional[object],
+    assignment_distance: Optional[object],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    if assignment_face_id is None:
+        nearest_rep = np.zeros(faces.size, dtype=np.int64)
+        for i, face in enumerate(faces):
+            nearest = int(np.argmin(np.abs(representative_face_id - int(face))))
+            nearest_rep[i] = representative_id[nearest]
+        return (
+            np.asarray(faces, dtype=np.int64),
+            nearest_rep,
+            np.zeros(faces.size, dtype=np.int64),
+            np.ones(faces.size, dtype=np.float64),
+            np.zeros(faces.size, dtype=np.float64),
+        )
+    assign_face = np.asarray(assignment_face_id, dtype=np.int64)
+    assign_rep = np.asarray(assignment_representative_id, dtype=np.int64)
+    if assign_face.shape != assign_rep.shape:
+        raise ValueError("assignment face_id and representative_id must have the same shape")
+    nrow = assign_face.size
+    rank = np.zeros(nrow, dtype=np.int64) if assignment_rank is None else np.asarray(assignment_rank, dtype=np.int64)
+    weight = np.ones(nrow, dtype=np.float64) if assignment_weight is None else np.asarray(assignment_weight, dtype=np.float64)
+    distance = np.zeros(nrow, dtype=np.float64) if assignment_distance is None else np.asarray(assignment_distance, dtype=np.float64)
+    for name, array in [("rank", rank), ("weight", weight), ("distance", distance)]:
+        if array.shape != assign_face.shape:
+            raise ValueError(f"assignment {name} must have shape {assign_face.shape}")
+    valid_reps = set(int(rep) for rep in representative_id)
+    missing = sorted({int(rep) for rep in assign_rep} - valid_reps)
+    if missing:
+        raise ValueError(f"assignment references unknown representative_id: {missing[:3]}")
+    return assign_face, assign_rep, rank, weight, distance
 
 
 def _sample_direction_distribution(
@@ -376,4 +550,4 @@ def _sample_direction_histogram(
     return directions
 
 
-__all__ = ["DistributionSpec", "LaunchBatch", "ReleaseKernel"]
+__all__ = ["DistributionSpec", "LaunchBatch", "ReleaseKernels"]

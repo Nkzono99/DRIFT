@@ -26,10 +26,10 @@ from drift.workspace import (
     PLASMA_TOML,
     PREPARE_CHARGING_LUT,
     PREPARE_FIELD_SNAPSHOT,
-    PREPARE_RELEASE_KERNEL,
+    PREPARE_RELEASE_KERNELS,
     PREPARE_SURFACE_CHARGING_LUT,
     RELEASE_CONFIG_FILE,
-    RELEASE_KERNEL,
+    RELEASE_KERNELS,
     SURFACE_CHARGING_LUT,
 )
 
@@ -117,13 +117,13 @@ def prepare_phase(
         )
     release_kernel = _resolve_optional(release_kernel_path, base_dir)
     if release_kernel is None:
-        release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernel"), base_dir))
+        release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernels"), base_dir))
     if release_kernel is None:
-        release_kernel = _existing_or_none(_resolve_optional(release.get("kernel"), base_dir))
+        release_kernel = _existing_or_none(_resolve_optional(release.get("kernels"), base_dir))
     if release_kernel is None:
-        release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNEL, PREPARE_RELEASE_KERNEL)
+        release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNELS, PREPARE_RELEASE_KERNELS)
     if release_kernel is None:
-        release_kernel = _resolve_existing_default(output / "release_kernel" / "release_kernel.h5", workspace_dir)
+        release_kernel = _resolve_existing_default(output / "release_kernels" / "release_kernels.h5", workspace_dir)
     beach_history = (
         _resolve_optional(beach_path, base_dir)
         or _resolve_optional(prepare.get("beach"), base_dir)
@@ -171,7 +171,7 @@ def prepare_phase(
         raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
 
     bridge_dir = output / "bridge"
-    release_dir = output / "release_kernel"
+    release_dir = output / "release_kernels"
     grid_vdist = _vdist_paths(output, "grid")
     surface_vdist = _vdist_paths(output, "surface")
     default_vdist = grid_vdist if vdist_target_mode == "grid" else surface_vdist
@@ -186,7 +186,7 @@ def prepare_phase(
         directory.mkdir(parents=True, exist_ok=True)
 
     generated_field = output / "field_snapshot.h5"
-    generated_release = release_dir / "release_kernel.h5"
+    generated_release = release_dir / "release_kernels.h5"
     field_for_tables = field
     manifest: dict[str, Any] = {
         "schema": "drift.prepare_manifest",
@@ -200,14 +200,14 @@ def prepare_phase(
             "field_snapshot": _string_or_none(field),
             "charging_lut": _string_or_none(charging_lut),
             "surface_charging_lut": _string_or_none(surface_charging_lut),
-            "release_kernel": _string_or_none(release_kernel),
+            "release_kernels": _string_or_none(release_kernel),
             "beach": _string_or_none(beach_history),
             "release_config": _string_or_none(release_config),
             "surface_velocity_distribution": _string_or_none(surface_velocity_distribution),
         },
         "outputs": {
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
-            "release_kernel": str(generated_release if release_kernel is None else release_kernel),
+            "release_kernels": str(generated_release if release_kernel is None else release_kernel),
             "field_table": str(bridge_dir / "field_table.csv"),
             "finbound_table": str(bridge_dir / "finbound_table.csv"),
             "surface_table": str(bridge_dir / "surface_table.csv"),
@@ -513,7 +513,7 @@ def prepare_phase(
                 "beach": beach_history,
                 "release_config": release_config,
             },
-            outputs={"release_kernel": generated_release},
+            outputs={"release_kernels": generated_release},
         )
         if execute:
             release_gate_lut = surface_charging_lut or charging_lut
@@ -523,9 +523,10 @@ def prepare_phase(
                 output_path=str(generated_release),
                 beach_path=str(beach_history),
                 charging_lut_path=None if release_gate_lut is None else str(release_gate_lut),
+                assignment_path=str(release_dir / "release_kernel_assignment.csv"),
             )
             release_kernel = generated_release
-            manifest["inputs"]["release_kernel"] = str(release_kernel)
+            manifest["inputs"]["release_kernels"] = str(release_kernel)
             _last_step(manifest)["status"] = "done"
     elif release_kernel is None:
         _record_step(
@@ -539,7 +540,7 @@ def prepare_phase(
                 "beach": beach_history,
                 "release_config": release_config,
             },
-            outputs={"release_kernel": "release_kernel.h5"},
+            outputs={"release_kernels": "release_kernels.h5"},
             notes="Provide BEACH charge history and release_kernel.toml, then use drift build-release-kernels.",
         )
 
@@ -548,7 +549,7 @@ def prepare_phase(
             manifest,
             name="build_launch_table",
             status=_run_if(execute),
-            inputs={"field_snapshot": field_for_tables, "release_kernel": release_kernel, "config": config_file},
+            inputs={"field_snapshot": field_for_tables, "release_kernels": release_kernel, "config": config_file},
             outputs={"launch_table": bridge_dir / "launch_table.csv"},
         )
         if execute:
@@ -566,7 +567,7 @@ def prepare_phase(
             manifest,
             name="build_charging_table",
             status=_run_if(execute),
-            inputs={"field_snapshot": field_for_tables, "charging_lut": charging_lut, "release_kernel": release_kernel},
+            inputs={"field_snapshot": field_for_tables, "charging_lut": charging_lut, "release_kernels": release_kernel},
             outputs={"charging_table": bridge_dir / "charging_table.csv"},
         )
         if execute:

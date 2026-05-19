@@ -8,7 +8,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 - Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化、Fortran bridge 管理。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、HDF5 output と text diagnostics を行う simulation runner。
-- HDF5: Fortran は HDF5 有効ビルドで `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` を直接読み、combined `dust_output.h5` を直接書けます。
+- HDF5: Fortran は HDF5 有効ビルドで `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読み、combined `dust_output.h5` を直接書けます。
 - `drift run`: Python が bridge を作り、Fortran runner を実行し、結果を HDF5 へ戻す本線です。
 
 ## 実装済み
@@ -24,11 +24,11 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | grid/surface split vdist scaffold/build | 実装済み | `drift scaffold`, `drift build-kernels` |
 | BEACH representative case work scaffold | 実装済み | `drift scaffold`, `drift build-beach-case-work` |
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
-| BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernel --beach` |
+| BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Fortran runner | 実装済み | `drift-sim`, `drift_run`, `drift run-fortran` |
 | Fortran field bridge | 実装済み | `field_table.csv` または HDF5 有効ビルドの `field_snapshot.h5`, trilinear `Ex/Ey/Ez`, uniform `B` |
-| Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernel.h5` |
+| Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernels.h5` |
 | Fortran charging bridge | 実装済み | `charging_table.csv`, fixed/equilibrium/relaxation/photoemission |
 | Fortran finbound collision bridge | 実装済み | `finbound_table.csv`, `finbound%check_collision` |
 | Fortran surface bridge | 実装済み | `surface_table.csv`, accumulation/source-to-sink/near-surface |
@@ -43,7 +43,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、`release_kernel.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid/surface は `/records` に出す。MPI-HDF5 では shared file への particle hyperslab と final aggregate に対応。shared `/records` 集約は未実装。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、`release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid/surface は `/records` に出す。MPI-HDF5 では shared file への particle hyperslab と final aggregate に対応。shared `/records` 集約は未実装。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |

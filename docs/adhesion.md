@@ -29,7 +29,7 @@ W_adh_eff = chi_peel * sum_i W_adh,i
 粗さ・アスペリティ補正、`chi_peel` は剥離・転がり補正です。
 等半径の球-球接触では `R* = a/2`、粒子-平面接触では `R* = a` を使います。
 
-`drift build-release-kernel` は `[adhesion] model = "vdw_work"` のとき、
+`drift build-release-kernels` は `[adhesion] model = "vdw_work"` のとき、
 このモデルから `F_adh_mean`, `W_adh_mean`, `R_star_adh`,
 `adhesion_contact_count`, `adhesion_peel_factor` を
-`release_kernel.h5` の `/release/diagnostics` に保存します。
+`release_kernels.h5` の `/release/diagnostics` に保存します。

@@ -19,7 +19,7 @@ case-A/
     field_snapshot.h5
     plasma.toml
     charging_lut.h5
-    release_kernel.h5
+    release_kernels.h5
   prepare/
     bridge/
       finbound_table.csv
@@ -40,10 +40,10 @@ case-A/
         currents.csv
         surface_charging_lut.h5
         work/job_000000/{input.json,job.sh,currents.csv}
-    release_kernel/
+    release_kernels/
       beach_case_plan.csv
       release_kernel_assignment.csv
-      release_kernel.h5
+      release_kernels.h5
       work/case_000000/{input.json,job.sh,beach_charge_history.h5}
     prepare_manifest.json
   run/
@@ -80,9 +80,9 @@ surface_velocity_distribution.h5 + local field/geometry diagnostics
   -> BEACH representative cases
   -> beach_case_results.h5
   -> release_kernel_assignment.h5
-  -> release_kernel.h5
+  -> release_kernels.h5
 
-field_snapshot.h5 + charging_lut.h5 + release_kernel.h5 + finbound_table.csv
+field_snapshot.h5 + charging_lut.h5 + release_kernels.h5 + finbound_table.csv
   -> Fortran runner
   -> dust_output.h5
 ```
@@ -197,7 +197,7 @@ surface face 全体
   -> clustering / adaptive sampling で代表 face を選ぶ
   -> 代表 face だけ BEACH を実行
   -> 非代表 face は代表 case の距離重みで補間
-  -> release_kernel.h5 へ展開
+  -> release_kernels.h5 へ展開
 ```
 
 代表 case は、全体を均等に粗く覆うより、局所変動が大きく release flux への寄与が

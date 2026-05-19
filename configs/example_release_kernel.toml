@@ -16,14 +16,14 @@ radius_sampling = "bin_center"
 
 [source]
 J0 = 1.0
-# When build-release-kernel also receives --charging-lut, keep only
+# When build-release-kernels also receives --charging-lut, keep only
 # face/size bins satisfying Q_eq_release > Q_crit_mean.
 use_charging_lut_release_gate = false
 
 [launch]
 speed = 0.0
 charge = 0.0
-# Optional distribution inputs for release_kernel.h5:
+# Optional distribution inputs for release_kernels.h5:
 # speed_bin_edges = [0.0, 0.1, 0.2]
 # speed_pdf = [0.5, 0.5]
 # speed_distribution = "lognormal"

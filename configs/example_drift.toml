@@ -41,7 +41,7 @@ density = 3000.0
 mode = "equilibrium"
 # Optional bridge for the current Fortran runner:
 # drift build-charging-table --field inputs/field_snapshot.h5 --charging-lut prepare/vdist/grid/charging_lut.h5 \
-#   --release-kernel prepare/release_kernel/release_kernel.h5 --output prepare/bridge/charging_table.csv
+#   --release-kernels prepare/release_kernels/release_kernels.h5 --output prepare/bridge/charging_table.csv
 # charging_table = "charging_table.csv"
 # charging_lut = "inputs/charging_lut.h5"
 # surface_charging_lut = "inputs/surface_charging_lut.h5"
@@ -130,12 +130,12 @@ start_step = 0
 end_step = -1
 position = [0.0, 0.0, 1.0]
 velocity = [0.0, 0.0, 0.0]
-# Optional bridge from canonical release_kernel.h5 to Fortran runner:
-# drift build-launch-table --field inputs/field_snapshot.h5 --release-kernel prepare/release_kernel/release_kernel.h5 \
+# Optional bridge from canonical release_kernels.h5 to Fortran runner:
+# drift build-launch-table --field inputs/field_snapshot.h5 --release-kernels prepare/release_kernels/release_kernels.h5 \
 #   --config drift.toml --output prepare/bridge/launch_table.csv
 # launch_table = "launch_table.csv"
 # launch_table_repeat = true
-# release_kernel = "inputs/release_kernel.h5"
+# release_kernels = "inputs/release_kernels.h5"
 
 [vdist]
 # drift scaffold creates prepare/vdist/grid/work and prepare/vdist/surface/work
@@ -183,10 +183,10 @@ representative_count = 16
 # assignment_neighbors = 3
 # assignment_sigma = 0.0
 # Optional BEACH representative-case job script. When set, drift scaffold writes
-# prepare/release_kernel/work/case_*/job.sh. Without it, scaffold still writes
+# prepare/release_kernels/work/case_*/job.sh. Without it, scaffold still writes
 # case input.json files for external workflow integration.
 # command_template = "python run_beach_case.py --input {input_json_q} --output {output_h5_q}"
-# workdir is normally omitted; scaffold uses prepare/release_kernel/work.
+# workdir is normally omitted; scaffold uses prepare/release_kernels/work.
 
 [output]
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products

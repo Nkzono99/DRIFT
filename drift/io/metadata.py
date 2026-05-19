@@ -70,6 +70,15 @@ RELEASE_KERNEL_UNITS = {
     "/release/charge/value": "C",
     "/release/charge/bin_edges": "C",
     "/release/charge/pdf": "1",
+    "/representatives/representative_id": "1",
+    "/representatives/face_id": "1",
+    "/representatives/velocity/value": "m/s",
+    "/representatives/charge/value": "C",
+    "/assignment/face_id": "1",
+    "/assignment/representative_id": "1",
+    "/assignment/rank": "1",
+    "/assignment/weight": "1",
+    "/assignment/distance": "1",
 }
 
 BEACH_CHARGE_HISTORY_UNITS = {

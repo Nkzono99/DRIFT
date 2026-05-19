@@ -12,7 +12,7 @@ from .mpiemses import (
     load_mpiemses_field_snapshot,
     write_finbound_table,
 )
-from .release_kernel import DistributionSpec, LaunchBatch, ReleaseKernel
+from .release_kernel import DistributionSpec, LaunchBatch, ReleaseKernels
 
 __all__ = [
     "BeachChargeHistory",
@@ -23,7 +23,7 @@ __all__ = [
     "FinboundPrimitive",
     "LaunchBatch",
     "MpiemsesBoundaryImport",
-    "ReleaseKernel",
+    "ReleaseKernels",
     "import_plasma_toml_boundaries",
     "import_plasma_toml_finbound_primitives",
     "load_mpiemses_field_snapshot",

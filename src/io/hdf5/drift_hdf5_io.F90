@@ -223,6 +223,11 @@ contains
     integer :: hdferr
     integer, allocatable :: face_id(:)
     integer, allocatable :: size_bin(:)
+    integer, allocatable :: representative_id(:)
+    integer, allocatable :: representative_face_id(:)
+    integer, allocatable :: assignment_face_id(:)
+    integer, allocatable :: assignment_representative_id(:)
+    integer, allocatable :: assignment_rank(:)
     integer, allocatable :: faces(:, :)
     real(dp), allocatable :: vertices(:, :)
     real(dp), allocatable :: face_center(:, :)
@@ -232,19 +237,28 @@ contains
     real(dp), allocatable :: source_weight(:, :)
     real(dp), allocatable :: launch_height(:, :)
     real(dp), allocatable :: radius(:)
-    real(dp) :: speed
-    real(dp) :: charge
+    real(dp), allocatable :: representative_velocity(:, :)
+    real(dp), allocatable :: representative_charge(:, :)
+    real(dp), allocatable :: assignment_weight(:)
+    real(dp), allocatable :: assignment_distance(:)
     real(dp), allocatable :: weights(:)
     real(dp) :: total_rate
     real(dp) :: threshold
     real(dp) :: running
+    real(dp) :: assignment_total
     integer :: launch
     integer :: face_slot
     integer :: size_slot
+    integer :: rep_slot
+    integer :: selected_rep
+    integer :: assignment_row
+    integer :: selected_assignment_row
     integer :: flat
     integer :: nflat
     integer :: nface
     integer :: nsize
+    integer :: nrep
+    integer :: nassign
 
     call reset_launch_table(table)
     if (len_trim(release_path) == 0 .or. len_trim(field_path) == 0) return
@@ -263,8 +277,15 @@ contains
     call read_real64_2d_dataset(release_file, "/release/source_weight", source_weight)
     call read_real64_2d_dataset(release_file, "/release/launch_height", launch_height)
     call read_real64_1d_dataset(release_file, "/release/radius", radius)
-    speed = read_optional_scalar(release_file, "/release/velocity/value", 0.0_dp)
-    charge = read_optional_scalar(release_file, "/release/charge/value", 0.0_dp)
+    call read_int32_1d_dataset(release_file, "/representatives/representative_id", representative_id)
+    call read_int32_1d_dataset(release_file, "/representatives/face_id", representative_face_id)
+    call read_real64_2d_dataset(release_file, "/representatives/velocity/value", representative_velocity)
+    call read_real64_2d_dataset(release_file, "/representatives/charge/value", representative_charge)
+    call read_int32_1d_dataset(release_file, "/assignment/face_id", assignment_face_id)
+    call read_int32_1d_dataset(release_file, "/assignment/representative_id", assignment_representative_id)
+    call read_int32_1d_dataset(release_file, "/assignment/rank", assignment_rank)
+    call read_real64_1d_dataset(release_file, "/assignment/weight", assignment_weight)
+    call read_real64_1d_dataset(release_file, "/assignment/distance", assignment_distance)
 
     call read_real64_2d_dataset(field_file, "/surface/vertices", vertices)
     call read_int32_2d_dataset(field_file, "/surface/faces", faces)
@@ -281,8 +302,15 @@ contains
 
     nface = size(face_id)
     nsize = size(size_bin)
-    if (any(shape(j_emit) /= [nface, nsize])) error stop "release_kernel J_emit shape mismatch"
-    if (size(radius) /= nsize) error stop "release_kernel radius shape mismatch"
+    nrep = size(representative_id)
+    nassign = size(assignment_face_id)
+    if (any(shape(j_emit) /= [nface, nsize])) error stop "release_kernels J_emit shape mismatch"
+    if (size(radius) /= nsize) error stop "release_kernels radius shape mismatch"
+    if (size(representative_face_id) /= nrep) error stop "release_kernels representative shape mismatch"
+    if (any(shape(representative_velocity) /= [nrep, nsize])) error stop "release_kernels velocity shape mismatch"
+    if (any(shape(representative_charge) /= [nrep, nsize])) error stop "release_kernels charge shape mismatch"
+    if (size(assignment_representative_id) /= nassign .or. size(assignment_weight) /= nassign) &
+      error stop "release_kernels assignment shape mismatch"
     nflat = nface * nsize
     allocate (weights(nflat))
     flat = 0
@@ -319,10 +347,37 @@ contains
       table%size_bin(launch) = size_bin(size_slot)
       table%radius(launch) = radius(size_slot)
       table%mass(launch) = mass_for_radius(dust_density, fallback_mass, table%radius(launch))
-      table%charge(launch) = charge
+      assignment_total = 0.0_dp
+      do assignment_row = 1, nassign
+        if (assignment_face_id(assignment_row) == face_id(face_slot)) then
+          assignment_total = assignment_total + max(0.0_dp, assignment_weight(assignment_row))
+        end if
+      end do
+      selected_rep = representative_id(1)
+      if (assignment_total > 0.0_dp) then
+        call random_number(threshold)
+        threshold = threshold * assignment_total
+        running = 0.0_dp
+        selected_assignment_row = 1
+        do assignment_row = 1, nassign
+          if (assignment_face_id(assignment_row) /= face_id(face_slot)) cycle
+          running = running + max(0.0_dp, assignment_weight(assignment_row))
+          selected_assignment_row = assignment_row
+          if (threshold <= running) exit
+        end do
+        selected_rep = assignment_representative_id(selected_assignment_row)
+      end if
+      rep_slot = 1
+      do assignment_row = 1, nrep
+        if (representative_id(assignment_row) == selected_rep) then
+          rep_slot = assignment_row
+          exit
+        end if
+      end do
+      table%charge(launch) = representative_charge(rep_slot, size_slot)
       table%position(:, launch) = face_center(face_id(face_slot) + 1, :) + &
         launch_height(face_slot, size_slot) * face_normal(face_id(face_slot) + 1, :)
-      table%velocity(:, launch) = speed * face_normal(face_id(face_slot) + 1, :)
+      table%velocity(:, launch) = representative_velocity(rep_slot, size_slot) * face_normal(face_id(face_slot) + 1, :)
       table%weight_rate(launch) = total_rate / real(n_launches, dp)
     end do
     table%enabled = .true.

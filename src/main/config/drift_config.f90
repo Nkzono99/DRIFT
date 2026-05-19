@@ -258,7 +258,7 @@ contains
       call parse_real_vector3(value, config%source_velocity)
     case ("source.launch_table")
       call parse_string(value, config%source_launch_table)
-    case ("source.release_kernel", "release.kernel")
+    case ("source.release_kernels", "release.kernels")
       call parse_string(value, config%source_release_kernel)
     case ("source.launch_table_repeat")
       call parse_logical(value, config%source_launch_table_repeat)

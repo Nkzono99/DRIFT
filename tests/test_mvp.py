@@ -30,7 +30,7 @@ from drift.cli.import_mpiemses import main as import_mpiemses_main
 from drift.cli.init import init_workspace
 from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
-from drift.cli.inspect_release_kernel import inspect_release_kernel
+from drift.cli.inspect_release_kernels import inspect_release_kernels
 from drift.cli.inspect_output import inspect_output
 from drift.cli.inspect_prepare import inspect_prepare
 from drift.cli.run import run_simulation
@@ -46,14 +46,14 @@ from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
     validate_dust_output_schema,
     validate_field_snapshot_schema,
-    validate_release_kernel_schema,
+    validate_release_kernels_schema,
 )
 from drift.io.mpiemses import (
     import_plasma_toml_boundaries,
     import_plasma_toml_finbound_primitives,
     load_mpiemses_field_snapshot,
 )
-from drift.io.release_kernel import DistributionSpec, ReleaseKernel
+from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.prepare.beach_case_plan import build_beach_case_plan
 from drift.prepare.collect_vdist_currents import collect_vdist_currents
 from drift.prepare.import_vdist_currents import import_vdist_currents
@@ -188,8 +188,8 @@ class CliParserTests(unittest.TestCase):
                 "run-fortran-pipeline",
             ),
             (
-                ["inspect-release-kernel", "--input", "release_kernel.h5", "--field", "field_snapshot.h5"],
-                "inspect-release-kernel",
+                ["inspect-release-kernels", "--input", "release_kernels.h5", "--field", "field_snapshot.h5"],
+                "inspect-release-kernels",
             ),
             (
                 [
@@ -211,7 +211,7 @@ class CliParserTests(unittest.TestCase):
                     "--plan",
                     "beach_case_plan.csv",
                     "--workdir",
-                    "prepare/release_kernel/work",
+                    "prepare/release_kernels/work",
                 ],
                 "build-beach-case-work",
             ),
@@ -593,7 +593,7 @@ class FieldSnapshotTests(unittest.TestCase):
 
     def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
             size_bin=[0],
             j_emit=np.ones((2, 1), dtype=np.float64),
@@ -607,7 +607,7 @@ class FieldSnapshotTests(unittest.TestCase):
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
             lut_path = tmp_path / "charging_lut.h5"
-            release_path = tmp_path / "release_kernel.h5"
+            release_path = tmp_path / "release_kernels.h5"
             plasma_toml = tmp_path / "plasma.toml"
             config_path = tmp_path / "drift.toml"
             output_path = tmp_path / "drift_h5"
@@ -649,7 +649,7 @@ plasma_toml = "plasma.toml"
 charging_lut = "charging_lut.h5"
 
 [source]
-release_kernel = "release_kernel.h5"
+release_kernels = "release_kernels.h5"
 
 [dust]
 density = 3000.0
@@ -679,7 +679,7 @@ density = 3000.0
     def test_prepare_phase_writes_manifest_and_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())
         lut = make_zero_charge_lut(field)
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
             size_bin=[0],
             j_emit=np.ones((2, 1), dtype=np.float64),
@@ -690,7 +690,7 @@ density = 3000.0
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
             lut_path = tmp_path / "charging_lut.h5"
-            release_path = tmp_path / "release_kernel.h5"
+            release_path = tmp_path / "release_kernels.h5"
             plasma_toml = tmp_path / "plasma.toml"
             config_path = tmp_path / "drift.toml"
             output_path = tmp_path / "prepare"
@@ -860,15 +860,15 @@ assignment_neighbors = 1
                 execute=True,
                 beach_command_template="python run_beach.py --input {input_json_q} --output {output_h5_q}",
             )
-            plan = (output_path / "release_kernel" / "beach_case_plan.csv").read_text(
+            plan = (output_path / "release_kernels" / "beach_case_plan.csv").read_text(
                 encoding="utf-8"
             ).strip().splitlines()
-            assignment = (output_path / "release_kernel" / "release_kernel_assignment.csv").read_text(
+            assignment = (output_path / "release_kernels" / "release_kernel_assignment.csv").read_text(
                 encoding="utf-8"
             ).strip().splitlines()
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
-            case_input = output_path / "release_kernel" / "work" / "case_000000" / "input.json"
-            case_script = output_path / "release_kernel" / "work" / "case_000000" / "job.sh"
+            case_input = output_path / "release_kernels" / "work" / "case_000000" / "input.json"
+            case_script = output_path / "release_kernels" / "work" / "case_000000" / "job.sh"
             case_payload = json.loads(case_input.read_text(encoding="utf-8"))
             case_script_text = case_script.read_text(encoding="utf-8")
 
@@ -941,7 +941,7 @@ assignment_neighbors = 1
                 execute=True,
             )
             prepare_assignment_rows = (
-                prepare_output / "release_kernel" / "release_kernel_assignment.csv"
+                prepare_output / "release_kernels" / "release_kernel_assignment.csv"
             ).read_text(encoding="utf-8").strip().splitlines()
 
         self.assertEqual({int(row.split(",")[1]) for row in plan_rows[1:]}, {0, 2})
@@ -1041,7 +1041,7 @@ peel_factor = 0.25
             )
             grid_lut = ChargingLUT.read(output_path / "vdist" / "grid" / "charging_lut.h5")
             surface_lut = ChargingLUT.read(output_path / "vdist" / "surface" / "surface_charging_lut.h5")
-            kernel = ReleaseKernel.read(output_path / "release_kernel" / "release_kernel.h5")
+            kernel = ReleaseKernels.read(output_path / "release_kernels" / "release_kernels.h5")
             charging_table = (output_path / "bridge" / "charging_table.csv").read_text(encoding="utf-8")
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
 
@@ -1124,7 +1124,7 @@ peel_factor = 0.25
                 execute=True,
                 n_particles=4,
             )
-            self.assertTrue((output_path / "release_kernel" / "release_kernel.h5").exists())
+            self.assertTrue((output_path / "release_kernels" / "release_kernels.h5").exists())
             self.assertTrue((output_path / "bridge" / "launch_table.csv").exists())
             self.assertTrue((output_path / "bridge" / "charging_table.csv").exists())
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
@@ -1133,7 +1133,7 @@ peel_factor = 0.25
     def test_hdf5_schema_validates_field_charging_lut_and_release_kernel(self) -> None:
         field = make_field(surface=make_surface())
         lut = make_zero_charge_lut(field)
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
             size_bin=[0],
             j_emit=np.ones((2, 1), dtype=np.float64),
@@ -1148,7 +1148,7 @@ peel_factor = 0.25
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
             lut_path = tmp_path / "charging_lut.h5"
-            release_path = tmp_path / "release_kernel.h5"
+            release_path = tmp_path / "release_kernels.h5"
             broken_path = tmp_path / "broken_field_snapshot.h5"
             field.write(field_path)
             lut.write(lut_path)
@@ -1158,10 +1158,10 @@ peel_factor = 0.25
 
             validate_field_snapshot_schema(field_path)
             validate_charging_lut_schema(lut_path)
-            validate_release_kernel_schema(release_path)
+            validate_release_kernels_schema(release_path)
             assert_product_metadata(self, field_path, "drift.field_snapshot", "field_snapshot.h5")
             assert_product_metadata(self, lut_path, "drift.charging_lut", "charging_lut.h5")
-            assert_product_metadata(self, release_path, "drift.release_kernel", "release_kernel.h5")
+            assert_product_metadata(self, release_path, "drift.release_kernels", "release_kernels.h5")
             with h5py.File(field_path, "r") as handle:
                 self.assertEqual(_decode_h5_attr(handle["grid/x"].attrs["unit"]), "m")
                 self.assertEqual(_decode_h5_attr(handle["grid/Ex"].attrs["unit"]), "V/m")
@@ -1321,8 +1321,8 @@ ray_azimuth_angle_deg = 0.0
             self.assertTrue((root / "prepare" / "bridge").is_dir())
             self.assertTrue((root / "prepare" / "vdist" / "grid" / "work").is_dir())
             self.assertTrue((root / "prepare" / "vdist" / "surface" / "work").is_dir())
-            self.assertTrue((root / "prepare" / "release_kernel").is_dir())
-            self.assertTrue((root / "prepare" / "release_kernel" / "work").is_dir())
+            self.assertTrue((root / "prepare" / "release_kernels").is_dir())
+            self.assertTrue((root / "prepare" / "release_kernels" / "work").is_dir())
             self.assertTrue((root / "run" / "raw").is_dir())
             self.assertTrue((root / "run" / "staging").is_dir())
             self.assertTrue((root / "output").is_dir())
@@ -1726,7 +1726,7 @@ class BeachHistoryTests(unittest.TestCase):
             field_path = tmp_path / "field_snapshot.h5"
             beach_path = tmp_path / "beach_charge_history.h5"
             config_path = tmp_path / "release.toml"
-            output_path = tmp_path / "release_kernel.h5"
+            output_path = tmp_path / "release_kernels.h5"
             field.write(field_path)
             history.write(beach_path)
             config_path.write_text(
@@ -1763,7 +1763,7 @@ peel_factor = 0.25
                 output_path=str(output_path),
                 beach_path=str(beach_path),
             )
-            kernel = ReleaseKernel.read(output_path)
+            kernel = ReleaseKernels.read(output_path)
         np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0e-16, 4.0e-16])
         self.assertIn("F_adh_mean", kernel.diagnostics)
         self.assertIn("W_adh_mean", kernel.diagnostics)
@@ -1810,7 +1810,7 @@ peel_factor = 0.25
             beach_path = tmp_path / "beach_charge_history.h5"
             lut_path = tmp_path / "charging_lut.h5"
             config_path = tmp_path / "release.toml"
-            output_path = tmp_path / "release_kernel.h5"
+            output_path = tmp_path / "release_kernels.h5"
             field.write(field_path)
             history.write(beach_path)
             lut.write(lut_path)
@@ -1847,7 +1847,7 @@ peel_factor = 0.25
                 beach_path=str(beach_path),
                 charging_lut_path=str(lut_path),
             )
-            kernel = ReleaseKernel.read(output_path)
+            kernel = ReleaseKernels.read(output_path)
 
         self.assertIn("Q_eq_release", kernel.diagnostics)
         self.assertIn("release_allowed_by_charging_lut", kernel.diagnostics)
@@ -1884,7 +1884,7 @@ peel_factor = 0.25
             field_path = tmp_path / "field_snapshot.h5"
             beach_path = tmp_path / "beach_charge_history.h5"
             config_path = tmp_path / "release.toml"
-            output_path = tmp_path / "release_kernel.h5"
+            output_path = tmp_path / "release_kernels.h5"
             field.write(field_path)
             history.write(beach_path)
             config_path.write_text(
@@ -1937,7 +1937,7 @@ seed = 11
                 output_path=str(output_path),
                 beach_path=str(beach_path),
             )
-            kernel = ReleaseKernel.read(output_path)
+            kernel = ReleaseKernels.read(output_path)
 
         self.assertIn("J_emit_charging_weight", kernel.diagnostics)
         self.assertIn("v0_samples", kernel.diagnostics)
@@ -1948,11 +1948,7 @@ seed = 11
             kernel.j_emit,
             2.0 * kernel.diagnostics["J_emit_charging_weight"],
         )
-        self.assertIn(kernel.velocity.representation, {"constant", "histogram"})
-        if kernel.velocity.representation == "histogram":
-            self.assertGreater(float(np.sum(kernel.velocity.values["pdf"])), 0.0)
-        else:
-            self.assertGreater(float(kernel.velocity.values["value"]), 0.0)
+        self.assertGreater(float(np.max(kernel.representative_velocity)), 0.0)
 
     def test_adhesion_model_from_handoff_formulas(self) -> None:
         model = AdhesionModel.from_config(
@@ -1976,10 +1972,10 @@ seed = 11
         np.testing.assert_allclose(model.adhesion_work(radius), [expected_work])
 
 
-class ReleaseKernelTests(unittest.TestCase):
+class ReleaseKernelsTests(unittest.TestCase):
     def test_sampling_uses_emit_area_weights(self) -> None:
         field = make_field()
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
             size_bin=[0],
             j_emit=np.array([[1.0], [3.0]]),
@@ -2009,7 +2005,7 @@ class ReleaseKernelTests(unittest.TestCase):
             face_normal=surface.face_normal,
         )
         field = make_field(surface=surface)
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
             size_bin=[0],
             j_emit=np.array([[1.0], [1.0]]),
@@ -2019,14 +2015,14 @@ class ReleaseKernelTests(unittest.TestCase):
             diagnostics={"Q_target": np.array([1.0, 2.0], dtype=np.float64)},
         )
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "release_kernel.h5"
+            path = Path(tmp) / "release_kernels.h5"
             field_path = Path(tmp) / "field_snapshot.h5"
             summary_path = Path(tmp) / "release_summary.json"
             field.write(field_path)
             kernel.write(path)
-            summary = inspect_release_kernel(input_path=str(path), output_path=str(summary_path), field_path=str(field_path))
+            summary = inspect_release_kernels(input_path=str(path), output_path=str(summary_path), field_path=str(field_path))
             summary_written = summary_path.exists()
-            loaded = ReleaseKernel.read(path)
+            loaded = ReleaseKernels.read(path)
         np.testing.assert_allclose(loaded.diagnostics["Q_target"], [1.0, 2.0])
         np.testing.assert_allclose(loaded.radius_edges, [0.5e-6, 1.5e-6])
         self.assertEqual(loaded.radius_sampling, "log_uniform")
@@ -2043,7 +2039,7 @@ class ReleaseKernelTests(unittest.TestCase):
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
             config_path = tmp_path / "release.toml"
-            output_path = tmp_path / "release_kernel.h5"
+            output_path = tmp_path / "release_kernels.h5"
             field.write(field_path)
             config_path.write_text(
                 """
@@ -2069,18 +2065,16 @@ direction_theta_rms_deg = 5.0
                 config_path=str(config_path),
                 output_path=str(output_path),
             )
-            kernel = ReleaseKernel.read(output_path)
+            kernel = ReleaseKernels.read(output_path)
 
-        self.assertEqual(kernel.velocity.representation, "histogram")
-        np.testing.assert_allclose(kernel.velocity.values["bin_edges"], [1.0, 2.0, 3.0])
-        self.assertEqual(kernel.charge.representation, "normal")
-        self.assertEqual(float(kernel.charge.attrs["mean"]), 1.0e-15)
-        self.assertEqual(kernel.direction.representation, "cone")
-        self.assertAlmostEqual(float(kernel.direction.attrs["theta_rms"]), np.deg2rad(5.0))
+        self.assertEqual(kernel.representative_velocity.shape, (1, 1))
+        self.assertGreater(float(kernel.representative_velocity[0, 0]), 0.0)
+        self.assertEqual(kernel.representative_charge.shape, (1, 1))
+        self.assertAlmostEqual(float(kernel.representative_charge[0, 0]), 1.0e-15)
 
     def test_radius_sampling_within_size_bin(self) -> None:
         field = make_field()
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0],
             size_bin=[0],
             j_emit=np.array([[1.0]]),
@@ -2103,7 +2097,7 @@ direction_theta_rms_deg = 5.0
 
     def test_build_launch_table_from_release_kernel(self) -> None:
         field = make_field()
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0],
             size_bin=[0],
             j_emit=np.array([[2.0]]),
@@ -2115,7 +2109,7 @@ direction_theta_rms_deg = 5.0
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
-            kernel_path = tmp_path / "release_kernel.h5"
+            kernel_path = tmp_path / "release_kernels.h5"
             config_path = tmp_path / "drift.toml"
             output_path = tmp_path / "launch_table.csv"
             field.write(field_path)
@@ -2156,7 +2150,7 @@ J0 = 2.0
             j_i=np.zeros((int(np.prod(field.shape)), 3), dtype=np.float64),
             tau_q=np.full((int(np.prod(field.shape)), 1), 2.5, dtype=np.float64),
         )
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0],
             size_bin=[0],
             j_emit=np.array([[1.0]]),
@@ -2168,7 +2162,7 @@ J0 = 2.0
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
             lut_path = tmp_path / "charging_lut.h5"
-            kernel_path = tmp_path / "release_kernel.h5"
+            kernel_path = tmp_path / "release_kernels.h5"
             output_path = tmp_path / "charging_table.csv"
             field.write(field_path)
             lut.write(lut_path)
@@ -2186,7 +2180,7 @@ J0 = 2.0
 
     def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
         field = make_field()
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0],
             size_bin=[0],
             j_emit=np.array([[1.0]]),
@@ -2242,7 +2236,7 @@ class CliRunTests(unittest.TestCase):
                 run_simulation(
                     field_path=str(field_path),
                     charging_lut_path=str(tmp_path / "missing_charging_lut.h5"),
-                    release_kernel_path=str(tmp_path / "missing_release_kernel.h5"),
+                    release_kernel_path=str(tmp_path / "missing_release_kernels.h5"),
                     config_path=str(config_path),
                     output_path=str(tmp_path / "dust_output.h5"),
                 )
@@ -2250,7 +2244,7 @@ class CliRunTests(unittest.TestCase):
     def test_run_writes_spec_groups(self) -> None:
         field = make_field()
         lut = make_zero_charge_lut(field)
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0],
             size_bin=[0],
             j_emit=np.array([[1.0]]),
@@ -2263,7 +2257,7 @@ class CliRunTests(unittest.TestCase):
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
             lut_path = tmp_path / "charging_lut.h5"
-            kernel_path = tmp_path / "release_kernel.h5"
+            kernel_path = tmp_path / "release_kernels.h5"
             config_path = tmp_path / "drift.toml"
             output_path = tmp_path / "dust_output.h5"
             field.write(field_path)
@@ -2441,7 +2435,7 @@ upper = [1.0, 1.0, 2.0]
     def test_run_writes_split_spec_files(self) -> None:
         field = make_field()
         lut = make_zero_charge_lut(field)
-        kernel = ReleaseKernel.from_arrays(
+        kernel = ReleaseKernels.from_arrays(
             face_id=[0],
             size_bin=[0],
             j_emit=np.array([[1.0]]),
@@ -2454,7 +2448,7 @@ upper = [1.0, 1.0, 2.0]
             tmp_path = Path(tmp)
             field_path = tmp_path / "field_snapshot.h5"
             lut_path = tmp_path / "charging_lut.h5"
-            kernel_path = tmp_path / "release_kernel.h5"
+            kernel_path = tmp_path / "release_kernels.h5"
             config_path = tmp_path / "drift.toml"
             output_dir = tmp_path / "output"
             field.write(field_path)

@@ -6,6 +6,7 @@ module drift_particle
   public :: t_DustParticle
   public :: make_dust_particle
   public :: kinetic_energy
+  public :: particle_potential
 
   type :: t_DustParticle
     integer :: id = 0
@@ -46,4 +47,17 @@ contains
 
     energy = 0.5_dp * particle%mass * sum(particle%velocity * particle%velocity)
   end function kinetic_energy
+
+  pure function particle_potential(particle) result(psi)
+    type(t_DustParticle), intent(in) :: particle
+    real(dp) :: psi
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+
+    if (particle%radius > 0.0_dp) then
+      psi = particle%charge / (4.0_dp * pi * epsilon_0 * particle%radius)
+    else
+      psi = 0.0_dp
+    end if
+  end function particle_potential
 end module drift_particle

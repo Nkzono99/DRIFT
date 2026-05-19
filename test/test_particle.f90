@@ -1,11 +1,12 @@
 program test_particle
   use drift_kinds, only: dp
-  use drift_particle, only: kinetic_energy, make_dust_particle
+  use drift_particle, only: kinetic_energy, make_dust_particle, particle_potential
   use test_helpers, only: assert_close, assert_close_vec
   implicit none
 
   call test_constructor_sets_optional_values()
   call test_kinetic_energy()
+  call test_particle_potential()
 
   print *, "test_particle: all tests passed."
 
@@ -35,4 +36,19 @@ contains
     particle = make_dust_particle([0.0_dp, 0.0_dp, 0.0_dp], [3.0_dp, 4.0_dp, 0.0_dp], mass=2.0_dp)
     call assert_close("kinetic energy", kinetic_energy(particle), 25.0_dp)
   end subroutine test_kinetic_energy
+
+  subroutine test_particle_potential()
+    use drift_particle, only: t_DustParticle
+    type(t_DustParticle) :: particle
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+
+    particle = make_dust_particle([0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 0.0_dp], &
+      radius=2.0e-6_dp, charge=4.0e-15_dp)
+    call assert_close("particle potential", particle_potential(particle), &
+      particle%charge / (4.0_dp * pi * epsilon_0 * particle%radius))
+
+    particle%radius = 0.0_dp
+    call assert_close("zero-radius particle potential", particle_potential(particle), 0.0_dp)
+  end subroutine test_particle_potential
 end program test_particle

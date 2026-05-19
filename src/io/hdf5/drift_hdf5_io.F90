@@ -1,6 +1,6 @@
 module drift_hdf5_io
   use drift_kinds, only: dp
-  use drift_particle, only: t_DustParticle
+  use drift_particle, only: particle_potential, t_DustParticle
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, &
     t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   implicit none
@@ -2086,18 +2086,6 @@ contains
     cell_id = ijk(1) + (ijk(2) - 1) * flux%grid_shape(1) + &
       (ijk(3) - 1) * flux%grid_shape(1) * flux%grid_shape(2) - 1
   end function trajectory_cell_id
-
-  real(dp) function particle_potential(particle) result(psi)
-    type(t_DustParticle), intent(in) :: particle
-    real(dp), parameter :: pi = acos(-1.0_dp)
-    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
-
-    if (particle%radius > 0.0_dp) then
-      psi = particle%charge / (4.0_dp * pi * epsilon_0 * particle%radius)
-    else
-      psi = 0.0_dp
-    end if
-  end function particle_potential
 
   character(len=16) function status_name(status) result(name)
     integer, intent(in) :: status

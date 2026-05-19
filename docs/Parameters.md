@@ -1,6 +1,6 @@
 # DRIFT パラメータファイル仕様
 
-この文書は DRIFT が読む設定ファイルの実装リファレンスです。`SPEC.md` は要求仕様の一次ドラフト、この文書は現時点の `drift.toml` / release kernel 設定 / prepare phase 設定のキー仕様です。新しい公開キーを追加した場合は、実装と同じ変更でこの表も更新します。
+この文書は DRIFT が読む設定ファイルの実装リファレンスです。`SPEC.md` は要求仕様の一次ドラフト、この文書は現時点の `drift.toml` / release kernel 設定 / prepare phase 設定のキー仕様です。運用上の使い分けは [input_parameters.md](input_parameters.md) を参照してください。新しい公開キーを追加した場合は、実装と同じ変更でこの表も更新します。
 
 ## 関連ファイル
 
@@ -58,7 +58,7 @@ runner が担当します。
 | `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
 | `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
 | `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
-| `[time] output_interval` | integer | `1` | Fortran | step | HDF5 `/trajectory` record の snapshot 間隔。 |
+| `[time] output_interval` | integer | `1` | Fortran | step | dust grid / surface mesh の HDF5 `/records` 出力間隔。粒子軌道は `[output] particle_records` 指定時だけ間引いて出す。 |
 | `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。`[collision]` にも同名で指定可。 |
 
 ## 場・MPIEMSES3D 連携

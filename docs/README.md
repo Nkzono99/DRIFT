@@ -5,6 +5,8 @@
 
 - [仕様ドラフト](../SPEC.md)
 - [使用方法](usage.md)
+- [入力パラメータファイル](input_parameters.md)
+- [出力データ](output_data.md)
 - [実装状況](implementation_status.md)
 - [入力仕様](inputs.md)
 - [パラメータファイル仕様](Parameters.md)

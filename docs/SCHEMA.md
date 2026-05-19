@@ -2,6 +2,7 @@
 
 DRIFT reads and writes canonical HDF5 products described in [../SPEC.md](../SPEC.md).
 Draft machine-readable schema notes live in [`../schemas`](../schemas).
+User-facing output descriptions are in [output_data.md](output_data.md).
 
 Initial schema targets:
 

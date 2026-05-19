@@ -23,6 +23,7 @@ groups:
     - source_time
     - status
   /trajectory:
+    - record_count
     - t
     - x
     - y
@@ -71,6 +72,29 @@ groups:
     - Vx
     - Vy
     - Vz
+  /records:
+    - step
+  /records/dust_density:
+    - n_d
+    - rho_q
+    - solid_volume_fraction
+  /records/dust_flux:
+    - Gamma_x
+    - Gamma_y
+    - Gamma_z
+  /records/dust_charge_flux:
+    - Jx
+    - Jy
+    - Jz
+  /records/dust_volume_flux:
+    - Vx
+    - Vy
+    - Vz
+  /records/surface_accumulation:
+    - generated_count
+    - generated_charge
+    - impact_count
+    - impact_charge
   /diagnostics:
     - total_emission_rate
     - total_impact_rate

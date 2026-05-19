@@ -86,12 +86,14 @@ Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_i
 `[dust] radius/size_bins/radius_edges/size_weights/radius_sampling/density/mass/charge`、
 `[forces] gravity/electrostatic/polarization/image_force/ion_drag/near_surface`、
 `[source] flux/macro_particles_per_step`
-と発生位置・速度、`[domain] lower/upper/periodic_axes`、`[output] directory`、
-`[parallel] particle_parallel` を扱います。`[domain]` を指定した場合、Fortran
+と発生位置・速度、`[domain] lower/upper/periodic_axes`、`[output] directory/hdf5/raw_csv/particle_records`、
+`[parallel] particle_parallel/mpi_particle_split` を扱います。`[domain]` を指定した場合、Fortran
 runner は周期軸を wrap し、非周期軸から出た粒子を escaped として境界面ごとに
-count と charge を診断に出します。`[domain] grid_shape` を指定すると、
-暫定 CSV の `dust_flux.csv` に個数密度、電荷密度、solid volume fraction、
-個数/電荷/体積 flux を `cell,size_bin` ごとに出します。生成量は
+count と charge を診断に出します。dust grid 蓄積は `field_snapshot.h5` がある場合は
+その grid に合わせ、無い場合は `[domain] grid_shape` を使います。HDF5 では
+`/dust_density`, `/dust_flux`, `/dust_charge_flux`, `/dust_volume_flux` と
+`/records/...` に個数密度、電荷密度、solid volume fraction、個数/電荷/体積 flux を
+`x,y,z,size_bin` ごとに出します。debug CSV では `dust_flux.csv` に出します。生成量は
 `generated_dust.csv` に `source_face` / `size_bin` ごとの count と面積あたり
 flux として、stick 蓄積は surface table がある場合は
 地形 face ごと、無い場合は domain 境界面ごとに `accumulation_map.csv` へ出します。
@@ -122,13 +124,14 @@ Fortran runner では `collision.surface_table` と `[near_surface] debye_length
 `drift build-launch-table` で `release_kernel.h5` からサンプルした surface-face
 由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は
 1 秒あたりのマクロ粒子 weight として扱い、Fortran 側で `dt` を掛けます。
-`[parallel] mpi_particle_split = true` では、OMPI/PMI/SLURM/MV2 系の rank/world
-環境変数、または `[parallel] rank` / `world_size` から MPI rank を推定し、
-`output.directory/rank_000000` 形式のrank別ディレクトリへ書きます。各rankは
-`macro_particles_per_step` を分担しますが、superparticle weight はglobalな
-`macro_particles_per_step` で割るため、全rank合計で元の source flux になります。
-`drift convert-fortran-output` はrank別ディレクトリを含むrootを渡すと、
-rankごとのCSVを合算してHDF5 productへ変換します。
+`[parallel] mpi_particle_split = true` では、MPI runtime が有効な build なら
+MPI communicator を初期化し、shared HDF5 の粒子 hyperslab 書き込みを使います。
+MPI-HDF5 が無い場合や明示 rank/world 実行では、`output.directory/rank_000000`
+形式の rank 別ディレクトリへ fallback します。各rankは `macro_particles_per_step` を
+分担しますが、superparticle weight はglobalな `macro_particles_per_step` で割るため、
+全rank合計で元の source flux になります。`drift convert-fortran-output` は
+direct `dust_output.h5` があればそれを copy/split し、CSV rank 別出力では合算して
+HDF5 product へ変換します。
 HDF5 有効ビルドで `fields.field_snapshot` を指定し、`fields.field_table` を空にすると、
 Fortran runner は `/grid/x,y,z,Ex,Ey,Ez` を直接読みます。HDF5 が無効な build では
 この直接読み込みは無視され、一様場または CSV bridge を使います。
@@ -190,15 +193,16 @@ EMSES grid 座標の node/face index を保った product として扱い、Fort
 または `--surface-charging-lut` で既存の surface LUT を渡すと、
 `drift build-release-kernel --beach` の `Q_eq_release` と
 `release_allowed_by_charging_lut` は surface face index を使って評価されます。
-`drift convert-fortran-output` はこれらの Fortran CSV/text 出力を SPEC 名の
-HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
+`drift convert-fortran-output` は direct `dust_output.h5` をそのまま combined/split
+product として扱えます。HDF5 無効 build や debug CSV 実行では Fortran CSV/text 出力を
+SPEC 名の HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
 Fortran CSV に `source_time` と `size_bin` がある場合は、それぞれ
 `/particles/source_time` と flux product の `[i,j,k,size_bin]` 次元として保持します。
 surface table が無い場合の Fortran 蓄積出力は、6 境界面ベースの暫定形式です。
 変換時は canonical diagnostics に合わせ、escape boundary の 7 番目 `unknown` を
 ゼロ padding します。
-格子場 HDF5 の Fortran 直接読み込みは `src/io/drift_hdf5_io.F90` にあります。
-HDF5 出力 product は当面 Python 変換を正式経路にします。
+格子場 HDF5 の Fortran 直接読み込みと combined `dust_output.h5` の直接書き込みは
+`src/io/drift_hdf5_io.F90` にあります。Python 変換は split product 化と CSV fallback 用です。
 
 `[beach_cases] representative_count` を指定すると、prepare は
 `prepare/release_kernel/beach_case_plan.csv` と

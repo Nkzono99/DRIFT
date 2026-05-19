@@ -14,8 +14,9 @@ target 総電荷、frozen mesh charge による簡易 z-sweep 静電仕事、
 energy partition・overcharge の不確かさをサンプルし、速度分布と
 charging-time weighted `J_emit` も作ります。
 
-MPIEMSES3D 連携として、`drift import-mpiemses` は `ex/ey/ez/phisp/rho` と
-`rhobkac*` 系 HDF5 から `field_snapshot.h5` を作ります。力計算には
+MPIEMSES3D 連携として、DRIFT simulation root で
+`drift import-mpiemses <emses-root>` を実行すると、`ex/ey/ez/phisp/rho` と
+`rhobkac*` 系 HDF5 を自動探索し、`inputs/field_snapshot.h5` を作ります。力計算には
 `ex/ey/ez` の総電場を使い、Yee 格子の成分配置として `Ex/Ey/Ez` に
 各軸方向 `+0.5 dx` の補間オフセットを保存します。`rho` と
 `rhobkac*` が両方ある場合、`space_charge_density = rho - sum(rhobkac*)`、
@@ -155,12 +156,14 @@ CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で 
 `vdist_runlist.csv` 生成に使います。`command_template` では `{input_json}`,
 `{output_csv}`, `{workdir}`, `{target_id}`, `{target_kind}` と、shell quote 済みの
 `{input_json_q}`, `{output_csv_q}`, `{workdir_q}` を展開できます。
-`drift run-vdist-runlist` はこの command を job ごとの `workdir` で実行し、
+`build-vdist-runlist` は command template から job ごとの `job.sh` を生成します。
+`drift run-vdist-runlist` はこの script を job ごとの `workdir` で実行し、
 return code log を残します。
 各 job の `output_csv` は `drift collect-vdist-currents` で `node = job_id` の
 dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
-`drift prepare --execute --run-vdist` は同じ処理を prepare phase 内で続けて実行し、
-`vdist_execution.csv`, `vdist_currents.csv`, `charging_lut.h5` を生成します。
+`drift pre-sim` は同じ処理を pre-simulation phase 内で続けて実行し、
+`prepare/vdist_execution.csv`, `prepare/vdist_currents.csv`,
+`prepare/charging_lut.h5` を生成します。
 `[vdist_velocity_range]` を使うと、`vdist_work/job_*/input.json` の
 `target.velocity_range` に次を入れます。
 

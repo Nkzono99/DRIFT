@@ -13,13 +13,13 @@ output_interval = 100
 
 [fields]
 # Fortran runner MVP uses uniform fields. Python import tools can prepare
-# field_snapshot.h5 from MPIEMSES3D output for the next native-field reader.
+# inputs/field_snapshot.h5 from MPIEMSES3D output for the next native-field reader.
 mode = "uniform"
-field_snapshot = "field_snapshot.h5"
+field_snapshot = "inputs/field_snapshot.h5"
 # Optional bridge for the current Fortran runner:
-# drift build-field-table --field field_snapshot.h5 --output field_table.csv
+# drift build-field-table --field inputs/field_snapshot.h5 --output prepare/field_table.csv
 # field_table = "field_table.csv"
-plasma_toml = "plasma.toml"
+plasma_toml = "inputs/plasma.toml"
 emses_output_directory = "MPIEMSES3D_OUTPUT"
 electric = [0.0, 0.0, 0.0]
 magnetic = [0.0, 0.0, 0.0]
@@ -40,9 +40,11 @@ density = 3000.0
 # photoelectron charging.
 mode = "equilibrium"
 # Optional bridge for the current Fortran runner:
-# drift build-charging-table --field field_snapshot.h5 --charging-lut charging_lut.h5 \
-#   --release-kernel release_kernel.h5 --output charging_table.csv
+# drift build-charging-table --field inputs/field_snapshot.h5 --charging-lut prepare/charging_lut.h5 \
+#   --release-kernel prepare/release_kernel.h5 --output prepare/charging_table.csv
 # charging_table = "charging_table.csv"
+# charging_lut = "inputs/charging_lut.h5"
+# surface_charging_lut = "inputs/surface_charging_lut.h5"
 capacitance = "isolated_sphere"
 use_photoemission = true
 
@@ -102,10 +104,10 @@ record_impact_velocity = true
 # Equivalent location for surface_detection_substep if you prefer collision-local settings.
 # surface_detection_substep = 1.0e-5
 # Primary EMSES-grid collision bridge for the Fortran runner:
-# drift build-finbound-table --plasma-toml plasma.toml --field field_snapshot.h5 --output finbound_table.csv
+# drift build-finbound-table --plasma-toml inputs/plasma.toml --field inputs/field_snapshot.h5 --output prepare/finbound_table.csv
 # finbound_table = "finbound_table.csv"
 # Optional derived mesh bridge for accumulation, near-surface/image/photoemission, and visualization:
-# drift build-surface-table --field field_snapshot.h5 --output surface_table.csv
+# drift build-surface-table --field inputs/field_snapshot.h5 --output prepare/surface_table.csv
 # surface_table = "surface_table.csv"
 
 [domain]
@@ -129,18 +131,19 @@ end_step = -1
 position = [0.0, 0.0, 1.0]
 velocity = [0.0, 0.0, 0.0]
 # Optional bridge from canonical release_kernel.h5 to Fortran runner:
-# drift build-launch-table --field field_snapshot.h5 --release-kernel release_kernel.h5 \
-#   --config configs/example_drift.toml --output launch_table.csv
+# drift build-launch-table --field inputs/field_snapshot.h5 --release-kernel prepare/release_kernel.h5 \
+#   --config drift.toml --output prepare/launch_table.csv
 # launch_table = "launch_table.csv"
 # launch_table_repeat = true
+# release_kernel = "inputs/release_kernel.h5"
 
 [vdist]
-# prepare phase can turn vdist_jobs.csv into per-target JSON input files and
-# an optional command runlist for an external vdist/current wrapper. With
-# drift prepare --execute --run-vdist, the runlist is executed and imported as
-# charging_lut.h5 when the wrapper writes psi,j_e,j_i CSV rows. With
-# --vdist-targets both, grid targets populate charging_lut.h5 and surface
-# targets populate surface_charging_lut.h5 for BEACH release-gate checks.
+# scaffold can turn vdist_jobs.csv into per-target JSON input files and
+# optional job.sh scripts for an external vdist/current wrapper. With
+# drift pre-sim, those scripts are executed and imported as charging_lut.h5
+# when the wrapper writes psi,j_e,j_i CSV rows. With --vdist-targets both,
+# grid targets populate charging_lut.h5 and surface targets populate
+# surface_charging_lut.h5 for BEACH release-gate checks.
 psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
 # workdir = "vdist_work"
@@ -186,7 +189,7 @@ representative_count = 16
 # "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products
 # under the output directory.
 layout = "combined"
-directory = "drift_output"
+directory = "run/raw"
 
 [parallel]
 # OpenMP particle loop.

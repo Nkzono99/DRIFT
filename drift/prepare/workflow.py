@@ -19,6 +19,18 @@ from drift.prepare.run_vdist_runlist import run_vdist_runlist
 from drift.prepare.vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
 from drift.prepare.vdist_runlist import build_vdist_runlist
 from drift.io.mpiemses import load_mpiemses_field_snapshot
+from drift.workspace import (
+    CHARGING_LUT,
+    FIELD_SNAPSHOT,
+    PLASMA_TOML,
+    PREPARE_CHARGING_LUT,
+    PREPARE_FIELD_SNAPSHOT,
+    PREPARE_RELEASE_KERNEL,
+    PREPARE_SURFACE_CHARGING_LUT,
+    RELEASE_CONFIG_FILE,
+    RELEASE_KERNEL,
+    SURFACE_CHARGING_LUT,
+)
 
 
 def prepare_phase(
@@ -45,6 +57,7 @@ def prepare_phase(
     config_file = Path(config_path).resolve()
     config = _load_toml(str(config_file))
     base_dir = config_file.parent
+    workspace_dir = Path.cwd()
     output = Path(output_directory).resolve()
     output.mkdir(parents=True, exist_ok=True)
 
@@ -65,25 +78,46 @@ def prepare_phase(
     )
     plasma = (
         _resolve_optional(plasma_toml, base_dir)
-        or _resolve_optional(mpiemses.get("plasma_toml"), base_dir)
-        or _resolve_optional(fields.get("plasma_toml"), base_dir)
+        or _existing_or_none(_resolve_optional(mpiemses.get("plasma_toml"), base_dir))
+        or _existing_or_none(_resolve_optional(fields.get("plasma_toml"), base_dir))
+        or _first_existing_default(workspace_dir, PLASMA_TOML)
     )
-    field = _resolve_optional(field_path, base_dir) or _resolve_optional(fields.get("field_snapshot"), base_dir)
-    charging_lut = (
-        _resolve_optional(charging_lut_path, base_dir)
-        or _resolve_optional(charging.get("charging_lut"), base_dir)
-        or _resolve_optional(charging.get("lut"), base_dir)
-    )
-    surface_charging_lut = (
-        _resolve_optional(surface_charging_lut_path, base_dir)
-        or _resolve_optional(charging.get("surface_charging_lut"), base_dir)
-        or _resolve_optional(charging.get("surface_lut"), base_dir)
-    )
-    release_kernel = (
-        _resolve_optional(release_kernel_path, base_dir)
-        or _resolve_optional(source.get("release_kernel"), base_dir)
-        or _resolve_optional(release.get("kernel"), base_dir)
-    )
+    field = _resolve_optional(field_path, base_dir)
+    if field is None:
+        field = _existing_or_none(_resolve_optional(fields.get("field_snapshot"), base_dir))
+    if field is None:
+        field = _first_existing_default(workspace_dir, FIELD_SNAPSHOT, PREPARE_FIELD_SNAPSHOT)
+    charging_lut = _resolve_optional(charging_lut_path, base_dir)
+    if charging_lut is None:
+        charging_lut = _existing_or_none(_resolve_optional(charging.get("charging_lut"), base_dir))
+    if charging_lut is None:
+        charging_lut = _existing_or_none(_resolve_optional(charging.get("lut"), base_dir))
+    if charging_lut is None:
+        charging_lut = _first_existing_default(workspace_dir, CHARGING_LUT, PREPARE_CHARGING_LUT)
+    if charging_lut is None:
+        charging_lut = _resolve_existing_default(output / "charging_lut.h5", workspace_dir)
+    surface_charging_lut = _resolve_optional(surface_charging_lut_path, base_dir)
+    if surface_charging_lut is None:
+        surface_charging_lut = _existing_or_none(_resolve_optional(charging.get("surface_charging_lut"), base_dir))
+    if surface_charging_lut is None:
+        surface_charging_lut = _existing_or_none(_resolve_optional(charging.get("surface_lut"), base_dir))
+    if surface_charging_lut is None:
+        surface_charging_lut = _first_existing_default(
+            workspace_dir,
+            SURFACE_CHARGING_LUT,
+            PREPARE_SURFACE_CHARGING_LUT,
+        )
+    if surface_charging_lut is None:
+        surface_charging_lut = _resolve_existing_default(output / "surface_charging_lut.h5", workspace_dir)
+    release_kernel = _resolve_optional(release_kernel_path, base_dir)
+    if release_kernel is None:
+        release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernel"), base_dir))
+    if release_kernel is None:
+        release_kernel = _existing_or_none(_resolve_optional(release.get("kernel"), base_dir))
+    if release_kernel is None:
+        release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNEL, PREPARE_RELEASE_KERNEL)
+    if release_kernel is None:
+        release_kernel = _resolve_existing_default(output / "release_kernel.h5", workspace_dir)
     beach_history = (
         _resolve_optional(beach_path, base_dir)
         or _resolve_optional(prepare.get("beach"), base_dir)
@@ -93,6 +127,7 @@ def prepare_phase(
         _resolve_optional(release_config_path, base_dir)
         or _resolve_optional(prepare.get("release_config"), base_dir)
         or _resolve_optional(release.get("config"), base_dir)
+        or _resolve_existing_default(RELEASE_CONFIG_FILE, workspace_dir)
     )
     surface_velocity_distribution = (
         _resolve_optional(beach_cases.get("velocity_distribution"), base_dir)
@@ -348,14 +383,14 @@ def prepare_phase(
                 _last_step(manifest)["status"] = "done"
             if execute and run_vdist:
                 if vdist_command_template is None or str(vdist_command_template).strip() == "":
-                    raise ValueError("prepare --run-vdist requires [vdist] command_template or --vdist-command-template")
+                    raise ValueError("pre-sim requires [vdist] command_template or --vdist-command-template")
                 _record_step(
                     manifest,
                     name="run_vdist_runlist",
                     status="running",
                     inputs={"vdist_runlist": output / "vdist_runlist.csv"},
                     outputs={"vdist_execution": output / "vdist_execution.csv"},
-                    notes="Runs the command column for each vdist target in its workdir.",
+                    notes="Runs the generated job.sh for each vdist target in its workdir.",
                 )
                 run_vdist_runlist(
                     runlist_path=str(output / "vdist_runlist.csv"),
@@ -400,7 +435,7 @@ def prepare_phase(
                     outputs={"charging_lut": output / "charging_lut.h5"},
                     notes=(
                         "Run vdist-solver-fortran/current-phi workflow per grid or surface cell, "
-                        "or use prepare --execute --run-vdist with a command_template."
+                        "or use drift pre-sim with a command_template."
                     ),
                 )
         else:
@@ -524,6 +559,23 @@ def _resolve_optional(value: object, base_dir: Path) -> Path | None:
     if not path.is_absolute():
         path = base_dir / path
     return path.resolve()
+
+
+def _resolve_existing_default(path: Path, base_dir: Path) -> Path | None:
+    candidate = path if path.is_absolute() else base_dir / path
+    return candidate.resolve() if candidate.exists() else None
+
+
+def _first_existing_default(base_dir: Path, *paths: Path) -> Path | None:
+    for path in paths:
+        candidate = _resolve_existing_default(path, base_dir)
+        if candidate is not None:
+            return candidate
+    return None
+
+
+def _existing_or_none(path: Path | None) -> Path | None:
+    return path if path is not None and path.exists() else None
 
 
 def _string_or_none(path: Path | None) -> str | None:
@@ -702,7 +754,7 @@ def _prepare_vdist_target(
             "vdist_runlist": runlist_path,
             "vdist_workdir": _vdist_workdir_for_manifest(output, target_workdir),
         },
-        notes=f"Creates per-{target} current-phi job JSON files and command lines.",
+        notes=f"Creates per-{target} current-phi job JSON files and job.sh scripts.",
     )
     if execute:
         build_vdist_runlist(
@@ -716,7 +768,7 @@ def _prepare_vdist_target(
 
     if execute and run_vdist:
         if vdist_command_template is None or str(vdist_command_template).strip() == "":
-            raise ValueError("prepare --run-vdist requires [vdist] command_template or --vdist-command-template")
+            raise ValueError("pre-sim requires [vdist] command_template or --vdist-command-template")
         _record_step(
             manifest,
             name=f"run_{target}_vdist_runlist",
@@ -758,7 +810,7 @@ def _prepare_vdist_target(
             outputs={"charging_lut": lut_path},
             notes=(
                 f"Run the {target} vdist-solver-fortran/current-phi workflow, "
-                "or use prepare --execute --run-vdist with a command_template."
+                "or use drift pre-sim with a command_template."
             ),
         )
 

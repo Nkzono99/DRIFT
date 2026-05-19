@@ -29,7 +29,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
     LUT を分けて生成し、BEACH release kernel の charge gate へ接続
   - raycast 光電子設定による地形遮蔽・入射角つきの明示的電荷更新
   - Fortran runner での polarization / image force / ion drag / near-surface correction
-  - `drift build-release-kernel`, `drift build-field-table`,
+  - `drift init`, `drift scaffold`, `drift pre-sim`,
+    `drift build-release-kernel`, `drift build-field-table`,
     `drift build-surface-table`, `drift build-charging-table`,
     `drift build-launch-table`, `drift build-vdist-jobs`,
     `drift build-vdist-runlist`, `drift collect-vdist-currents`,
@@ -37,7 +38,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
     `drift run-fortran-pipeline`, `drift convert-fortran-output`,
     `drift import-mpiemses`, `drift inspect-field`, `drift import-vdist-currents`,
     `drift inspect-charging-lut`, `drift inspect-release-kernel`, `drift inspect-beach`,
-    `drift prepare`, `drift inspect-prepare`, `drift inspect-output`, `drift plot-surface`,
+    `drift inspect-prepare`, `drift inspect-output`, `drift plot-surface`,
     `drift validate`
   - `Drift(path)` による combined/split HDF5 output と source scaling の Python 解析 accessor
   - `drift analyze --source-scale` による source strength 線形スケーリング CSV

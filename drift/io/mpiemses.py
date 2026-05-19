@@ -63,7 +63,7 @@ def load_mpiemses_field_snapshot(
     timestep: int = -1,
     charge_components: bool = True,
 ) -> FieldSnapshot:
-    output_dir = Path(output_directory)
+    output_dir = discover_mpiemses_output_directory(output_directory)
     # DRIFT's particle force uses the total MPIEMSES3D electric field directly.
     ex = _read_mpiemses_grid(output_dir, "ex", timestep=timestep)
     ey = _read_mpiemses_grid(output_dir, "ey", timestep=timestep)
@@ -326,6 +326,46 @@ def _find_grid_file(output_dir: Path, name: str) -> Path:
     if not matches:
         raise FileNotFoundError(f"{name}00_*.h5 not found in {output_dir}")
     return matches[0]
+
+
+def discover_mpiemses_output_directory(root: Union[str, Path]) -> Path:
+    root_path = Path(root).expanduser().resolve()
+    if _has_mpiemses_field_triplet(root_path):
+        return root_path
+    for candidate_name in ("output", "outputs", "hdf5", "h5", "data"):
+        candidate = root_path / candidate_name
+        if _has_mpiemses_field_triplet(candidate):
+            return candidate
+    matches = sorted(root_path.rglob("ex00_*.h5")) if root_path.exists() else []
+    for match in matches:
+        parent = match.parent
+        if _has_mpiemses_field_triplet(parent):
+            return parent
+    raise FileNotFoundError(f"MPIEMSES3D ex/ey/ez HDF5 files not found under {root_path}")
+
+
+def discover_mpiemses_plasma_toml(root: Union[str, Path]) -> Path | None:
+    root_path = Path(root).expanduser().resolve()
+    direct_candidates = [
+        root_path / "plasma.toml",
+        root_path / "input" / "plasma.toml",
+        root_path / "inputs" / "plasma.toml",
+        root_path.parent / "plasma.toml",
+    ]
+    for candidate in direct_candidates:
+        if candidate.is_file():
+            return candidate
+    matches = sorted(root_path.rglob("plasma.toml")) if root_path.exists() else []
+    return matches[0] if matches else None
+
+
+def _has_mpiemses_field_triplet(path: Path) -> bool:
+    return (
+        path.is_dir()
+        and any(path.glob("ex00_*.h5"))
+        and any(path.glob("ey00_*.h5"))
+        and any(path.glob("ez00_*.h5"))
+    )
 
 
 def _boundary_entries(ptcond: dict) -> tuple[list[dict], str]:
@@ -1639,6 +1679,8 @@ __all__ = [
     "FINBOUND_TABLE_HEADER",
     "FinboundPrimitive",
     "MpiemsesBoundaryImport",
+    "discover_mpiemses_output_directory",
+    "discover_mpiemses_plasma_toml",
     "import_plasma_toml_finbound_primitives",
     "import_plasma_toml_boundaries",
     "load_mpiemses_field_snapshot",

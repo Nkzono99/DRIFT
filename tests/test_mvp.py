@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,8 @@ from drift.bridge.fortran.pipeline import prepare_fortran_run
 from drift.bridge.fortran.surface_table import build_surface_table
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
+from drift.cli.import_mpiemses import main as import_mpiemses_main
+from drift.cli.init import init_workspace
 from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
 from drift.cli.inspect_release_kernel import inspect_release_kernel
@@ -161,6 +164,13 @@ class CliParserTests(unittest.TestCase):
                 ],
                 "prepare",
             ),
+            (["prepare"], "prepare"),
+            (["init", "drift_case"], "init"),
+            (["scaffold"], "scaffold"),
+            (["pre-sim"], "pre-sim"),
+            (["run"], "run"),
+            (["import-mpiemses", "MPIEMSES3D_RUN"], "import-mpiemses"),
+            (["inspect-field"], "inspect-field"),
             (
                 [
                     "run-fortran-pipeline",
@@ -406,9 +416,12 @@ class FieldSnapshotTests(unittest.TestCase):
             )
             rows = runlist_path.read_text(encoding="utf-8").strip().splitlines()
             first_input = tmp_path / "vdist_work" / "job_000000" / "input.json"
+            first_script = tmp_path / "vdist_work" / "job_000000" / "job.sh"
             first_payload = json.loads(first_input.read_text(encoding="utf-8"))
+            first_script_text = first_script.read_text(encoding="utf-8")
         self.assertEqual(rows[0], "job_id,target_kind,target_id,input_json,output_csv,workdir,command")
-        self.assertIn("--target 0", rows[1])
+        self.assertIn("./job.sh", rows[1])
+        self.assertIn("--target 0", first_script_text)
         self.assertEqual(first_payload["target"]["target_kind"], "surface")
         self.assertEqual(first_payload["psi_grid"], [-1.0, 0.0, 1.0])
 
@@ -1195,6 +1208,53 @@ ray_azimuth_angle_deg = 0.0
         np.testing.assert_allclose(field.electric_field_at([1.0, 1.0, 1.0]), [1.0, 2.0, 3.0])
         np.testing.assert_allclose(field.accumulated_charge_density, 2.0)
         np.testing.assert_allclose(field.space_charge_density, 3.0)
+
+    def test_import_mpiemses_cli_discovers_simulation_root_and_writes_workspace_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            emses_root = tmp_path / "emses_case"
+            emses_output = emses_root / "output"
+            emses_output.mkdir(parents=True)
+            (emses_root / "plasma.toml").write_text("[tmgrid]\nnx = 2\nny = 2\nnz = 2\n", encoding="utf-8")
+
+            def write_grid(name: str, values: np.ndarray) -> None:
+                with h5py.File(emses_output / f"{name}00_0000.h5", "w") as handle:
+                    group = handle.create_group(name)
+                    group.create_dataset("0000", data=values)
+
+            shape_zyx = (3, 3, 3)
+            write_grid("ex", np.ones(shape_zyx))
+            write_grid("ey", np.full(shape_zyx, 2.0))
+            write_grid("ez", np.full(shape_zyx, 3.0))
+            write_grid("phisp", np.zeros(shape_zyx))
+
+            drift_root = tmp_path / "drift_case"
+            drift_root.mkdir()
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(drift_root)
+                args = build_parser().parse_args(["import-mpiemses", str(emses_root)])
+                import_mpiemses_main(args)
+                self.assertTrue((drift_root / "inputs" / "field_snapshot.h5").exists())
+                self.assertTrue((drift_root / "inputs" / "plasma.toml").exists())
+                summary = inspect_field()
+                self.assertEqual(summary["grid_shape"], [3, 3, 3])
+                self.assertTrue((drift_root / "prepare" / "field_summary.json").exists())
+            finally:
+                os.chdir(old_cwd)
+
+    def test_init_workspace_creates_standard_drift_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "drift_case"
+            init_workspace(root=root)
+            self.assertTrue((root / "drift.toml").exists())
+            self.assertTrue((root / "release_kernel.toml").exists())
+            self.assertTrue((root / "inputs").is_dir())
+            self.assertTrue((root / "prepare").is_dir())
+            self.assertTrue((root / "run" / "raw").is_dir())
+            self.assertTrue((root / "run" / "staging").is_dir())
+            self.assertTrue((root / "output").is_dir())
+            self.assertTrue((root / "analysis").is_dir())
 
     def test_import_plasma_toml_v2_boundary_groups_with_plane_circle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

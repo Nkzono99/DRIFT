@@ -19,6 +19,15 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
     validate_release_kernel_schema,
 )
+from drift.workspace import (
+    CHARGING_LUT,
+    FIELD_SNAPSHOT,
+    PLASMA_TOML,
+    PREPARE_CHARGING_LUT,
+    PREPARE_FIELD_SNAPSHOT,
+    PREPARE_RELEASE_KERNEL,
+    RELEASE_KERNEL,
+)
 
 
 @dataclass(frozen=True)
@@ -43,6 +52,7 @@ def prepare_fortran_run(
     config_file = Path(config_path).resolve()
     config = _load_toml(str(config_file))
     base_dir = config_file.parent
+    workspace_dir = Path.cwd()
     output = Path(output_path).resolve()
     raw_output = Path(raw_output_directory).resolve() if raw_output_directory else _raw_output_from_config(config, base_dir)
     staging = (
@@ -55,26 +65,35 @@ def prepare_fortran_run(
     fields = _section(config, "fields")
     mpiemses = _section(config, "mpiemses")
     collision = _section(config, "collision")
-    field = _resolve_optional(field_path, base_dir) or _resolve_optional(fields.get("field_snapshot"), base_dir)
+    field = _resolve_optional(field_path, base_dir)
+    if field is None:
+        field = _existing_or_none(_resolve_optional(fields.get("field_snapshot"), base_dir))
+    if field is None:
+        field = _first_existing_default(workspace_dir, FIELD_SNAPSHOT, PREPARE_FIELD_SNAPSHOT)
     plasma = (
-        _resolve_optional(mpiemses.get("plasma_toml"), base_dir)
-        or _resolve_optional(fields.get("plasma_toml"), base_dir)
-        or _resolve_optional(collision.get("plasma_toml"), base_dir)
+        _existing_or_none(_resolve_optional(mpiemses.get("plasma_toml"), base_dir))
+        or _existing_or_none(_resolve_optional(fields.get("plasma_toml"), base_dir))
+        or _existing_or_none(_resolve_optional(collision.get("plasma_toml"), base_dir))
+        or _first_existing_default(workspace_dir, PLASMA_TOML)
     )
     finbound_table_config = _resolve_optional(collision.get("finbound_table"), base_dir)
     charging = _section(config, "charging")
     source = _section(config, "source")
     release = _section(config, "release")
-    charging_lut = (
-        _resolve_optional(charging_lut_path, base_dir)
-        or _resolve_optional(charging.get("charging_lut"), base_dir)
-        or _resolve_optional(charging.get("lut"), base_dir)
-    )
-    release_kernel = (
-        _resolve_optional(release_kernel_path, base_dir)
-        or _resolve_optional(source.get("release_kernel"), base_dir)
-        or _resolve_optional(release.get("kernel"), base_dir)
-    )
+    charging_lut = _resolve_optional(charging_lut_path, base_dir)
+    if charging_lut is None:
+        charging_lut = _existing_or_none(_resolve_optional(charging.get("charging_lut"), base_dir))
+    if charging_lut is None:
+        charging_lut = _existing_or_none(_resolve_optional(charging.get("lut"), base_dir))
+    if charging_lut is None:
+        charging_lut = _first_existing_default(workspace_dir, CHARGING_LUT, PREPARE_CHARGING_LUT)
+    release_kernel = _resolve_optional(release_kernel_path, base_dir)
+    if release_kernel is None:
+        release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernel"), base_dir))
+    if release_kernel is None:
+        release_kernel = _existing_or_none(_resolve_optional(release.get("kernel"), base_dir))
+    if release_kernel is None:
+        release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNEL, PREPARE_RELEASE_KERNEL)
 
     overrides: dict[str, dict[str, object]] = {
         "output": {"directory": str(raw_output)},
@@ -194,6 +213,23 @@ def _resolve_optional(value: object, base_dir: Path) -> Optional[Path]:
     if not path.is_absolute():
         path = base_dir / path
     return path.resolve()
+
+
+def _resolve_existing_default(path: Path, base_dir: Path) -> Optional[Path]:
+    candidate = path if path.is_absolute() else base_dir / path
+    return candidate.resolve() if candidate.exists() else None
+
+
+def _first_existing_default(base_dir: Path, *paths: Path) -> Optional[Path]:
+    for path in paths:
+        candidate = _resolve_existing_default(path, base_dir)
+        if candidate is not None:
+            return candidate
+    return None
+
+
+def _existing_or_none(path: Optional[Path]) -> Optional[Path]:
+    return path if path is not None and path.exists() else None
 
 
 def _write_prepared_config(source: Path, output: Path, overrides: dict[str, dict[str, object]]) -> None:

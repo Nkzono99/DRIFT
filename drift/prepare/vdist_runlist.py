@@ -47,6 +47,8 @@ def build_vdist_runlist(
             job_dir.mkdir(parents=True, exist_ok=True)
             input_json = job_dir / "input.json"
             output_csv = job_dir / "currents.csv"
+            expanded_command = _format_command(command, row, job_id, input_json, output_csv, job_dir)
+            run_command = _write_job_script(job_dir, expanded_command)
             payload = {
                 "schema": "drift.vdist_job",
                 "version": "0.1.0-dev",
@@ -64,7 +66,7 @@ def build_vdist_runlist(
                     str(input_json),
                     str(output_csv),
                     str(job_dir),
-                    _format_command(command, row, job_id, input_json, output_csv, job_dir),
+                    run_command,
                 ]
             )
 
@@ -141,6 +143,15 @@ def _shell_quote(value: str) -> str:
     if os.name == "nt":
         return subprocess.list2cmdline([value])
     return shlex.quote(value)
+
+
+def _write_job_script(job_dir: Path, command: str) -> str:
+    if command.strip() == "":
+        return ""
+    script = job_dir / "job.sh"
+    script.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + command + "\n", encoding="utf-8")
+    script.chmod(0o755)
+    return "./job.sh"
 
 
 def _parse_psi_values(values: object) -> list[float] | None:

@@ -1,7 +1,7 @@
 # DRIFT Pipeline Design
 
 この文書は、MPIEMSES3D、vdist-solver-fortran、BEACH、DRIFT をつなぐ
-運用 pipeline の設計メモです。実装済みの prepare/Fortran bridge と、今後
+運用 pipeline の設計メモです。実装済みの scaffold / pre-simulation / Fortran bridge と、今後
 DRIFTLINK 側に持たせる campaign 管理を分けて記述します。
 
 ## 基本方針
@@ -14,28 +14,32 @@ checkpoint、log は case directory 側に置きます。
 ```text
 case-A/
   drift.toml
+  release_kernel.toml
   inputs/
-    emses -> /path/to/emses-simulation-directory
-  products/
     field_snapshot.h5
+    plasma.toml
+    charging_lut.h5
+    release_kernel.h5
+  prepare/
     finbound_table.csv
     surface_table.csv
-    target_catalog.h5
-    current_kernel_grid.h5
-    surface_velocity_distribution.h5
-    beach_case_results.h5
-    release_kernel_assignment.h5
+    field_table.csv
+    charging_table.csv
+    launch_table.csv
+    vdist_grid_runlist.csv
+    vdist_surface_runlist.csv
+    beach_case_plan.csv
+    release_kernel_assignment.csv
+    charging_lut.h5
+    surface_charging_lut.h5
     release_kernel.h5
-    dust_output.h5
-  work/
-    vdist_grid/
-    vdist_surface/
-    beach_release/
-    fortran_run/
-  manifests/
     prepare_manifest.json
-    product_manifest.json
-  logs/
+  run/
+    raw/
+    staging/
+  output/
+    dust_output.h5
+  analysis/
 ```
 
 DRIFT 本体は canonical HDF5 product と Fortran CSV bridge を扱います。大規模な
@@ -76,7 +80,7 @@ index を保つ product として扱います。Fortran runner へ渡す段階�
 `field_table.csv`、`charging_table.csv`、`launch_table.csv`、`finbound_table.csv`
 へ bridge します。
 
-現実装の `drift prepare` は、`drift.toml` の次の設定で代表 case plan を作ります。
+現実装の `drift scaffold` は、`drift.toml` の次の設定で代表 case plan を作ります。
 
 ```toml
 [beach_cases]

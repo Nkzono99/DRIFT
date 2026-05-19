@@ -31,7 +31,7 @@ cd DRIFT
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip setuptools wheel fpm
-python -m pip install -e ".[plot]"
+python -m pip install -e .
 python -m drift.cli validate --case all
 ```
 

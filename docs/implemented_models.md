@@ -292,11 +292,12 @@ release when W_elec(t, a) >= W_barrier(a)
 | `[source]` | `use_beach_charging_time` | charging time weight を `J_emit` に反映。 |
 | `[source]` | `use_charging_lut_release_gate` | `Q_eq_release > Q_crit_mean` の bin だけを許可。 |
 
-## Prepare Phase と vdist 連携
+## Scaffold / Pre-Simulation と vdist 連携
 
-`drift prepare` は `prepare_manifest.json` に入力、出力、step status を記録します。
-`--execute` では可能な step を実行し、`--run-vdist` では生成済み runlist の command
-を実行して current table を集約し、charging LUT へ import します。
+`drift scaffold` は `prepare_manifest.json` に入力、出力、step status を記録し、
+DRIFT 内部で作れる vdist job/runlist、BEACH case plan、bridge table を生成します。
+`drift pre-sim` は生成済み runlist の `job.sh` を実行して current table を集約し、
+charging LUT へ import します。
 
 基本フロー:
 

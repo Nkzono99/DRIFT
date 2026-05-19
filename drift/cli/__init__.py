@@ -4,10 +4,28 @@ import argparse
 from collections.abc import Sequence
 from typing import Optional
 
+from drift.workspace import (
+    CONFIG_FILE,
+    DUST_OUTPUT,
+    FIELD_SNAPSHOT,
+    FIELD_SUMMARY,
+    PLASMA_TOML,
+    PREPARE_DIR,
+    PREPARE_MANIFEST,
+    RAW_OUTPUT_DIR,
+    STAGING_DIR,
+)
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="drift")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    init = subparsers.add_parser("init")
+    init.add_argument("root", nargs="?", default=".")
+    init.add_argument("--config-template", required=False)
+    init.add_argument("--release-config-template", required=False)
+    init.add_argument("--force", action="store_true")
+
     build = subparsers.add_parser("build-release-kernel")
     build.add_argument("--field", required=True)
     build.add_argument("--beach", required=False)
@@ -82,10 +100,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--field", required=False)
     run.add_argument("--charging-lut", required=False)
     run.add_argument("--release-kernel", required=False)
-    run.add_argument("--config", required=True)
-    run.add_argument("--output", required=True)
-    run.add_argument("--raw-output", required=False)
-    run.add_argument("--staging", required=False)
+    run.add_argument("--config", default=str(CONFIG_FILE))
+    run.add_argument("--output", default=str(DUST_OUTPUT))
+    run.add_argument("--raw-output", default=str(RAW_OUTPUT_DIR))
+    run.add_argument("--staging", default=str(STAGING_DIR))
     run.add_argument("--executable", required=False)
     run.add_argument("--layout", choices=["auto", "split", "combined"], default=None)
     run.add_argument("--n-particles", type=int, default=None)
@@ -138,15 +156,17 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_output.add_argument("--source-scale", type=float, action="append", default=None)
 
     import_mpiemses = subparsers.add_parser("import-mpiemses")
-    import_mpiemses.add_argument("--output-directory", required=True)
+    import_mpiemses.add_argument("emses_directory", nargs="?")
+    import_mpiemses.add_argument("--output-directory", required=False)
     import_mpiemses.add_argument("--plasma-toml", required=False)
+    import_mpiemses.add_argument("--plasma-output", default=str(PLASMA_TOML))
     import_mpiemses.add_argument("--timestep", type=int, default=-1)
     import_mpiemses.add_argument("--skip-charge-components", action="store_true")
-    import_mpiemses.add_argument("--output", required=True)
+    import_mpiemses.add_argument("--output", default=str(FIELD_SNAPSHOT))
 
     inspect_field = subparsers.add_parser("inspect-field")
-    inspect_field.add_argument("--input", required=True)
-    inspect_field.add_argument("--output", required=False)
+    inspect_field.add_argument("--input", default=str(FIELD_SNAPSHOT))
+    inspect_field.add_argument("--output", default=str(FIELD_SUMMARY))
 
     import_vdist = subparsers.add_parser("import-vdist-currents")
     import_vdist.add_argument("--input", required=True)
@@ -173,8 +193,8 @@ def build_parser() -> argparse.ArgumentParser:
     collect_vdist.add_argument("--allow-missing", action="store_true")
 
     prepare = subparsers.add_parser("prepare")
-    prepare.add_argument("--config", required=True)
-    prepare.add_argument("--output", required=True)
+    prepare.add_argument("--config", default=str(CONFIG_FILE))
+    prepare.add_argument("--output", default=str(PREPARE_DIR))
     prepare.add_argument("--mpiemses-output", required=False)
     prepare.add_argument("--plasma-toml", required=False)
     prepare.add_argument("--field", required=False)
@@ -192,8 +212,14 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--run-vdist", action="store_true")
     prepare.add_argument("--n-particles", type=int, default=None)
 
+    scaffold = subparsers.add_parser("scaffold")
+    _add_prepare_like_arguments(scaffold)
+
+    pre_sim = subparsers.add_parser("pre-sim")
+    _add_prepare_like_arguments(pre_sim)
+
     inspect_prepare = subparsers.add_parser("inspect-prepare")
-    inspect_prepare.add_argument("--input", required=True)
+    inspect_prepare.add_argument("--input", default=str(PREPARE_MANIFEST))
     inspect_prepare.add_argument("--output", required=False)
 
     validate = subparsers.add_parser("validate")
@@ -209,10 +235,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _add_prepare_like_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--config", default=str(CONFIG_FILE))
+    parser.add_argument("--output", default=str(PREPARE_DIR))
+    parser.add_argument("--mpiemses-output", required=False)
+    parser.add_argument("--plasma-toml", required=False)
+    parser.add_argument("--field", required=False)
+    parser.add_argument("--charging-lut", required=False)
+    parser.add_argument("--surface-charging-lut", required=False)
+    parser.add_argument("--release-kernel", required=False)
+    parser.add_argument("--beach", required=False)
+    parser.add_argument("--release-config", required=False)
+    parser.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="surface")
+    parser.add_argument("--vdist-command-template", required=False)
+    parser.add_argument("--vdist-workdir", required=False)
+    parser.add_argument("--vdist-psi", type=float, action="append", default=None)
+    parser.add_argument("--beach-representative-count", type=int, default=None)
+    parser.add_argument("--n-particles", type=int, default=None)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "build-release-kernel":
+    if args.command == "init":
+        from .init import main as command_main
+    elif args.command == "build-release-kernel":
         from drift.prepare.release_kernel import main as command_main
     elif args.command == "build-field-table":
         from drift.bridge.fortran.field_table import main as command_main
@@ -262,6 +309,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from drift.prepare.collect_vdist_currents import main as command_main
     elif args.command == "prepare":
         from drift.prepare.workflow import main as command_main
+    elif args.command == "scaffold":
+        from .scaffold import main as command_main
+    elif args.command == "pre-sim":
+        from .pre_sim import main as command_main
     elif args.command == "inspect-prepare":
         from .inspect_prepare import main as command_main
     elif args.command == "validate":

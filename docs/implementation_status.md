@@ -18,9 +18,10 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | canonical HDF5 schema validation | 実装済み | `drift.io.hdf5_schema`, `drift validate --case hdf5_schema` |
 | MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
 | `plasma.toml` finbound/surface/periodic import | 実装済み | EMSES grid coordinate の `finbound_table.csv` と派生 surface mesh |
-| vdist grid current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets grid` |
-| vdist surface current-phi LUT prepare | 実装済み | `drift prepare --vdist-targets surface` |
-| grid/surface split vdist prepare | 実装済み | `drift prepare --vdist-targets both` |
+| DRIFT root setup | 実装済み | `drift init <drift-root>` |
+| vdist grid current-phi LUT scaffold/pre-sim | 実装済み | `drift scaffold --vdist-targets grid`, `drift pre-sim --vdist-targets grid` |
+| vdist surface current-phi LUT scaffold/pre-sim | 実装済み | `drift scaffold --vdist-targets surface`, `drift pre-sim --vdist-targets surface` |
+| grid/surface split vdist scaffold/pre-sim | 実装済み | `drift scaffold --vdist-targets both`, `drift pre-sim --vdist-targets both` |
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernel --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |

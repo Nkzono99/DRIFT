@@ -7,9 +7,14 @@ from typing import Any
 import numpy as np
 
 from drift.io.field_snapshot import FieldSnapshot
+from drift.workspace import FIELD_SUMMARY, FIELD_SNAPSHOT
 
 
-def inspect_field(*, input_path: str, output_path: str | None = None) -> dict[str, object]:
+def inspect_field(
+    *,
+    input_path: str | Path = FIELD_SNAPSHOT,
+    output_path: str | Path | None = FIELD_SUMMARY,
+) -> dict[str, object]:
     field = FieldSnapshot.read(input_path)
     lower, upper = field.bounds
     summary: dict[str, object] = {

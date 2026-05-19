@@ -18,48 +18,52 @@
 | 読み手 | 主な入力 | 備考 |
 |---|---|---|
 | Python prepare | `drift prepare --config drift.toml` | CLI 引数が TOML より優先。MPIEMSES3D import、vdist job、BEACH 代表 case、CSV bridge を作る。 |
-| Python MVP runner | `drift run --config drift.toml` | 小規模検証用。canonical HDF5 product を直接読む。 |
+| `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product から CSV bridge を作り、Fortran runner を実行して HDF5 へ戻す本線。 |
 | Fortran runner | `fpm run drift_run -- drift.toml` または `drift run-fortran` | `src/io/drift_config.f90` のサブセットを読む。シミュレーション本体。 |
-| Fortran pipeline | `drift run-fortran-pipeline --config drift.toml` | Python が HDF5 から CSV bridge を作って Fortran runner を実行し、結果を HDF5 へ戻す。 |
+| Fortran pipeline | `drift run-fortran-pipeline --config drift.toml` | `drift run` と同じ bridge 実行経路の明示入口。 |
 | Release kernel builder | `drift build-release-kernel --config ...` | BEACH history または簡易設定から `release_kernel.h5` を作る。 |
+
+以下の表で `pipeline` は Python CLI が bridge 生成、path 解決、HDF5 変換のために
+読むことを指します。時間発展、力、衝突、蓄積のシミュレーション本体は Fortran
+runner が担当します。
 
 ## セクション早見表
 
 | セクション | 読み手 | 役割 |
 |---|---|---|
-| `[run]` | Python / Fortran | 粒子数、乱数 seed、実行 mode。 |
-| `[time]` | Python / Fortran | 時間刻み、最大 step、出力間隔、衝突 substep。 |
-| `[fields]`, `[mpiemses]` | Python / Fortran | 一様場、field snapshot、MPIEMSES3D 出力、plasma.toml。 |
-| `[dust]` | Python / Fortran | 半径 bin、密度、質量、初期電荷、半径 sampling。 |
-| `[charging]`, `[photoemission]` | Python / Fortran | LUT 帯電、relaxation、raycast photoemission。 |
-| `[forces]`, `[ion_drag]`, `[near_surface]` | Python / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
-| `[collision]`, `[domain]` | Python / Fortran | 衝突モデル、finbound/surface table、領域境界、周期軸。 |
-| `[source]`, `[release]` | Python / Fortran | 連続注入、release kernel、launch table。 |
+| `[run]` | pipeline / Fortran | 粒子数、乱数 seed、実行 mode。 |
+| `[time]` | pipeline / Fortran | 時間刻み、最大 step、出力間隔、衝突 substep。 |
+| `[fields]`, `[mpiemses]` | prepare/pipeline / Fortran | 一様場、field snapshot、MPIEMSES3D 出力、plasma.toml。 |
+| `[dust]` | pipeline / Fortran | 半径 bin、密度、質量、初期電荷、半径 sampling。 |
+| `[charging]`, `[photoemission]` | prepare/pipeline / Fortran | LUT 帯電、relaxation、raycast photoemission。 |
+| `[forces]`, `[ion_drag]`, `[near_surface]` | pipeline / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
+| `[collision]`, `[domain]` | prepare/pipeline / Fortran | 衝突モデル、finbound/surface table、領域境界、周期軸。 |
+| `[source]`, `[release]` | prepare/pipeline / Fortran | 連続注入、release kernel、launch table。 |
 | `[vdist]`, `[vdist_velocity_range]` | prepare | vdist job/runlist、current-phi LUT、速度範囲 hint。 |
 | `[beach_cases]` | prepare | BEACH 代表 surface case と全 face への割当。 |
-| `[output]`, `[parallel]` | Python / Fortran | 出力 layout、出力先、OpenMP/MPI rank 分割。 |
+| `[output]`, `[parallel]` | pipeline / Fortran | 出力 layout、出力先、OpenMP/MPI rank 分割。 |
 | `[beach_postprocess]`, `[launch]`, `[adhesion]`, `[peeling]`, `[energy_partition]`, `[overcharge]`, `[monte_carlo]` | release kernel builder | BEACH 由来 release kernel の後処理モデル。 |
 
 ## `drift.toml` 基本設定
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[run] n_particles` | integer | `0` | Python / Fortran | count | 初期または検証用粒子数。Fortran 連続 source では `macro_particles_per_step` が主。 |
-| `[run] random_seed` | integer | `0` | Python / Fortran | - | 乱数 seed。`0` は実装依存の既定。 |
-| `[run] mode` | string | - | Python | - | `"steady_source"` などの運用メモ。Fortran parser は現状無視する。 |
-| `[time] dt` | real | 必須 | Python / Fortran | s | 積分 step 幅。 |
-| `[time] max_time` | real | `-1` | Python / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
-| `[time] max_steps` | integer | `0` | Python / Fortran | step | 最大 step 数。 |
+| `[run] n_particles` | integer | `0` | pipeline / Fortran | count | 初期または検証用粒子数。Fortran 連続 source では `macro_particles_per_step` が主。 |
+| `[run] random_seed` | integer | `0` | pipeline / Fortran | - | 乱数 seed。`0` は実装依存の既定。 |
+| `[run] mode` | string | - | pipeline | - | `"steady_source"` などの運用メモ。Fortran parser は現状無視する。 |
+| `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
+| `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
+| `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
 | `[time] output_interval` | integer | `1` | Fortran | step | `dust_trajectories.csv` の snapshot 間隔。 |
-| `[time] surface_detection_substep` | real | `0` | Python / Fortran | s | step 内衝突検出の最大分割幅。`[collision]` にも同名で指定可。 |
+| `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。`[collision]` にも同名で指定可。 |
 
 ## 場・MPIEMSES3D 連携
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[fields] mode` | string | `"uniform"` | Python / Fortran | - | `"uniform"` または外部 field product 由来の運用 mode。 |
-| `[fields] electric` | real[3] | `[0,0,0]` | Python / Fortran | V/m | 一様電場。field table がある場合も加算できる。 |
-| `[fields] magnetic` | real[3] | `[0,0,0]` | Python / Fortran | T | 一様磁場。 |
+| `[fields] mode` | string | `"uniform"` | pipeline / Fortran | - | `"uniform"` または外部 field product 由来の運用 mode。 |
+| `[fields] electric` | real[3] | `[0,0,0]` | pipeline / Fortran | V/m | 一様電場。field table がある場合も加算できる。 |
+| `[fields] magnetic` | real[3] | `[0,0,0]` | pipeline / Fortran | T | 一様磁場。 |
 | `[fields] field_snapshot` | path | `"field_snapshot.h5"` | Python prepare/pipeline | - | canonical `field_snapshot.h5`。 |
 | `[fields] field_table` | path | `""` | Fortran | - | `drift build-field-table` が作る CSV bridge。 |
 | `[fields] plasma_toml` | path | `""` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
@@ -73,15 +77,15 @@ MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_ta
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[dust] radius` | real | `1.0e-6` | Python / Fortran | m | 単一代表半径。 |
-| `[dust] size_bins` | real[] | - | Python / Fortran | m | size bin 代表半径。Fortran では先頭が `radius` の fallback。 |
-| `[dust] radius_edges` | real[] | - | Python / Fortran | m | `uniform` / `log_uniform` sampling の bin edge。 |
-| `[dust] size_weights` | real[] | - | Python / Fortran | - | size bin sampling weight。 |
-| `[dust] radius_sampling` | string | `"bin_center"` | Python / Fortran | - | `"bin_center"`, `"uniform"`, `"log_uniform"`。 |
-| `[dust] density` | real | `0` | Python / Fortran | kg/m3 | `mass` 未指定時に球体質量を計算。 |
-| `[dust] mass` | real | `1` | Python / Fortran | kg | 粒子質量。明示時は density からの補完より優先。 |
-| `[dust] charge` | real | `0` | Python / Fortran | C | 初期電荷。 |
-| `[source] flux` / `J0` | real | `0` | Python / Fortran | 1/s または相対値 | 連続 source 強度。 |
+| `[dust] radius` | real | `1.0e-6` | pipeline / Fortran | m | 単一代表半径。 |
+| `[dust] size_bins` | real[] | - | pipeline / Fortran | m | size bin 代表半径。Fortran では先頭が `radius` の fallback。 |
+| `[dust] radius_edges` | real[] | - | pipeline / Fortran | m | `uniform` / `log_uniform` sampling の bin edge。 |
+| `[dust] size_weights` | real[] | - | pipeline / Fortran | - | size bin sampling weight。 |
+| `[dust] radius_sampling` | string | `"bin_center"` | pipeline / Fortran | - | `"bin_center"`, `"uniform"`, `"log_uniform"`。 |
+| `[dust] density` | real | `0` | pipeline / Fortran | kg/m3 | `mass` 未指定時に球体質量を計算。 |
+| `[dust] mass` | real | `1` | pipeline / Fortran | kg | 粒子質量。明示時は density からの補完より優先。 |
+| `[dust] charge` | real | `0` | pipeline / Fortran | C | 初期電荷。 |
+| `[source] flux` / `J0` | real | `0` | pipeline / Fortran | 1/s または相対値 | 連続 source 強度。 |
 | `[source] macro_particles_per_step` | integer | `0` | Fortran | count/step | step ごとに生成する macro particle 数。 |
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
@@ -89,40 +93,40 @@ MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_ta
 | `[source] release_kernel` | path | - | prepare/pipeline | - | `release_kernel.h5`。 |
 | `[source] launch_table` | path | `""` | Fortran | - | release kernel 由来の CSV bridge。 |
 | `[source] launch_table_repeat` | logical | `true` | Fortran | - | launch table を使い切った後に繰り返すか。 |
-| `[domain] lower`, `upper` | real[3] | 未設定 | Python / Fortran | m | domain bounds。非周期軸から出ると escape。 |
-| `[domain] periodic_axes` | logical[3] | `[false,false,false]` | Python / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
+| `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
+| `[domain] periodic_axes` | logical[3] | `[false,false,false]` | prepare/pipeline / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
 | `[domain] grid_shape` | integer[3] | `[1,1,1]` | Fortran | cell | `dust_flux.csv` の蓄積格子。 |
 
 ## 帯電・光電子・力
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[charging] mode` | string | `"fixed"` Fortran | Python / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
+| `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
 | `[charging] charging_lut` / `lut` | path | - | Python pipeline | - | canonical `charging_lut.h5`。 |
 | `[charging] charging_table` | path | `""` | Fortran | - | `Q_eq`, `psi_eq`, `tau_Q` の CSV bridge。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。 |
-| `[photoemission] Jph0` / `current_density` | real | `0` | Python / Fortran | A/m2 | raycast explicit charging の電流密度。 |
-| `[photoemission] Eph` | real | `2.0` | Python | V または eV 相当 | positive potential escape scale。 |
-| `[photoemission] explicit_charging` | logical | `false` | Python / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
-| `[photoemission] plasma_toml` | path | - | Python | - | raycast 用の MPIEMSES3D geometry。 |
-| `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | Python / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
-| `[forces] electrostatic` | logical | `true` | Python / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |
-| `[forces] polarization` | logical | `false` | Python / Fortran | - | 導体球 polarization force。 |
-| `[forces] polarization_factor` | real | `1` | Python / Fortran | - | `F_pol` の倍率。 |
-| `[forces] polarization_step` | real | `0` | Python / Fortran | m | `grad(|E|^2)` の中心差分幅。 |
-| `[forces] image_force` | logical | `false` | Python / Fortran | - | 最近傍 surface を grounded plane とみなす image force。 |
-| `[forces] image_force_factor` | real | `1` | Python / Fortran | - | image force の倍率。 |
-| `[forces] image_force_min_distance` | real | `0` | Python / Fortran | m | `1/d^2` 発散を抑える下限距離。 |
-| `[forces] ion_drag` | logical | `false` | Python / Fortran | - | 一様 ion drag。 |
-| `[ion_drag] ion_density` | real | `0` | Python / Fortran | 1/m3 | `n_i`。有効時は正値必須。 |
-| `[ion_drag] ion_velocity` | real[3] | `[0,0,0]` | Python / Fortran | m/s | `u_i`。 |
-| `[ion_drag] ion_mass` / `ion_mass_amu` | real | proton mass | Python / Fortran | kg / amu | ion mass。 |
-| `[ion_drag] coefficient` | real | `1` | Python / Fortran | - | `C_i`。 |
-| `[ion_drag] thermal_speed` | real | `0` | Python / Fortran | m/s | `v_th`。 |
-| `[forces] near_surface` | logical | `false` | Python / Fortran | - | surface charge density correction。 |
-| `[near_surface] factor` | real | `1` | Python / Fortran | - | 補正倍率。 |
-| `[near_surface] debye_length` | real | `0` | Python / Fortran | m | Debye screening 長。 |
-| `[near_surface] cutoff_distance` | real | `0` | Python / Fortran | m | hard cutoff。 |
+| `[photoemission] Jph0` / `current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
+| `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
+| `[photoemission] explicit_charging` | logical | `false` | prepare/pipeline / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
+| `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
+| `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | pipeline / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
+| `[forces] electrostatic` | logical | `true` | pipeline / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |
+| `[forces] polarization` | logical | `false` | pipeline / Fortran | - | 導体球 polarization force。 |
+| `[forces] polarization_factor` | real | `1` | pipeline / Fortran | - | `F_pol` の倍率。 |
+| `[forces] polarization_step` | real | `0` | pipeline / Fortran | m | `grad(|E|^2)` の中心差分幅。 |
+| `[forces] image_force` | logical | `false` | Fortran | - | 最近傍 surface を grounded plane とみなす image force。 |
+| `[forces] image_force_factor` | real | `1` | Fortran | - | image force の倍率。 |
+| `[forces] image_force_min_distance` | real | `0` | Fortran | m | `1/d^2` 発散を抑える下限距離。 |
+| `[forces] ion_drag` | logical | `false` | pipeline / Fortran | - | 一様 ion drag。 |
+| `[ion_drag] ion_density` | real | `0` | pipeline / Fortran | 1/m3 | `n_i`。有効時は正値必須。 |
+| `[ion_drag] ion_velocity` | real[3] | `[0,0,0]` | pipeline / Fortran | m/s | `u_i`。 |
+| `[ion_drag] ion_mass` / `ion_mass_amu` | real | proton mass | pipeline / Fortran | kg / amu | ion mass。 |
+| `[ion_drag] coefficient` | real | `1` | pipeline / Fortran | - | `C_i`。 |
+| `[ion_drag] thermal_speed` | real | `0` | pipeline / Fortran | m/s | `v_th`。 |
+| `[forces] near_surface` | logical | `false` | pipeline / Fortran | - | surface charge density correction。 |
+| `[near_surface] factor` | real | `1` | pipeline / Fortran | - | 補正倍率。 |
+| `[near_surface] debye_length` | real | `0` | pipeline / Fortran | m | Debye screening 長。 |
+| `[near_surface] cutoff_distance` | real | `0` | pipeline / Fortran | m | hard cutoff。 |
 
 主な式は以下です。
 
@@ -141,13 +145,13 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 
 | Key | 型 | 既定値 | 読み手 | 説明 |
 |---|---|---:|---|---|
-| `[collision] mode` | string | `"stick"` | Python / Fortran | 現状実装済みは stick。 |
-| `[collision] record_impact_velocity` | logical | `true` | Python | impact velocity を出力へ保存。 |
-| `[collision] surface_detection_substep` | real | `0` | Python / Fortran | `[time]` と同義。 |
+| `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
+| `[collision] record_impact_velocity` | logical | `true` | pipeline | impact velocity を出力へ保存。 |
+| `[collision] surface_detection_substep` | real | `0` | pipeline / Fortran | `[time]` と同義。 |
 | `[collision] finbound_table` | path | `""` | Fortran | `finbound%check_collision` 用の一次衝突 product。 |
-| `[collision] surface_table` | path | `""` | Python / Fortran | 派生 mesh product。蓄積、source-to-sink、追加力、photoemission。 |
+| `[collision] surface_table` | path | `""` | prepare/pipeline / Fortran | 派生 mesh product。蓄積、source-to-sink、追加力、photoemission。 |
 | `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
-| `[output] directory` | path | `"drift_output"` | Python / Fortran | 出力先。Fortran MPI rank split では `rank_000000` 形式を作る。 |
+| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | 出力先。Fortran MPI rank split では `rank_000000` 形式を作る。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] mpi_particle_split` | logical | `true` | Fortran | MPI launcher 環境変数から rank/world を推定し source 粒子を分担。 |
 | `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |
@@ -250,7 +254,7 @@ release when W_elec(t, a) >= W_barrier(a)
 | `release_kernel.h5` | `drift build-release-kernel` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
 | `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
 | `finbound_table.csv` | `drift build-finbound-table` | Fortran | EMSES grid 座標の finbound primitive。 |
-| `surface_table.csv` | `drift build-surface-table` | Python / Fortran | 派生 surface mesh と surface attributes。 |
+| `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |
 | `charging_table.csv` | `drift build-charging-table` | Fortran | `Q_eq`, `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |
 | `dust_output.h5` | `drift run`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |

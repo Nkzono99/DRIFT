@@ -5,22 +5,12 @@ __all__ = [
     "DistributionSpec",
     "Drift",
     "FieldSnapshot",
-    "Particle",
     "ReleaseKernel",
-    "advance_uniform",
 ]
 __version__ = "0.1.0.dev0"
 
 
 def __getattr__(name: str):
-    if name == "Particle":
-        from .core import Particle
-
-        return Particle
-    if name == "advance_uniform":
-        from .wrapper import advance_uniform
-
-        return advance_uniform
     if name == "Drift":
         from .analysis import Drift
 

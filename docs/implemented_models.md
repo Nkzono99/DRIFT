@@ -7,22 +7,22 @@
 
 ## 実装範囲
 
-| 項目 | Python MVP | Fortran runner | 主な実装 |
+| 項目 | Python layer | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
-| 軌道積分 | velocity Verlet | semi-implicit Euler | `drift/trajectory/integrator.py`, `src/core/drift_simulation_particles.f90` |
-| 格子電磁場 | HDF5 `field_snapshot.h5` の E と任意 B を補間 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/core/drift_simulation_fields.f90` |
-| 表面衝突 | MPIEMSES3D finbound 定義から作った surface mesh、segment-triangle 交差、stick、曲線 step の substep 判定 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/core/drift_finbound_collision.f90`, `src/core/drift_simulation_particles.f90` |
-| 帯電 | equilibrium, relaxation, explicit photoelectron | fixed, equilibrium, relaxation, explicit photoelectron | `drift/charging/equilibrium.py`, `src/core/drift_simulation_forces.f90` |
-| 追加力 | polarization, image, ion drag, near-surface | polarization, image, ion drag, near-surface | `drift/trajectory/forces.py`, `src/core/drift_simulation_forces.f90` |
-| BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/launch/`, `drift/cli/build_release_kernel.py` |
-| vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/cli/prepare.py`, `drift/cli/build_vdist_jobs.py` |
+| 軌道積分 | 実行管理と HDF5 変換のみ | semi-implicit Euler | `drift/bridge/fortran/pipeline.py`, `src/core/drift_simulation_particles.f90` |
+| 格子電磁場 | HDF5 `field_snapshot.h5` から CSV bridge を生成 | CSV `field_table.csv` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `drift/bridge/fortran/field_table.py`, `src/core/drift_simulation_fields.f90` |
+| 表面衝突 | finbound/surface bridge を生成 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/core/drift_finbound_collision.f90`, `src/core/drift_simulation_particles.f90` |
+| 帯電 | charging LUT を charging table 化 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/bridge/fortran/charging_table.py`, `src/core/drift_simulation_forces.f90` |
+| 追加力 | パラメータと surface bridge を準備 | polarization, image, ion drag, near-surface | `src/core/drift_simulation_forces.f90` |
+| BEACH release kernel | 実装済み | Python で launch table 化して接続 | `drift/release/`, `drift/prepare/release_kernel.py` |
+| vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
 
 Fortran は現時点で canonical HDF5 を直接読み書きしません。Python の
-`run-fortran-pipeline` または `prepare --execute` が HDF5 product から CSV bridge
+`drift run`、`run-fortran-pipeline`、または `prepare --execute` が HDF5 product から CSV bridge
 を作り、Fortran CSV/text 出力を HDF5 product に戻します。
 このため本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
-粒子注入から時間発展までのシミュレーション本体です。Python MVP の `drift run` は
-検証・小規模確認用の経路として維持します。
+粒子注入から時間発展までのシミュレーション本体です。Python の trajectory backend は
+削除済みで、`drift run` は Fortran pipeline の入口です。
 
 Canonical `/particles/status` は SPEC の語彙
 `active`, `escaped`, `impacted`, `stuck`, `terminated`, `failed` を受け付けます。
@@ -31,23 +31,6 @@ Canonical `/particles/status` は SPEC の語彙
 外部 postprocess からの入力用に予約しています。
 
 ## 軌道積分
-
-Python MVP は velocity Verlet です。step 開始時の位置 `x_n`、速度 `v_n`、電荷
-`Q_n` で加速度 `a_n` を評価し、
-
-```text
-x_{n+1} = x_n + v_n dt + 0.5 a_n dt^2
-v_{n+1} = v_n + 0.5 (a_n + a_{n+1}) dt
-```
-
-を使います。位置更新後に帯電を更新し、その電荷で `a_{n+1}` を評価します。表面と
-segment が交差した場合は交差 fraction で時刻、位置、速度を切り詰め、status を
-`stuck` にします。初回 step では `source_face` を交差判定から除外し、放出直後に
-自分の発生面へ戻る self-hit を避けます。
-`[time] surface_detection_substep` または `[collision] surface_detection_substep`
-が正値の場合は、Verlet の位置更新
-`x(t)=x_n+v_n t+0.5 a_n t^2` をその時間幅以下の小区間へ分割し、step 始点と終点を
-結ぶ直線だけでは見落とす grazing/tangent 的な表面接触を検出します。
 
 Fortran runner は連続 source を扱う実行経路で、各 active 粒子に対して
 
@@ -58,7 +41,6 @@ x_{n+1} = x_n + v_{n+1} dt
 
 を使う semi-implicit Euler です。Fortran では step 内の軌道が線分なので
 `surface_detection_substep` は同じ線分を分割して最初の hit を返す互換パラメータです。
-`drift_advance_uniform` の C ABI もこの最小 1 step 更新を維持しています。
 Fortran runner の出力間隔は `output_interval` で、各 snapshot は
 `dust_trajectories.csv` に保存されます。
 
@@ -69,7 +51,7 @@ Fortran runner の出力間隔は `output_interval` で、各 snapshot は
 | `[time] dt` | 必須 | 積分 step 幅。 |
 | `[time] max_steps` | `0` | 最大 step 数。`max_time` と `dt` がある場合は `ceil(max_time/dt)` に補完。 |
 | `[time] output_interval` | `1` | Fortran runner の trajectory 出力間隔。 |
-| `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Python は Verlet 曲線、Fortran は線分を分割する。`[collision]` にも同名で指定可能。 |
+| `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Fortran は step 線分を分割する。`[collision]` にも同名で指定可能。 |
 | `[domain] lower`, `upper` | 未設定 | 設定時は非周期軸から出た粒子を escape とする。 |
 | `[domain] periodic_axes` | `[false,false,false]` | true の軸は domain 内へ wrap する。 |
 | `[collision] mode` | `"stick"` | 実装済みは stick のみ。 |
@@ -144,7 +126,7 @@ Q_eq = 4 pi eps0 a psi_eq
 | `fixed` | Fortran runner で初期電荷を保つ。 |
 | `equilibrium` | 各 step で `Q = Q_eq(x)`。 |
 | `relaxation` | `Q(t+dt) = Q_eq + (Q(t)-Q_eq) exp(-dt/tau_Q)`。 |
-| `explicit` | Python MVP で初期電荷に explicit source term だけを足す。 |
+| `explicit` | Fortran runner で初期電荷を保ち、設定された explicit source term を足す。 |
 
 `tau_Q <= 0` または未指定の場合、relaxation は equilibrium にフォールバックします。
 
@@ -405,16 +387,15 @@ Fortran raw diagnostics の escape boundary は `x_min, x_max, y_min, y_max, z_m
 
 | モデル | 検証 |
 | --- | --- |
-| ballistic / uniform E/B field | `python -m drift.cli validate --case ballistic_gravity`, `uniform_field`, `uniform_magnetic_field` |
 | release sampling | `release_sampling` |
-| surface collision | `surface_collision` |
-| charging equilibrium / relaxation | `charging_equilibrium`, `charge_relaxation` |
-| polarization / image / ion drag / near-surface | `polarization_force`, `image_force`, `ion_drag_force`, `near_surface_correction` |
-| source scaling / flux / accumulation | `source_scaling`, `flux_conservation`, `accumulation_map`。`accumulation_map` は総量保存と deterministic source-to-sink 分布を確認。 |
+| Fortran integrator / runner / force / collision | `fpm test` |
+| charging equilibrium | `charging_equilibrium` |
+| source scaling | `source_scaling` |
+| Fortran flux / accumulation output | `fpm test`, `fortran_pipeline_bridge`, `hdf5_schema` |
 | BEACH postprocess | `beach_release_kernel` |
 | prepare split grid/surface vdist + BEACH | `prepare_pipeline` |
 | Fortran CSV bridge | `fortran_pipeline_bridge` |
 | canonical products | `hdf5_schema` |
 
 Fortran runner の focused 回帰は `test/test_fortran_runner.f90` にあります。Fortran または
-ABI を変えた場合は `fpm test`、共有ライブラリ更新、Python smoke test を実施します。
+bridge を変えた場合は `fpm test` と `python -m drift.cli validate --case all` を実施します。

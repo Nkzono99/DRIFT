@@ -15,32 +15,23 @@ import numpy as np
 
 from drift import Drift
 from drift.analysis import plot_surface_quantity
-from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.bridge.fortran.charging_table import build_charging_table
+from drift.bridge.fortran.field_table import build_field_table
+from drift.bridge.fortran.finbound_table import build_finbound_table
+from drift.bridge.fortran.launch_table import build_launch_table
+from drift.bridge.fortran.output import convert_fortran_output
+from drift.bridge.fortran.pipeline import prepare_fortran_run
+from drift.bridge.fortran.surface_table import build_surface_table
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
-from drift.cli.build_charging_table import build_charging_table
-from drift.cli.build_beach_case_plan import build_beach_case_plan
-from drift.cli.build_field_table import build_field_table
-from drift.cli.build_finbound_table import build_finbound_table
-from drift.cli.build_launch_table import build_launch_table
-from drift.cli.build_surface_table import build_surface_table
-from drift.cli.build_vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
-from drift.cli.build_vdist_runlist import build_vdist_runlist
-from drift.cli.collect_vdist_currents import collect_vdist_currents
-from drift.cli.convert_fortran_output import convert_fortran_output
-from drift.cli.import_vdist_currents import import_vdist_currents
 from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
 from drift.cli.inspect_release_kernel import inspect_release_kernel
 from drift.cli.inspect_output import inspect_output
 from drift.cli.inspect_prepare import inspect_prepare
-from drift.cli.run_fortran_pipeline import prepare_fortran_run
-from drift.cli.prepare import prepare_phase
-from drift.cli.run import _force_options, run_simulation
-from drift.cli.run_vdist_runlist import run_vdist_runlist
+from drift.cli.run import run_simulation
 from drift.cli.inspect_beach import inspect_beach
 from drift.cli.analyze import main as analyze_main
-from drift.cli.build_release_kernel import build_simple_release_kernel
 from drift.cli.validate import VALIDATION_CASES
 from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
@@ -59,16 +50,17 @@ from drift.io.mpiemses import (
     load_mpiemses_field_snapshot,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
-from drift.launch.adhesion import AdhesionModel
+from drift.prepare.beach_case_plan import build_beach_case_plan
+from drift.prepare.collect_vdist_currents import collect_vdist_currents
+from drift.prepare.import_vdist_currents import import_vdist_currents
+from drift.prepare.release_kernel import build_simple_release_kernel
+from drift.prepare.run_vdist_runlist import run_vdist_runlist
+from drift.prepare.vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
+from drift.prepare.vdist_runlist import build_vdist_runlist
+from drift.prepare.workflow import prepare_phase
+from drift.release.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import first_surface_intersection, nearest_surface_point, segment_triangle_intersection
-from drift.trajectory.forces import (
-    image_force_acceleration,
-    ion_drag_acceleration,
-    near_surface_acceleration,
-    polarization_acceleration,
-)
-from drift.trajectory.integrator import STATUS_ESCAPED, STATUS_STUCK, STATUS_TERMINATED, TrajectoryRunConfig, run_particle
 
 
 def make_surface() -> SurfaceMesh:
@@ -1423,79 +1415,6 @@ class ChargingTests(unittest.TestCase):
         self.assertAlmostEqual(psi, 0.0)
         self.assertAlmostEqual(charge, 0.0)
 
-    def test_relaxation_mode_uses_tau_q(self) -> None:
-        field = make_field()
-        node_count = int(np.prod(field.shape))
-        radius = 1.0e-6
-        psi_eq = 2.0
-        lut = ChargingLUT.from_arrays(
-            psi_grid=[psi_eq],
-            j_e=np.zeros((node_count, 1), dtype=np.float64),
-            j_i=np.zeros((node_count, 1), dtype=np.float64),
-            psi_eq=np.full((node_count, 1), psi_eq, dtype=np.float64),
-            tau_q=np.full((node_count, 1), 1.0, dtype=np.float64),
-        )
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 1.0]),
-            velocity=np.array([0.0, 0.0, 0.0]),
-            initial_charge=0.0,
-            radius=radius,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.5,
-                max_steps=1,
-                max_time=0.5,
-                gravity=np.array([0.0, 0.0, 0.0]),
-                charging_mode="relaxation",
-            ),
-        )
-        q_eq = 4.0 * np.pi * EPSILON_0 * radius * psi_eq
-        self.assertAlmostEqual(result.charge[0], 0.0)
-        self.assertAlmostEqual(result.charge[-1], q_eq * (1.0 - np.exp(-0.5)))
-
-    def test_explicit_raycast_photoelectron_charge_increment(self) -> None:
-        field = make_field()
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(
-            lut=lut,
-            field=field,
-            use_photoemission=False,
-            raycast_photoemission=PhotoelectronRaycastModel(
-                current_density=2.0,
-                sun_direction=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-            ),
-        )
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 1.0]),
-            velocity=np.zeros(3, dtype=np.float64),
-            initial_charge=0.0,
-            radius=1.0,
-            mass=1.0,
-            weight=1.0,
-            source_face=0,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.5,
-                max_steps=1,
-                max_time=0.5,
-                gravity=np.zeros(3, dtype=np.float64),
-                charging_mode="explicit",
-                explicit_photoelectron_charging=True,
-            ),
-        )
-        self.assertAlmostEqual(result.charge[0], 0.0)
-        self.assertAlmostEqual(result.charge[-1], np.pi)
-
     def test_raycast_photoelectron_shadowing(self) -> None:
         ground = make_surface()
         wall_vertices = np.array(
@@ -1517,7 +1436,7 @@ class ChargingTests(unittest.TestCase):
         self.assertFalse(model.is_illuminated(np.array([0.0, 0.0, 0.5]), surface))
 
 
-class TrajectoryForceTests(unittest.TestCase):
+class SurfaceGeometryTests(unittest.TestCase):
     def test_nearest_surface_point_finds_triangle_projection(self) -> None:
         surface = make_surface()
         proximity = nearest_surface_point(surface, np.array([0.25, -0.25, 0.5], dtype=np.float64))
@@ -1526,229 +1445,6 @@ class TrajectoryForceTests(unittest.TestCase):
         np.testing.assert_allclose(proximity.position, [0.25, -0.25, 0.0])
         np.testing.assert_allclose(proximity.vector, [0.0, 0.0, 0.5])
         self.assertAlmostEqual(proximity.distance, 0.5)
-
-    def test_image_force_acceleration_attracts_charge_to_surface(self) -> None:
-        surface = make_surface()
-        charge = 2.0
-        mass = 4.0
-        acceleration = image_force_acceleration(
-            surface=surface,
-            position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
-            charge=charge,
-            mass=mass,
-        )
-
-        expected_z = -(charge**2) / (16.0 * np.pi * EPSILON_0 * 0.5**2 * mass)
-        np.testing.assert_allclose(acceleration, [0.0, 0.0, expected_z], rtol=1.0e-12, atol=0.0)
-
-    def test_polarization_acceleration_uses_electric_energy_gradient(self) -> None:
-        x = np.linspace(0.0, 2.0, 5)
-        y = np.array([0.0])
-        z = np.array([0.0])
-        electric_x = x[:, None, None]
-        field = FieldSnapshot.from_arrays(
-            x=x,
-            y=y,
-            z=z,
-            phi=np.zeros((5, 1, 1), dtype=np.float64),
-            electric_x=electric_x,
-            electric_y=np.zeros((5, 1, 1), dtype=np.float64),
-            electric_z=np.zeros((5, 1, 1), dtype=np.float64),
-            surface=SurfaceMesh.empty(),
-        )
-
-        acceleration = polarization_acceleration(
-            field=field,
-            position=np.array([1.0, 0.0, 0.0], dtype=np.float64),
-            radius=2.0,
-            mass=4.0,
-            step=0.25,
-        )
-
-        expected = 2.0 * np.pi * EPSILON_0 * 2.0**3 * 2.0 / 4.0
-        np.testing.assert_allclose(acceleration, [expected, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
-
-    def test_ion_drag_acceleration_uses_background_ion_momentum_flux(self) -> None:
-        acceleration = ion_drag_acceleration(
-            particle_velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
-            radius=2.0,
-            mass=5.0,
-            ion_velocity=np.array([4.0, 0.0, 0.0], dtype=np.float64),
-            ion_density=3.0,
-            ion_mass=7.0,
-            coefficient=0.5,
-            thermal_speed=4.0,
-        )
-
-        expected_x = 0.5 * np.pi * 2.0**2 * 3.0 * 7.0 * 5.0 * 3.0 / 5.0
-        np.testing.assert_allclose(acceleration, [expected_x, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
-
-    def test_near_surface_acceleration_uses_local_charged_plane(self) -> None:
-        surface = make_charged_surface(surface_charge_density=2.0 * EPSILON_0)
-        acceleration = near_surface_acceleration(
-            surface=surface,
-            position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
-            charge=3.0,
-            mass=6.0,
-            debye_length=1.0,
-        )
-
-        expected_z = 0.5 * np.exp(-0.5)
-        np.testing.assert_allclose(acceleration, [0.0, 0.0, expected_z], rtol=1.0e-12, atol=0.0)
-
-    def test_trajectory_can_disable_electrostatic_force(self) -> None:
-        field = make_field(electric=(10.0, 0.0, 0.0), surface=SurfaceMesh.empty())
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-            velocity=np.zeros(3, dtype=np.float64),
-            initial_charge=1.0,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.1,
-                max_steps=1,
-                max_time=0.1,
-                gravity=np.zeros(3, dtype=np.float64),
-                charging_mode="explicit",
-                electrostatic=False,
-            ),
-        )
-
-        np.testing.assert_allclose(result.velocity[-1], [0.0, 0.0, 0.0])
-        np.testing.assert_allclose(result.position[-1], [0.0, 0.0, 1.0])
-
-    def test_trajectory_includes_lorentz_magnetic_force(self) -> None:
-        field = make_field(surface=SurfaceMesh.empty())
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        dt = 0.1
-        result = run_particle(
-            particle_id=0,
-            position=np.zeros(3, dtype=np.float64),
-            velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
-            initial_charge=1.0,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=dt,
-                max_steps=1,
-                max_time=dt,
-                gravity=np.zeros(3, dtype=np.float64),
-                charging_mode="explicit",
-                electrostatic=False,
-                magnetic_field=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-            ),
-        )
-
-        np.testing.assert_allclose(result.position[-1], [dt, -0.5 * dt * dt, 0.0])
-        np.testing.assert_allclose(result.velocity[-1], [1.0 - 0.5 * dt * dt, -dt, 0.0])
-
-    def test_trajectory_image_force_moves_particle_toward_surface(self) -> None:
-        field = make_field(surface=make_surface())
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-            velocity=np.zeros(3, dtype=np.float64),
-            initial_charge=1.0e-6,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.1,
-                max_steps=1,
-                max_time=0.1,
-                gravity=np.zeros(3, dtype=np.float64),
-                charging_mode="explicit",
-                electrostatic=False,
-                image_force=True,
-            ),
-        )
-
-        self.assertLess(float(result.velocity[-1, 2]), 0.0)
-        self.assertLess(float(result.position[-1, 2]), 1.0)
-
-    def test_trajectory_ion_drag_moves_particle_with_ion_flow(self) -> None:
-        field = make_field(surface=SurfaceMesh.empty())
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-            velocity=np.zeros(3, dtype=np.float64),
-            initial_charge=0.0,
-            radius=1.0,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.1,
-                max_steps=1,
-                max_time=0.1,
-                gravity=np.zeros(3, dtype=np.float64),
-                charging_mode="explicit",
-                electrostatic=False,
-                ion_drag=True,
-                ion_drag_density=1.0,
-                ion_drag_ion_mass=1.0,
-                ion_drag_velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
-            ),
-        )
-
-        self.assertGreater(float(result.velocity[-1, 0]), 0.0)
-        self.assertGreater(float(result.position[-1, 0]), 0.0)
-
-    def test_trajectory_near_surface_correction_moves_charged_particle_from_surface(self) -> None:
-        field = make_field(surface=make_charged_surface(surface_charge_density=2.0 * EPSILON_0))
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
-            velocity=np.zeros(3, dtype=np.float64),
-            initial_charge=1.0,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.1,
-                max_steps=1,
-                max_time=0.1,
-                gravity=np.zeros(3, dtype=np.float64),
-                charging_mode="explicit",
-                electrostatic=False,
-                near_surface=True,
-                near_surface_debye_length=1.0,
-            ),
-        )
-
-        self.assertGreater(float(result.velocity[-1, 2]), 0.0)
-        self.assertGreater(float(result.position[-1, 2]), 0.5)
 
 
 class BeachHistoryTests(unittest.TestCase):
@@ -2399,295 +2095,8 @@ class CollisionTests(unittest.TestCase):
         assert hit is not None
         np.testing.assert_allclose(hit.position, [0.0, 0.0, 0.0])
 
-    def test_particle_sticks_on_surface_collision(self) -> None:
-        field = make_field()
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 1.0]),
-            velocity=np.array([0.0, 0.0, 0.0]),
-            initial_charge=0.0,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.05,
-                max_steps=100,
-                max_time=5.0,
-                gravity=np.array([0.0, 0.0, -1.0]),
-            ),
-        )
-        self.assertEqual(result.status, STATUS_STUCK)
-        self.assertIsNotNone(result.impact)
-        assert result.impact is not None
-        self.assertIn(result.impact.face, {0, 1})
-
-    def test_surface_detection_substep_catches_curved_path(self) -> None:
-        field = make_field()
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        common = {
-            "particle_id": 0,
-            "position": np.array([0.0, 0.0, 1.0]),
-            "velocity": np.array([1.0, 0.0, -4.0]),
-            "initial_charge": 0.0,
-            "radius": 1.0e-6,
-            "mass": 1.0,
-            "weight": 1.0,
-            "source_face": -1,
-            "size_bin": 0,
-            "field": field,
-            "charging_model": model,
-        }
-
-        default_result = run_particle(
-            **common,
-            config=TrajectoryRunConfig(
-                dt=1.0,
-                max_steps=1,
-                max_time=1.0,
-                gravity=np.array([0.0, 0.0, 8.0]),
-            ),
-        )
-        self.assertEqual(default_result.status, STATUS_TERMINATED)
-
-        substep_result = run_particle(
-            **common,
-            config=TrajectoryRunConfig(
-                dt=1.0,
-                max_steps=1,
-                max_time=1.0,
-                gravity=np.array([0.0, 0.0, 8.0]),
-                surface_detection_substep=0.25,
-            ),
-        )
-        self.assertEqual(substep_result.status, STATUS_STUCK)
-        self.assertIsNotNone(substep_result.impact)
-        assert substep_result.impact is not None
-        self.assertAlmostEqual(float(substep_result.time[-1]), 0.5)
-        self.assertAlmostEqual(float(substep_result.impact.position[2]), 0.0)
-
-    def test_particle_sticks_on_mpiemses_finbound_grid_surface(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            plasma_toml = Path(tmp) / "plasma.toml"
-            plasma_toml.write_text(
-                """
-[tmgrid]
-nx = 10
-ny = 10
-nz = 10
-
-[ptcond]
-zssurf = 3.0
-xlrechole = [4.0, 0.0]
-xurechole = [6.0, 0.0]
-ylrechole = [4.0, 0.0]
-yurechole = [6.0, 0.0]
-zlrechole = [0.0, 1.0]
-
-[[ptcond.boundaries]]
-type = "rectangle-hole"
-""",
-                encoding="utf-8",
-            )
-            surface = import_plasma_toml_boundaries(plasma_toml).surface
-
-        axis = np.linspace(0.0, 10.0, 11)
-        shape = (axis.size, axis.size, axis.size)
-        field = FieldSnapshot.from_arrays(
-            x=axis,
-            y=axis,
-            z=axis,
-            phi=np.zeros(shape, dtype=np.float64),
-            electric_x=np.zeros(shape, dtype=np.float64),
-            electric_y=np.zeros(shape, dtype=np.float64),
-            electric_z=np.zeros(shape, dtype=np.float64),
-            surface=surface,
-        )
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-
-        result = run_particle(
-            particle_id=0,
-            position=np.array([2.0, 5.0, 4.0]),
-            velocity=np.array([0.0, 0.0, -2.0]),
-            initial_charge=0.0,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=1.0,
-                max_steps=1,
-                max_time=1.0,
-                gravity=np.array([0.0, 0.0, 0.0]),
-            ),
-        )
-
-        self.assertEqual(result.status, STATUS_STUCK)
-        self.assertIsNotNone(result.impact)
-        assert result.impact is not None
-        self.assertAlmostEqual(float(result.impact.position[2]), 3.0)
-
-    def test_unsupported_collision_mode_errors(self) -> None:
-        field = make_field()
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        with self.assertRaisesRegex(ValueError, "collision_mode"):
-            run_particle(
-                particle_id=0,
-                position=np.array([0.0, 0.0, 1.0]),
-                velocity=np.array([0.0, 0.0, 0.0]),
-                initial_charge=0.0,
-                radius=1.0e-6,
-                mass=1.0,
-                weight=1.0,
-                source_face=-1,
-                size_bin=0,
-                field=field,
-                charging_model=model,
-                config=TrajectoryRunConfig(
-                    dt=0.05,
-                    max_steps=1,
-                    max_time=0.05,
-                    gravity=np.array([0.0, 0.0, -1.0]),
-                    collision_mode="rebound",
-                ),
-            )
-
-
-class TrajectoryBoundaryTests(unittest.TestCase):
-    def test_periodic_axis_wraps_instead_of_escaping(self) -> None:
-        base = make_field(surface=SurfaceMesh.empty())
-        field = FieldSnapshot.from_arrays(
-            x=base.x,
-            y=base.y,
-            z=base.z,
-            phi=base.phi,
-            electric_x=base.electric_x,
-            electric_y=base.electric_y,
-            electric_z=base.electric_z,
-            surface=base.surface,
-            periodic_axes=[1, 0, 0],
-        )
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.9, 0.0, 1.0]),
-            velocity=np.array([1.0, 0.0, 0.0]),
-            initial_charge=0.0,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.3,
-                max_steps=1,
-                max_time=0.3,
-                gravity=np.zeros(3, dtype=np.float64),
-            ),
-        )
-        self.assertEqual(result.status, STATUS_TERMINATED)
-        np.testing.assert_allclose(result.position[-1], [-0.8, 0.0, 1.0])
-
-    def test_nonperiodic_axis_still_escapes(self) -> None:
-        field = make_field(surface=SurfaceMesh.empty())
-        lut = make_zero_charge_lut(field)
-        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-        result = run_particle(
-            particle_id=0,
-            position=np.array([0.0, 0.0, 1.9]),
-            velocity=np.array([0.0, 0.0, 1.0]),
-            initial_charge=0.0,
-            radius=1.0e-6,
-            mass=1.0,
-            weight=1.0,
-            source_face=-1,
-            size_bin=0,
-            field=field,
-            charging_model=model,
-            config=TrajectoryRunConfig(
-                dt=0.2,
-                max_steps=1,
-                max_time=0.2,
-                gravity=np.zeros(3, dtype=np.float64),
-            ),
-        )
-        self.assertEqual(result.status, STATUS_ESCAPED)
-        self.assertGreater(float(result.position[-1, 2]), 2.0)
-
 
 class CliRunTests(unittest.TestCase):
-    def test_run_parses_ion_drag_force_options(self) -> None:
-        options = _force_options(
-            {
-                "forces": {"ion_drag": True},
-                "ion_drag": {
-                    "ion_density": 3.0,
-                    "ion_velocity": [1.0, 2.0, 3.0],
-                    "ion_mass_amu": 2.0,
-                    "coefficient": 0.5,
-                    "thermal_speed": 4.0,
-                },
-            }
-        )
-
-        self.assertTrue(options["ion_drag"])
-        self.assertAlmostEqual(options["ion_drag_density"], 3.0)
-        np.testing.assert_allclose(options["ion_drag_velocity"], [1.0, 2.0, 3.0])
-        self.assertAlmostEqual(options["ion_drag_ion_mass"], 2.0 * 1.66053906660e-27)
-        self.assertAlmostEqual(options["ion_drag_coefficient"], 0.5)
-        self.assertAlmostEqual(options["ion_drag_thermal_speed"], 4.0)
-
-    def test_run_parses_near_surface_force_options(self) -> None:
-        options = _force_options(
-            {
-                "forces": {"near_surface": True},
-                "near_surface": {
-                    "debye_length": 0.25,
-                    "cutoff_distance": 0.5,
-                    "factor": 2.0,
-                },
-            }
-        )
-
-        self.assertTrue(options["near_surface"])
-        self.assertAlmostEqual(options["near_surface_debye_length"], 0.25)
-        self.assertAlmostEqual(options["near_surface_cutoff_distance"], 0.5)
-        self.assertAlmostEqual(options["near_surface_factor"], 2.0)
-
-    def test_run_rejects_near_surface_without_length_scale(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            config_path = Path(tmp) / "drift.toml"
-            config_path.write_text(
-                """
-[forces]
-near_surface = true
-""",
-                encoding="utf-8",
-            )
-
-            with self.assertRaisesRegex(ValueError, r"near_surface"):
-                run_simulation(
-                    field_path=str(Path(tmp) / "missing_field.h5"),
-                    charging_lut_path=str(Path(tmp) / "missing_lut.h5"),
-                    release_kernel_path=str(Path(tmp) / "missing_release.h5"),
-                    config_path=str(config_path),
-                    output_path=str(Path(tmp) / "dust_output.h5"),
-                )
-
     def test_run_rejects_noncanonical_hdf5_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -2757,6 +2166,10 @@ acceleration = [0.0, 0.0, -1.0]
 
 [source]
 J0 = 1.0
+
+[domain]
+lower = [-1.0, -1.0, 0.0]
+upper = [1.0, 1.0, 2.0]
 """,
                 encoding="utf-8",
             )
@@ -2882,20 +2295,9 @@ J0 = 1.0
 
     def test_validation_cases_run(self) -> None:
         for name in [
-            "ballistic_gravity",
-            "uniform_field",
-            "uniform_magnetic_field",
             "release_sampling",
-            "surface_collision",
             "charging_equilibrium",
-            "charge_relaxation",
-            "polarization_force",
-            "image_force",
-            "ion_drag_force",
-            "near_surface_correction",
             "source_scaling",
-            "flux_conservation",
-            "accumulation_map",
             "beach_release_kernel",
             "prepare_pipeline",
             "fortran_pipeline_bridge",

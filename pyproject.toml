@@ -3,7 +3,6 @@ build-backend = "setuptools.build_meta"
 requires = [
   "setuptools>=68",
   "wheel",
-  "fpm",
 ]
 
 [project]
@@ -45,6 +44,3 @@ include-package-data = true
 
 [tool.setuptools.packages.find]
 include = ["drift", "drift.*"]
-
-[tool.setuptools.package-data]
-drift = ["libdrift.*"]

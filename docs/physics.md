@@ -8,9 +8,9 @@ DRIFT は forward のテスト粒子手法を基本にします。ダスト粒�
 
 ## 現在実装済み
 
-Python MVP は canonical HDF5 product を読み、格子電場、帯電 LUT、release kernel、
-surface collision、追加力を使う forward trajectory を実行します。Fortran runner は
-CSV bridge 経由で同じ主要モデルを読み、連続 source の粒子群を時間正方向に追跡します。
+Python 層は canonical HDF5 product を読み、Fortran runner 用の CSV bridge を生成します。
+Fortran runner は bridge 経由で格子電場、帯電 LUT、release kernel、surface collision、
+追加力を読み、連続 source の粒子群を時間正方向に追跡します。
 基本の運動方程式は次の形です。
 
 ```text
@@ -18,8 +18,7 @@ dv/dt = (q/m) (E + v x B) + g + a_extra
 dx/dt = v
 ```
 
-Python MVP の trajectory integrator は velocity Verlet です。Fortran runner と
-`drift_advance_uniform` は semi-implicit Euler です。詳細仕様で必要精度が決まったら、
+Fortran runner は semi-implicit Euler です。詳細仕様で必要精度が決まったら、
 Boris、Runge-Kutta、adaptive step などに置き換えます。
 
 ## 今後固める項目
@@ -63,7 +62,7 @@ dQ/dt = (Q_eq(x) - Q) / tau_Q(x)
 
 ## 追加力
 
-Python MVP の `drift run` では `[forces] electrostatic = false` で `Q E`
+Fortran runner では `[forces] electrostatic = false` で `Q E`
 を切れます。`[forces] polarization = true` の場合は導体球近似として
 
 ```text

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Union
+from typing import Any, Union
 
 from drift.io.field_snapshot import FieldSnapshot
 
@@ -45,4 +45,14 @@ def _format_row(row: list[object]) -> str:
     return ",".join(values)
 
 
-__all__ = ["HEADER", "write_surface_table"]
+def build_surface_table(*, field_path: str, output_path: str) -> None:
+    write_surface_table(output_path, FieldSnapshot.read(field_path))
+
+
+def main(args: Any) -> int:
+    build_surface_table(field_path=args.field, output_path=args.output)
+    print(f"wrote {args.output}")
+    return 0
+
+
+__all__ = ["HEADER", "build_surface_table", "main", "write_surface_table"]

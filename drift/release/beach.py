@@ -5,8 +5,8 @@ import numpy as np
 from typing import Any, Optional
 
 from drift.io.beach_history import BeachChargeHistory
-from drift.launch.adhesion import AdhesionModel
-from drift.launch.stochastic_velocity import propagate_release_uncertainty
+from drift.release.adhesion import AdhesionModel
+from drift.release.stochastic import propagate_release_uncertainty
 
 
 EPSILON_0 = 8.8541878128e-12

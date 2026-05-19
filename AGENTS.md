@@ -12,21 +12,17 @@
 - 詳細仕様: [SPEC.md](SPEC.md) を一次ドラフトとする。実装時はこの仕様との
   対応を崩さない。
 - 主要構成:
-  - Fortran コア: `src/core/`, `src/io/`, `src/api/`
-  - Python ラッパー/ワークフロー層: `drift/`
+  - Fortran コア/runner: `src/core/`, `src/io/`, `app/`
+  - Python prepare/bridge/解析層: `drift/`
   - 入出力 schema と設定例: `schemas/`, `configs/`
   - テスト: `test/test_*.f90`
-  - ビルド: `fpm.toml`, `Makefile`, `setup.py`, `install.sh`
+  - ビルド: `fpm.toml`, `Makefile`, `pyproject.toml`
   - エージェント用スキル: `.agents/skills/`
 
 ## スキルの使い分け
 
-- `$build-lib`: Fortran 変更後に共有ライブラリを再ビルドし、
-  `drift/libdrift.*` を更新する。
 - `$run-fortran-tests`: `fpm test` または `fpm test --target ...` で
   Fortran 回帰を確認する。
-- `$sync-wrapper-interface`: `drift/wrapper.py` と `src/api/*.f90` の
-  `bind(c)` ABI を突き合わせる。
 - `$improve-agent-harness`: `AGENTS.md` と `.agents/skills/` 自体を更新する。
 
 ## 重要ファイル
@@ -35,18 +31,14 @@
   - ダスト粒子の最小データモデル。
 - `src/core/drift_integrator.f90`
   - forward 積分器。現状は一様場用の 1 step 更新。
-- `src/api/drift_c_api.f90`
-  - Python から呼ぶ `bind(c)` エントリポイント。
-- `drift/wrapper.py`
-  - `ctypes` で共有ライブラリをロードし、Fortran の C API を呼び出す。
 - `drift/io/field_snapshot.py`, `drift/io/charging_lut.py`,
   `drift/io/release_kernel.py`
   - SPEC の canonical HDF5 product を読む。
-- `drift/trajectory/integrator.py`
-  - Python MVP の velocity Verlet trajectory integration。
+- `drift/bridge/fortran/output.py`
+  - Fortran raw CSV output を combined または split canonical HDF5 product へ変換する。
 - `drift/cli/run.py`
-  - `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` から
-    `dust_output.h5` を生成する最小実行経路。
+  - Fortran pipeline の入口。HDF5 product から CSV bridge を作り、Fortran runner
+    を実行して `dust_output.h5` または split HDF5 へ変換する。
 - `docs/architecture.md`, `docs/physics.md`, `docs/inputs.md`
   - 仕様確定後に更新する設計文書。
 - `SPEC.md`
@@ -61,13 +53,9 @@
   ```bash
   fpm test
   ```
-- 共有ライブラリ更新:
-  ```bash
-  make
-  ```
 - Python smoke test:
   ```bash
-  python -c "from drift import Particle, advance_uniform; print('ok')"
+  python -m drift.cli validate --case all
   ```
 
 ## 変更時のルール
@@ -76,9 +64,9 @@
    - 仮実装は `docs/` に「暫定」と明記する。
    - 物理モデルの仮定は `docs/physics.md` と `SPEC.md` のどちらに属するか
      判断して残す。
-2. Python と Fortran の I/F 整合を最優先する。
-   - `wrapper.py` の `argtypes`, `restype`, dtype, 配列次元、呼び出し順を
-     変える場合は、対応する `bind(c)` 側も同時に確認する。
+2. Python と Fortran の file bridge 整合を最優先する。
+   - `drift/bridge/fortran/` の CSV 列、dtype、単位、配列次元を変える場合は、
+     対応する Fortran reader/writer 側も同時に確認する。
 3. forward シミュレーターとしての責務を保つ。
    - `vdist-solver-fortran` は backtrace/確率評価が中心だが、DRIFT は release
      から impact までを時間正方向に追う。
@@ -90,10 +78,8 @@
 
 - Fortran のみ:
   - `fpm test`
-- Fortran または ABI の変更:
-  - `$sync-wrapper-interface`
+- Fortran または bridge の変更:
   - `fpm test`
-  - `$build-lib`
-  - Python smoke test
+  - `python -m drift.cli validate --case all`
 - ドキュメントや agent harness の変更:
   - `$improve-agent-harness`

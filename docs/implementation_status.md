@@ -9,7 +9,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 - Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化、Fortran bridge 管理。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、raw CSV/text 出力を行う simulation runner。
 - HDF5: Fortran はまだ直接読み書きせず、Python が canonical HDF5 と Fortran CSV bridge を相互変換します。
-- Python `drift run`: 小規模検証・MVP 確認用の経路として維持しています。
+- `drift run`: Python が bridge を作り、Fortran runner を実行し、結果を HDF5 へ戻す本線です。
 
 ## 実装済み
 
@@ -24,9 +24,6 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernel --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
-| Python trajectory MVP | 実装済み | `drift run` |
-| Python force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
-| Python surface collision | 実装済み | finbound-derived mesh, segment-triangle, stick, `surface_detection_substep` |
 | Fortran runner | 実装済み | `drift_run`, `drift run-fortran` |
 | Fortran field bridge | 実装済み | `field_table.csv`, trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernel.h5` |
@@ -36,7 +33,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran parallel controls | 実装済み | OpenMP particle loop, rank/world-size based output split |
 | Fortran output conversion | 実装済み | `drift convert-fortran-output` |
-| Fortran pipeline bridge | 実装済み | `drift run-fortran-pipeline` |
+| Fortran pipeline bridge | 実装済み | `drift run`, `drift run-fortran-pipeline` |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 
@@ -79,7 +76,6 @@ Windows PowerShell では `.venv\Scripts\python.exe` を使っています。現
 ```powershell
 .venv\Scripts\python.exe -m unittest tests.test_mvp
 .venv\Scripts\python.exe -m drift.cli validate --case all
-.venv\Scripts\python.exe -c "from drift import Particle, advance_uniform; print('ok')"
 ```
 
 Docker `gcc:12` では Fortran toolchain と fpm を入れて確認済みです。
@@ -87,14 +83,7 @@ Docker `gcc:12` では Fortran toolchain と fpm を入れて確認済みです�
 ```powershell
 docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
   "apt-get update >/dev/null && apt-get install -y python3-pip >/dev/null && python3 -m pip install --break-system-packages fpm >/dev/null && make test"
-
-docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
-  "apt-get update >/dev/null && apt-get install -y python3-pip >/dev/null && python3 -m pip install --break-system-packages fpm >/dev/null && make"
 ```
-
-`make` は Linux 用 `drift/libdrift.so` を更新します。Windows Python が読む
-`drift/libdrift.dll` は Docker では再ビルドされません。Windows DLL を更新するには
-Windows/MinGW の Fortran toolchain か、別途 cross build 設定が必要です。
 
 `include/` に古い `.mod` が残っていると fpm が stale module を拾うことがあります。
 その場合は `build/` と `include/` を削除してから再実行してください。
@@ -103,17 +92,13 @@ Windows/MinGW の Fortran toolchain か、別途 cross build 設定が必要で�
 
 `drift validate --case all` は次を確認します。
 
-- ballistic gravity
-- uniform electric field
-- uniform magnetic field
 - release sampling
-- surface collision and `surface_detection_substep`
-- charging equilibrium / relaxation
-- polarization / image / ion drag / near-surface force
+- charging equilibrium
 - source scaling
-- flux conservation
-- deterministic accumulation/source-to-sink distribution
 - BEACH release kernel
 - prepare pipeline
 - Fortran pipeline bridge
 - canonical HDF5 schema
+
+軌道積分、force、collision、Fortran raw flux/accumulation/diagnostics は
+`fpm test` の Fortran 回帰で確認します。

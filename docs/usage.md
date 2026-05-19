@@ -1,35 +1,20 @@
 # 使用方法
 
-現時点の API は、実装・ビルド経路を確認するための最小例です。
+現時点の本線 API は CLI です。シミュレーション本体は Fortran runner が担当し、
+Python は入力 product から CSV bridge を生成し、Fortran raw 出力を HDF5 product に戻します。
 
 ```bash
 fpm test
-make
+python -m drift.cli validate --case all
 ```
 
-```python
-from drift import Particle, advance_uniform
-
-p = Particle(position=[0.0, 0.0, 0.0], velocity=[0.0, 1.0, 0.0])
-p = advance_uniform(
-    p,
-    charge=1.0,
-    mass=1.0,
-    electric_field=[0.0, 0.0, 0.0],
-    magnetic_field=[0.0, 0.0, 1.0],
-    dt=1e-3,
-)
-```
-
-SPEC.md の CLI 案に合わせ、仕様確定後は単一 step API ではなく次のような高水準
-API と CLI を追加する予定です。
-
-```python
-from drift import Simulation
-
-sim = Simulation.from_file("drift.toml")
-sim.run()
-sim.write("output/")
+```bash
+drift run \
+  --config configs/example_drift.toml \
+  --field field_snapshot.h5 \
+  --charging-lut charging_lut.h5 \
+  --release-kernel release_kernel.h5 \
+  --output dust_output.h5
 ```
 
 ```bash
@@ -111,8 +96,8 @@ drift plot-surface \
   --output analysis/generated_count.png
 ```
 
-今後の本線は、Pythonがimport・管理を行い、シミュレーター本体はFortranで動かす構成です。
-現時点のFortran runnerは `drift.toml` のサブセットを読み、一様場中で粒子を
+本線は、Pythonがimport・管理を行い、シミュレーター本体はFortranで動かす構成です。
+Fortran runnerは `drift.toml` のサブセットを読み、一様場中で粒子を
 連続注入し、粒子並列ループで時間発展してCSV診断を書きます。`[domain]` を
 指定すると、周期軸は wrap、非周期軸から出た粒子は escaped として
 `drift_diagnostics.txt` に境界別 count / charge を記録します。さらに
@@ -269,7 +254,7 @@ legacy `*-hole`, `plane-with-circle-hole`, `rectangle(-corners)`, `cuboid`,
 `geotype = 0/1` の直方体、`2` の円柱、`3` の球を暫定 surface mesh として
 import します。
 `[system] field_boundary_mode` / `nfbnd` 由来の周期軸は `periodic_axes` として
-保存され、Python MVP の trajectory integrator では周期軸だけ外へ出た粒子を
+保存されます。Fortran runner では、`[domain] periodic_axes` で指定した周期軸だけ
 反対側へ wrap し、非周期軸へ出た粒子だけを escaped として記録します。
 
 ```bash
@@ -285,7 +270,8 @@ drift import-mpiemses \
 周期軸、boundary mode、surface 要素数、charge component の有無と合計を
 JSON と stdout に出します。
 
-現在の `drift run` は SPEC v0.1 MVP の最小経路として、次の入力を要求します。
+現在の `drift run` は Fortran pipeline の入口です。Python が canonical HDF5 product
+から CSV bridge を作り、Fortran runner を実行し、raw 出力を HDF5 へ戻します。
 
 ```bash
 python -m drift.cli run \
@@ -302,8 +288,8 @@ python -m drift.cli run \
 python -m drift.cli validate --case all
 ```
 
-実装済みの範囲は、定常帯電 `Q_eq(x)`、`Q E + m g` の trajectory integration、
-triangle surface collision、stick model、trajectory / accumulation /
+実装済みの範囲は、Fortran runner による定常/緩和帯電、`Q E + Q v x B + m g` と
+追加力、surface/domain collision、stick model、trajectory / accumulation /
 diagnostics の HDF5 出力です。`drift analyze` は combined `dust_output.h5` と
 split output directory のどちらも読み、`summary.txt` に加えて
 `escape_boundaries.csv`, `flux_totals.csv`, `generated_surface.csv`,
@@ -352,15 +338,15 @@ dust の個数 `impact_count` / `sticking_count`、蓄積電荷量 `impact_charg
 source face が分かる場合は入射角の `cos` で補正します。
 `[forces] electrostatic = false` で `Q E` を切れます。
 `[forces] polarization = true` では導体球近似の
-`2*pi*eps0*a^3*polarization_factor*grad(|E|^2)` を Python trajectory に加えます。
+`2*pi*eps0*a^3*polarization_factor*grad(|E|^2)` を Fortran runner の加速度に加えます。
 `[forces] image_force = true` では最近傍 surface triangle を局所 conducting plane とみなす
 `q^2/(16*pi*eps0*d^2)` の image force を surface 方向へ加えます。
 `[forces] ion_drag = true` では `[ion_drag] ion_density`,
 `ion_velocity`, `ion_mass` または `ion_mass_amu` を使い、一様背景イオン流の
-暫定 momentum-flux drag を Python trajectory に加えます。
+暫定 momentum-flux drag を Fortran runner の加速度に加えます。
 `[forces] near_surface = true` では `[near_surface] debye_length` または
 `cutoff_distance` を使い、最近傍 surface triangle の `surface_charge_density` を
-局所平面電荷として扱う近接補正を Python trajectory に加えます。
+局所平面電荷として扱う近接補正を Fortran runner の加速度に加えます。
 Fortran runner は現時点で `Q E + Q v x B + m g`、polarization、image force、
 一様 ion drag、near-surface correction を実装しています。
 
@@ -375,12 +361,11 @@ Fortran runner は現時点で `Q E + Q v x B + m g`、polarization、image forc
 `radius_sampling = "uniform"` または `"log_uniform"` を release kernel に入れると、
 選ばれた bin 内で半径をサンプリングします。
 
-`drift validate --case all` は、重力のみの ballistic trajectory、一様電場/磁場の
-解析解 trajectory、OML 風 lookup table の charging equilibrium、release
-sampling、surface collision、charge relaxation、polarization / image / ion drag /
-near-surface correction、source scaling、flux conservation、accumulation map、
-prepare pipeline、canonical HDF5 schema smoke validation を
-確認します。
+`drift validate --case all` は、OML 風 lookup table の charging equilibrium、
+release sampling、source scaling、BEACH release kernel、prepare pipeline、
+Fortran pipeline bridge、canonical HDF5 schema smoke validation を確認します。
+軌道積分、force、collision、Fortran raw flux/accumulation/diagnostics は
+`fpm test` の Fortran 回帰で確認します。
 
 `[collision] mode` は MVP では `stick` のみ実装済みです。`rebound` や
 `fragmentation` などは仕様上の将来拡張として残し、指定時はエラーにします。

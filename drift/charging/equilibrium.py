@@ -7,7 +7,7 @@ import numpy as np
 
 from drift.charging.photoemission import photoemission_current
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
-from drift.io.charging_lut import ChargingLUT, EPSILON_0
+from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
 
 
@@ -105,12 +105,4 @@ class EquilibriumChargingModel:
             return min(node, self.lut.node_count - 1)
         return min(max(int(source_face), 0), self.lut.node_count - 1)
 
-
-def isolated_sphere_psi(charge: float, radius: float) -> float:
-    capacitance = 4.0 * np.pi * EPSILON_0 * float(radius)
-    if capacitance <= 0.0:
-        return 0.0
-    return float(charge) / capacitance
-
-
-__all__ = ["EquilibriumChargingModel", "isolated_sphere_psi"]
+__all__ = ["EquilibriumChargingModel"]

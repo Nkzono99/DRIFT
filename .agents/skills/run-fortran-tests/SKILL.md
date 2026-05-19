@@ -30,6 +30,5 @@ Use this skill to validate the Fortran side of DRIFT.
   diagnostic.
 - Runtime assertion failure: report the test program, label, actual value,
   expected value, and likely implementation file.
-- Public API failure: inspect `test/test_public_api.f90` and the module public
-  lists before changing exports.
-
+- Module export failure: inspect the relevant `test/test_*.f90` target and the
+  Fortran module public lists before changing exports.

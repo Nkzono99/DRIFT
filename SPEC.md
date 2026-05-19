@@ -577,41 +577,43 @@ drift/
       charging_lut.py
       release_kernel.py
       beach_history.py
-      output.py
+
+    bridge/
+      fortran/
+        field_table.py
+        surface_table.py
+        charging_table.py
+        launch_table.py
+        finbound_table.py
+        output.py
+        pipeline.py
 
     charging/
       equilibrium.py
       photoemission.py
-      relaxation.py
+      raycast_photoemission.py
 
-    launch/
-      kernel.py
-      beach_postprocess.py
-      stochastic_velocity.py
-      source_sampler.py
-
-    trajectory/
-      integrator.py
-      forces.py
-      interpolation.py
-      collision.py
+    release/
+      adhesion.py
+      beach.py
+      stochastic.py
 
     surface/
       geometry.py
       signed_distance.py
-      impact.py
-
-    accumulation/
-      flux_grid.py
-      surface_map.py
-      source_sink.py
 
     analysis/
-      diagnostics.py
+      dataset.py
       plotting.py
 
+    prepare/
+      workflow.py
+      release_kernel.py
+      beach_case_plan.py
+      vdist_jobs.py
+      vdist_runlist.py
+
     cli/
-      build_release_kernel.py
       run.py
       analyze.py
       validate.py
@@ -625,10 +627,9 @@ drift/
     example_release_kernel.toml
 
   tests/
-    test_uniform_field.py
+    test_fortran_runner.f90
     test_charging_equilibrium.py
     test_release_kernel_sampling.py
-    test_surface_collision.py
 ```
 
 ---
@@ -1157,13 +1158,13 @@ MVP では以下のどちらかを実装する。
 
 ```text
 default:
-  velocity Verlet / leapfrog
+  semi-implicit Euler in the Fortran runner
 
 optional:
-  RK4
+  velocity Verlet / leapfrog / RK4
 ```
 
-背景場が固定で、力が位置依存の場合は leapfrog が実装しやすい。
+背景場が固定で、力が位置依存の場合は将来的に leapfrog などへ置き換えやすい。
 
 時間刻みは、
 
@@ -1318,7 +1319,7 @@ drift plot-surface \
 
 ```bash
 drift validate \
-  --case uniform_field
+  --case fortran_pipeline_bridge
 ```
 
 ---

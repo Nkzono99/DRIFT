@@ -10,14 +10,10 @@ from typing import Any
 
 import numpy as np
 
-from drift.accumulation.flux_grid import accumulate_flux_grid
-from drift.accumulation.surface_map import accumulate_surface_impacts
-from drift.analysis.diagnostics import compute_diagnostics
-from drift.charging.equilibrium import EquilibriumChargingModel
-from drift.cli.convert_fortran_output import convert_fortran_output
-from drift.cli.prepare import prepare_phase
+from drift.bridge.fortran.output import convert_fortran_output
+from drift.bridge.fortran.pipeline import prepare_fortran_run
 from drift.cli.run import run_simulation
-from drift.cli.run_fortran_pipeline import prepare_fortran_run
+from drift.prepare.workflow import prepare_phase
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
@@ -28,40 +24,8 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
     validate_release_kernel_schema,
 )
-from drift.io.output import write_dust_output, write_split_outputs
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
 from drift.surface.geometry import SurfaceMesh
-from drift.surface.impact import ImpactEvent
-from drift.trajectory.forces import (
-    image_force_acceleration,
-    ion_drag_acceleration,
-    near_surface_acceleration,
-    polarization_acceleration,
-)
-from drift.trajectory.integrator import (
-    STATUS_ESCAPED,
-    STATUS_STUCK,
-    STATUS_TERMINATED,
-    TrajectoryResult,
-    TrajectoryRunConfig,
-    run_batch,
-    run_particle,
-)
-
-
-def _uniform_field_snapshot(electric: np.ndarray) -> FieldSnapshot:
-    axis = np.linspace(-10.0, 10.0, 3)
-    shape = (axis.size, axis.size, axis.size)
-    return FieldSnapshot.from_arrays(
-        x=axis,
-        y=axis,
-        z=axis,
-        phi=np.zeros(shape, dtype=np.float64),
-        electric_x=np.full(shape, electric[0], dtype=np.float64),
-        electric_y=np.full(shape, electric[1], dtype=np.float64),
-        electric_z=np.full(shape, electric[2], dtype=np.float64),
-        surface=SurfaceMesh.empty(),
-    )
 
 
 def _flat_surface() -> SurfaceMesh:
@@ -76,18 +40,6 @@ def _flat_surface() -> SurfaceMesh:
             dtype=np.float64,
         ),
         faces=np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64),
-    )
-
-
-def _charged_flat_surface(surface_charge_density: float) -> SurfaceMesh:
-    surface = _flat_surface()
-    return SurfaceMesh.from_arrays(
-        vertices=surface.vertices,
-        faces=surface.faces,
-        face_center=surface.face_center,
-        face_area=surface.face_area,
-        face_normal=surface.face_normal,
-        surface_charge_density=np.full(surface.nfaces, surface_charge_density, dtype=np.float64),
     )
 
 
@@ -122,122 +74,6 @@ def _script_command(path: Path, *args: str) -> str:
     if os.name == "nt":
         return subprocess.list2cmdline(parts)
     return " ".join(shlex.quote(part) for part in parts)
-
-
-def validate_ballistic_gravity() -> None:
-    field = _uniform_field_snapshot(np.zeros(3, dtype=np.float64))
-    lut = _zero_charge_lut(field)
-    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-    dt = 0.02
-    steps = 50
-    position0 = np.array([0.2, -0.1, 0.3], dtype=np.float64)
-    velocity0 = np.array([0.3, -0.2, 1.1], dtype=np.float64)
-    gravity = np.array([0.0, 0.0, -1.62], dtype=np.float64)
-    result = run_particle(
-        particle_id=0,
-        position=position0,
-        velocity=velocity0,
-        initial_charge=0.0,
-        radius=1.0e-6,
-        mass=1.0,
-        weight=1.0,
-        source_face=-1,
-        size_bin=0,
-        field=field,
-        charging_model=model,
-        config=TrajectoryRunConfig(
-            dt=dt,
-            max_steps=steps,
-            max_time=dt * steps,
-            gravity=gravity,
-            record_interval=steps,
-        ),
-    )
-    if result.status != STATUS_TERMINATED:
-        raise AssertionError(f"expected terminated status, got {result.status}")
-    t = dt * steps
-    expected_position = position0 + velocity0 * t + 0.5 * gravity * t * t
-    expected_velocity = velocity0 + gravity * t
-    np.testing.assert_allclose(result.position[-1], expected_position, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(result.velocity[-1], expected_velocity, rtol=0.0, atol=1.0e-12)
-
-
-def validate_uniform_field() -> None:
-    electric = np.array([2.0, 0.0, 0.0], dtype=np.float64)
-    field = _uniform_field_snapshot(electric)
-    radius = 1.0e-6
-    charge = 2.0e-15
-    psi_eq = charge / (4.0 * np.pi * EPSILON_0 * radius)
-    node_count = int(np.prod(field.shape))
-    lut = ChargingLUT.from_arrays(
-        psi_grid=[psi_eq],
-        j_e=np.zeros((node_count, 1), dtype=np.float64),
-        j_i=np.zeros((node_count, 1), dtype=np.float64),
-        psi_eq=np.full(node_count, psi_eq, dtype=np.float64),
-    )
-    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-    dt = 0.01
-    steps = 100
-    mass = 4.0e-12
-    result = run_particle(
-        particle_id=0,
-        position=np.array([0.0, 0.0, 0.0], dtype=np.float64),
-        velocity=np.array([0.0, 0.0, 0.0], dtype=np.float64),
-        initial_charge=charge,
-        radius=radius,
-        mass=mass,
-        weight=1.0,
-        source_face=-1,
-        size_bin=0,
-        field=field,
-        charging_model=model,
-        config=TrajectoryRunConfig(
-            dt=dt,
-            max_steps=steps,
-            max_time=dt * steps,
-            gravity=np.array([0.0, 0.0, -1.0], dtype=np.float64),
-            record_interval=steps,
-        ),
-    )
-    if result.status != STATUS_TERMINATED:
-        raise AssertionError(f"expected terminated status, got {result.status}")
-    acceleration = charge / mass * electric + np.array([0.0, 0.0, -1.0])
-    t = dt * steps
-    expected_position = 0.5 * acceleration * t * t
-    expected_velocity = acceleration * t
-    np.testing.assert_allclose(result.position[-1], expected_position, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(result.velocity[-1], expected_velocity, rtol=0.0, atol=1.0e-12)
-
-
-def validate_uniform_magnetic_field() -> None:
-    field = _uniform_field_snapshot(np.zeros(3, dtype=np.float64))
-    lut = _zero_charge_lut(field)
-    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-    dt = 0.1
-    result = run_particle(
-        particle_id=0,
-        position=np.zeros(3, dtype=np.float64),
-        velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
-        initial_charge=1.0,
-        radius=1.0e-6,
-        mass=1.0,
-        weight=1.0,
-        source_face=-1,
-        size_bin=0,
-        field=field,
-        charging_model=model,
-        config=TrajectoryRunConfig(
-            dt=dt,
-            max_steps=1,
-            max_time=dt,
-            gravity=np.zeros(3, dtype=np.float64),
-            charging_mode="explicit",
-            electrostatic=False,
-            magnetic_field=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-        ),
-    )
-    np.testing.assert_allclose(result.position[-1], [dt, -0.5 * dt * dt, 0.0], rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(result.velocity[-1], [1.0 - 0.5 * dt * dt, -dt, 0.0], rtol=0.0, atol=1.0e-12)
 
 
 def validate_release_sampling() -> None:
@@ -303,58 +139,6 @@ def validate_release_sampling() -> None:
         raise AssertionError(f"unexpected charge histogram fraction: {fraction_negative_bin}")
 
 
-def validate_surface_collision() -> None:
-    field = _surface_field()
-    lut = _zero_charge_lut(field)
-    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-    result = run_particle(
-        particle_id=0,
-        position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-        velocity=np.array([0.0, 0.0, 0.0], dtype=np.float64),
-        initial_charge=0.0,
-        radius=1.0e-6,
-        mass=1.0,
-        weight=1.0,
-        source_face=-1,
-        size_bin=0,
-        field=field,
-        charging_model=model,
-        config=TrajectoryRunConfig(
-            dt=0.05,
-            max_steps=100,
-            max_time=5.0,
-            gravity=np.array([0.0, 0.0, -1.0], dtype=np.float64),
-        ),
-    )
-    if result.status != STATUS_STUCK or result.impact is None:
-        raise AssertionError(f"expected stuck impact, got {result.status}")
-
-    substep_result = run_particle(
-        particle_id=1,
-        position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-        velocity=np.array([1.0, 0.0, -4.0], dtype=np.float64),
-        initial_charge=0.0,
-        radius=1.0e-6,
-        mass=1.0,
-        weight=1.0,
-        source_face=-1,
-        size_bin=0,
-        field=field,
-        charging_model=model,
-        config=TrajectoryRunConfig(
-            dt=1.0,
-            max_steps=1,
-            max_time=1.0,
-            gravity=np.array([0.0, 0.0, 8.0], dtype=np.float64),
-            surface_detection_substep=0.25,
-        ),
-    )
-    if substep_result.status != STATUS_STUCK or substep_result.impact is None:
-        raise AssertionError(f"expected substep stuck impact, got {substep_result.status}")
-    if abs(float(substep_result.time[-1]) - 0.5) > 1.0e-12:
-        raise AssertionError(f"unexpected substep impact time: {substep_result.time[-1]}")
-
-
 def validate_charging_equilibrium() -> None:
     radius = 1.0e-6
     expected_psi = -1.25
@@ -393,114 +177,6 @@ def validate_charging_equilibrium() -> None:
     np.testing.assert_allclose(charge, expected_charge, rtol=0.0, atol=1.0e-24)
 
 
-def validate_charge_relaxation() -> None:
-    field = _surface_field()
-    node_count = int(np.prod(field.shape))
-    radius = 1.0e-6
-    psi_eq = 2.0
-    lut = ChargingLUT.from_arrays(
-        psi_grid=[psi_eq],
-        j_e=np.zeros((node_count, 1), dtype=np.float64),
-        j_i=np.zeros((node_count, 1), dtype=np.float64),
-        psi_eq=np.full((node_count, 1), psi_eq, dtype=np.float64),
-        tau_q=np.full((node_count, 1), 1.0, dtype=np.float64),
-    )
-    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-    result = run_particle(
-        particle_id=0,
-        position=np.array([0.0, 0.0, 1.0], dtype=np.float64),
-        velocity=np.array([0.0, 0.0, 0.0], dtype=np.float64),
-        initial_charge=0.0,
-        radius=radius,
-        mass=1.0,
-        weight=1.0,
-        source_face=-1,
-        size_bin=0,
-        field=field,
-        charging_model=model,
-        config=TrajectoryRunConfig(
-            dt=0.5,
-            max_steps=1,
-            max_time=0.5,
-            gravity=np.zeros(3, dtype=np.float64),
-            charging_mode="relaxation",
-        ),
-    )
-    q_eq = 4.0 * np.pi * EPSILON_0 * radius * psi_eq
-    np.testing.assert_allclose(result.charge[-1], q_eq * (1.0 - np.exp(-0.5)), rtol=0.0, atol=1.0e-24)
-
-
-def validate_polarization_force() -> None:
-    x = np.linspace(0.0, 2.0, 5)
-    electric_x = x[:, None, None]
-    field = FieldSnapshot.from_arrays(
-        x=x,
-        y=[0.0],
-        z=[0.0],
-        phi=np.zeros((5, 1, 1), dtype=np.float64),
-        electric_x=electric_x,
-        electric_y=np.zeros((5, 1, 1), dtype=np.float64),
-        electric_z=np.zeros((5, 1, 1), dtype=np.float64),
-        surface=SurfaceMesh.empty(),
-    )
-    radius = 2.0
-    mass = 4.0
-    actual = polarization_acceleration(
-        field=field,
-        position=np.array([1.0, 0.0, 0.0], dtype=np.float64),
-        radius=radius,
-        mass=mass,
-        step=0.25,
-    )
-    expected = 2.0 * np.pi * EPSILON_0 * radius**3 * 2.0 / mass
-    np.testing.assert_allclose(actual, [expected, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
-
-
-def validate_image_force() -> None:
-    surface = _flat_surface()
-    charge = 2.0
-    mass = 4.0
-    distance = 0.5
-    actual = image_force_acceleration(
-        surface=surface,
-        position=np.array([0.0, 0.0, distance], dtype=np.float64),
-        charge=charge,
-        mass=mass,
-    )
-    expected = -(charge**2) / (16.0 * np.pi * EPSILON_0 * distance**2 * mass)
-    np.testing.assert_allclose(actual, [0.0, 0.0, expected], rtol=1.0e-12, atol=0.0)
-
-
-def validate_ion_drag_force() -> None:
-    actual = ion_drag_acceleration(
-        particle_velocity=np.array([1.0, 0.0, 0.0], dtype=np.float64),
-        radius=2.0,
-        mass=5.0,
-        ion_velocity=np.array([4.0, 0.0, 0.0], dtype=np.float64),
-        ion_density=3.0,
-        ion_mass=7.0,
-        coefficient=0.5,
-        thermal_speed=4.0,
-    )
-    relative_speed = 3.0
-    effective_speed = np.sqrt(relative_speed**2 + 4.0**2)
-    expected_x = 0.5 * np.pi * 2.0**2 * 3.0 * 7.0 * effective_speed * relative_speed / 5.0
-    np.testing.assert_allclose(actual, [expected_x, 0.0, 0.0], rtol=1.0e-12, atol=0.0)
-
-
-def validate_near_surface_correction() -> None:
-    surface = _charged_flat_surface(2.0 * EPSILON_0)
-    actual = near_surface_acceleration(
-        surface=surface,
-        position=np.array([0.0, 0.0, 0.5], dtype=np.float64),
-        charge=3.0,
-        mass=6.0,
-        debye_length=1.0,
-    )
-    expected_z = 0.5 * np.exp(-0.5)
-    np.testing.assert_allclose(actual, [0.0, 0.0, expected_z], rtol=1.0e-12, atol=0.0)
-
-
 def validate_source_scaling() -> None:
     field = _surface_field()
     kernel = ReleaseKernel.from_arrays(
@@ -525,187 +201,6 @@ def validate_source_scaling() -> None:
         source_scale=5.0,
     )
     np.testing.assert_allclose(batch5.weight, 5.0 * batch1.weight, rtol=0.0, atol=1.0e-15)
-
-
-def _sticking_results(*, source_scale: float = 1.0):
-    field = _surface_field()
-    lut = _zero_charge_lut(field)
-    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
-    kernel = ReleaseKernel.from_arrays(
-        face_id=[0],
-        size_bin=[0],
-        j_emit=np.array([[1.0]], dtype=np.float64),
-        launch_height=np.array([[0.5]], dtype=np.float64),
-        radius=[1.0e-6],
-        velocity=DistributionSpec.constant(0.0),
-        charge=DistributionSpec.constant(0.0),
-    )
-    batch = kernel.sample_launches(
-        field,
-        n_particles=16,
-        rng=np.random.default_rng(42),
-        dust_density=3000.0,
-        source_scale=source_scale,
-    )
-    results = run_batch(
-        batch,
-        field=field,
-        charging_model=model,
-        config=TrajectoryRunConfig(
-            dt=0.05,
-            max_steps=200,
-            max_time=10.0,
-            gravity=np.array([0.0, 0.0, -1.0], dtype=np.float64),
-        ),
-    )
-    return field, kernel, results
-
-
-def validate_flux_conservation() -> None:
-    _, _, results = _sticking_results()
-    diagnostics = compute_diagnostics(results)
-    np.testing.assert_allclose(diagnostics.particle_conservation_error, 0.0, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(diagnostics.total_impact_rate, diagnostics.total_emission_rate, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(diagnostics.total_escape_rate, 0.0, rtol=0.0, atol=1.0e-12)
-
-    field = _uniform_field_snapshot(np.zeros(3, dtype=np.float64))
-    mixed = [
-        _diagnostic_result(0, STATUS_STUCK, 1.0, [0.0, 0.0, 0.0]),
-        _diagnostic_result(1, STATUS_ESCAPED, 2.0, [0.0, 0.0, 11.0]),
-        _diagnostic_result(2, STATUS_TERMINATED, 3.0, [0.0, 0.0, 0.0]),
-    ]
-    diagnostics = compute_diagnostics(mixed, field=field)
-    np.testing.assert_allclose(diagnostics.total_emission_rate, 6.0, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(diagnostics.total_impact_rate, 1.0, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(diagnostics.total_escape_rate, 2.0, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(diagnostics.active_rate, 3.0, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(diagnostics.particle_conservation_error, 0.0, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(diagnostics.escape_boundary_count[5], 2.0, rtol=0.0, atol=1.0e-12)
-
-
-def _diagnostic_result(particle_id: int, status: str, weight: float, final_position: object) -> TrajectoryResult:
-    position = np.asarray([[0.0, 0.0, 0.0], final_position], dtype=np.float64)
-    return TrajectoryResult(
-        particle_id=particle_id,
-        weight=weight,
-        radius=1.0e-6,
-        mass=1.0,
-        source_face=0,
-        size_bin=0,
-        status=status,
-        time=np.asarray([0.0, 1.0], dtype=np.float64),
-        position=position,
-        velocity=np.zeros((2, 3), dtype=np.float64),
-        charge=np.zeros(2, dtype=np.float64),
-        psi=np.zeros(2, dtype=np.float64),
-        cell_id=np.asarray([0, -1], dtype=np.int64),
-    )
-
-
-def validate_accumulation_map() -> None:
-    field, kernel, results = _sticking_results()
-    diagnostics = compute_diagnostics(results)
-    accumulation = accumulate_surface_impacts(results, surface=field.surface, size_bins=kernel.size_bin)
-    impact_rate = float(np.sum(accumulation.impact_flux[:, 0] * field.surface.face_area))
-    source_sink_rate = float(np.sum(accumulation.source_to_sink_matrix))
-    np.testing.assert_allclose(impact_rate, diagnostics.total_impact_rate, rtol=0.0, atol=1.0e-12)
-    np.testing.assert_allclose(source_sink_rate, diagnostics.total_impact_rate, rtol=0.0, atol=1.0e-12)
-    if not np.any(accumulation.mean_impact_velocity > 0.0):
-        raise AssertionError("expected positive impact velocity")
-
-    synthetic = accumulate_surface_impacts(
-        _synthetic_accumulation_results(),
-        surface=field.surface,
-        size_bins=np.asarray([0, 1], dtype=np.int64),
-    )
-    expected_generated = np.asarray([[2.0, 3.0], [0.0, 4.0]], dtype=np.float64)
-    expected_impact = np.asarray([[0.0, 4.0], [2.0, 0.0]], dtype=np.float64)
-    expected_source_to_sink = np.asarray([[0.0, 2.0], [4.0, 0.0]], dtype=np.float64)
-    np.testing.assert_allclose(synthetic.generated_count, expected_generated, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.impact_count, expected_impact, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.source_to_sink_matrix, expected_source_to_sink, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.mean_impact_velocity[1, 0], 3.0, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.mean_impact_velocity[0, 1], 5.0, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.mean_impact_charge[1, 0], -1.5, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.mean_impact_charge[0, 1], 2.0, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.impact_flux[1, 0], 1.0, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(synthetic.impact_flux[0, 1], 2.0, rtol=0.0, atol=0.0)
-
-
-def _synthetic_accumulation_results() -> list[TrajectoryResult]:
-    return [
-        _synthetic_result(
-            particle_id=0,
-            weight=2.0,
-            source_face=0,
-            size_bin=0,
-            radius=1.0e-6,
-            initial_charge=0.25,
-            impact_face=1,
-            impact_velocity=np.asarray([3.0, 0.0, 0.0], dtype=np.float64),
-            impact_charge=-1.5,
-        ),
-        _synthetic_result(
-            particle_id=1,
-            weight=4.0,
-            source_face=1,
-            size_bin=1,
-            radius=2.0e-6,
-            initial_charge=-0.5,
-            impact_face=0,
-            impact_velocity=np.asarray([0.0, 0.0, 5.0], dtype=np.float64),
-            impact_charge=2.0,
-        ),
-        _synthetic_result(
-            particle_id=2,
-            weight=3.0,
-            source_face=0,
-            size_bin=1,
-            radius=2.0e-6,
-            initial_charge=1.0,
-            status=STATUS_TERMINATED,
-        ),
-    ]
-
-
-def _synthetic_result(
-    *,
-    particle_id: int,
-    weight: float,
-    source_face: int,
-    size_bin: int,
-    radius: float,
-    initial_charge: float,
-    status: str = STATUS_STUCK,
-    impact_face: int | None = None,
-    impact_velocity: np.ndarray | None = None,
-    impact_charge: float = 0.0,
-) -> TrajectoryResult:
-    impact = None
-    if impact_face is not None:
-        velocity = np.zeros(3, dtype=np.float64) if impact_velocity is None else impact_velocity
-        impact = ImpactEvent(
-            face=impact_face,
-            position=np.zeros(3, dtype=np.float64),
-            velocity=velocity,
-            charge=impact_charge,
-        )
-    return TrajectoryResult(
-        particle_id=particle_id,
-        weight=weight,
-        radius=radius,
-        mass=1.0,
-        source_face=source_face,
-        size_bin=size_bin,
-        status=status,
-        time=np.asarray([0.0], dtype=np.float64),
-        position=np.zeros((1, 3), dtype=np.float64),
-        velocity=np.zeros((1, 3), dtype=np.float64),
-        charge=np.asarray([initial_charge], dtype=np.float64),
-        psi=np.zeros(1, dtype=np.float64),
-        cell_id=np.asarray([0], dtype=np.int64),
-        impact=impact,
-    )
 
 
 def validate_hdf5_schema() -> None:
@@ -787,34 +282,24 @@ def validate_hdf5_schema() -> None:
         validate_beach_charge_history_schema(beach_path)
         validate_release_kernel_schema(release_path)
 
-        run_field, run_kernel, results = _sticking_results()
-        diagnostics = compute_diagnostics(results, field=run_field)
-        accumulation = accumulate_surface_impacts(
-            results,
-            surface=run_field.surface,
-            size_bins=run_kernel.size_bin,
+        raw_path = tmp_path / "fortran_raw"
+        _write_synthetic_fortran_raw(raw_path)
+        convert_fortran_output(
+            input_directory=str(raw_path),
+            output_path=str(dust_output_path),
+            layout="combined",
         )
-        flux = accumulate_flux_grid(results, field=run_field, size_bins=run_kernel.size_bin)
-        write_dust_output(
-            dust_output_path,
-            trajectories=results,
-            accumulation=accumulation,
-            diagnostics=diagnostics,
-            flux_grid=flux,
-        )
-        write_split_outputs(
-            split_output_path,
-            trajectories=results,
-            accumulation=accumulation,
-            diagnostics=diagnostics,
-            flux_grid=flux,
+        convert_fortran_output(
+            input_directory=str(raw_path),
+            output_path=str(split_output_path),
+            layout="split",
         )
         validate_dust_output_schema(dust_output_path)
         validate_dust_output_schema(split_output_path)
 
 
 def validate_beach_release_kernel() -> None:
-    from drift.cli.build_release_kernel import build_simple_release_kernel
+    from drift.prepare.release_kernel import build_simple_release_kernel
 
     field = _surface_field()
     object_names = np.asarray([b"bed", b"top_particle"])
@@ -1174,20 +659,9 @@ def _write_synthetic_fortran_raw(output: Path) -> None:
 
 
 VALIDATION_CASES = {
-    "ballistic_gravity": validate_ballistic_gravity,
-    "uniform_field": validate_uniform_field,
-    "uniform_magnetic_field": validate_uniform_magnetic_field,
     "release_sampling": validate_release_sampling,
-    "surface_collision": validate_surface_collision,
     "charging_equilibrium": validate_charging_equilibrium,
-    "charge_relaxation": validate_charge_relaxation,
-    "polarization_force": validate_polarization_force,
-    "image_force": validate_image_force,
-    "ion_drag_force": validate_ion_drag_force,
-    "near_surface_correction": validate_near_surface_correction,
     "source_scaling": validate_source_scaling,
-    "flux_conservation": validate_flux_conservation,
-    "accumulation_map": validate_accumulation_map,
     "beach_release_kernel": validate_beach_release_kernel,
     "prepare_pipeline": validate_prepare_pipeline,
     "fortran_pipeline_bridge": validate_fortran_pipeline_bridge,
@@ -1212,22 +686,11 @@ def main(args: Any) -> int:
 __all__ = [
     "VALIDATION_CASES",
     "main",
-    "validate_accumulation_map",
-    "validate_ballistic_gravity",
     "validate_beach_release_kernel",
     "validate_charging_equilibrium",
-    "validate_charge_relaxation",
-    "validate_flux_conservation",
     "validate_fortran_pipeline_bridge",
     "validate_hdf5_schema",
-    "validate_image_force",
-    "validate_ion_drag_force",
-    "validate_near_surface_correction",
-    "validate_polarization_force",
     "validate_prepare_pipeline",
     "validate_release_sampling",
     "validate_source_scaling",
-    "validate_surface_collision",
-    "validate_uniform_field",
-    "validate_uniform_magnetic_field",
 ]

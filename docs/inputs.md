@@ -2,8 +2,8 @@
 
 詳細仕様は [../SPEC.md](../SPEC.md) を一次ドラフトとします。本線の実行設定は
 `drift.toml` とし、Fortran runner が時間刻み、場、ダスト生成、出力設定を読みます。
-Python MVP は SPEC の `field_snapshot.h5`, `charging_lut.h5`,
-`release_kernel.h5` も読み、外部データ準備や暫定検証に使います。
+Python 層は SPEC の `field_snapshot.h5`, `charging_lut.h5`, `release_kernel.h5` を読み、
+Fortran runner 用の CSV bridge、外部データ準備、HDF5 変換、解析に使います。
 実装済みモデル別のパラメータ一覧は [implemented_models.md](implemented_models.md)
 を参照してください。
 キーごとの型、既定値、読み手、単位は [Parameters.md](Parameters.md) にまとめます。
@@ -23,11 +23,10 @@ MPIEMSES3D 連携として、`drift import-mpiemses` は `ex/ey/ez/phisp/rho` �
 `plasma.toml` の `[system] field_boundary_mode` / `nfbnd`、
 `particle_boundary_mode` / `npbnd`、`potential_boundary_mode` / `mtd_vbnd` も読み、
 周期軸は `field_snapshot.h5` の grid attributes に `periodic_axes` として保存します。
-Python MVP の軌道計算ではこの `periodic_axes` を使い、周期軸方向の domain exit は
-wrap、非周期軸方向の domain exit は escape として扱います。
-`field_snapshot.h5` に任意の `Bx/By/Bz` がある場合、Python MVP はそれを補間して
-Lorentz 項へ使います。無い場合はゼロ磁場です。`drift.toml` の `[fields] magnetic`
-は一様磁場として Python MVP と Fortran runner の両方で加算されます。
+Fortran runner では `drift.toml` の `[domain] periodic_axes` を使い、周期軸方向の
+domain exit は wrap、非周期軸方向の domain exit は escape として扱います。
+`field_snapshot.h5` に任意の `Bx/By/Bz` がある場合でも、現状の Fortran bridge は
+電場 CSV と `[fields] magnetic` の一様磁場を使います。
 `plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
 `[[ptcond.boundaries]]` からは MPIEMSES3D の finbound boundary registry に
 合わせて 2 種類の product を作ります。一次 product は
@@ -95,8 +94,7 @@ count と charge を診断に出します。`[domain] grid_shape` を指定す�
 flux として、stick 蓄積は surface table がある場合は
 地形 face ごと、無い場合は domain 境界面ごとに `accumulation_map.csv` へ出します。
 `surface_detection_substep` は `[time]` または `[collision]` に指定できます。
-Python MVP では Verlet 曲線を小区間化して表面接触を探し、Fortran runner では
-step 線分を小区間化して最初の交差を採用します。
+Fortran runner では step 線分を小区間化して最初の交差を採用します。
 surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの行を持ち、
 `mean_impact_velocity`、`mean_impact_charge`、別ファイル
 `source_to_sink_matrix.csv` も出します。`drift convert-fortran-output` はこれらを

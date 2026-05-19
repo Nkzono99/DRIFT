@@ -5,8 +5,9 @@ from typing import Any, Optional
 
 import numpy as np
 
-from drift.cli.run import _load_toml, _section
 from drift.charging.equilibrium import EquilibriumChargingModel
+from drift.config import load_toml as _load_toml
+from drift.config import section as _section
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
@@ -16,9 +17,9 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernel
-from drift.launch.adhesion import AdhesionModel, adhesion_diagnostics
-from drift.launch.beach_postprocess import BeachReleaseDiagnostics, beach_release_diagnostics
-from drift.launch.stochastic_velocity import weighted_histogram_distribution
+from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
+from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
+from drift.release.stochastic import weighted_histogram_distribution
 
 
 def build_simple_release_kernel(

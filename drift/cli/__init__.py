@@ -79,11 +79,15 @@ def build_parser() -> argparse.ArgumentParser:
     run_vdist.add_argument("--keep-going", action="store_true")
 
     run = subparsers.add_parser("run")
-    run.add_argument("--field", required=True)
-    run.add_argument("--charging-lut", required=True)
-    run.add_argument("--release-kernel", required=True)
+    run.add_argument("--field", required=False)
+    run.add_argument("--charging-lut", required=False)
+    run.add_argument("--release-kernel", required=False)
     run.add_argument("--config", required=True)
     run.add_argument("--output", required=True)
+    run.add_argument("--raw-output", required=False)
+    run.add_argument("--staging", required=False)
+    run.add_argument("--executable", required=False)
+    run.add_argument("--layout", choices=["auto", "split", "combined"], default=None)
     run.add_argument("--n-particles", type=int, default=None)
 
     run_fortran = subparsers.add_parser("run-fortran")
@@ -195,14 +199,11 @@ def build_parser() -> argparse.ArgumentParser:
     validate = subparsers.add_parser("validate")
     validate.add_argument(
         "--case",
-        default="uniform_field",
+        default="fortran_pipeline_bridge",
         help=(
-            "validation case: ballistic_gravity, uniform_field, uniform_magnetic_field, release_sampling, "
-            "surface_collision, charging_equilibrium, charge_relaxation, polarization_force, image_force, "
-            "ion_drag_force, near_surface_correction, source_scaling, "
-            "flux_conservation, accumulation_map, beach_release_kernel, prepare_pipeline, "
-            "fortran_pipeline_bridge, hdf5_schema "
-            "(field_snapshot, charging_lut, release_kernel), or all"
+            "validation case: release_sampling, charging_equilibrium, source_scaling, "
+            "beach_release_kernel, prepare_pipeline, fortran_pipeline_bridge, hdf5_schema "
+            "(field_snapshot, charging_lut, release_kernel), or all. For trajectory physics use fpm test."
         ),
     )
     return parser
@@ -212,33 +213,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "build-release-kernel":
-        from .build_release_kernel import main as command_main
+        from drift.prepare.release_kernel import main as command_main
     elif args.command == "build-field-table":
-        from .build_field_table import main as command_main
+        from drift.bridge.fortran.field_table import main as command_main
     elif args.command == "build-surface-table":
-        from .build_surface_table import main as command_main
+        from drift.bridge.fortran.surface_table import main as command_main
     elif args.command == "build-finbound-table":
-        from .build_finbound_table import main as command_main
+        from drift.bridge.fortran.finbound_table import main as command_main
     elif args.command == "build-charging-table":
-        from .build_charging_table import main as command_main
+        from drift.bridge.fortran.charging_table import main as command_main
     elif args.command == "build-launch-table":
-        from .build_launch_table import main as command_main
+        from drift.bridge.fortran.launch_table import main as command_main
     elif args.command == "build-vdist-jobs":
-        from .build_vdist_jobs import main as command_main
+        from drift.prepare.vdist_jobs import main as command_main
     elif args.command == "build-vdist-runlist":
-        from .build_vdist_runlist import main as command_main
+        from drift.prepare.vdist_runlist import main as command_main
     elif args.command == "build-beach-case-plan":
-        from .build_beach_case_plan import main as command_main
+        from drift.prepare.beach_case_plan import main as command_main
     elif args.command == "run-vdist-runlist":
-        from .run_vdist_runlist import main as command_main
+        from drift.prepare.run_vdist_runlist import main as command_main
     elif args.command == "run":
         from .run import main as command_main
     elif args.command == "run-fortran":
         from .run_fortran import main as command_main
     elif args.command == "run-fortran-pipeline":
-        from .run_fortran_pipeline import main as command_main
+        from drift.bridge.fortran.pipeline import main as command_main
     elif args.command == "convert-fortran-output":
-        from .convert_fortran_output import main as command_main
+        from drift.bridge.fortran.output import main as command_main
     elif args.command == "analyze":
         from .analyze import main as command_main
     elif args.command == "plot-surface":
@@ -250,7 +251,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     elif args.command == "inspect-field":
         from .inspect_field import main as command_main
     elif args.command == "import-vdist-currents":
-        from .import_vdist_currents import main as command_main
+        from drift.prepare.import_vdist_currents import main as command_main
     elif args.command == "inspect-charging-lut":
         from .inspect_charging_lut import main as command_main
     elif args.command == "inspect-release-kernel":
@@ -258,9 +259,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     elif args.command == "inspect-beach":
         from .inspect_beach import main as command_main
     elif args.command == "collect-vdist-currents":
-        from .collect_vdist_currents import main as command_main
+        from drift.prepare.collect_vdist_currents import main as command_main
     elif args.command == "prepare":
-        from .prepare import main as command_main
+        from drift.prepare.workflow import main as command_main
     elif args.command == "inspect-prepare":
         from .inspect_prepare import main as command_main
     elif args.command == "validate":

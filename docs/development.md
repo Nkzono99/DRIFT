@@ -15,15 +15,7 @@ fpm build
 fpm test
 ```
 
-共有ライブラリを Python package に同期する場合は:
-
-```bash
-make
-```
-
-環境依存の compiler、module、link flag は `env/<name>.env` に分離します。
-`make BUILD_ENV=generic` または `make INSTALL_PROFILE=camphor` のように指定でき、
-詳細な env ファイルの契約は [`../env/README.md`](../env/README.md) を参照してください。
+`make build` と `make test` は fpm の薄いラッパーです。
 
 ## Windows での開発
 
@@ -57,20 +49,12 @@ Docker Desktop を使う場合は、クリーンな Linux 環境で smoke check 
 docker run --rm -it -v ${PWD}:/work -w /work gcc:12 bash
 ```
 
-Fortran test と共有ライブラリ更新だけなら、container 内で Python venv を作らず
-次のように実行できます。
+Fortran test だけなら、container 内で Python venv を作らず次のように実行できます。
 
 ```powershell
 docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
   "apt-get update >/dev/null && apt-get install -y python3-pip >/dev/null && python3 -m pip install --break-system-packages fpm >/dev/null && make test"
-
-docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
-  "apt-get update >/dev/null && apt-get install -y python3-pip >/dev/null && python3 -m pip install --break-system-packages fpm >/dev/null && make"
 ```
-
-Docker での `make` は Linux 用 `drift/libdrift.so` を更新します。Windows Python が
-読む `drift/libdrift.dll` は Docker では更新されません。Windows DLL を更新するには
-Windows/MinGW の Fortran toolchain か cross build 設定が必要です。
 `include/` に古い `.mod` が残っていると fpm が stale module を読むことがあります。
 その場合は `build/` と `include/` を削除してから cold build してください。
 
@@ -87,6 +71,6 @@ Windows/MinGW の Fortran toolchain か cross build 設定が必要です。
 
 1. 仕様から公開 API を先に決める。
 2. Fortran core に閉じる型と手続きを追加する。
-3. 必要なものだけ `src/api/` の `bind(c)` に出す。
-4. Python wrapper の `argtypes`、dtype、配列形状を同時に更新する。
+3. Fortran runner の入力に必要なものだけ `drift/bridge/fortran/` の CSV bridge に出す。
+4. CSV 列、dtype、単位、配列形状を Fortran reader/writer と同時に更新する。
 5. docs と README の例を実装と同じタイミングで更新する。

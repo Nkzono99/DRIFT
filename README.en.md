@@ -11,25 +11,24 @@ Python used for external-data preparation, visualization, and run management.
 
 ## Current Scope
 
-- Fortran core: a minimal one-step charged-particle update in uniform fields
+- Fortran core/runner: dust injection, time advance, charging, forces,
+  collision, and raw CSV/text output
 - Fortran runner: `drift_run`, which reads a subset of `drift.toml`, injects dust
   continuously, advances particles in a particle-parallel loop, and writes CSV
   diagnostics. It can also read Python-prepared field/launch table CSV files for
   grid electric fields and release conditions
-- Python wrapper: `ctypes` entry point for `libdrift.*`
-- fpm / Makefile / setuptools: test, shared-library, and source-package skeleton
-- Python MVP for canonical HDF5 readers, release sampling, equilibrium charging,
-  `tau_Q` relaxation, `Q E + m g` trajectory integration, triangle-surface
-  sticking, combined or split HDF5 output, and BEACH charge-history reading /
-  target-charge calculation, MPIEMSES3D field and finbound-compatible boundary
-  import in EMSES grid coordinates, raycast
-  photoelectron charge increments, split prepare-phase vdist LUT generation for
-  MPIEMSES3D grid targets and BEACH surface release gates, optional Python
-  trajectory polarization, image force, ion drag, and near-surface correction options, plus
+- fpm / Makefile / setuptools: Fortran tests, runner build, and Python-package skeleton
+- Python workflow layer for canonical HDF5 readers, release sampling, bridge
+  table generation, Fortran raw-output conversion to combined or split HDF5,
+  BEACH charge-history reading / target-charge calculation, MPIEMSES3D field
+  and finbound-compatible boundary import in EMSES grid coordinates, raycast
+  photoelectron metadata, split prepare-phase vdist LUT generation for
+  MPIEMSES3D grid targets and BEACH surface release gates, plus
   `drift build-release-kernel` /
   `drift build-field-table` / `drift build-surface-table` /
   `drift build-charging-table` / `drift build-launch-table` / `drift run` /
-  `drift run-fortran` / `drift convert-fortran-output` /
+  `drift run-fortran` / `drift run-fortran-pipeline` /
+  `drift convert-fortran-output` /
   `drift import-mpiemses` / `drift validate`
 - docs / AGENTS.md / `.agents/skills`: development guidance for future specs
 
@@ -45,8 +44,6 @@ Python used for external-data preparation, visualization, and run management.
 ```bash
 fpm test
 fpm run drift_run -- configs/example_drift.toml
-make
-python -c "from drift import Particle, advance_uniform; print('ok')"
 python -m drift.cli validate --case all
 ```
 

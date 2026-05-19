@@ -66,20 +66,20 @@ gravity = true
 # grounded-plane image force, uniform ion drag, and near-surface correction. It
 # accepts gravity=false, a gravity vector, and electrostatic=false for disabling
 # Q E. Force options that need tables validate those inputs during config read.
-# Python trajectory and Fortran runner support the conducting-sphere polarization force
+# Fortran runner supports the conducting-sphere polarization force
 # F_pol = 2*pi*eps0*a^3*polarization_factor*grad(|E|^2).
 polarization = false
 # polarization_factor = 1.0
 # polarization_step = 1.0
-# Python trajectory and Fortran runner support a grounded-plane image force
+# Fortran runner supports a grounded-plane image force
 # approximation against the nearest surface triangle.
 image_force = false
 # image_force_factor = 1.0
 # image_force_min_distance = 1.0e-6
-# Python trajectory and Fortran runner support MVP uniform ion-flow drag when
+# Fortran runner supports MVP uniform ion-flow drag when
 # the [ion_drag] parameters below are supplied.
 ion_drag = false
-# Python trajectory and Fortran runner support MVP near-surface correction from
+# Fortran runner supports MVP near-surface correction from
 # surface charge density when [near_surface] supplies a Debye length or cutoff
 # distance.
 near_surface = false

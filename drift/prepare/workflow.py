@@ -4,19 +4,20 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from drift.cli.build_beach_case_plan import build_beach_case_plan
-from drift.cli.build_charging_table import build_charging_table
-from drift.cli.build_field_table import build_field_table
-from drift.cli.build_finbound_table import build_finbound_table
-from drift.cli.build_launch_table import build_launch_table
-from drift.cli.build_release_kernel import build_simple_release_kernel
-from drift.cli.build_surface_table import build_surface_table
-from drift.cli.build_vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
-from drift.cli.build_vdist_runlist import build_vdist_runlist
-from drift.cli.collect_vdist_currents import collect_vdist_currents
-from drift.cli.import_vdist_currents import import_vdist_currents
-from drift.cli.run import _load_toml, _section
-from drift.cli.run_vdist_runlist import run_vdist_runlist
+from drift.bridge.fortran.charging_table import build_charging_table
+from drift.bridge.fortran.field_table import build_field_table
+from drift.bridge.fortran.finbound_table import build_finbound_table
+from drift.bridge.fortran.launch_table import build_launch_table
+from drift.bridge.fortran.surface_table import build_surface_table
+from drift.config import load_toml as _load_toml
+from drift.config import section as _section
+from drift.prepare.beach_case_plan import build_beach_case_plan
+from drift.prepare.collect_vdist_currents import collect_vdist_currents
+from drift.prepare.import_vdist_currents import import_vdist_currents
+from drift.prepare.release_kernel import build_simple_release_kernel
+from drift.prepare.run_vdist_runlist import run_vdist_runlist
+from drift.prepare.vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
+from drift.prepare.vdist_runlist import build_vdist_runlist
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 
 

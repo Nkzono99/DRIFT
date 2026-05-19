@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from drift.cli.build_charging_table import build_charging_table
-from drift.cli.build_field_table import build_field_table
-from drift.cli.build_finbound_table import build_finbound_table
-from drift.cli.build_launch_table import build_launch_table
-from drift.cli.build_surface_table import build_surface_table
-from drift.cli.convert_fortran_output import convert_fortran_output
-from drift.cli.run import _load_toml, _section
+from drift.bridge.fortran.charging_table import build_charging_table
+from drift.bridge.fortran.field_table import build_field_table
+from drift.bridge.fortran.finbound_table import build_finbound_table
+from drift.bridge.fortran.launch_table import build_launch_table
+from drift.bridge.fortran.output import convert_fortran_output
+from drift.bridge.fortran.surface_table import build_surface_table
+from drift.config import load_toml as _load_toml
+from drift.config import section as _section
 from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
     validate_field_snapshot_schema,
@@ -99,15 +100,20 @@ def prepare_fortran_run(
     if field is not None and release_kernel is not None:
         validate_release_kernel_schema(release_kernel)
         launch_table = staging / "launch_table.csv"
+        launch_count = _launch_count(config, n_particles)
         build_launch_table(
             field_path=str(field),
             release_kernel_path=str(release_kernel),
             config_path=str(config_file),
             output_path=str(launch_table),
-            n_particles=n_particles,
+            n_particles=launch_count,
         )
         overrides.setdefault("source", {})["launch_table"] = str(launch_table)
         overrides.setdefault("source", {})["launch_table_repeat"] = True
+        source_overrides = overrides.setdefault("source", {})
+        if int(source.get("macro_particles_per_step", 0) or 0) <= 0:
+            source_overrides["macro_particles_per_step"] = launch_count
+            source_overrides.setdefault("end_step", 0)
     if field is not None and charging_lut is not None and release_kernel is not None:
         validate_charging_lut_schema(charging_lut)
         charging_table = staging / "charging_table.csv"
@@ -174,6 +180,13 @@ def _raw_output_from_config(config: dict[str, Any], base_dir: Path) -> Path:
     return path.resolve()
 
 
+def _launch_count(config: dict[str, Any], n_particles: Optional[int]) -> int:
+    if n_particles is not None:
+        return max(1, int(n_particles))
+    run = _section(config, "run")
+    return max(1, int(run.get("n_particles", 1)))
+
+
 def _resolve_optional(value: object, base_dir: Path) -> Optional[Path]:
     if value is None or str(value).strip() == "":
         return None
@@ -197,6 +210,10 @@ def _write_prepared_config(source: Path, output: Path, overrides: dict[str, dict
 def _toml_value(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return repr(value)
     return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 

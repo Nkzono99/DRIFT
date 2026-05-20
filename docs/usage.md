@@ -150,6 +150,15 @@ MPIEMSES3D の HDF5 出力は EMSES 正規化単位です。`drift import-mpiems
 `field_snapshot.h5` や bridge table を作ります。`plasma.toml` にこの metadata が無い
 場合は、SI product として扱えないため import を止めます。
 
+vdist の job はこの SI `field_snapshot.h5` から生成します。vdist-solver-fortran 本体の
+simulation-directory 入力 API を直接使うのではなく、DRIFT が target ごとの
+`input.json` を作って `command_template` に渡す低レベル連携です。`plasma.toml` がある
+標準 workflow では `jobs.csv`、`input.json`、`psi_grid` を vdist 用の EMSES 単位に
+変換して出し、vdist の current 出力は `build-kernels` で SI の
+`charging_lut.h5` に戻します。
+低レベルの `build-vdist-jobs` と `build-vdist-runlist` を手動で使う場合は、両方に同じ
+`--input-units` と `--plasma-toml` を渡してください。
+
 確認:
 
 ```bash

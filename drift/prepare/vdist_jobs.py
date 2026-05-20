@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
 
 
@@ -57,14 +58,59 @@ class VdistVelocityRangeConfig:
     species: tuple[VdistVelocitySpecies, ...]
 
 
+@dataclass(frozen=True)
+class _VdistInputUnitConverter:
+    name: str
+    units: EmsesUnitSystem | None
+
+    def length(self, value: float) -> float:
+        return self._divide(value, "length")
+
+    def area(self, value: float) -> float:
+        if self.units is None:
+            return float(value)
+        return float(value) / (self.units.length * self.units.length)
+
+    def potential(self, value: float) -> float:
+        return self._divide(value, "potential")
+
+    def electric_field(self, value: float) -> float:
+        return self._divide(value, "electric_field")
+
+    def charge_density(self, value: float) -> float:
+        return self._divide(value, "charge_density")
+
+    def surface_charge_density(self, value: float) -> float:
+        if self.units is None:
+            return float(value)
+        return float(value) / (self.units.charge_density * self.units.length)
+
+    def velocity(self, value: float) -> float:
+        return self._divide(value, "velocity")
+
+    def mass(self, value: float) -> float:
+        return self._divide(value, "mass")
+
+    def charge(self, value: float) -> float:
+        return self._divide(value, "charge")
+
+    def _divide(self, value: float, attr: str) -> float:
+        if self.units is None:
+            return float(value)
+        return float(value) / float(getattr(self.units, attr))
+
+
 def build_vdist_jobs(
     *,
     field_path: str,
     output_path: str,
     targets: str = "surface",
     velocity_range_config: VdistVelocityRangeConfig | None = None,
+    input_unit_system: str = "si",
+    plasma_toml: str | None = None,
 ) -> None:
     field = FieldSnapshot.read(field_path)
+    unit_converter = _vdist_input_unit_converter(input_unit_system=input_unit_system, plasma_toml=plasma_toml)
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     target_mode = str(targets).lower()
@@ -75,9 +121,24 @@ def build_vdist_jobs(
         writer.writerow(HEADER)
         velocity_context = _velocity_range_context(field, velocity_range_config)
         if target_mode in {"grid", "both"}:
-            _write_grid_jobs(writer, field, velocity_context)
+            _write_grid_jobs(writer, field, velocity_context, unit_converter)
         if target_mode in {"surface", "both"}:
-            _write_surface_jobs(writer, field, velocity_context)
+            _write_surface_jobs(writer, field, velocity_context, unit_converter)
+
+
+def _vdist_input_unit_converter(
+    *,
+    input_unit_system: str,
+    plasma_toml: str | None,
+) -> _VdistInputUnitConverter:
+    name = str(input_unit_system).lower()
+    if name == "si":
+        return _VdistInputUnitConverter(name="si", units=None)
+    if name not in {"emses", "normalized", "simulation"}:
+        raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
+    if plasma_toml is None:
+        raise ValueError("plasma_toml is required when writing EMSES-unit vdist jobs")
+    return _VdistInputUnitConverter(name="emses", units=EmsesUnitSystem.from_toml_file(plasma_toml))
 
 
 def velocity_range_config_from_mapping(mapping: dict[str, object] | None) -> VdistVelocityRangeConfig | None:
@@ -123,6 +184,7 @@ def _write_grid_jobs(
     writer: csv.writer,
     field: FieldSnapshot,
     velocity_context: dict[str, object] | None,
+    unit_converter: _VdistInputUnitConverter,
 ) -> None:
     target_id = 0
     for k, z in enumerate(field.z):
@@ -143,6 +205,7 @@ def _write_grid_jobs(
                         space_charge=_grid_value(field.space_charge_density, i, j, k),
                         accumulated_charge=_grid_value(field.accumulated_charge_density, i, j, k),
                         velocity_range=_velocity_range_payload(velocity_context, field.phi[i, j, k]),
+                        unit_converter=unit_converter,
                     )
                 )
                 target_id += 1
@@ -152,6 +215,7 @@ def _write_surface_jobs(
     writer: csv.writer,
     field: FieldSnapshot,
     velocity_context: dict[str, object] | None,
+    unit_converter: _VdistInputUnitConverter,
 ) -> None:
     surface = field.surface
     for face in range(surface.nfaces):
@@ -178,6 +242,7 @@ def _write_surface_jobs(
                 illumination_flag=surface.illumination_flag[face],
                 solar_incidence_angle=surface.solar_incidence_angle[face],
                 velocity_range=_velocity_range_payload(velocity_context, phi),
+                unit_converter=unit_converter,
             )
         )
 
@@ -217,10 +282,12 @@ def _row(
     illumination_flag: int = -1,
     solar_incidence_angle: float = np.nan,
     velocity_range: dict[str, object] | None = None,
+    unit_converter: _VdistInputUnitConverter,
 ) -> list[object]:
     x, y, z = np.asarray(position, dtype=np.float64)
     ex, ey, ez = np.asarray(electric, dtype=np.float64)
     nx, ny, nz = np.asarray(normal, dtype=np.float64)
+    converted_velocity_range = _convert_velocity_range(velocity_range, unit_converter)
     return [
         target_kind,
         int(target_id),
@@ -228,25 +295,58 @@ def _row(
         int(j),
         int(k),
         int(face_id),
-        _float(x),
-        _float(y),
-        _float(z),
-        _float(phi),
-        _float(ex),
-        _float(ey),
-        _float(ez),
-        _float(space_charge),
-        _float(accumulated_charge),
-        _float(face_area),
+        _float(unit_converter.length(x)),
+        _float(unit_converter.length(y)),
+        _float(unit_converter.length(z)),
+        _float(unit_converter.potential(phi)),
+        _float(unit_converter.electric_field(ex)),
+        _float(unit_converter.electric_field(ey)),
+        _float(unit_converter.electric_field(ez)),
+        _float(unit_converter.charge_density(space_charge)),
+        _float(unit_converter.charge_density(accumulated_charge)),
+        _float(unit_converter.area(face_area)),
         _float(nx),
         _float(ny),
         _float(nz),
-        _float(surface_phi),
-        _float(surface_charge_density),
+        _float(unit_converter.potential(surface_phi)),
+        _float(unit_converter.surface_charge_density(surface_charge_density)),
         int(illumination_flag),
         _float(solar_incidence_angle),
-        "" if velocity_range is None else json.dumps(velocity_range, sort_keys=True, separators=(",", ":")),
+        ""
+        if converted_velocity_range is None
+        else json.dumps(converted_velocity_range, sort_keys=True, separators=(",", ":")),
     ]
+
+
+def _convert_velocity_range(
+    velocity_range: dict[str, object] | None,
+    unit_converter: _VdistInputUnitConverter,
+) -> dict[str, object] | None:
+    if velocity_range is None or unit_converter.units is None:
+        return velocity_range
+    converted = dict(velocity_range)
+    converted["unit_system"] = unit_converter.name
+    converted_species = []
+    for species in velocity_range.get("species", []):
+        if not isinstance(species, dict):
+            converted_species.append(species)
+            continue
+        row = dict(species)
+        for key in ("charge",):
+            if key in row:
+                row[key] = unit_converter.charge(float(row[key]))
+        for key in ("mass",):
+            if key in row:
+                row[key] = unit_converter.mass(float(row[key]))
+        for key in ("reference_phi", "target_phi"):
+            if key in row:
+                row[key] = unit_converter.potential(float(row[key]))
+        for key in ("boundary_speed_quantile", "speed_min", "speed_max", "margin_speed"):
+            if key in row:
+                row[key] = unit_converter.velocity(float(row[key]))
+        converted_species.append(row)
+    converted["species"] = converted_species
+    return converted
 
 
 def _velocity_range_context(
@@ -346,7 +446,13 @@ def _float(value: object) -> str:
 
 
 def main(args: Any) -> int:
-    build_vdist_jobs(field_path=args.field, output_path=args.output, targets=args.targets)
+    build_vdist_jobs(
+        field_path=args.field,
+        output_path=args.output,
+        targets=args.targets,
+        input_unit_system=getattr(args, "input_units", "si"),
+        plasma_toml=getattr(args, "plasma_toml", None),
+    )
     print(f"wrote {args.output}")
     return 0
 

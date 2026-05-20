@@ -50,6 +50,7 @@ def prepare_phase(
     vdist_command_template: Optional[str] = None,
     vdist_workdir: Optional[str] = None,
     vdist_psi_grid: Optional[list[float]] = None,
+    vdist_input_units: Optional[str] = None,
     beach_representative_count: Optional[int] = None,
     beach_command_template: Optional[str] = None,
     beach_workdir: Optional[str] = None,
@@ -146,6 +147,8 @@ def prepare_phase(
         vdist_workdir = str(vdist.get("workdir"))
     if vdist_psi_grid is None:
         vdist_psi_grid = _float_list(vdist.get("psi_grid", vdist.get("psi")))
+    if vdist_input_units is None:
+        vdist_input_units = str(vdist.get("input_units", vdist.get("input_unit_system", "emses" if plasma else "si")))
     vdist_output_units = str(vdist.get("output_units", vdist.get("output_unit_system", "emses" if plasma else "si")))
     vdist_velocity_range_config = velocity_range_config_from_mapping(vdist_velocity_range)
     if beach_representative_count is None:
@@ -294,7 +297,7 @@ def prepare_phase(
             status=_run_if(execute),
             inputs={"plasma_toml": plasma, "field_snapshot": field_for_tables},
             outputs={"finbound_table": bridge_dir / "finbound_table.csv"},
-            notes="Primary Fortran collision product in EMSES grid coordinates; surface_table remains a derived mesh.",
+            notes="Primary Fortran collision product converted to SI coordinates; surface_table remains a derived mesh.",
         )
         if execute:
             build_finbound_table(
@@ -323,6 +326,7 @@ def prepare_phase(
                     vdist_command_template=vdist_command_template,
                     vdist_workdir=vdist_workdir,
                     vdist_psi_grid=vdist_psi_grid,
+                    vdist_input_units=vdist_input_units,
                     vdist_output_units=vdist_output_units,
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
@@ -348,6 +352,7 @@ def prepare_phase(
                     vdist_command_template=vdist_command_template,
                     vdist_workdir=vdist_workdir,
                     vdist_psi_grid=vdist_psi_grid,
+                    vdist_input_units=vdist_input_units,
                     vdist_output_units=vdist_output_units,
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
@@ -375,7 +380,7 @@ def prepare_phase(
                 manifest,
                 name="build_vdist_jobs",
                 status=_run_if(execute),
-                inputs={"field_snapshot": field_for_tables, "targets": vdist_targets},
+                inputs={"field_snapshot": field_for_tables, "targets": vdist_targets, "input_units": vdist_input_units},
                 outputs={"vdist_jobs": default_vdist["jobs"]},
                 notes="Use this table to drive vdist-solver-fortran current-phi jobs.",
             )
@@ -385,6 +390,8 @@ def prepare_phase(
                     output_path=str(default_vdist["jobs"]),
                     targets=vdist_targets,
                     velocity_range_config=vdist_velocity_range_config,
+                    input_unit_system=vdist_input_units,
+                    plasma_toml=None if plasma is None else str(plasma),
                 )
                 _last_step(manifest)["status"] = "done"
             _record_step(
@@ -395,6 +402,8 @@ def prepare_phase(
                     "vdist_jobs": default_vdist["jobs"],
                     "command_template": vdist_command_template,
                     "psi_grid": vdist_psi_grid,
+                    "input_units": vdist_input_units,
+                    "output_units": vdist_output_units,
                 },
                 outputs={
                     "vdist_runlist": default_vdist["runlist"],
@@ -409,6 +418,8 @@ def prepare_phase(
                     workdir="work" if vdist_workdir is None else vdist_workdir,
                     command_template=None if vdist_command_template is None else str(vdist_command_template),
                     psi_grid=vdist_psi_grid,
+                    input_unit_system=vdist_input_units,
+                    plasma_toml=None if plasma is None else str(plasma),
                 )
                 _last_step(manifest)["status"] = "done"
             if execute and run_vdist:
@@ -791,6 +802,7 @@ def _prepare_vdist_target(
     vdist_command_template: str | None,
     vdist_workdir: str | None,
     vdist_psi_grid: list[float] | None,
+    vdist_input_units: str,
     vdist_output_units: str,
     vdist_velocity_range_config: Any,
     execute: bool,
@@ -802,7 +814,7 @@ def _prepare_vdist_target(
         manifest,
         name=f"build_{target}_vdist_jobs",
         status=_run_if(execute),
-        inputs={"field_snapshot": field_for_tables, "targets": target},
+        inputs={"field_snapshot": field_for_tables, "targets": target, "input_units": vdist_input_units},
         outputs={"vdist_jobs": jobs_path},
         notes=f"Builds {target} targets with background phi/E context for vdist-solver-fortran.",
     )
@@ -812,6 +824,8 @@ def _prepare_vdist_target(
             output_path=str(jobs_path),
             targets=target,
             velocity_range_config=vdist_velocity_range_config,
+            input_unit_system=vdist_input_units,
+            plasma_toml=None if plasma is None else str(plasma),
         )
         _last_step(manifest)["status"] = "done"
 
@@ -823,6 +837,7 @@ def _prepare_vdist_target(
             "vdist_jobs": jobs_path,
             "command_template": vdist_command_template,
             "psi_grid": vdist_psi_grid,
+            "input_units": vdist_input_units,
             "output_units": vdist_output_units,
         },
         outputs={
@@ -839,6 +854,8 @@ def _prepare_vdist_target(
             workdir=target_workdir,
             command_template=None if vdist_command_template is None else str(vdist_command_template),
             psi_grid=vdist_psi_grid,
+            input_unit_system=vdist_input_units,
+            plasma_toml=None if plasma is None else str(plasma),
         )
         _last_step(manifest)["status"] = "done"
 
@@ -950,6 +967,7 @@ def main(args: Any) -> int:
         vdist_command_template=args.vdist_command_template,
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
+        vdist_input_units=args.vdist_input_units,
         beach_representative_count=args.beach_representative_count,
         beach_command_template=args.beach_command_template,
         beach_workdir=args.beach_workdir,

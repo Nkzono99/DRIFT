@@ -21,6 +21,7 @@ def main(args: Any) -> int:
         vdist_command_template=args.vdist_command_template,
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
+        vdist_input_units=args.vdist_input_units,
         beach_representative_count=args.beach_representative_count,
         beach_command_template=args.beach_command_template,
         beach_workdir=args.beach_workdir,

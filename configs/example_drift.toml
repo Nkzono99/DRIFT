@@ -145,6 +145,10 @@ velocity = [0.0, 0.0, 0.0]
 psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
 # workdir is normally omitted; scaffold uses prepare/vdist/<target>/work.
+# field_snapshot.h5 is canonical SI. When inputs/plasma.toml is available,
+# scaffold defaults vdist job input/output to EMSES units for vdist-solver-fortran.
+# input_unit_system = "emses"
+# output_unit_system = "emses"
 
 [vdist_velocity_range]
 # Optional speed-range hint for vdist input JSON. The target speed bound is

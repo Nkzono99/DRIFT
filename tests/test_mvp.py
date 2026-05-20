@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import os
 import subprocess
@@ -421,6 +422,49 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(lut.tau_q, [0.5 * units.time])
         np.testing.assert_allclose(lut.psi_eq, [0.25 * units.potential])
 
+    def test_build_vdist_jobs_converts_si_field_to_emses_units(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text("[meta.unit_conversion]\ndx = 0.5\nto_c = 1000.0\n", encoding="utf-8")
+            units = EmsesUnitSystem.from_toml_file(plasma_toml)
+            shape = (1, 1, 1)
+            field = FieldSnapshot.from_arrays(
+                x=[1.0 * units.length],
+                y=[2.0 * units.length],
+                z=[3.0 * units.length],
+                phi=np.full(shape, 4.0 * units.potential, dtype=np.float64),
+                electric_x=np.full(shape, 5.0 * units.electric_field, dtype=np.float64),
+                electric_y=np.full(shape, 6.0 * units.electric_field, dtype=np.float64),
+                electric_z=np.full(shape, 7.0 * units.electric_field, dtype=np.float64),
+                space_charge_density=np.full(shape, 8.0 * units.charge_density, dtype=np.float64),
+                accumulated_charge_density=np.full(shape, 9.0 * units.charge_density, dtype=np.float64),
+                surface=make_surface(),
+            )
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="grid",
+                input_unit_system="emses",
+                plasma_toml=str(plasma_toml),
+            )
+            with jobs_path.open("r", encoding="utf-8", newline="") as stream:
+                row = next(csv.DictReader(stream))
+
+        self.assertEqual(row["target_kind"], "grid")
+        self.assertAlmostEqual(float(row["x"]), 1.0)
+        self.assertAlmostEqual(float(row["y"]), 2.0)
+        self.assertAlmostEqual(float(row["z"]), 3.0)
+        self.assertAlmostEqual(float(row["phi"]), 4.0)
+        self.assertAlmostEqual(float(row["Ex"]), 5.0)
+        self.assertAlmostEqual(float(row["Ey"]), 6.0)
+        self.assertAlmostEqual(float(row["Ez"]), 7.0)
+        self.assertAlmostEqual(float(row["space_charge_density"]), 8.0)
+        self.assertAlmostEqual(float(row["accumulated_charge_density"]), 9.0)
+
     def test_build_vdist_runlist_writes_json_inputs(self) -> None:
         field = make_field(surface=make_surface())
         with tempfile.TemporaryDirectory() as tmp:
@@ -449,6 +493,36 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertIn("--target 0", first_script_text)
         self.assertEqual(first_payload["target"]["target_kind"], "surface")
         self.assertEqual(first_payload["psi_grid"], [-1.0, 0.0, 1.0])
+
+    def test_build_vdist_runlist_converts_si_psi_grid_to_emses_units(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text("[meta.unit_conversion]\ndx = 0.5\nto_c = 1000.0\n", encoding="utf-8")
+            units = EmsesUnitSystem.from_toml_file(plasma_toml)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="surface",
+                input_unit_system="emses",
+                plasma_toml=str(plasma_toml),
+            )
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                psi_grid=[-1.0 * units.potential, 0.0],
+                input_unit_system="emses",
+                plasma_toml=str(plasma_toml),
+            )
+            payload = json.loads((tmp_path / "work" / "job_000000" / "input.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(payload["unit_system"], "emses")
+        self.assertEqual(payload["psi_grid"], [-1.0, 0.0])
 
     def test_build_vdist_jobs_adds_energy_bound_velocity_range(self) -> None:
         surface = make_surface()

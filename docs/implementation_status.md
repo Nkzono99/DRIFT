@@ -17,7 +17,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- | --- |
 | canonical HDF5 schema validation | 実装済み | `drift.io.hdf5_schema`, `drift validate --case hdf5_schema` |
 | MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
-| `plasma.toml` finbound/surface/periodic import | 実装済み | EMSES grid coordinate の `finbound_table.csv` と派生 surface mesh |
+| `plasma.toml` finbound/surface/periodic import | 実装済み | SI 座標へ変換済みの `finbound_table.csv` と派生 surface mesh |
 | DRIFT root setup | 実装済み | `drift init <drift-root>` |
 | vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid` |
 | vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface` |

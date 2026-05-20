@@ -19,6 +19,8 @@ class EmsesUnitSystem:
     length: float
     time: float
     velocity: float
+    mass: float
+    charge: float
     electric_field: float
     magnetic_field: float
     potential: float
@@ -60,6 +62,8 @@ class EmsesUnitSystem:
             length=length,
             time=time,
             velocity=velocity,
+            mass=mass,
+            charge=charge,
             electric_field=electric_field,
             magnetic_field=magnetic_field,
             potential=potential,

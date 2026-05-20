@@ -71,7 +71,7 @@
 | `[mpiemses] output_directory` | path | `""` | prepare | - | `field_snapshot.h5` import 元。 |
 | `[mpiemses] plasma_toml` | path | `""` | prepare | - | `[fields] plasma_toml` と同じ用途。CLI が最優先。 |
 
-MPIEMSES3D import では EMSES grid coordinate を保持します。`finbound_table.csv` は mesh 近似ではなく、Fortran runner が `finbound%check_collision` を直接使う一次衝突 product です。`surface_table.csv` は蓄積、source-to-sink、image/near-surface、photoemission、可視化のための派生 mesh product です。
+MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。`finbound_table.csv` は mesh 近似ではなく、Fortran runner が `finbound%check_collision` を直接使う一次衝突 product です。`surface_table.csv` は蓄積、source-to-sink、image/near-surface、photoemission、可視化のための派生 mesh product です。
 
 ## ダスト・source・domain
 
@@ -166,6 +166,8 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[vdist] psi_grid` / `psi` | real[] | - | potential sweep grid。 |
 | `[vdist] command_template` | string | - | 外部 vdist/current wrapper 実行コマンド。 |
 | `[vdist] workdir` | path | `prepare/vdist/<target>/work` | job ごとの `input.json` / `output.csv` 作業 directory。通常は未指定でよい。 |
+| `[vdist] input_unit_system` / `input_units` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
+| `[vdist] output_unit_system` / `output_units` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
 | `[vdist] surface_velocity_distribution` | path | - | `[beach_cases] velocity_distribution` の alias。 |
 | `[vdist_velocity_range] enabled` | logical | `false` | target JSON に speed range hint を追加。 |
 | `[vdist_velocity_range] reference` | string | `"z_upper"` | 既知速度分布の境界。`z_upper`, `z_lower`, `domain`。 |
@@ -253,13 +255,13 @@ release when W_elec(t, a) >= W_barrier(a)
 
 | Product / CSV | 生成 CLI | 消費側 | 内容 |
 |---|---|---|---|
-| `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare | EMSES grid 座標の場、surface、metadata。 |
+| `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare | SI 単位へ変換済みの場、surface、metadata。 |
 | `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
 | `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
 | `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
 | `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
-| `finbound_table.csv` | `drift build-finbound-table` | Fortran | EMSES grid 座標の finbound primitive。 |
+| `finbound_table.csv` | `drift build-finbound-table` | Fortran | SI 座標へ変換済みの finbound primitive。 |
 | `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |
 | `charging_table.csv` | `drift build-charging-table` | Fortran | `Q_eq`, `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |

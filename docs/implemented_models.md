@@ -21,7 +21,9 @@
 EMSES 正規化単位の `ex/ey/ez/phisp/rho/rhobkac*` と geometry を SI 単位へ変換してから
 canonical `field_snapshot.h5` に保存します。vdist が EMSES 単位で返した `psi,j_e,j_i,tau_Q`
 は `drift pre-sim` / `drift build-kernels` の取り込み時に SI へ戻して
-`charging_lut.h5` に保存します。BEACH と `drift-sim` は SI の product だけを読みます。
+`charging_lut.h5` に保存します。vdist job 入力は SI の `field_snapshot.h5` から作りますが、
+`plasma.toml` がある標準 workflow では vdist-solver-fortran 用に EMSES 単位へ戻して
+`jobs.csv` / `input.json` を書きます。BEACH と `drift-sim` は SI の product だけを読みます。
 
 Fortran は HDF5 有効ビルドで canonical `field_snapshot.h5` の格子電場を直接読めます。
 本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
@@ -345,6 +347,8 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 | `[vdist] psi_grid` / `--psi` | 未設定 | potential sweep grid。 |
 | `[vdist] command_template` | 未設定 | 外部 vdist/current wrapper 実行コマンド。 |
 | `[vdist] workdir` | `prepare/vdist/<target>/work` | job input/output の作業ディレクトリ。通常は未指定でよい。 |
+| `[vdist] input_unit_system` | `emses` if `plasma.toml` exists, else `si` | vdist job input の単位系。 |
+| `[vdist] output_unit_system` | `emses` if `plasma.toml` exists, else `si` | vdist current output の単位系。 |
 | `--vdist-targets` | `"both"` | `grid`, `surface`, `both`。 |
 | `--run-vdist` | `false` | runlist を実行し LUT import まで進める。 |
 | `[charging] surface_charging_lut` | 未設定 | BEACH release gate 用の surface LUT。 |

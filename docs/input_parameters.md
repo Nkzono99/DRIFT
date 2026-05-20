@@ -86,7 +86,15 @@ DRIFT の canonical product と `drift-sim` 入力は SI 単位です。MPIEMSES
 出力は EMSES 正規化単位なので、`drift import-mpiemses` と `drift prepare` は
 `inputs/plasma.toml` の `[meta.unit_conversion] dx/to_c` から変換係数を作り、
 `field_snapshot.h5`、surface/finbound geometry、charge density を SI へ変換します。
-vdist を EMSES 単位で実行した場合は、`[vdist] output_unit_system = "emses"` または
+
+vdist 連携では、EMSES simulation directory を vdist に直接渡すのではなく、
+canonical SI の `field_snapshot.h5` から `prepare/vdist/*/jobs.csv` と
+`work/job_*/input.json` を生成します。vdist-solver-fortran を EMSES 単位で動かす場合は
+`[vdist] input_unit_system = "emses"` を指定します。標準 workflow は `plasma.toml` が
+ある場合、vdist 入力を EMSES 単位に変換します。`psi_grid` は `drift.toml` では SI
+電位で書き、job JSON へ出す時に EMSES 電位へ変換されます。
+
+vdist 出力を EMSES 単位で実行した場合は、`[vdist] output_unit_system = "emses"` または
 CLI の `--vdist-output-units emses` を使い、`charging_lut.h5` 取り込み時に `psi`,
 `j_e`, `j_i`, `tau_Q`, `psi_eq` を SI へ戻します。標準 workflow は `plasma.toml` がある場合、
 vdist 出力を EMSES 単位として扱います。

@@ -167,6 +167,9 @@ HDF5 有効ビルドの `drift-sim` は、`[fields] field_snapshot`,
 return code log を残します。
 各 job の `output_csv` は `drift collect-vdist-currents` で `node = job_id` の
 dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
+`field_snapshot.h5` は SI 単位ですが、`[vdist] input_unit_system = "emses"` の場合は
+`jobs.csv` と `input.json` を生成する段階で座標、電位、電場、電荷密度、`psi_grid` を
+EMSES 正規化単位に変換します。`plasma.toml` がある標準 workflow ではこの設定が既定です。
 標準 workflow では `drift scaffold` で job ディレクトリを作り、外部 scheduler で
 `job.sh` を実行したあと `drift build-kernels` で
 `prepare/vdist/grid/charging_lut.h5` と
@@ -186,7 +189,8 @@ speed_max = v_max * (1 + margin_fraction) + margin_speed
 `--vdist-targets both` では MPIEMSES3D grid ごとの current-phi LUT を
 `prepare/vdist/grid/charging_lut.h5` に、BEACH surface face ごとの release 判定用 LUT を
 `prepare/vdist/surface/surface_charging_lut.h5` に分けて生成します。field/current/release kernel は
-EMSES grid 座標の node/face index を保った product として扱い、Fortran runner へ
+SI 単位の canonical product として扱い、MPIEMSES grid の node/face 対応だけを保ちます。
+Fortran runner へ
 渡すときだけ `field_table.csv`, `charging_table.csv`, `launch_table.csv`,
 `finbound_table.csv` へ bridge します。`[charging] surface_charging_lut`
 または `--surface-charging-lut` で既存の surface LUT を渡すと、

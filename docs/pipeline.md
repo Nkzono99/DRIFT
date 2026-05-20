@@ -87,8 +87,8 @@ field_snapshot.h5 + charging_lut.h5 + release_kernels.h5 + finbound_table.csv
   -> dust_output.h5
 ```
 
-`field_snapshot.h5`、current 場、release kernel は EMSES grid 座標系の node/face
-index を保つ product として扱います。Fortran runner へ渡す段階だけ
+`field_snapshot.h5`、current 場、release kernel は SI 単位の canonical product ですが、
+MPIEMSES grid の node/face 対応は保持します。Fortran runner へ渡す段階だけ
 `field_table.csv`、`charging_table.csv`、`launch_table.csv`、`finbound_table.csv`
 へ bridge します。
 

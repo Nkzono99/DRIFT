@@ -8,6 +8,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from drift.io.emses_units import EmsesUnitSystem
+
 
 RUNLIST_HEADER = [
     "job_id",
@@ -29,6 +31,8 @@ def build_vdist_runlist(
     workdir: str | None = None,
     command_template: str | None = None,
     psi_grid: list[float] | None = None,
+    input_unit_system: str = "si",
+    plasma_toml: str | None = None,
 ) -> None:
     jobs = _read_jobs(Path(jobs_path))
     if not jobs:
@@ -38,7 +42,9 @@ def build_vdist_runlist(
     root = _workdir(output, workdir)
     root.mkdir(parents=True, exist_ok=True)
     command = "" if command_template is None else str(command_template)
-    psi = [] if psi_grid is None else [float(value) for value in psi_grid]
+    units = _vdist_units(input_unit_system=input_unit_system, plasma_toml=plasma_toml)
+    unit_system = "emses" if units is not None else "si"
+    psi = [] if psi_grid is None else [_convert_psi_to_input_units(float(value), units) for value in psi_grid]
     with output.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(RUNLIST_HEADER)
@@ -53,6 +59,7 @@ def build_vdist_runlist(
                 "schema": "drift.vdist_job",
                 "version": "0.1.0-dev",
                 "job_id": job_id,
+                "unit_system": unit_system,
                 "target": _parse_row(row),
                 "psi_grid": psi,
                 "expected_output": str(output_csv),
@@ -86,6 +93,23 @@ def _workdir(output: Path, workdir: str | None) -> Path:
     if not root.is_absolute():
         root = output.parent / root
     return root
+
+
+def _vdist_units(*, input_unit_system: str, plasma_toml: str | None) -> EmsesUnitSystem | None:
+    name = str(input_unit_system).lower()
+    if name == "si":
+        return None
+    if name not in {"emses", "normalized", "simulation"}:
+        raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
+    if plasma_toml is None:
+        raise ValueError("plasma_toml is required when writing EMSES-unit vdist runlists")
+    return EmsesUnitSystem.from_toml_file(plasma_toml)
+
+
+def _convert_psi_to_input_units(value: float, units: EmsesUnitSystem | None) -> float:
+    if units is None:
+        return float(value)
+    return float(value) / units.potential
 
 
 def _parse_row(row: dict[str, str]) -> dict[str, object]:
@@ -169,6 +193,8 @@ def main(args: Any) -> int:
         workdir=args.workdir,
         command_template=args.command_template,
         psi_grid=_parse_psi_values(args.psi),
+        input_unit_system=getattr(args, "input_units", "si"),
+        plasma_toml=getattr(args, "plasma_toml", None),
     )
     print(f"wrote {args.output}")
     return 0

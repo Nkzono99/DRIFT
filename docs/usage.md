@@ -25,7 +25,7 @@ Fortran executable は `drift-sim` とします。
 作業ツリーから直接実行する場合は、`drift ...` を `python -m drift.cli ...` に
 置き換えてください。
 
-入力 TOML の使い分けは [input_parameters.md](input_parameters.md)、出力 HDF5/CSV の
+入力 TOML とパラメータ仕様は [inputs.md](inputs.md)、出力 HDF5/CSV の
 内容は [output_data.md](output_data.md) にまとめています。
 
 ## 1. Install

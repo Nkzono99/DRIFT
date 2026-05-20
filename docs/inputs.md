@@ -1,227 +1,280 @@
-# 入力仕様
+# 入力・パラメータ仕様
 
-詳細仕様は [../SPEC.md](../SPEC.md) を一次ドラフトとします。本線の実行設定は
-`drift.toml` とし、Fortran runner が時間刻み、場、ダスト生成、出力設定を読みます。
-Python 層は SPEC の `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を読み、
-Fortran runner 用の CSV bridge、外部データ準備、HDF5 変換、解析に使います。
-HDF5 有効ビルドの Fortran runner は `field_snapshot.h5` の格子電場を直接読むこともできます。
-実装済みモデル別のパラメータ一覧は [implemented_models.md](implemented_models.md)
-を参照してください。
-キーごとの型、既定値、読み手、単位は [Parameters.md](Parameters.md) にまとめます。
-`beach_charge_history.h5` または BEACH の Fortran output directory は、
-target 総電荷、frozen mesh charge による簡易 z-sweep 静電仕事、
-`Q_crit_mean` / `t_charge_mean` / `launch_probability` の初期診断に使います。
-`[monte_carlo] n_samples > 0` の release kernel 生成では、付着・剥離・
-energy partition・overcharge の不確かさをサンプルし、速度分布と
-charging-time weighted `J_emit` も作ります。
+この文書は DRIFT simulation root で管理する入力ファイル、`drift.toml`、
+`release_kernel.toml`、prepare phase、Fortran runner、bridge table のキー仕様をまとめた
+唯一の入力リファレンスです。`SPEC.md` は要求仕様の一次ドラフト、この文書は現時点の
+実装に合わせて保守する運用リファレンスです。新しい公開キーを追加した場合は、実装と
+同じ変更でこの文書も更新します。
 
-MPIEMSES3D 連携として、DRIFT simulation root で
-`drift import-mpiemses <emses-root>` を実行すると、`ex/ey/ez/phisp/rho` と
-`rhobkac*` 系 HDF5 を自動探索し、`inputs/field_snapshot.h5` を作ります。力計算には
-`ex/ey/ez` の総電場を使い、Yee 格子の成分配置として `Ex/Ey/Ez` に
-各軸方向 `+0.5 dx` の補間オフセットを保存します。`rho` と
-`rhobkac*` が両方ある場合、`space_charge_density = rho - sum(rhobkac*)`、
-`accumulated_charge_density = sum(rhobkac*)` として蓄積電荷と空間電荷を分けます。
-`plasma.toml` の `[system] field_boundary_mode` / `nfbnd`、
-`particle_boundary_mode` / `npbnd`、`potential_boundary_mode` / `mtd_vbnd` も読み、
-周期軸は `field_snapshot.h5` の grid attributes に `periodic_axes` として保存します。
-Fortran runner では `drift.toml` の `[domain] periodic_axes` を使い、周期軸方向の
-domain exit は wrap、非周期軸方向の domain exit は escape として扱います。
-`field_snapshot.h5` に任意の `Bx/By/Bz` がある場合でも、現状の Fortran runner は
-`Ex/Ey/Ez` と `[fields] magnetic` の一様磁場を使います。
-`plasma.toml` の `[ptcond] boundary_type`、`boundary_types`、
-`[[ptcond.boundaries]]` からは MPIEMSES3D の finbound boundary registry に
-合わせて 2 種類の product を作ります。一次 product は
-`finbound_table.csv` で、EMSES の grid coordinate のまま finbound primitive を
-保持し、Fortran runner が `finbound%check_collision` で直接使います。
-派生 product は `field_snapshot.h5` 内の surface mesh と `surface_table.csv` で、
-蓄積 map、source-to-sink、image/near-surface、photoemission、可視化に使います。
-`nx/ny/nz` は `0..nx`, `0..ny`, `0..nz` の domain、`zssurf` や hole/object の
-座標も同じ grid index として扱います。対応済みの surface/object は
-`flat-surface`, `rectangle-hole`, `dent-rectangle-hole`, `cylinder-hole`,
-`hyperboloid-hole`, `ellipsoid-hole`, `plane-with-circle-hole`, `rectangle`,
-`rectangle-corners`, `cuboid`, `sphere`, `circle*`, `cylinder*`,
-`open-cylinder*`, `disk*`, `plane-with-circle*` です。DRIFT は
-MPIEMSES3D と同じ形状パラメータを読みます。curved surface や
-`plane-with-circle*` は可視化・蓄積用 mesh では分解近似になりますが、
-Fortran runner の衝突判定は `finbound_table.csv` が指定されていれば
-mesh 近似ではなく finbound primitive を使います。
-finbound boundary が無い場合は Format v2 の
-`[[ptcond.objects]]` を fallback として読み、`geotype = 0/1` の直方体、
-`2` の円柱、`3` の球を surface mesh に変換します。
+## ファイルの役割
 
-- simulation: 時間刻み、最大 step、出力間隔、再スタート設定。
-- dust: 半径、密度、質量、電荷、サイズ分布、放出分布。
-- fields: 一様場、格子場、外部シミュレーション出力の参照。`plasma_toml` と
-  `emses_output_directory` を `drift.toml` から参照できるようにする。
-- charging: 一定電荷、電流バランス、二次電子放出などの帯電モデル。
-- boundaries: 計算領域、物体形状、衝突時の扱い。
-- output: 軌道、衝突イベント、統計量、スナップショット。
+| ファイル | 主な読み手 | 役割 |
+|---|---|---|
+| `drift.toml` | `drift scaffold`, `drift pre-sim`, `drift-sim` | ケース全体の標準設定。prepare 用設定と dust simulation 用設定を同じ root で管理する。 |
+| `release_kernel.toml` | `drift build-release-kernels`, `drift build-kernels` | BEACH charge history などから `release_kernels.h5` を作る後処理設定。 |
+| `inputs/plasma.toml` | import / scaffold | MPIEMSES3D の geometry、周期境界、finbound、surface 情報の入力。DRIFT 側で直接編集する対象ではない。 |
+| `configs/example_drift.toml` | 利用者 / テスト | 本線の飛翔シミュレーション、prepare phase、Fortran runner bridge の設定例。 |
+| `configs/example_release_kernel.toml` | 利用者 / テスト | BEACH charge history から `release_kernels.h5` を作る設定例。 |
+| `schemas/*.schema.yaml` | validation / 開発者 | canonical HDF5 product の draft schema。TOML 設定 schema ではない。 |
 
-DRIFT 出力では体積格子に個数 flux と電荷 flux を分けて保存し、表面格子には
-生成 dust 分布、再衝突・付着した dust の個数、蓄積電荷量、source-to-sink 行列を
-保存します。消失境界へ出た粒子は境界面ごとの count と charge として
-diagnostics に記録します。
+`drift-sim drift.toml` は Fortran runner を直接起動する入口です。Python CLI の
+`drift` と名前が衝突するため、シミュレーション実行ファイル名は `drift-sim` です。
 
-光電子 raycast は `[photoemission] plasma_toml = "plasma.toml"` または
-`current_density`, `ray_zenith_angle_deg`, `ray_azimuth_angle_deg` の直接指定で
-有効化できます。`explicit_charging = true` の場合、地形遮蔽と入射角を使い
-`dQ = dt * current_density * A` を軌道計算中に加えます。
+## 読み手と優先順位
 
-BEACH 連携の `[adhesion] model = "vdw_work"` は `_handoff/adh.md` に基づく
-van der Waals 付着モデルです。`hamaker_constant`, `contact_distance`,
-`cutoff_distance`, `roughness_factor`, `contact_geometry`, `contact_count`,
-`peel_factor` から pull-off force と付着仕事を計算し、release kernel diagnostics
-に保存します。
-`drift build-release-kernels --beach` は、パスがディレクトリなら BEACH の
-Python API `load_fortran_result` を優先し、API が無い環境では `summary.txt`,
-`charges.csv`, `mesh_triangles.csv`, `charge_history.csv`, `mesh_potential.csv` を直接読みます。
-パスが HDF5 ファイルなら DRIFT canonical `beach_charge_history.h5` として
-読みます。target は `target_object_id` または `target_object_name` で指定できます。
-BEACH output directory 由来の object name は、現状
-`source_kind:template_kind:mesh_id` の生成名として扱います。
+| 読み手 | 主な入力 | 備考 |
+|---|---|---|
+| Workspace setup | `drift init <drift-root>` | 標準 directory と `drift.toml`, `release_kernel.toml` を配置する。 |
+| Scaffold | `drift scaffold` | CLI 引数が TOML より優先。標準では grid/surface の vdist job、BEACH 代表 case、CSV bridge など DRIFT 内部生成物を作る。 |
+| Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
+| Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
+| Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
+| Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | HDF5 有効ビルドでは input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
+| Release kernel builder | `drift build-release-kernels --config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
 
-Fortran runner の現在のサブセットでは、`[time] dt/max_steps/output_interval/surface_detection_substep`、
-`[fields] mode/electric/magnetic/plasma_toml/emses_output_directory`、
-`[dust] radius/size_bins/radius_edges/size_weights/radius_sampling/density/mass/charge`、
-`[forces] gravity/electrostatic/polarization/image_force/ion_drag/near_surface`、
-`[source] flux/macro_particles_per_step`
-と発生位置・速度、`[domain] lower/upper/periodic_axes`、`[output] directory/hdf5/raw_csv/particle_records`、
-`[parallel] particle_parallel/mpi_particle_split` を扱います。`[domain]` を指定した場合、Fortran
-runner は周期軸を wrap し、非周期軸から出た粒子を escaped として境界面ごとに
-count と charge を診断に出します。dust grid 蓄積は `field_snapshot.h5` がある場合は
-その grid に合わせ、無い場合は `[domain] grid_shape` を使います。HDF5 では
-`/dust_density`, `/dust_flux`, `/dust_charge_flux`, `/dust_volume_flux` と
-`/records/...` に個数密度、電荷密度、solid volume fraction、個数/電荷/体積 flux を
-`x,y,z,size_bin` ごとに出します。debug CSV では `dust_flux.csv` に出します。生成量は
-`generated_dust.csv` に `source_face` / `size_bin` ごとの count と面積あたり
-flux として、stick 蓄積は surface table がある場合は
-地形 face ごと、無い場合は domain 境界面ごとに `accumulation_map.csv` へ出します。
-`surface_detection_substep` は `[time]` または `[collision]` に指定できます。
-Fortran runner では step 線分を小区間化して最初の交差を採用します。
-surface table がある場合の蓄積 CSV は `face_id` / `size_bin` ごとの行を持ち、
-`mean_impact_velocity`、`mean_impact_charge`、別ファイル
-`source_to_sink_matrix.csv` も出します。`drift convert-fortran-output` はこれらを
-`/surface_accumulation` の `[face, size_bin]` 配列と source-to-sink 行列へ変換します。
-`radius_sampling` が `uniform` または `log_uniform` の場合は
-`radius_edges` の bin 内で半径をサンプリングし、`density` が正なら各粒子の
-質量もその半径から再計算します。
-Fortran runner の力は `Q E + Q v x B + m g`、polarization、image force、
-一様 ion drag、near-surface correction で、
-`gravity = false` は重力なし、`electrostatic = false` は `Q E` なしとして扱います。
-`polarization = true` の場合は格子電場または一様電場から `grad(|E|^2)` を
-有限差分評価します。
-`image_force = true` の場合は `collision.surface_table` の最近傍 triangle を
-局所 grounded plane とみなして surface 方向の image force を加えます。
-Fortran runner では `collision.surface_table` が必須です。
-`ion_drag = true` の場合は `[ion_drag]` の一様イオン流パラメータを使います。
-`near_surface = true` の場合は surface charge density を局所平面電荷として扱います。
-Fortran runner では `collision.surface_table` と `[near_surface] debye_length` または
-`cutoff_distance` が必須です。
-必須の table や length scale が不足する force option は、サイレントに無視せず
-設定読込時にエラーにします。
-また `source.launch_table` に CSV を指定すると、Python の
-`drift build-launch-table` で `release_kernels.h5` からサンプルした surface-face
-由来の launch 条件を Fortran runner に渡せます。CSV の `weight_rate` は
-1 秒あたりのマクロ粒子 weight として扱い、Fortran 側で `dt` を掛けます。
-`[parallel] mpi_particle_split = true` では、MPI runtime が有効な build なら
-MPI communicator を初期化し、shared HDF5 の粒子 hyperslab 書き込みを使います。
-MPI-HDF5 が無い場合や明示 rank/world 実行では、`output.directory/rank_000000`
-形式の rank 別ディレクトリへ fallback します。各rankは `macro_particles_per_step` を
-分担しますが、superparticle weight はglobalな `macro_particles_per_step` で割るため、
-全rank合計で元の source flux になります。`drift convert-fortran-output` は
-direct `dust_output.h5` があればそれを copy/split し、CSV rank 別出力では合算して
-HDF5 product へ変換します。
-HDF5 有効ビルドで `fields.field_snapshot` を指定し、`fields.field_table` を空にすると、
-Fortran runner は `/grid/x,y,z,Ex,Ey,Ez` を直接読みます。HDF5 が無効な build では
-この直接読み込みは無視され、一様場または CSV bridge を使います。
-`fields.field_table` に CSV を指定すると、Python の `drift build-field-table` で
-`field_snapshot.h5` からサンプルした格子電場を Fortran runner が三線形補間して
-使います。両方ある場合は `field_table` が優先です。
-`collision.finbound_table` に CSV を指定すると、Python の `drift build-finbound-table`
-で `plasma.toml` から書き出した EMSES grid 座標の finbound primitive を
-Fortran runner が読み、`finbound%check_collision` を一次衝突判定に使います。
-`collision.surface_table` に CSV を指定すると、Python の `drift build-surface-table`
-で `field_snapshot.h5` から書き出した surface triangles を Fortran runner が読みます。
-`finbound_table` がある場合は impact face への写像と surface physics 用、
-無い場合は従来互換の mesh 衝突判定用です。
-`field_snapshot.h5` が `drift import-mpiemses` または `prepare --execute` で
-作られている場合、この table の座標は MPIEMSES3D と同じ grid coordinate です。
-surface table に保存された `illumination_flag` と `solar_incidence_angle` は
-Fortran runner の `[photoemission] explicit_charging = true` でも使い、
-照射されている source face では `dQ = dt * current_density * pi*a^2*cos(theta)` を
-加えます。
-`charging.charging_table` に CSV を指定すると、Python の
-`drift build-charging-table` で `charging_lut.h5` からサンプルした
-`Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が使い、`equilibrium` または
-`relaxation` 帯電を行います。
-HDF5 有効ビルドの `drift-sim` は、`[fields] field_snapshot`,
-`[source] release_kernels`, `[charging] charging_lut` から canonical product を
-直接読みます。CSV bridge table は debug/fallback または個別検証用です。
-`[vdist] psi_grid`, `command_template`, `workdir` は prepare phase の
-`prepare/vdist/<target>/runlist.csv` 生成に使います。`command_template` では `{input_json}`,
-`{output_csv}`, `{workdir}`, `{target_id}`, `{target_kind}` と、shell quote 済みの
-`{input_json_q}`, `{output_csv_q}`, `{workdir_q}` を展開できます。
-`build-vdist-runlist` は command template から job ごとの `job.sh` を生成します。
-`drift run-vdist-runlist` はこの script を job ごとの `workdir` で実行し、
-return code log を残します。
-各 job の `output_csv` は `drift collect-vdist-currents` で `node = job_id` の
-dense な current table に集約し、`drift import-vdist-currents` へ渡せます。
-`field_snapshot.h5` は SI 単位ですが、`[vdist] input_unit_system = "emses"` の場合は
-`jobs.csv` と `input.json` を生成する段階で座標、電位、電場、電荷密度、`psi_grid` を
-EMSES 正規化単位に変換します。`plasma.toml` がある標準 workflow ではこの設定が既定です。
-標準 workflow では `drift scaffold` で job ディレクトリを作り、外部 scheduler で
-`job.sh` を実行したあと `drift build-kernels` で
-`prepare/vdist/grid/charging_lut.h5` と
-`prepare/vdist/surface/surface_charging_lut.h5` を生成します。
-`drift pre-sim` は同じ処理を pre-simulation phase 内で続けて実行する補助コマンドです。
-`[vdist_velocity_range]` を使うと、`prepare/vdist/<target>/work/job_*/input.json` の
-`target.velocity_range` に次を入れます。
+時間発展、力、衝突、蓄積のシミュレーション本体は Fortran runner が担当します。
+
+## セクション早見表
+
+| セクション | 読み手 | 役割 |
+|---|---|---|
+| `[run]` | pipeline / Fortran | 粒子数、乱数 seed、実行 mode。 |
+| `[time]` | pipeline / Fortran | 時間刻み、最大 step、出力間隔、衝突 substep。 |
+| `[fields]`, `[mpiemses]` | prepare/pipeline / Fortran | 一様場、field snapshot、MPIEMSES3D 出力、plasma.toml。 |
+| `[dust]` | pipeline / Fortran | 半径 bin、密度、質量、初期電荷、半径 sampling。 |
+| `[charging]`, `[photoemission]` | prepare/pipeline / Fortran | LUT 帯電、relaxation、raycast photoemission。 |
+| `[forces]`, `[ion_drag]`, `[near_surface]` | pipeline / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
+| `[collision]`, `[domain]` | prepare/pipeline / Fortran | 衝突モデル、finbound/surface table、領域境界、周期軸。 |
+| `[source]`, `[release]` | prepare/pipeline / Fortran | 連続注入、release kernel、launch table。 |
+| `[vdist]`, `[vdist_velocity_range]` | prepare | vdist job/runlist、current-phi LUT、速度範囲 hint。 |
+| `[beach_cases]` | prepare | BEACH 代表 surface case と全 face への割当。 |
+| `[output]`, `[parallel]` | pipeline / Fortran | 出力 layout、出力先、OpenMP/MPI rank 分割。 |
+| `[beach_postprocess]`, `[launch]`, `[adhesion]`, `[peeling]`, `[energy_partition]`, `[overcharge]`, `[monte_carlo]` | release kernel builder | BEACH 由来 release kernel の後処理モデル。 |
+
+## `drift.toml` 基本設定
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[run] n_particles` | integer | `0` | pipeline / Fortran | count | 初期または検証用粒子数。Fortran 連続 source では `macro_particles_per_step` が主。 |
+| `[run] random_seed` | integer | `0` | pipeline / Fortran | - | 乱数 seed。`0` は実装依存の既定。 |
+| `[run] mode` | string | - | pipeline | - | `"steady_source"` などの運用メモ。Fortran parser は現状無視する。 |
+| `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
+| `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
+| `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
+| `[time] output_interval` | integer | `1` | Fortran | step | dust grid / surface mesh の HDF5 `/records` 出力間隔。粒子軌道は `[output] particle_records` 指定時だけ間引いて出す。 |
+| `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。`[collision]` にも同名で指定可。 |
+
+## 場・MPIEMSES3D 連携
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[fields] mode` | string | `"uniform"` | pipeline / Fortran | - | `"uniform"` または外部 field product 由来の運用 mode。 |
+| `[fields] electric` | real[3] | `[0,0,0]` | pipeline / Fortran | V/m | 一様電場。field table がある場合も加算できる。 |
+| `[fields] magnetic` | real[3] | `[0,0,0]` | pipeline / Fortran | T | 一様磁場。 |
+| `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / HDF5 有効 Fortran | - | canonical `field_snapshot.h5`。未指定時は DRIFT root の `inputs/` と `prepare/` を探す。Fortran は `/grid/x,y,z,Ex,Ey,Ez` を読む。 |
+| `[fields] field_table` | path | `""` | Fortran | - | `drift build-field-table` が作る CSV bridge。指定時は `field_snapshot` より優先。 |
+| `[fields] plasma_toml` | path | `"inputs/plasma.toml"` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
+| `[fields] emses_output_directory` | path | `""` | prepare | - | MPIEMSES3D 出力 directory。`[mpiemses] output_directory` でも指定可。 |
+| `[mpiemses] output_directory` | path | `""` | prepare | - | `field_snapshot.h5` import 元。 |
+| `[mpiemses] plasma_toml` | path | `""` | prepare | - | `[fields] plasma_toml` と同じ用途。CLI が最優先。 |
+
+MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。`finbound_table.csv` は mesh 近似ではなく、Fortran runner が `finbound%check_collision` を直接使う一次衝突 product です。`surface_table.csv` は蓄積、source-to-sink、image/near-surface、photoemission、可視化のための派生 mesh product です。
+
+## ダスト・source・domain
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[dust] radius` | real | `1.0e-6` | pipeline / Fortran | m | 単一代表半径。 |
+| `[dust] size_bins` | real[] | - | pipeline / Fortran | m | size bin 代表半径。Fortran では先頭が `radius` の fallback。 |
+| `[dust] radius_edges` | real[] | - | pipeline / Fortran | m | `uniform` / `log_uniform` sampling の bin edge。 |
+| `[dust] size_weights` | real[] | - | pipeline / Fortran | - | size bin sampling weight。 |
+| `[dust] radius_sampling` | string | `"bin_center"` | pipeline / Fortran | - | `"bin_center"`, `"uniform"`, `"log_uniform"`。 |
+| `[dust] density` | real | `0` | pipeline / Fortran | kg/m3 | `mass` 未指定時に球体質量を計算。 |
+| `[dust] mass` | real | `1` | pipeline / Fortran | kg | 粒子質量。明示時は density からの補完より優先。 |
+| `[dust] charge` | real | `0` | pipeline / Fortran | C | 初期電荷。 |
+| `[source] flux` / `J0` | real | `0` | pipeline / Fortran | 1/s または相対値 | 連続 source 強度。 |
+| `[source] macro_particles_per_step` | integer | `0` | Fortran | count/step | step ごとに生成する macro particle 数。 |
+| `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
+| `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
+| `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source 速度。 |
+| `[source] release_kernels` / `[release] kernels` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。CSV launch table が無い場合、Fortran runner が直接 sample する。 |
+| `[source] launch_table` | path | `""` | Fortran | - | release kernel 由来の CSV bridge。 |
+| `[source] launch_table_repeat` | logical | `true` | Fortran | - | launch table を使い切った後に繰り返すか。 |
+| `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
+| `[domain] periodic_axes` | logical[3] | `[false,false,false]` | prepare/pipeline / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
+| `[domain] grid_shape` | integer[3] | `[1,1,1]` | Fortran | cell | field snapshot が無い場合の dust grid 蓄積格子。field snapshot がある場合はその grid を使う。 |
+
+## 帯電・光電子・力
+
+| Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
+|---|---|---:|---|---|---|
+| `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
+| `[charging] charging_lut` / `lut` | path | - | pipeline / HDF5 有効 Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。CSV charging table が無い場合、Fortran runner が直接読む。 |
+| `[charging] charging_table` | path | `""` | Fortran | - | `Q_eq`, `psi_eq`, `tau_Q` の CSV bridge。 |
+| `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/surface_charging_lut.h5` と `prepare/vdist/surface/surface_charging_lut.h5` を探す。 |
+| `[photoemission] Jph0` / `current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
+| `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
+| `[photoemission] explicit_charging` | logical | `false` | prepare/pipeline / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
+| `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
+| `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | pipeline / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
+| `[forces] electrostatic` | logical | `true` | pipeline / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |
+| `[forces] polarization` | logical | `false` | pipeline / Fortran | - | 導体球 polarization force。 |
+| `[forces] polarization_factor` | real | `1` | pipeline / Fortran | - | `F_pol` の倍率。 |
+| `[forces] polarization_step` | real | `0` | pipeline / Fortran | m | `grad(|E|^2)` の中心差分幅。 |
+| `[forces] image_force` | logical | `false` | Fortran | - | 最近傍 surface を grounded plane とみなす image force。 |
+| `[forces] image_force_factor` | real | `1` | Fortran | - | image force の倍率。 |
+| `[forces] image_force_min_distance` | real | `0` | Fortran | m | `1/d^2` 発散を抑える下限距離。 |
+| `[forces] ion_drag` | logical | `false` | pipeline / Fortran | - | 一様 ion drag。 |
+| `[ion_drag] ion_density` | real | `0` | pipeline / Fortran | 1/m3 | `n_i`。有効時は正値必須。 |
+| `[ion_drag] ion_velocity` | real[3] | `[0,0,0]` | pipeline / Fortran | m/s | `u_i`。 |
+| `[ion_drag] ion_mass` / `ion_mass_amu` | real | proton mass | pipeline / Fortran | kg / amu | ion mass。 |
+| `[ion_drag] coefficient` | real | `1` | pipeline / Fortran | - | `C_i`。 |
+| `[ion_drag] thermal_speed` | real | `0` | pipeline / Fortran | m/s | `v_th`。 |
+| `[forces] near_surface` | logical | `false` | pipeline / Fortran | - | surface charge density correction。 |
+| `[near_surface] factor` | real | `1` | pipeline / Fortran | - | 補正倍率。 |
+| `[near_surface] debye_length` | real | `0` | pipeline / Fortran | m | Debye screening 長。 |
+| `[near_surface] cutoff_distance` | real | `0` | pipeline / Fortran | m | hard cutoff。 |
+
+主な式は以下です。
 
 ```text
-v_max = sqrt(max(0, v_q^2 + 2*q*(phi_ref - phi_target)/m))
+a = g + (Q/m) E + (Q/m) v x B + a_extra
+Q_relax(t+dt) = Q_eq + (Q(t) - Q_eq) exp(-dt/tau_Q)
+F_pol = 2 pi eps0 a_dust^3 f_pol grad(|E|^2)
+|F_image| = f_img Q^2 / (16 pi eps0 d^2)
+F_ion = C_i pi a_dust^2 n_i m_i sqrt(|u_i-v|^2 + v_th^2) (u_i - v)
+E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
+```
+
+`image_force` と `near_surface` は `collision.surface_table` が必須です。必要な table や length scale が不足する場合、Fortran runner は設定読込時に error stop します。
+
+## 衝突・出力・並列
+
+| Key | 型 | 既定値 | 読み手 | 説明 |
+|---|---|---:|---|---|
+| `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
+| `[collision] record_impact_velocity` | logical | `true` | pipeline | impact velocity を出力へ保存。 |
+| `[collision] surface_detection_substep` | real | `0` | pipeline / Fortran | `[time]` と同義。 |
+| `[collision] finbound_table` | path | `""` | Fortran | `finbound%check_collision` 用の一次衝突 product。 |
+| `[collision] surface_table` | path | `""` | prepare/pipeline / Fortran | 派生 mesh product。蓄積、source-to-sink、追加力、photoemission。 |
+| `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
+| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時は shared `dust_output.h5`、無効時の rank split では `rank_000000` 形式を作る。 |
+| `[output] hdf5` / `file` / `path` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
+| `[output] raw_csv` / `csv` / `write_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も出す。HDF5 無効ビルドでは fallback として CSV を出す。 |
+| `[output] particle_records` / `trajectory_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
+| `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
+| `[parallel] mpi_particle_split` | logical | `true` | Fortran | MPI launcher 環境変数から rank/world を推定し source 粒子を分担。 |
+| `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |
+
+## Prepare phase・vdist・BEACH 代表 case
+
+| Key | 型 | 既定値 | 説明 |
+|---|---|---:|---|
+| `[vdist] psi_grid` / `psi` | real[] | - | potential sweep grid。 |
+| `[vdist] command_template` | string | - | 外部 vdist/current wrapper 実行コマンド。 |
+| `[vdist] workdir` | path | `prepare/vdist/<target>/work` | job ごとの `input.json` / `output.csv` 作業 directory。通常は未指定でよい。 |
+| `[vdist] input_unit_system` / `input_units` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
+| `[vdist] output_unit_system` / `output_units` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
+| `[vdist] surface_velocity_distribution` | path | - | `[beach_cases] velocity_distribution` の alias。 |
+| `[vdist_velocity_range] enabled` | logical | `false` | target JSON に speed range hint を追加。 |
+| `[vdist_velocity_range] reference` | string | `"z_upper"` | 既知速度分布の境界。`z_upper`, `z_lower`, `domain`。 |
+| `[vdist_velocity_range] reference_phi_mode` | string | `"accelerating_extreme"` | 種ごとの加速側 phi extreme。`mean`, `min`, `max` も可。 |
+| `[vdist_velocity_range] margin_fraction` | real | `0` | speed bound の相対 margin。 |
+| `[vdist_velocity_range] margin_speed` | real | `0` | speed bound の絶対 margin。 |
+| `[[vdist_velocity_range.species]] name` | string | 必須 | 種名。 |
+| `[[vdist_velocity_range.species]] charge` | real | 必須 | C。 |
+| `[[vdist_velocity_range.species]] mass` | real | 必須 | kg。 |
+| `[[vdist_velocity_range.species]] speed_quantile` | real | 必須 | 既知境界速度分布の quantile speed。 |
+| `[beach_cases] representative_count` | integer | - | BEACH を実行する代表 surface face 数。 |
+| `[beach_cases] assignment_neighbors` | integer | `3` | 非代表 face に割り当てる代表 case 数。 |
+| `[beach_cases] assignment_sigma` | real | 自動 | 距離重み `exp(-(d/sigma)^2)` の scale。 |
+| `[beach_cases] velocity_distribution` | path | - | full velocity distribution 距離に使う HDF5。 |
+| `[beach_cases] velocity_distance_metric` | string | `"hellinger"` | `"hellinger"`, `"jensen_shannon"`, `"l2"`。 |
+| `[beach_cases] velocity_weight` | real | `1` | 速度分布距離の重み。 |
+| `[beach_cases] feature_weight` | real | `0.25` if velocity exists | 場・幾何 feature 距離の重み。 |
+| `[beach_cases] velocity_radial_bins` | integer | 自動 | Cartesian tangent velocity を軸対称化する radial bin 数。 |
+| `[beach_cases] command_template` | string | - | `prepare/release_kernels/work/case_*` に作る BEACH job script。`{input_json_q}`, `{output_h5_q}`, `{case_id}`, `{representative_face}` などを展開できる。 |
+| `[beach_cases] workdir` | path | `prepare/release_kernels/work` | BEACH representative case の `input.json` / `beach_charge_history.h5` 作業 directory。通常は未指定でよい。 |
+
+vdist speed range hint は、リウビルの定理に基づく energy bound を初期版として使います。
+
+```text
+0.5 m v^2 + q phi = const
+v_max = sqrt(max(0, v_q^2 + 2 q (phi_ref - phi_target) / m))
 speed_max = v_max * (1 + margin_fraction) + margin_speed
 ```
 
-`v_q` は既知境界速度分布の quantile speed です。`reference = "z_upper"` の場合、
-`reference_phi_mode = "accelerating_extreme"` は正電荷では上端面の最大 `phi`、負電荷では
-最小 `phi` を使い、速度範囲を保守的に広げます。
-`--vdist-targets both` では MPIEMSES3D grid ごとの current-phi LUT を
-`prepare/vdist/grid/charging_lut.h5` に、BEACH surface face ごとの release 判定用 LUT を
-`prepare/vdist/surface/surface_charging_lut.h5` に分けて生成します。field/current/release kernel は
-SI 単位の canonical product として扱い、MPIEMSES grid の node/face 対応だけを保ちます。
-Fortran runner へ
-渡すときだけ `field_table.csv`, `charging_table.csv`, `launch_table.csv`,
-`finbound_table.csv` へ bridge します。`[charging] surface_charging_lut`
-または `--surface-charging-lut` で既存の surface LUT を渡すと、
-`drift build-release-kernels --beach` の `Q_eq_release` と
-`release_allowed_by_charging_lut` は surface face index を使って評価されます。
-`drift convert-fortran-output` は direct `dust_output.h5` をそのまま combined/split
-product として扱えます。HDF5 無効 build や debug CSV 実行では Fortran CSV/text 出力を
-SPEC 名の HDF5 product へ変換し、解析・可視化側が canonical layout を読めるようにします。
-Fortran CSV に `source_time` と `size_bin` がある場合は、それぞれ
-`/particles/source_time` と flux product の `[i,j,k,size_bin]` 次元として保持します。
-surface table が無い場合の Fortran 蓄積出力は、6 境界面ベースの暫定形式です。
-変換時は canonical diagnostics に合わせ、escape boundary の 7 番目 `unknown` を
-ゼロ padding します。
-格子場 HDF5 の Fortran 直接読み込みと combined `dust_output.h5` の直接書き込みは
-`src/io/hdf5/drift_hdf5_io.F90` にあります。Python 変換は split product 化と CSV fallback 用です。
+BEACH 代表 case は、まず surface feature と任意の速度分布 feature を標準化し、priority が最大の face から greedy farthest-point sampling で代表を選びます。各候補の score は、既存代表への最小距離に priority を掛けたものです。
 
-`[beach_cases] representative_count` を指定すると、prepare は
-`prepare/release_kernels/beach_case_plan.csv` と
-`prepare/release_kernels/release_kernel_assignment.csv` を出し、
-`prepare/release_kernels/work/case_*/input.json` を作ります。
-`[beach_cases] command_template` があれば `case_*/job.sh` も作ります。
-`beach_case_plan.csv` は BEACH を実行すべき代表 face、`release_kernel_assignment.csv`
-は全 face から代表 case への距離重みです。現段階では canonical HDF5 product ではなく
-staging CSV です。`[beach_cases] velocity_distribution` に
-`surface_velocity_distribution.h5` を渡すと、prepare は full velocity distribution を
-法線まわり回転不変な axisymmetric distribution に落として距離を計算します。
-受け付ける最小 HDF5 layout は `/surface_velocity_distribution/face_id` と
-`/surface_velocity_distribution/pdf` です。`pdf` は `(face, v_n, v_t, phi)` か
-`(face, v_n, v_t1, v_t2)`、または既に axisymmetric な `(face, v_n, v_t)` を想定します。
-将来は `release_kernel_assignment.h5` に拡張します。
+```text
+d = sqrt((w_feature d_feature)^2 + (w_velocity d_velocity)^2)
+score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
+```
 
-`configs/example_drift.toml` と `configs/example_release_kernel.toml` は
-SPEC.md の設定例を元にした初期設定です。仕様が固まったら、この文書にキーごとの
-単位、既定値、schema version を記録します。
+速度分布 product が `(face, v_n, v_t, phi)` のような極座標なら方位角を和で潰し、`(face, v_n, v_t1, v_t2)` の Cartesian tangent grid なら `sqrt(v_t1^2+v_t2^2)` の radial bin へ集約します。これにより、平らな周期粒子層で法線まわりの回転が物理的に等価な場合に、回転方向差を距離から外せます。
+
+## Release kernel 設定
+
+| Key | 型 | 既定値 | 単位 | 説明 |
+|---|---|---:|---|---|
+| `[beach_postprocess] target_object_id` | integer | - | - | BEACH target object id。 |
+| `[beach_postprocess] target_object_name` | string | - | - | BEACH target object name。 |
+| `[beach_postprocess] launch_height_factor` | real | `10` | radius 倍 | 静電仕事 z-sweep の高さ。 |
+| `[beach_postprocess] z_sweep_points` | integer | `32` | count | z-sweep 分割数。 |
+| `[beach_postprocess] snapshot_selection` | string | `"all"` | - | charge history snapshot の間引き。 |
+| `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |
+| `[launch] charge` | real | `0` | C | 簡易 launch charge。 |
+| `[launch] speed_distribution` | string | - | - | `"lognormal"` 等の速度分布。 |
+| `[launch] speed_mean`, `speed_sigma_ln` | real | - | m/s, - | lognormal speed parameter。 |
+| `[launch] charge_distribution` | string | - | - | `"normal"` 等の charge 分布。 |
+| `[launch] charge_mean`, `charge_std` | real | - | C | charge distribution parameter。 |
+| `[launch] direction` | string | `"normal"` | - | launch direction model。 |
+| `[launch] direction_theta_rms_deg` | real | `0` | degree | cone direction の角度幅。 |
+| `[adhesion] model` | string | `"vdw_work"` | - | BEACH postprocess 用付着モデル。 |
+| `[adhesion] hamaker_constant` | real | 必須 | J | `A_H`。 |
+| `[adhesion] contact_distance` | real | 必須 | m | `z0`。 |
+| `[adhesion] cutoff_distance` | real | 必須 | m | `s_c`。 |
+| `[adhesion] roughness_factor` | real | `1` | - | `eta`。 |
+| `[adhesion] contact_geometry` | string | `"sphere_sphere"` | - | `"sphere_sphere"` または `"sphere_plane"`。 |
+| `[adhesion] contact_count` | real | `1` | - | `N_contact`。 |
+| `[adhesion] peel_factor` | real | `1` | - | `chi_peel`。 |
+| `[peeling]`, `[energy_partition]`, `[overcharge] model/mode` | string | `"constant"` | - | Monte Carlo factor model。 |
+| `[peeling] alpha/beta/min/max` | real | - | - | beta 分布 parameter。 |
+| `[energy_partition] alpha/beta/mean` | real | - | - | release kinetic energy への分配率。 |
+| `[overcharge] f_over` | real | `0` | - | release crossing 後の overcharge fraction。 |
+| `[monte_carlo] n_samples` | integer | `0` | count | 不確かさ sampling 数。 |
+| `[monte_carlo] seed` | integer | - | - | Monte Carlo seed。 |
+
+付着・release 判定は次のモデルです。
+
+```text
+R* = a/2              (sphere_sphere)
+R* = a                (sphere_plane)
+F_adh = N_contact eta A_H R* / (6 z0^2)
+W_adh = chi_peel N_contact eta A_H R* / 6 * (1/z0 - 1/s_c)
+W_barrier = W_adh + m g h_launch
+release when W_elec(t, a) >= W_barrier(a)
+```
+
+最初に barrier を越えた時刻を線形補間し、`Q_crit_mean`, `t_charge_mean`, `launch_probability`, `J_emit_charging_weight` を `release_kernels.h5` の diagnostics に保存します。
+
+## 生成物と bridge table
+
+| Product / CSV | 生成 CLI | 消費側 | 内容 |
+|---|---|---|---|
+| `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare | SI 単位へ変換済みの場、surface、metadata。 |
+| `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
+| `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
+| `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
+| `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
+| `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
+| `finbound_table.csv` | `drift build-finbound-table` | Fortran | SI 座標へ変換済みの finbound primitive。 |
+| `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |
+| `charging_table.csv` | `drift build-charging-table` | Fortran | `Q_eq`, `psi_eq`, `tau_Q`。 |
+| `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |
+| `dust_output.h5` | `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
+
+Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場と surface mesh、
+`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
+Python は import、scaffold、pre-simulation、解析、可視化、必要に応じた CSV bridge と
+raw 出力変換を担当します。

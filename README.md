@@ -24,7 +24,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - Fortran raw CSV/text 出力から `dust_output.h5` または SPEC 名の分割 HDF5 への変換
   - `beach_charge_history.h5` の読み込みと target 総電荷計算
   - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` の
-    finbound 互換境界から、EMSES grid 座標の `field_snapshot.h5` を作る
+    finbound 互換境界から、SI 単位の `field_snapshot.h5` を作る
     `drift import-mpiemses`
   - prepare phase で MPIEMSES3D grid 用と BEACH surface 用の vdist current-phi
     LUT を分けて生成し、BEACH release kernel の charge gate へ接続
@@ -70,10 +70,8 @@ python -m drift.cli validate --case all
 | [使用方法](docs/usage.md) | 現在の最小 API と将来の実行フロー |
 | [実装状況](docs/implementation_status.md) | 実装済み、未実装、検証済みコマンドの一覧 |
 | [仕様ドラフト](SPEC.md) | DRIFT の目的、入出力、物理モデル、CLI、検証項目 |
-| [入力仕様](docs/inputs.md) | 後で固める設定ファイルとデータ入力の置き場 |
-| [パラメータファイル仕様](docs/Parameters.md) | `drift.toml`、prepare、BEACH release kernel、bridge table のキー仕様 |
-| [物理モデル](docs/physics.md) | テスト粒子法、帯電、境界、衝突モデルの設計メモ |
-| [BEACH 付着モデル](docs/adhesion.md) | `_handoff/adh.md` に基づく付着力・付着仕事モデル |
+| [入力・パラメータ仕様](docs/inputs.md) | `drift.toml`、prepare、BEACH release kernel、bridge table のキー仕様 |
+| [物理モデル](docs/physics.md) | テスト粒子法、帯電、境界、衝突、BEACH 付着モデル、実装済みモデル |
 | [アーキテクチャ](docs/architecture.md) | Fortran / Python レイアウトと拡張ポイント |
 | [開発ガイド](docs/development.md) | ビルド、テスト、貢献手順 |
 

@@ -36,9 +36,8 @@
   - SPEC の canonical HDF5 product を読む。
 - `drift/bridge/fortran/output.py`
   - Fortran raw CSV output を combined または split canonical HDF5 product へ変換する。
-- `drift/cli/run.py`
-  - Fortran pipeline の入口。HDF5 product から CSV bridge を作り、Fortran runner
-    を実行して `dust_output.h5` または split HDF5 へ変換する。
+- `app/drift_sim.f90`, `src/main/driver/drift_simulator.f90`
+  - Fortran runner の入口と公開 façade。dust simulation は `drift-sim drift.toml` で直接実行する。
 - `docs/architecture.md`, `docs/physics.md`, `docs/inputs.md`
   - 仕様確定後に更新する設計文書。
 - `SPEC.md`

@@ -11,8 +11,6 @@ from typing import Any
 import numpy as np
 
 from drift.bridge.fortran.output import convert_fortran_output
-from drift.bridge.fortran.pipeline import prepare_fortran_run
-from drift.cli.run import run_simulation
 from drift.prepare.workflow import prepare_phase
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
@@ -404,7 +402,6 @@ def validate_prepare_pipeline() -> None:
         run_config_path = tmp_path / "drift.toml"
         writer_path = tmp_path / "write_vdist_currents.py"
         prepare_dir = tmp_path / "prepare"
-        output_path = tmp_path / "dust_output.h5"
         field.write(field_path)
         BeachChargeHistory.from_arrays(
             time=[0.0, 1.0],
@@ -498,14 +495,6 @@ J0 = 1.0
             vdist_psi_grid=[-1.0, 0.0],
             n_particles=3,
         )
-        run_simulation(
-            field_path=str(field_path),
-            charging_lut_path=str(prepare_dir / "vdist" / "grid" / "charging_lut.h5"),
-            release_kernel_path=str(prepare_dir / "release_kernels" / "release_kernels.h5"),
-            config_path=str(run_config_path),
-            output_path=str(output_path),
-        )
-        validate_dust_output_schema(output_path)
         validate_charging_lut_schema(prepare_dir / "vdist" / "grid" / "charging_lut.h5")
         validate_release_kernels_schema(prepare_dir / "release_kernels" / "release_kernels.h5")
         steps = {step["name"]: step["status"] for step in manifest["steps"]}
@@ -513,79 +502,6 @@ J0 = 1.0
             raise AssertionError("prepare pipeline did not import grid vdist currents")
         if steps.get("import_surface_vdist_currents") != "done":
             raise AssertionError("prepare pipeline did not import surface vdist currents")
-        if not output_path.exists():
-            raise AssertionError("prepare pipeline did not produce a dust output")
-
-
-def validate_fortran_pipeline_bridge() -> None:
-    field = _surface_field()
-    kernel = ReleaseKernels.from_arrays(
-        face_id=[0, 1],
-        size_bin=[0],
-        j_emit=np.ones((2, 1), dtype=np.float64),
-        launch_height=np.full((2, 1), 1.0e-5, dtype=np.float64),
-        radius=[1.0e-6],
-        velocity=DistributionSpec.constant(0.0),
-        direction=DistributionSpec(representation="surface_normal", values={}, attrs={}),
-        charge=DistributionSpec.constant(0.0),
-    )
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        field_path = tmp_path / "field_snapshot.h5"
-        lut_path = tmp_path / "charging_lut.h5"
-        release_path = tmp_path / "release_kernels.h5"
-        config_path = tmp_path / "drift.toml"
-        raw_path = tmp_path / "fortran_raw"
-        staging_path = tmp_path / "fortran_stage"
-        output_path = tmp_path / "dust_output.h5"
-        field.write(field_path)
-        _zero_charge_lut(field).write(lut_path)
-        kernel.write(release_path)
-        config_path.write_text(
-            """
-[run]
-n_particles = 2
-random_seed = 7
-
-[time]
-dt = 1.0e-3
-max_steps = 1
-
-[fields]
-field_snapshot = "field_snapshot.h5"
-
-[charging]
-charging_lut = "charging_lut.h5"
-
-[source]
-release_kernels = "release_kernels.h5"
-
-[dust]
-density = 3000.0
-
-[output]
-directory = "fortran_raw"
-""",
-            encoding="utf-8",
-        )
-        prepared = prepare_fortran_run(
-            config_path=str(config_path),
-            output_path=str(output_path),
-            raw_output_directory=str(raw_path),
-            staging_directory=str(staging_path),
-            n_particles=2,
-        )
-        _write_synthetic_fortran_raw(prepared.raw_output_directory)
-        convert_fortran_output(
-            input_directory=str(prepared.raw_output_directory),
-            output_path=str(prepared.hdf5_output),
-            layout="combined",
-        )
-        validate_dust_output_schema(prepared.hdf5_output)
-        prepared_text = prepared.config_path.read_text(encoding="utf-8")
-        for name in ["field_table", "surface_table", "launch_table", "charging_table"]:
-            if name not in prepared_text:
-                raise AssertionError(f"prepared Fortran config missing {name}")
 
 
 def _write_synthetic_fortran_raw(output: Path) -> None:
@@ -647,7 +563,6 @@ VALIDATION_CASES = {
     "source_scaling": validate_source_scaling,
     "beach_release_kernel": validate_beach_release_kernel,
     "prepare_pipeline": validate_prepare_pipeline,
-    "fortran_pipeline_bridge": validate_fortran_pipeline_bridge,
     "hdf5_schema": validate_hdf5_schema,
 }
 
@@ -671,7 +586,6 @@ __all__ = [
     "main",
     "validate_beach_release_kernel",
     "validate_charging_equilibrium",
-    "validate_fortran_pipeline_bridge",
     "validate_hdf5_schema",
     "validate_prepare_pipeline",
     "validate_release_sampling",

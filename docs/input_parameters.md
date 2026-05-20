@@ -7,8 +7,7 @@
 
 | ファイル | 主な読み手 | 役割 |
 |---|---|---|
-| `drift.toml` | `drift scaffold`, `drift run`, `drift-sim` | ケース全体の標準設定。prepare 用設定と dust simulation 用設定を同じ root で管理する。 |
-| `run/staging/drift_fortran.toml` | `drift-sim` | `drift run` が生成する Fortran runner 用設定。通常は手で編集しない。 |
+| `drift.toml` | `drift scaffold`, `drift-sim` | ケース全体の標準設定。prepare 用設定と dust simulation 用設定を同じ root で管理する。 |
 | `release_kernel.toml` | `drift build-release-kernels`, `drift build-kernels` | BEACH charge history などから `release_kernels.h5` を作る後処理設定。 |
 | `inputs/plasma.toml` | import / scaffold | MPIEMSES3D の geometry、周期境界、finbound、surface 情報の入力。DRIFT 側で直接編集する対象ではない。 |
 
@@ -80,6 +79,17 @@ HDF5 有効ビルドでは、`field_snapshot.h5`, `charging_lut.h5`,
 `prepare/vdist/grid/charging_lut.h5` は dust simulation の `[charging] charging_lut`
 として使います。`prepare/vdist/surface/surface_charging_lut.h5` は
 BEACH 由来の `release_kernels.h5` を作る時の release gate 用です。
+
+## 単位系
+
+DRIFT の canonical product と `drift-sim` 入力は SI 単位です。MPIEMSES3D の HDF5
+出力は EMSES 正規化単位なので、`drift import-mpiemses` と `drift prepare` は
+`inputs/plasma.toml` の `[meta.unit_conversion] dx/to_c` から変換係数を作り、
+`field_snapshot.h5`、surface/finbound geometry、charge density を SI へ変換します。
+vdist を EMSES 単位で実行した場合は、`[vdist] output_unit_system = "emses"` または
+CLI の `--vdist-output-units emses` を使い、`charging_lut.h5` 取り込み時に `psi`,
+`j_e`, `j_i`, `tau_Q`, `psi_eq` を SI へ戻します。標準 workflow は `plasma.toml` がある場合、
+vdist 出力を EMSES 単位として扱います。
 
 ## `release_kernel.toml`
 

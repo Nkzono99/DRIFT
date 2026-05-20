@@ -19,6 +19,8 @@ def build_charging_kernels(
     prepare_dir: str | Path = PREPARE_DIR,
     targets: str = "both",
     allow_missing: bool = False,
+    plasma_toml: str | Path | None = None,
+    vdist_output_units: str = "si",
 ) -> list[Path]:
     output = Path(prepare_dir)
     built: list[Path] = []
@@ -31,7 +33,12 @@ def build_charging_kernels(
             output_path=str(paths["currents"]),
             allow_missing=allow_missing,
         )
-        import_vdist_currents(input_path=str(paths["currents"]), output_path=str(paths["lut"]))
+        import_vdist_currents(
+            input_path=str(paths["currents"]),
+            output_path=str(paths["lut"]),
+            input_unit_system=vdist_output_units,
+            plasma_toml=None if plasma_toml is None else str(plasma_toml),
+        )
         built.append(paths["lut"])
     return built
 
@@ -119,6 +126,8 @@ def main(args: Any) -> int:
                 prepare_dir=args.prepare,
                 targets=args.vdist_targets,
                 allow_missing=args.allow_missing,
+                plasma_toml=args.plasma_toml,
+                vdist_output_units=args.vdist_output_units,
             )
         )
     if args.command == "build-release-kernels" and not args.beach:

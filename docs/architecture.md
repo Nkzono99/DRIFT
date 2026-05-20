@@ -3,8 +3,8 @@
 DRIFT は `vdist-solver-fortran` と同様に、数値計算の主処理を Fortran に置きます。
 `drift.toml` の読み込みから粒子発生、時間発展、raw/HDF5 出力までを Fortran が担当し、
 Python は prepare、外部シミュレーター出力の整形、可視化、実行管理、
-解析補助の層にします。`drift run` も Fortran pipeline を呼び、Python 側には
-シミュレーション backend を置きません。
+解析補助の層にします。ダスト飛翔シミュレーションは `drift-sim` が直接実行し、
+Python 側にはシミュレーション backend を置きません。
 
 ## レイアウト
 
@@ -24,9 +24,9 @@ Python は prepare、外部シミュレーター出力の整形、可視化、�
   - `src/io/diagnostics/`: text/CSV fallback diagnostics。
   - `src/mpi/runtime/`: MPI startup、rank split、output policy。
 - `drift/`: Python パッケージ。canonical HDF5 データモデル、
-  MPIEMSES3D import、CSV/HDF5 bridge、prepare workflow、可視化・解析・実行管理の実装層。
+  MPIEMSES3D import、CSV/HDF5 bridge、prepare workflow、可視化・解析の実装層。
   - `drift/io/`: canonical HDF5 product と schema/metadata 周辺。
-  - `drift/bridge/fortran/`: Fortran runner 用 CSV bridge、raw 出力変換、pipeline。
+  - `drift/bridge/fortran/`: Fortran runner 用 CSV bridge と raw 出力変換。
   - `drift/prepare/`: vdist/BEACH/release kernel 生成など prepare phase の workflow。
   - `drift/cli/`: argparse と command dispatch。
 - `schemas/`: canonical HDF5 product の機械可読 schema 置き場。
@@ -54,8 +54,7 @@ workflow として扱います。
 
 ## 現在の実行 API
 
-本線の実行 API は Fortran executable の `drift-sim` と Python CLI の `drift run` /
-`drift run-fortran-pipeline` です。古い低水準入口として `drift_run` も残しています。
+本線の実行 API は Fortran executable の `drift-sim` です。
 Python から Fortran の 1 step C ABI を直接呼ぶ wrapper は置かず、Python は
 canonical HDF5 product、CSV bridge、raw 出力変換、解析を担当します。
 

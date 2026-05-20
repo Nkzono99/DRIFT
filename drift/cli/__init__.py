@@ -6,16 +6,13 @@ from typing import Optional
 
 from drift.workspace import (
     CONFIG_FILE,
-    DUST_OUTPUT,
     FIELD_SNAPSHOT,
     FIELD_SUMMARY,
     PLASMA_TOML,
     PREPARE_DIR,
     PREPARE_MANIFEST,
     PREPARE_RELEASE_KERNELS,
-    RAW_OUTPUT_DIR,
     RELEASE_CONFIG_FILE,
-    STAGING_DIR,
 )
 
 
@@ -107,34 +104,6 @@ def build_parser() -> argparse.ArgumentParser:
     run_vdist.add_argument("--dry-run", action="store_true")
     run_vdist.add_argument("--keep-going", action="store_true")
 
-    run = subparsers.add_parser("run")
-    run.add_argument("--field", required=False)
-    run.add_argument("--charging-lut", required=False)
-    run.add_argument("--release-kernels", dest="release_kernel", required=False)
-    run.add_argument("--config", default=str(CONFIG_FILE))
-    run.add_argument("--output", default=str(DUST_OUTPUT))
-    run.add_argument("--raw-output", default=str(RAW_OUTPUT_DIR))
-    run.add_argument("--staging", default=str(STAGING_DIR))
-    run.add_argument("--executable", required=False)
-    run.add_argument("--layout", choices=["auto", "split", "combined"], default=None)
-    run.add_argument("--n-particles", type=int, default=None)
-
-    run_fortran = subparsers.add_parser("run-fortran")
-    run_fortran.add_argument("--config", default="drift.toml")
-    run_fortran.add_argument("--executable", required=False)
-
-    run_fortran_pipeline = subparsers.add_parser("run-fortran-pipeline")
-    run_fortran_pipeline.add_argument("--config", required=True)
-    run_fortran_pipeline.add_argument("--output", required=True)
-    run_fortran_pipeline.add_argument("--field", required=False)
-    run_fortran_pipeline.add_argument("--charging-lut", required=False)
-    run_fortran_pipeline.add_argument("--release-kernels", dest="release_kernel", required=False)
-    run_fortran_pipeline.add_argument("--raw-output", required=False)
-    run_fortran_pipeline.add_argument("--staging", required=False)
-    run_fortran_pipeline.add_argument("--executable", required=False)
-    run_fortran_pipeline.add_argument("--layout", choices=["auto", "split", "combined"], default="auto")
-    run_fortran_pipeline.add_argument("--n-particles", type=int, default=None)
-
     convert_fortran = subparsers.add_parser("convert-fortran-output")
     convert_fortran.add_argument("--input-directory", required=True)
     convert_fortran.add_argument("--output", required=True)
@@ -182,6 +151,8 @@ def build_parser() -> argparse.ArgumentParser:
     import_vdist = subparsers.add_parser("import-vdist-currents")
     import_vdist.add_argument("--input", required=True)
     import_vdist.add_argument("--output", required=True)
+    import_vdist.add_argument("--input-units", choices=["si", "emses"], default="si")
+    import_vdist.add_argument("--plasma-toml", required=False)
 
     inspect_charging = subparsers.add_parser("inspect-charging-lut")
     inspect_charging.add_argument("--input", required=True)
@@ -238,10 +209,10 @@ def build_parser() -> argparse.ArgumentParser:
     validate = subparsers.add_parser("validate")
     validate.add_argument(
         "--case",
-        default="fortran_pipeline_bridge",
+        default="hdf5_schema",
         help=(
             "validation case: release_sampling, charging_equilibrium, source_scaling, "
-            "beach_release_kernel, prepare_pipeline, fortran_pipeline_bridge, hdf5_schema "
+            "beach_release_kernel, prepare_pipeline, hdf5_schema "
             "(field_snapshot, charging_lut, release_kernel), or all. For trajectory physics use fpm test."
         ),
     )
@@ -277,6 +248,8 @@ def _add_build_kernel_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--beach", required=False)
     parser.add_argument("--release-config", default=str(RELEASE_CONFIG_FILE))
     parser.add_argument("--charging-lut", required=False)
+    parser.add_argument("--plasma-toml", default=str(PLASMA_TOML))
+    parser.add_argument("--vdist-output-units", choices=["si", "emses"], default="emses")
     parser.add_argument("--output", required=False)
 
 
@@ -307,12 +280,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_kernels import main as command_main
     elif args.command == "run-vdist-runlist":
         from drift.prepare.run_vdist_runlist import main as command_main
-    elif args.command == "run":
-        from .run import main as command_main
-    elif args.command == "run-fortran":
-        from .run_fortran import main as command_main
-    elif args.command == "run-fortran-pipeline":
-        from drift.bridge.fortran.pipeline import main as command_main
     elif args.command == "convert-fortran-output":
         from drift.bridge.fortran.output import main as command_main
     elif args.command == "analyze":

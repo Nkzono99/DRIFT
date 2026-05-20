@@ -146,6 +146,7 @@ def prepare_phase(
         vdist_workdir = str(vdist.get("workdir"))
     if vdist_psi_grid is None:
         vdist_psi_grid = _float_list(vdist.get("psi_grid", vdist.get("psi")))
+    vdist_output_units = str(vdist.get("output_units", vdist.get("output_unit_system", "emses" if plasma else "si")))
     vdist_velocity_range_config = velocity_range_config_from_mapping(vdist_velocity_range)
     if beach_representative_count is None:
         beach_representative_count = _optional_int(
@@ -322,6 +323,7 @@ def prepare_phase(
                     vdist_command_template=vdist_command_template,
                     vdist_workdir=vdist_workdir,
                     vdist_psi_grid=vdist_psi_grid,
+                    vdist_output_units=vdist_output_units,
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
@@ -346,6 +348,7 @@ def prepare_phase(
                     vdist_command_template=vdist_command_template,
                     vdist_workdir=vdist_workdir,
                     vdist_psi_grid=vdist_psi_grid,
+                    vdist_output_units=vdist_output_units,
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
@@ -448,6 +451,8 @@ def prepare_phase(
                 import_vdist_currents(
                     input_path=str(default_vdist["currents"]),
                     output_path=str(default_vdist["lut"]),
+                    input_unit_system=vdist_output_units,
+                    plasma_toml=None if plasma is None else str(plasma),
                 )
                 charging_lut = default_vdist["lut"]
                 manifest["inputs"]["charging_lut"] = str(charging_lut)
@@ -786,6 +791,7 @@ def _prepare_vdist_target(
     vdist_command_template: str | None,
     vdist_workdir: str | None,
     vdist_psi_grid: list[float] | None,
+    vdist_output_units: str,
     vdist_velocity_range_config: Any,
     execute: bool,
     run_vdist: bool,
@@ -817,6 +823,7 @@ def _prepare_vdist_target(
             "vdist_jobs": jobs_path,
             "command_template": vdist_command_template,
             "psi_grid": vdist_psi_grid,
+            "output_units": vdist_output_units,
         },
         outputs={
             "vdist_runlist": runlist_path,
@@ -868,7 +875,12 @@ def _prepare_vdist_target(
             outputs={"charging_lut": lut_path},
             notes=f"Converts {target} current sweeps into a canonical charging_lut product.",
         )
-        import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+        import_vdist_currents(
+            input_path=str(currents_path),
+            output_path=str(lut_path),
+            input_unit_system=vdist_output_units,
+            plasma_toml=None if plasma is None else str(plasma),
+        )
         _last_step(manifest)["status"] = "done"
     else:
         _record_step(

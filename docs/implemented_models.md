@@ -9,7 +9,7 @@
 
 | 項目 | Python layer | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
-| 軌道積分 | 実行管理と HDF5 変換のみ | semi-implicit Euler | `drift/bridge/fortran/pipeline.py`, `src/physics/particles/drift_simulation_particles.f90` |
+| 軌道積分 | prepare/解析のみ | semi-implicit Euler | `src/physics/particles/drift_simulation_particles.f90` |
 | 格子電磁場 | HDF5 `field_snapshot.h5` から CSV bridge を生成 | CSV `field_table.csv`、または HDF5 有効ビルドの `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `drift/bridge/fortran/field_table.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
 | 表面衝突 | finbound/surface bridge を生成 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
 | 帯電 | charging LUT を charging table 化 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/bridge/fortran/charging_table.py`, `src/physics/forces/drift_simulation_forces.f90` |
@@ -17,12 +17,16 @@
 | BEACH release kernel | 実装済み | HDF5 有効時は代表 kernel と assignment を Fortran が sampling。CSV bridge では launch table 化 | `drift/release/`, `drift/prepare/release_kernel.py` |
 | vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
 
+`drift import-mpiemses` は `plasma.toml` の `[meta.unit_conversion] dx/to_c` を使い、
+EMSES 正規化単位の `ex/ey/ez/phisp/rho/rhobkac*` と geometry を SI 単位へ変換してから
+canonical `field_snapshot.h5` に保存します。vdist が EMSES 単位で返した `psi,j_e,j_i,tau_Q`
+は `drift pre-sim` / `drift build-kernels` の取り込み時に SI へ戻して
+`charging_lut.h5` に保存します。BEACH と `drift-sim` は SI の product だけを読みます。
+
 Fortran は HDF5 有効ビルドで canonical `field_snapshot.h5` の格子電場を直接読めます。
-`drift run`、`run-fortran-pipeline`、または `prepare --execute` は引き続き
-HDF5 product から CSV bridge を作り、Fortran CSV/text 出力を HDF5 product に戻します。
-このため本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
-粒子注入から時間発展までのシミュレーション本体です。Python の trajectory backend は
-削除済みで、`drift run` は Fortran pipeline の入口です。
+本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
+粒子注入から時間発展までのシミュレーション本体です。Python の trajectory backend と
+Python 側の Fortran 実行 pipeline は削除済みで、dust simulation は `drift-sim` を直接起動します。
 
 Canonical `/particles/status` は SPEC の語彙
 `active`, `escaped`, `impacted`, `stuck`, `terminated`, `failed` を受け付けます。
@@ -398,10 +402,9 @@ Fortran raw diagnostics の escape boundary は `x_min, x_max, y_min, y_max, z_m
 | Fortran integrator / runner / force / collision | `fpm test` |
 | charging equilibrium | `charging_equilibrium` |
 | source scaling | `source_scaling` |
-| Fortran flux / accumulation output | `fpm test`, `fortran_pipeline_bridge`, `hdf5_schema` |
+| Fortran flux / accumulation output | `fpm test`, `hdf5_schema` |
 | BEACH postprocess | `beach_release_kernel` |
 | prepare split grid/surface vdist + BEACH | `prepare_pipeline` |
-| Fortran CSV bridge | `fortran_pipeline_bridge` |
 | canonical products | `hdf5_schema` |
 
 Fortran runner の focused 回帰は `test/test_fortran_runner.f90` にあります。Fortran または

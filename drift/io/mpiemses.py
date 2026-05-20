@@ -7,6 +7,7 @@ from typing import Iterable, Optional, Union
 import numpy as np
 
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
+from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
 from drift.surface.geometry import SurfaceMesh
 
@@ -64,18 +65,23 @@ def load_mpiemses_field_snapshot(
     charge_components: bool = True,
 ) -> FieldSnapshot:
     output_dir = discover_mpiemses_output_directory(output_directory)
+    if plasma_toml is None:
+        raise ValueError("plasma_toml is required to convert MPIEMSES3D normalized output to SI units")
+    units = EmsesUnitSystem.from_toml_file(plasma_toml)
     # DRIFT's particle force uses the total MPIEMSES3D electric field directly.
-    ex = _read_mpiemses_grid(output_dir, "ex", timestep=timestep)
-    ey = _read_mpiemses_grid(output_dir, "ey", timestep=timestep)
-    ez = _read_mpiemses_grid(output_dir, "ez", timestep=timestep)
+    ex = _read_mpiemses_grid(output_dir, "ex", timestep=timestep) * units.electric_field
+    ey = _read_mpiemses_grid(output_dir, "ey", timestep=timestep) * units.electric_field
+    ez = _read_mpiemses_grid(output_dir, "ez", timestep=timestep) * units.electric_field
     phi = _read_optional_grid(output_dir, ("phisp", "phi"), timestep=timestep)
     if phi is None:
         phi = np.zeros_like(ex)
+    else:
+        phi = phi * units.potential
 
     shape = ex.shape
-    x = np.arange(shape[0], dtype=np.float64)
-    y = np.arange(shape[1], dtype=np.float64)
-    z = np.arange(shape[2], dtype=np.float64)
+    x = np.arange(shape[0], dtype=np.float64) * units.length
+    y = np.arange(shape[1], dtype=np.float64) * units.length
+    z = np.arange(shape[2], dtype=np.float64) * units.length
 
     surface = SurfaceMesh.empty()
     field_boundary_mode = None
@@ -84,7 +90,7 @@ def load_mpiemses_field_snapshot(
     periodic_axes = np.zeros(3, dtype=np.int8)
     if plasma_toml is not None:
         imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=shape)
-        surface = imported.surface
+        surface = _scale_surface(imported.surface, units)
         field_boundary_mode = imported.field_boundary_mode
         particle_boundary_mode = imported.particle_boundary_mode
         potential_boundary_mode = imported.potential_boundary_mode
@@ -113,9 +119,11 @@ def load_mpiemses_field_snapshot(
         total_charge = _read_optional_grid(output_dir, ("rho", "rho_total"), timestep=timestep)
         accumulated = _read_accumulated_charge_density(output_dir, timestep=timestep)
         if total_charge is not None and accumulated is not None and total_charge.shape == accumulated.shape:
-            space_charge = total_charge - accumulated
+            space_charge = (total_charge - accumulated) * units.charge_density
         else:
-            space_charge = total_charge
+            space_charge = None if total_charge is None else total_charge * units.charge_density
+        if accumulated is not None:
+            accumulated = accumulated * units.charge_density
 
     return FieldSnapshot.from_arrays(
         x=x,
@@ -128,9 +136,9 @@ def load_mpiemses_field_snapshot(
         surface=surface,
         space_charge_density=space_charge,
         accumulated_charge_density=accumulated,
-        electric_x_offset=[0.5, 0.0, 0.0],
-        electric_y_offset=[0.0, 0.5, 0.0],
-        electric_z_offset=[0.0, 0.0, 0.5],
+        electric_x_offset=[0.5 * units.length, 0.0, 0.0],
+        electric_y_offset=[0.0, 0.5 * units.length, 0.0],
+        electric_z_offset=[0.0, 0.0, 0.5 * units.length],
         field_boundary_mode=field_boundary_mode,
         particle_boundary_mode=particle_boundary_mode,
         potential_boundary_mode=potential_boundary_mode,
@@ -229,7 +237,11 @@ def write_finbound_table(
     *,
     domain_shape: Optional[tuple[int, int, int]] = None,
 ) -> int:
-    primitives = import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=domain_shape)
+    units = EmsesUnitSystem.from_toml_file(plasma_toml)
+    primitives = tuple(
+        _scale_finbound_primitive(primitive, units)
+        for primitive in import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=domain_shape)
+    )
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8", newline="") as handle:
@@ -237,6 +249,27 @@ def write_finbound_table(
         for primitive_id, primitive in enumerate(primitives):
             handle.write(primitive.row(primitive_id) + "\n")
     return len(primitives)
+
+
+def _scale_surface(surface: SurfaceMesh, units: EmsesUnitSystem) -> SurfaceMesh:
+    if surface.nfaces == 0:
+        return surface
+    return SurfaceMesh.from_arrays(
+        vertices=surface.vertices * units.length,
+        faces=surface.faces,
+        surface_phi=surface.surface_phi * units.potential,
+        surface_charge_density=surface.surface_charge_density * units.charge_density * units.length,
+        illumination_flag=surface.illumination_flag,
+        solar_incidence_angle=surface.solar_incidence_angle,
+    )
+
+
+def _scale_finbound_primitive(primitive: FinboundPrimitive, units: EmsesUnitSystem) -> FinboundPrimitive:
+    return FinboundPrimitive(
+        kind=primitive.kind,
+        tag=primitive.tag,
+        params=tuple(value * units.length for value in primitive.params),
+    )
 
 
 def _boundary_modes(data: dict) -> tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray], np.ndarray]:

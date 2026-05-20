@@ -155,10 +155,9 @@ Fortran runner の `[photoemission] explicit_charging = true` でも使い、
 `drift build-charging-table` で `charging_lut.h5` からサンプルした
 `Q_eq`, `psi_eq`, `tau_Q` を Fortran runner が使い、`equilibrium` または
 `relaxation` 帯電を行います。
-`drift run-fortran-pipeline` を使う場合は、`[fields] field_snapshot`,
-`[source] release_kernels`, `[charging] charging_lut` から Python 側がこれらの
-CSV bridge table を自動生成し、生成済み Fortran 用 `drift.toml` で runner を
-実行してから HDF5 product へ変換します。
+HDF5 有効ビルドの `drift-sim` は、`[fields] field_snapshot`,
+`[source] release_kernels`, `[charging] charging_lut` から canonical product を
+直接読みます。CSV bridge table は debug/fallback または個別検証用です。
 `[vdist] psi_grid`, `command_template`, `workdir` は prepare phase の
 `prepare/vdist/<target>/runlist.csv` 生成に使います。`command_template` では `{input_json}`,
 `{output_csv}`, `{workdir}`, `{target_id}`, `{target_kind}` と、shell quote 済みの

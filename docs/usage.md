@@ -6,8 +6,8 @@ MPIEMSES3D import、vdist / BEACH pre-simulation、解析、可視化を担当�
 
 HDF5 有効ビルドでは、Fortran runner は `field_snapshot.h5`,
 `charging_lut.h5`, `release_kernels.h5` を直接読み、`dust_output.h5` も直接書けます。
-Python CLI 経由で実行する場合は `drift run`、Fortran 実行ファイルだけで完結させる
-場合は `drift-sim drift.toml` を使います。Python CLI の `drift` と名前が衝突するため、
+ダスト飛翔シミュレーションは Python CLI を経由せず、`drift-sim drift.toml` で
+Fortran 実行ファイルを直接起動します。Python CLI の `drift` と名前が衝突するため、
 Fortran executable は `drift-sim` とします。
 
 標準 workflow は次の順番です。
@@ -18,7 +18,7 @@ Fortran executable は `drift-sim` とします。
 4. scaffold: `drift scaffold` で vdist / BEACH / bridge の雛形と `job.sh` を作る
 5. external jobs: 必要な `job.sh` を自分の環境で投入して実行する
 6. build kernels: `drift build-kernels` で vdist / BEACH 結果を product 化する
-7. dust-simulation: `drift run` または `drift-sim drift.toml`
+7. dust-simulation: `drift-sim drift.toml`
 8. analysis
 
 コマンド例は `pip install -e .` 後の `drift` コマンドを前提にします。未インストールの
@@ -57,8 +57,8 @@ cd drift_case
 ```
 
 標準ディレクトリは次の通りです。`drift scaffold` は `prepare/` 以下の
-vdist / release-kernel pre-simulation 用ディレクトリを作り、`drift run` は
-`run/` を一時実行領域として使います。
+vdist / release-kernel pre-simulation 用ディレクトリを作ります。`run/` は
+Fortran runner の raw/debug 出力や実行時の一時領域として予約します。
 
 ```text
 root/
@@ -122,10 +122,8 @@ root/
 `prepare/vdist/surface/surface_charging_lut.h5` は BEACH 由来の release kernel を
 作るときの release gate 用です。dust simulation が直接読むのは grid LUT です。
 
-`run/` は最終成果物の置き場ではありません。`run/staging/` には `drift run` が作る
-一時 bridge と Fortran 用 TOML、`run/raw/` には Fortran runner が直接吐く
-`dust_output.h5` と diagnostics text が入ります。正式な dust simulation output は
-`output/` に置かれます。
+`run/` は最終成果物の置き場ではありません。`run/raw/` には debug/fallback 出力や
+diagnostics text を置けます。正式な dust simulation output は `output/` に置きます。
 
 `drift init` は既存ファイルを `--force` なしでは上書きしません。
 
@@ -145,6 +143,12 @@ drift import-mpiemses /path/to/MPIEMSES3D_CASE
 |---|---|
 | `inputs/field_snapshot.h5` | DRIFT canonical field snapshot |
 | `inputs/plasma.toml` | import に使った `plasma.toml` のコピー |
+
+MPIEMSES3D の HDF5 出力は EMSES 正規化単位です。`drift import-mpiemses` は
+`inputs/plasma.toml` の `[meta.unit_conversion] dx/to_c` を必須入力として読み、
+座標、電場、電位、電荷密度、surface/finbound geometry を SI 単位へ変換してから
+`field_snapshot.h5` や bridge table を作ります。`plasma.toml` にこの metadata が無い
+場合は、SI product として扱えないため import を止めます。
 
 確認:
 
@@ -267,19 +271,12 @@ release gate に使い、無ければ `prepare/vdist/grid/charging_lut.h5` を�
 ## 7. Dust-Simulation
 
 標準場所に product が揃ったら、Fortran runner でダスト飛翔を計算します。
-Python workflow として実行する場合:
-
-```bash
-drift run
-```
-
-Fortran executable だけで実行する場合:
 
 ```bash
 drift-sim drift.toml
 ```
 
-`drift run` と `drift-sim` は標準では次を読みます。
+`drift-sim` は標準では次を読みます。
 
 | input | fallback |
 |---|---|
@@ -288,8 +285,7 @@ drift-sim drift.toml
 | `inputs/release_kernels.h5` | `prepare/release_kernels/release_kernels.h5` |
 | `inputs/plasma.toml` | config 指定があればそれを優先 |
 
-`drift run` は Python 側で path 解決と staging を行います。`drift-sim` は
-`drift.toml` に書かれた path をそのまま読みます。HDF5 有効ビルドの `drift-sim` は
+`drift-sim` は `drift.toml` に書かれた path をそのまま読みます。HDF5 有効ビルドでは
 `fields.field_snapshot` から grid field と surface mesh、`source.release_kernels` から
 launch 条件、`charging.charging_lut` から charging table を読みます。CSV bridge が明示
 されている場合は CSV が優先されます。
@@ -300,7 +296,7 @@ launch 条件、`charging.charging_lut` から charging table を読みます。
 |---|---|
 | `run/raw/dust_output.h5` | `drift-sim` の combined HDF5 product |
 | `run/raw/drift_diagnostics.txt` | human-readable diagnostics |
-| `run/staging/` | run 用 bridge と `drift_fortran.toml` |
+| `run/staging/` | 手動の scratch/staging 領域 |
 
 HDF5 有効ビルドの `drift-sim` は、`[output] hdf5` を省略した場合も
 `[output] directory` の下へ `dust_output.h5` を直接書きます。別の場所へ置く場合だけ
@@ -331,27 +327,6 @@ face/size_bin 別の累積時系列も出ます。
 MPI particle split 実行では、MPI 対応 HDF5 が有効なビルドなら ranks が
 `<output.directory>/dust_output.h5` へ collective に粒子 data を書き、grid/diagnostics は集約して
 同じファイルへ置きます。MPI-HDF5 が無い場合は rank-local HDF5 へ fallback します。
-
-明示的に渡す場合:
-
-```bash
-drift run \
-  --config drift.toml \
-  --field inputs/field_snapshot.h5 \
-  --charging-lut prepare/vdist/grid/charging_lut.h5 \
-  --release-kernels prepare/release_kernels/release_kernels.h5 \
-  --raw-output run/raw/ \
-  --staging run/staging/ \
-  --output output/dust_output.h5
-```
-
-split output が欲しい場合:
-
-```bash
-drift run \
-  --output output/products/ \
-  --layout split
-```
 
 ## 8. Analysis
 
@@ -409,7 +384,7 @@ cp /path/to/field_snapshot.h5 inputs/field_snapshot.h5
 cp /path/to/charging_lut.h5 inputs/charging_lut.h5
 cp /path/to/release_kernels.h5 inputs/release_kernels.h5
 
-drift run
+drift-sim drift.toml
 drift analyze \
   --input output/dust_output.h5 \
   --field inputs/field_snapshot.h5 \
@@ -432,7 +407,7 @@ drift scaffold
 drift build-kernels \
   --beach /path/to/beach_charge_history_or_output
 
-drift run
+drift-sim drift.toml
 
 drift analyze \
   --input output/dust_output.h5 \

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -8,20 +7,17 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 import h5py
 import numpy as np
 
 from drift import Drift
-from drift.analysis import plot_surface_quantity
 from drift.bridge.fortran.charging_table import build_charging_table
 from drift.bridge.fortran.field_table import build_field_table
 from drift.bridge.fortran.finbound_table import build_finbound_table
 from drift.bridge.fortran.launch_table import build_launch_table
 from drift.bridge.fortran.output import convert_fortran_output
-from drift.bridge.fortran.pipeline import prepare_fortran_run
 from drift.bridge.fortran.surface_table import build_surface_table
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
@@ -31,15 +27,13 @@ from drift.cli.init import init_workspace
 from drift.cli.inspect_charging_lut import inspect_charging_lut
 from drift.cli.inspect_field import inspect_field
 from drift.cli.inspect_release_kernels import inspect_release_kernels
-from drift.cli.inspect_output import inspect_output
 from drift.cli.inspect_prepare import inspect_prepare
-from drift.cli.run import run_simulation
 from drift.cli.inspect_beach import inspect_beach
-from drift.cli.analyze import main as analyze_main
 from drift.cli.validate import VALIDATION_CASES
 from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
+from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.hdf5_schema import (
     validate_beach_charge_history_schema,
@@ -172,21 +166,8 @@ class CliParserTests(unittest.TestCase):
             (["build-kernels"], "build-kernels"),
             (["build-charging-kernels"], "build-charging-kernels"),
             (["build-release-kernels", "--beach", "beach_charge_history.h5"], "build-release-kernels"),
-            (["run"], "run"),
             (["import-mpiemses", "MPIEMSES3D_RUN"], "import-mpiemses"),
             (["inspect-field"], "inspect-field"),
-            (
-                [
-                    "run-fortran-pipeline",
-                    "--config",
-                    "drift.toml",
-                    "--output",
-                    "dust_output",
-                    "--layout",
-                    "split",
-                ],
-                "run-fortran-pipeline",
-            ),
             (
                 ["inspect-release-kernels", "--input", "release_kernels.h5", "--field", "field_snapshot.h5"],
                 "inspect-release-kernels",
@@ -412,6 +393,34 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(lut.tau_q, [0.5, 1.5])
         np.testing.assert_allclose(lut.psi_eq, [0.0, 0.5])
 
+    def test_import_vdist_currents_converts_emses_units_to_si(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text("[meta.unit_conversion]\ndx = 0.5\nto_c = 1000.0\n", encoding="utf-8")
+            units = EmsesUnitSystem.from_toml_file(plasma_toml)
+            currents_path.write_text(
+                "target_id,psi,j_e,j_i,tau_Q,psi_eq\n"
+                "0,-1.0,-2.0,1.0,0.5,0.25\n"
+                "0,0.0,-1.0,1.0,0.5,0.25\n",
+                encoding="utf-8",
+            )
+            import_vdist_currents(
+                input_path=str(currents_path),
+                output_path=str(lut_path),
+                input_unit_system="emses",
+                plasma_toml=str(plasma_toml),
+            )
+            lut = ChargingLUT.read(lut_path)
+
+        np.testing.assert_allclose(lut.psi_grid, [-units.potential, 0.0])
+        np.testing.assert_allclose(lut.electron_current_density[0], np.array([-2.0, -1.0]) * units.current_density)
+        np.testing.assert_allclose(lut.ion_current_density[0], np.array([1.0, 1.0]) * units.current_density)
+        np.testing.assert_allclose(lut.tau_q, [0.5 * units.time])
+        np.testing.assert_allclose(lut.psi_eq, [0.25 * units.potential])
+
     def test_build_vdist_runlist_writes_json_inputs(self) -> None:
         field = make_field(surface=make_surface())
         with tempfile.TemporaryDirectory() as tmp:
@@ -591,91 +600,6 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(built, [prepare_dir / "vdist" / "grid" / "charging_lut.h5"])
         self.assertEqual(lut.node_count, int(np.prod(field.shape)))
 
-    def test_prepare_fortran_run_builds_bridge_tables(self) -> None:
-        field = make_field(surface=make_surface())
-        kernel = ReleaseKernels.from_arrays(
-            face_id=[0, 1],
-            size_bin=[0],
-            j_emit=np.ones((2, 1), dtype=np.float64),
-            launch_height=np.full((2, 1), 1.0e-5, dtype=np.float64),
-            radius=[1.0e-6],
-            velocity=DistributionSpec.constant(0.0),
-            direction=DistributionSpec(representation="surface_normal", values={}, attrs={}),
-            charge=DistributionSpec.constant(0.0),
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            field_path = tmp_path / "field_snapshot.h5"
-            lut_path = tmp_path / "charging_lut.h5"
-            release_path = tmp_path / "release_kernels.h5"
-            plasma_toml = tmp_path / "plasma.toml"
-            config_path = tmp_path / "drift.toml"
-            output_path = tmp_path / "drift_h5"
-            staging_path = tmp_path / "stage"
-            field.write(field_path)
-            make_zero_charge_lut(field).write(lut_path)
-            kernel.write(release_path)
-            plasma_toml.write_text(
-                """
-[tmgrid]
-nx = 2
-ny = 2
-nz = 2
-
-[ptcond]
-boundary_type = "flat-surface"
-zssurf = 0.0
-""",
-                encoding="utf-8",
-            )
-            config_path.write_text(
-                """
-[run]
-n_particles = 2
-random_seed = 7
-
-[time]
-dt = 1.0e-3
-max_steps = 1
-
-[output]
-directory = "raw_from_config"
-
-[fields]
-field_snapshot = "field_snapshot.h5"
-plasma_toml = "plasma.toml"
-
-[charging]
-charging_lut = "charging_lut.h5"
-
-[source]
-release_kernels = "release_kernels.h5"
-
-[dust]
-density = 3000.0
-""",
-                encoding="utf-8",
-            )
-            prepared = prepare_fortran_run(
-                config_path=str(config_path),
-                output_path=str(output_path),
-                staging_directory=str(staging_path),
-            )
-            prepared_text = prepared.config_path.read_text(encoding="utf-8")
-            self.assertTrue((staging_path / "field_table.csv").exists())
-            self.assertTrue((staging_path / "finbound_table.csv").exists())
-            self.assertTrue((staging_path / "surface_table.csv").exists())
-            self.assertTrue((staging_path / "launch_table.csv").exists())
-            self.assertTrue((staging_path / "charging_table.csv").exists())
-            self.assertEqual(prepared.raw_output_directory, tmp_path / "raw_from_config")
-            self.assertEqual(prepared.hdf5_output, output_path.resolve())
-            self.assertIn("Generated by drift run-fortran-pipeline", prepared_text)
-            self.assertIn("field_table", prepared_text)
-            self.assertIn("finbound_table", prepared_text)
-            self.assertIn("surface_table", prepared_text)
-            self.assertIn("launch_table", prepared_text)
-            self.assertIn("charging_table", prepared_text)
-
     def test_prepare_phase_writes_manifest_and_bridge_tables(self) -> None:
         field = make_field(surface=make_surface())
         lut = make_zero_charge_lut(field)
@@ -699,6 +623,10 @@ density = 3000.0
             kernel.write(release_path)
             plasma_toml.write_text(
                 """
+[meta.unit_conversion]
+dx = 1.0
+to_c = 1000.0
+
 [tmgrid]
 nx = 2
 ny = 2
@@ -1216,6 +1144,10 @@ zupc = 32.0
             plasma_toml = tmp_path / "plasma.toml"
             plasma_toml.write_text(
                 """
+[meta.unit_conversion]
+dx = 0.5
+to_c = 1000.0
+
 [tmgrid]
 nx = 2
 ny = 2
@@ -1263,18 +1195,23 @@ ray_azimuth_angle_deg = 0.0
             write_grid("rhobkac3", np.full(shape_zyx, 2.0))
 
             field = load_mpiemses_field_snapshot(output_directory=tmp_path, plasma_toml=plasma_toml)
+            units = EmsesUnitSystem.from_toml_file(plasma_toml)
 
         self.assertEqual(field.shape, (3, 3, 3))
         self.assertEqual(field.surface.nfaces, 2)
-        np.testing.assert_allclose(field.electric_x_offset, [0.5, 0.0, 0.0])
-        np.testing.assert_allclose(field.electric_y_offset, [0.0, 0.5, 0.0])
-        np.testing.assert_allclose(field.electric_z_offset, [0.0, 0.0, 0.5])
+        np.testing.assert_allclose(field.x, [0.0, units.length, 2.0 * units.length])
+        np.testing.assert_allclose(field.electric_x_offset, [0.5 * units.length, 0.0, 0.0])
+        np.testing.assert_allclose(field.electric_y_offset, [0.0, 0.5 * units.length, 0.0])
+        np.testing.assert_allclose(field.electric_z_offset, [0.0, 0.0, 0.5 * units.length])
         np.testing.assert_array_equal(field.periodic_axes, [1, 1, 0])
         np.testing.assert_array_equal(field.field_boundary_mode, [0, 0, 1])
         np.testing.assert_array_equal(field.particle_boundary_mode, [0, 0, 2])
-        np.testing.assert_allclose(field.electric_field_at([1.0, 1.0, 1.0]), [1.0, 2.0, 3.0])
-        np.testing.assert_allclose(field.accumulated_charge_density, 2.0)
-        np.testing.assert_allclose(field.space_charge_density, 3.0)
+        np.testing.assert_allclose(
+            field.electric_field_at([units.length, units.length, units.length]),
+            np.array([1.0, 2.0, 3.0]) * units.electric_field,
+        )
+        np.testing.assert_allclose(field.accumulated_charge_density, 2.0 * units.charge_density)
+        np.testing.assert_allclose(field.space_charge_density, 3.0 * units.charge_density)
 
     def test_import_mpiemses_cli_discovers_simulation_root_and_writes_workspace_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1282,7 +1219,10 @@ ray_azimuth_angle_deg = 0.0
             emses_root = tmp_path / "emses_case"
             emses_output = emses_root / "output"
             emses_output.mkdir(parents=True)
-            (emses_root / "plasma.toml").write_text("[tmgrid]\nnx = 2\nny = 2\nnz = 2\n", encoding="utf-8")
+            (emses_root / "plasma.toml").write_text(
+                "[meta.unit_conversion]\ndx = 1.0\nto_c = 1000.0\n\n[tmgrid]\nnx = 2\nny = 2\nnz = 2\n",
+                encoding="utf-8",
+            )
 
             def write_grid(name: str, values: np.ndarray) -> None:
                 with h5py.File(emses_output / f"{name}00_0000.h5", "w") as handle:
@@ -1440,13 +1380,17 @@ plane_with_circle_hole_radius = 1.0
         assert cap_hit is not None
         self.assertAlmostEqual(float(cap_hit.position[2]), 3.0)
 
-    def test_build_finbound_table_keeps_emses_grid_primitives(self) -> None:
+    def test_build_finbound_table_writes_si_primitives(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             plasma_toml = tmp_path / "plasma.toml"
             table_path = tmp_path / "finbound_table.csv"
             plasma_toml.write_text(
                 """
+[meta.unit_conversion]
+dx = 0.5
+to_c = 1000.0
+
 [tmgrid]
 nx = 10
 ny = 10
@@ -1475,6 +1419,7 @@ type = "cylinder-hole"
         self.assertIn("primitive_id,type,tag,p0", table_text)
         self.assertIn("cylinder_z", table_text)
         np.testing.assert_allclose(primitives[1].params[:5], [5.0, 5.0, 1.0, 1.0, 2.0])
+        self.assertIn("2.5,2.5,0.5,0.5,1", table_text)
 
     def test_import_plasma_toml_finbound_objects(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2223,202 +2168,6 @@ class CollisionTests(unittest.TestCase):
 
 
 class CliRunTests(unittest.TestCase):
-    def test_run_rejects_noncanonical_hdf5_input(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            field_path = tmp_path / "field_without_metadata.h5"
-            config_path = tmp_path / "drift.toml"
-            with h5py.File(field_path, "w"):
-                pass
-            config_path.write_text("", encoding="utf-8")
-
-            with self.assertRaisesRegex(ValueError, "/ attr .* is required"):
-                run_simulation(
-                    field_path=str(field_path),
-                    charging_lut_path=str(tmp_path / "missing_charging_lut.h5"),
-                    release_kernel_path=str(tmp_path / "missing_release_kernels.h5"),
-                    config_path=str(config_path),
-                    output_path=str(tmp_path / "dust_output.h5"),
-                )
-
-    def test_run_writes_spec_groups(self) -> None:
-        field = make_field()
-        lut = make_zero_charge_lut(field)
-        kernel = ReleaseKernels.from_arrays(
-            face_id=[0],
-            size_bin=[0],
-            j_emit=np.array([[1.0]]),
-            launch_height=np.array([[0.5]]),
-            radius=[1.0e-6],
-            velocity=DistributionSpec.constant(5.0),
-            charge=DistributionSpec.constant(0.0),
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            field_path = tmp_path / "field_snapshot.h5"
-            lut_path = tmp_path / "charging_lut.h5"
-            kernel_path = tmp_path / "release_kernels.h5"
-            config_path = tmp_path / "drift.toml"
-            output_path = tmp_path / "dust_output.h5"
-            field.write(field_path)
-            lut.write(lut_path)
-            kernel.write(kernel_path)
-            config_path.write_text(
-                """
-[run]
-n_particles = 3
-random_seed = 1
-
-[time]
-dt = 0.05
-max_time = 2.0
-max_steps = 80
-
-[dust]
-density = 3000.0
-
-[charging]
-use_photoemission = false
-
-[photoemission]
-Jph0 = 0.0
-Eph = 2.0
-
-[forces]
-gravity = false
-
-[gravity]
-acceleration = [0.0, 0.0, -1.0]
-
-[source]
-J0 = 1.0
-
-[domain]
-lower = [-1.0, -1.0, 0.0]
-upper = [1.0, 1.0, 2.0]
-""",
-                encoding="utf-8",
-            )
-            run_simulation(
-                field_path=str(field_path),
-                charging_lut_path=str(lut_path),
-                release_kernel_path=str(kernel_path),
-                config_path=str(config_path),
-                output_path=str(output_path),
-            )
-            validate_dust_output_schema(output_path)
-            assert_product_metadata(self, output_path, "drift.dust_output", "dust_output.h5")
-            with h5py.File(output_path, "r") as handle:
-                for group in [
-                    "particles",
-                    "trajectory",
-                    "surface_accumulation",
-                    "dust_density",
-                    "dust_flux",
-                    "dust_charge_flux",
-                    "dust_volume_flux",
-                    "diagnostics",
-                ]:
-                    self.assertIn(group, handle)
-                self.assertEqual(handle["particles/particle_id"].shape, (3,))
-                self.assertIn("impact_flux", handle["surface_accumulation"])
-                self.assertIn("impact_charge", handle["surface_accumulation"])
-                self.assertIn("generated_flux", handle["surface_accumulation"])
-                self.assertIn("generated_volume", handle["surface_accumulation"])
-                self.assertIn("rho_q", handle["dust_density"])
-                self.assertIn("solid_volume_fraction", handle["dust_density"])
-                self.assertIn("Jx", handle["dust_charge_flux"])
-                self.assertIn("Vx", handle["dust_volume_flux"])
-                self.assertIn("escape_boundary_count", handle["diagnostics"])
-                self.assertGreater(float(handle["diagnostics/escape_boundary_count"][5]), 0.0)
-                self.assertGreater(float(handle["dust_density/n_d"][:].sum()), 0.0)
-                self.assertEqual(_decode_h5_attr(handle["trajectory/x"].attrs["unit"]), "m")
-                self.assertEqual(_decode_h5_attr(handle["dust_flux/Gamma_x"].attrs["unit"]), "1/(m^2 s)")
-                self.assertEqual(_decode_h5_attr(handle["surface_accumulation/generated_count"].attrs["unit"]), "1/s")
-            result = Drift(output_path)
-            self.assertEqual(result.particles()["particle_id"].shape, (3,))
-            self.assertIn("total_escape_rate", result.diagnostics())
-            self.assertGreater(result.flux_totals()["dust_density/n_d"], 0.0)
-            self.assertGreater(result.escape_boundaries()["count"][5], 0.0)
-            self.assertEqual(result.trajectory(particle_index=0)["x"].ndim, 1)
-            self.assertEqual(result.source_to_sink(nonzero=True).dtype.names, ("source_face", "sink_face", "count"))
-            self.assertIn("generated_count", result.generated_surface(nonzero=True).dtype.names)
-            self.assertIn("impact_count", result.impact_surface(nonzero=True).dtype.names)
-            self.assertGreater(result.surface_totals()["generated_count"], 0.0)
-            scaling_rows = result.source_scaling([0.5, 2.0])
-            self.assertEqual(scaling_rows.dtype.names, ("scale", "quantity", "value", "scaling"))
-            self.assertIn("diagnostics/total_emission_rate", set(scaling_rows["quantity"]))
-            self.assertIn("surface_accumulation/generated_count", set(scaling_rows["quantity"]))
-            output_summary_path = tmp_path / "dust_summary.json"
-            output_summary = inspect_output(
-                input_path=str(output_path),
-                output_path=str(output_summary_path),
-                source_scales=[2.0],
-            )
-            self.assertEqual(output_summary["layout"], "combined")
-            self.assertEqual(output_summary["particle_count"], 3)
-            self.assertIn("dust_density/n_d", output_summary["flux_totals"])
-            self.assertIn("generated_count", output_summary["surface_totals"])
-            self.assertIn("source_scaling", output_summary)
-            self.assertTrue(output_summary_path.exists())
-            if importlib.util.find_spec("matplotlib") is not None:
-                plot_path = tmp_path / "generated_count.png"
-                plot_surface_quantity(
-                    output_path=output_path,
-                    field_path=field_path,
-                    quantity="generated_count",
-                    image_path=plot_path,
-                )
-                self.assertGreater(plot_path.stat().st_size, 0)
-            analysis_path = tmp_path / "analysis"
-            analyze_main(
-                SimpleNamespace(
-                    input=str(output_path),
-                    field=str(field_path),
-                    output=str(analysis_path),
-                    source_scale=[0.5, 2.0],
-                )
-            )
-            self.assertTrue((analysis_path / "summary.txt").exists())
-            for name in [
-                "escape_boundaries.csv",
-                "flux_totals.csv",
-                "generated_surface.csv",
-                "impact_surface.csv",
-                "source_to_sink.csv",
-                "source_scaling.csv",
-            ]:
-                self.assertTrue((analysis_path / name).exists(), name)
-            self.assertIn("quantity,total", (analysis_path / "flux_totals.csv").read_text(encoding="utf-8"))
-            generated_surface = (analysis_path / "generated_surface.csv").read_text(encoding="utf-8")
-            self.assertIn("face_id,x,y,z,area,nx,ny,nz,size_bin", generated_surface)
-            scaling = (analysis_path / "source_scaling.csv").read_text(encoding="utf-8")
-            self.assertIn("scale,quantity,value,scaling", scaling)
-            self.assertIn("diagnostics/total_emission_rate", scaling)
-            self.assertIn("flux/dust_density/n_d", scaling)
-            self.assertIn("surface_accumulation/generated_count", scaling)
-
-            with h5py.File(output_path, "a") as handle:
-                del handle["particles/status"]
-                string_dtype = h5py.string_dtype(encoding="utf-8")
-                handle["particles"].create_dataset(
-                    "status",
-                    data=np.asarray(["active", "impacted", "failed"], dtype=object),
-                    dtype=string_dtype,
-                )
-            validate_dust_output_schema(output_path)
-
-            with h5py.File(output_path, "a") as handle:
-                del handle["particles/status"]
-                string_dtype = h5py.string_dtype(encoding="utf-8")
-                handle["particles"].create_dataset(
-                    "status",
-                    data=np.asarray(["active", "invalid_status", "failed"], dtype=object),
-                    dtype=string_dtype,
-                )
-            with self.assertRaisesRegex(ValueError, "/particles/status"):
-                validate_dust_output_schema(output_path)
-
     def test_validation_cases_run(self) -> None:
         for name in [
             "release_sampling",
@@ -2426,102 +2175,10 @@ upper = [1.0, 1.0, 2.0]
             "source_scaling",
             "beach_release_kernel",
             "prepare_pipeline",
-            "fortran_pipeline_bridge",
             "hdf5_schema",
         ]:
             with self.subTest(name=name):
                 VALIDATION_CASES[name]()
-
-    def test_run_writes_split_spec_files(self) -> None:
-        field = make_field()
-        lut = make_zero_charge_lut(field)
-        kernel = ReleaseKernels.from_arrays(
-            face_id=[0],
-            size_bin=[0],
-            j_emit=np.array([[1.0]]),
-            launch_height=np.array([[0.5]]),
-            radius=[1.0e-6],
-            velocity=DistributionSpec.constant(0.0),
-            charge=DistributionSpec.constant(0.0),
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            field_path = tmp_path / "field_snapshot.h5"
-            lut_path = tmp_path / "charging_lut.h5"
-            kernel_path = tmp_path / "release_kernels.h5"
-            config_path = tmp_path / "drift.toml"
-            output_dir = tmp_path / "output"
-            field.write(field_path)
-            lut.write(lut_path)
-            kernel.write(kernel_path)
-            config_path.write_text(
-                """
-[run]
-n_particles = 2
-random_seed = 1
-
-[time]
-dt = 0.05
-max_time = 2.0
-max_steps = 80
-
-[dust]
-density = 3000.0
-
-[charging]
-use_photoemission = false
-
-[photoemission]
-Jph0 = 0.0
-Eph = 2.0
-
-[forces]
-gravity = true
-
-[gravity]
-acceleration = [0.0, 0.0, -1.0]
-
-[source]
-J0 = 1.0
-
-[output]
-layout = "split"
-""",
-                encoding="utf-8",
-            )
-            run_simulation(
-                field_path=str(field_path),
-                charging_lut_path=str(lut_path),
-                release_kernel_path=str(kernel_path),
-                config_path=str(config_path),
-                output_path=str(output_dir),
-            )
-            validate_dust_output_schema(output_dir)
-            for name in [
-                "dust_trajectories.h5",
-                "dust_flux.h5",
-                "accumulation_map.h5",
-                "drift_diagnostics.h5",
-            ]:
-                self.assertTrue((output_dir / name).exists(), name)
-            assert_product_metadata(self, output_dir / "dust_trajectories.h5", "drift.dust_output", "dust_trajectories.h5")
-            assert_product_metadata(self, output_dir / "dust_flux.h5", "drift.dust_output", "dust_flux.h5")
-            assert_product_metadata(self, output_dir / "accumulation_map.h5", "drift.dust_output", "accumulation_map.h5")
-            assert_product_metadata(self, output_dir / "drift_diagnostics.h5", "drift.dust_output", "drift_diagnostics.h5")
-            with h5py.File(output_dir / "drift_diagnostics.h5", "r") as handle:
-                self.assertIn("total_emission_rate", handle["diagnostics"])
-                self.assertIn("escape_boundary_count", handle["diagnostics"])
-            with h5py.File(output_dir / "dust_flux.h5", "r") as handle:
-                self.assertIn("dust_charge_flux", handle)
-                self.assertIn("dust_volume_flux", handle)
-            with h5py.File(output_dir / "accumulation_map.h5", "r") as handle:
-                self.assertIn("generated_count", handle["surface_accumulation"])
-                self.assertIn("generated_volume", handle["surface_accumulation"])
-            analysis_path = tmp_path / "split_analysis"
-            analyze_main(SimpleNamespace(input=str(output_dir), field=None, output=str(analysis_path)))
-            self.assertTrue((analysis_path / "summary.txt").exists())
-            self.assertTrue((analysis_path / "flux_totals.csv").exists())
-            self.assertTrue((analysis_path / "generated_surface.csv").exists())
 
     def test_convert_fortran_output_writes_split_hdf5(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

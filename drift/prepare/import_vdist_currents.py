@@ -6,13 +6,23 @@ from typing import Any
 
 import numpy as np
 
+from drift.io.emses_units import EmsesUnitSystem
 from drift.io.charging_lut import ChargingLUT
 
 
-def import_vdist_currents(*, input_path: str, output_path: str) -> None:
+def import_vdist_currents(
+    *,
+    input_path: str,
+    output_path: str,
+    input_unit_system: str = "si",
+    plasma_toml: str | None = None,
+) -> None:
     rows = _read_rows(Path(input_path))
     if not rows:
         raise ValueError("vdist current table has no rows")
+    units = _vdist_units(input_unit_system=input_unit_system, plasma_toml=plasma_toml)
+    if units is not None:
+        rows = [_convert_vdist_row_to_si(row, units) for row in rows]
     node_ids = sorted({row["node"] for row in rows})
     if node_ids != list(range(len(node_ids))):
         raise ValueError("vdist node ids must be dense integers from 0 to n_node-1")
@@ -104,8 +114,36 @@ def _required(value: str | None, name: str) -> str:
     return value
 
 
+def _vdist_units(*, input_unit_system: str, plasma_toml: str | None) -> EmsesUnitSystem | None:
+    name = str(input_unit_system).lower()
+    if name in {"si", "physical"}:
+        return None
+    if name not in {"emses", "normalized", "simulation"}:
+        raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
+    if plasma_toml is None:
+        raise ValueError("plasma_toml is required when importing EMSES-unit vdist currents")
+    return EmsesUnitSystem.from_toml_file(plasma_toml)
+
+
+def _convert_vdist_row_to_si(row: dict[str, float], units: EmsesUnitSystem) -> dict[str, float]:
+    converted = dict(row)
+    converted["psi"] = converted["psi"] * units.potential
+    converted["j_e"] = converted["j_e"] * units.current_density
+    converted["j_i"] = converted["j_i"] * units.current_density
+    if "tau_Q" in converted:
+        converted["tau_Q"] = converted["tau_Q"] * units.time
+    if "psi_eq" in converted:
+        converted["psi_eq"] = converted["psi_eq"] * units.potential
+    return converted
+
+
 def main(args: Any) -> int:
-    import_vdist_currents(input_path=args.input, output_path=args.output)
+    import_vdist_currents(
+        input_path=args.input,
+        output_path=args.output,
+        input_unit_system=getattr(args, "input_units", "si"),
+        plasma_toml=getattr(args, "plasma_toml", None),
+    )
     print(f"wrote {args.output}")
     return 0
 

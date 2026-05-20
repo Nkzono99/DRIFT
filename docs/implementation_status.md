@@ -1,15 +1,15 @@
 # 実装状況
 
-最終更新: 2026-05-18
+最終更新: 2026-05-20
 
 ## 結論
 
 SPEC v0.1 MVP として必要な本線は実装済みです。
 
-- Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化、Fortran bridge 管理。
+- Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化、Fortran bridge 生成。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、HDF5 output と text diagnostics を行う simulation runner。
 - HDF5: Fortran は HDF5 有効ビルドで `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読み、combined `dust_output.h5` を直接書けます。
-- `drift run`: Python が bridge を作り、Fortran runner を実行し、結果を HDF5 へ戻す本線です。
+- dust simulation の本線は `drift-sim drift.toml` です。Python CLI は prepare と解析を担当します。
 
 ## 実装済み
 
@@ -26,7 +26,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
-| Fortran runner | 実装済み | `drift-sim`, `drift_run`, `drift run-fortran` |
+| Fortran runner | 実装済み | `drift-sim` |
 | Fortran field bridge | 実装済み | `field_table.csv` または HDF5 有効ビルドの `field_snapshot.h5`, trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernels.h5` |
 | Fortran charging bridge | 実装済み | `charging_table.csv`, fixed/equilibrium/relaxation/photoemission |
@@ -35,7 +35,6 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran parallel controls | 実装済み | OpenMP particle loop, MPI runtime startup, rank/world-size based particle split |
 | Fortran output conversion | 実装済み | `drift convert-fortran-output` |
-| Fortran pipeline bridge | 実装済み | `drift run`, `drift run-fortran-pipeline` |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 

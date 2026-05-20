@@ -22,14 +22,10 @@
 | Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
-| `drift run` pipeline | `drift run --config drift.toml` | canonical HDF5 product の path 解決、必要な staging、Fortran runner 実行、解析向け出力管理を行う本線。 |
 | Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | HDF5 有効ビルドでは input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
-| Fortran pipeline | `drift run-fortran-pipeline --config drift.toml` | `drift run` と同じ bridge 実行経路の明示入口。 |
 | Release kernel builder | `drift build-release-kernels --config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
 
-以下の表で `pipeline` は Python CLI が bridge 生成、path 解決、HDF5 変換のために
-読むことを指します。時間発展、力、衝突、蓄積のシミュレーション本体は Fortran
-runner が担当します。
+時間発展、力、衝突、蓄積のシミュレーション本体は Fortran runner が担当します。
 
 ## セクション早見表
 
@@ -267,7 +263,7 @@ release when W_elec(t, a) >= W_barrier(a)
 | `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |
 | `charging_table.csv` | `drift build-charging-table` | Fortran | `Q_eq`, `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |
-| `dust_output.h5` | `drift run`, `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
+| `dust_output.h5` | `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
 Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場と surface mesh、
 `release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。

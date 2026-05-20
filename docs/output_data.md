@@ -1,6 +1,6 @@
 # 出力データ
 
-この文書は `drift-sim` と Python pipeline が生成する dust simulation output の内容を
+この文書は `drift-sim` が生成する dust simulation output の内容を
 説明します。schema の機械可読メモは [SCHEMA.md](SCHEMA.md) と
 [schemas/dust_output.schema.yaml](../schemas/dust_output.schema.yaml) を参照してください。
 
@@ -12,8 +12,8 @@
 run/raw/dust_output.h5
 ```
 
-Python 側の `drift run` や `drift convert-fortran-output --layout split` では、同じ内容を
-SPEC 名の split product に分けられます。
+`drift convert-fortran-output --layout split` では、raw/debug 出力を同じ内容の
+SPEC 名 split product に分けられます。
 
 | split product | combined group | 内容 |
 |---|---|---|

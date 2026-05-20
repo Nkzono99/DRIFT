@@ -586,7 +586,6 @@ drift/
         launch_table.py
         finbound_table.py
         output.py
-        pipeline.py
 
     charging/
       equilibrium.py
@@ -1240,12 +1239,7 @@ drift inspect-field \
   --input field_snapshot.h5 \
   --output field_summary.json
 
-drift run \
-  --field field_snapshot.h5 \
-  --charging-lut charging_lut.h5 \
-  --release-kernels release_kernels.h5 \
-  --config drift.toml \
-  --output dust_output.h5
+drift-sim drift.toml
 ```
 
 ---
@@ -1326,7 +1320,7 @@ drift plot-surface \
 
 ```bash
 drift validate \
-  --case fortran_pipeline_bridge
+  --case hdf5_schema
 ```
 
 ---

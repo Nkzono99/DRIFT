@@ -2,6 +2,8 @@ module drift_ohhelp_regions
   use drift_domain_decomposition, only: cell_from_linear_index, cell_is_local, initialize_spatial_decomposition_from_bounds, &
     linear_cell_index, t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
+  use drift_kinds, only: dp
+  use drift_ohhelp, only: ohhelp_broadcast_real, ohhelp_reduce_real_sum
   use drift_simulation_accumulators, only: destroy_flux_accumulator
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
   use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
@@ -20,9 +22,11 @@ module drift_ohhelp_regions
   end type t_OhhelpRegionSet
 
   public :: t_OhhelpRegionSet
+  public :: broadcast_ohhelp_region_grid_state
   public :: configure_ohhelp_region_decompositions
   public :: configure_ohhelp_region_particle_ranges
   public :: refresh_ohhelp_region_inputs
+  public :: reduce_ohhelp_region_flux
   public :: scatter_ohhelp_region_flux
   public :: slice_ohhelp_region_inputs
 
@@ -136,6 +140,44 @@ contains
     end do
   end subroutine slice_ohhelp_region_inputs
 
+  subroutine broadcast_ohhelp_region_grid_state(regions)
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+
+    if (.not. regions%active(1)) return
+    call broadcast_region_array(regions%field_grid(1)%electric_x, regions%field_grid(2)%electric_x)
+    call broadcast_region_array(regions%field_grid(1)%electric_y, regions%field_grid(2)%electric_y)
+    call broadcast_region_array(regions%field_grid(1)%electric_z, regions%field_grid(2)%electric_z)
+    call broadcast_region_array(regions%charging_table(1)%psi_eq, regions%charging_table(2)%psi_eq)
+    call broadcast_region_array(regions%charging_table(1)%tau_q, regions%charging_table(2)%tau_q)
+  end subroutine broadcast_ohhelp_region_grid_state
+
+  subroutine reduce_ohhelp_region_flux(regions)
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+
+    if (.not. regions%active(1)) return
+    if (.not. regions%flux(1)%enabled) return
+
+    call reduce_region_flux_array(regions%flux(1)%n_d, regions%flux(2)%n_d)
+    call reduce_region_flux_array(regions%flux(1)%rho_q, regions%flux(2)%rho_q)
+    call reduce_region_flux_array(regions%flux(1)%solid_volume_fraction, regions%flux(2)%solid_volume_fraction)
+    call reduce_region_flux_array(regions%flux(1)%gamma_x, regions%flux(2)%gamma_x)
+    call reduce_region_flux_array(regions%flux(1)%gamma_y, regions%flux(2)%gamma_y)
+    call reduce_region_flux_array(regions%flux(1)%gamma_z, regions%flux(2)%gamma_z)
+    call reduce_region_flux_array(regions%flux(1)%charge_gamma_x, regions%flux(2)%charge_gamma_x)
+    call reduce_region_flux_array(regions%flux(1)%charge_gamma_y, regions%flux(2)%charge_gamma_y)
+    call reduce_region_flux_array(regions%flux(1)%charge_gamma_z, regions%flux(2)%charge_gamma_z)
+    call reduce_region_flux_array(regions%flux(1)%volume_gamma_x, regions%flux(2)%volume_gamma_x)
+    call reduce_region_flux_array(regions%flux(1)%volume_gamma_y, regions%flux(2)%volume_gamma_y)
+    call reduce_region_flux_array(regions%flux(1)%volume_gamma_z, regions%flux(2)%volume_gamma_z)
+    call reduce_region_flux_array(regions%flux(1)%generated_count, regions%flux(2)%generated_count)
+    call reduce_region_flux_array(regions%flux(1)%generated_charge, regions%flux(2)%generated_charge)
+    call reduce_region_flux_array(regions%flux(1)%generated_volume, regions%flux(2)%generated_volume)
+    call reduce_region_flux_array(regions%flux(1)%impact_count, regions%flux(2)%impact_count)
+    call reduce_region_flux_array(regions%flux(1)%impact_charge, regions%flux(2)%impact_charge)
+    call reduce_region_flux_array(regions%flux(1)%impact_volume, regions%flux(2)%impact_volume)
+    call reduce_region_flux_array(regions%flux(1)%impact_speed, regions%flux(2)%impact_speed)
+  end subroutine reduce_ohhelp_region_flux
+
   subroutine scatter_ohhelp_region_flux(regions, target, include_ghost)
     type(t_OhhelpRegionSet), intent(in) :: regions
     type(t_FluxAccumulator), intent(inout) :: target
@@ -192,6 +234,33 @@ contains
     call destroy_flux_accumulator(regions%flux(ps))
     call destroy_finbound_geometry(regions%finbound_geometry(ps))
   end subroutine clear_region_inputs
+
+  subroutine broadcast_region_array(primary, secondary)
+    real(dp), allocatable, intent(inout) :: primary(:)
+    real(dp), allocatable, intent(inout) :: secondary(:)
+    real(dp) :: empty(0)
+
+    if (allocated(primary) .and. allocated(secondary)) then
+      call ohhelp_broadcast_real(primary, secondary)
+    else if (allocated(primary)) then
+      call ohhelp_broadcast_real(primary, empty)
+    else if (allocated(secondary)) then
+      call ohhelp_broadcast_real(empty, secondary)
+    end if
+  end subroutine broadcast_region_array
+
+  subroutine reduce_region_flux_array(primary, secondary)
+    real(dp), allocatable, intent(inout) :: primary(:)
+    real(dp), allocatable, intent(in) :: secondary(:)
+    real(dp) :: empty(0)
+
+    if (.not. allocated(primary)) return
+    if (allocated(secondary)) then
+      call ohhelp_reduce_real_sum(primary, secondary)
+    else
+      call ohhelp_reduce_real_sum(primary, empty)
+    end if
+  end subroutine reduce_region_flux_array
 
   subroutine add_flux_slot(target, target_slot, source, source_slot)
     type(t_FluxAccumulator), intent(inout) :: target

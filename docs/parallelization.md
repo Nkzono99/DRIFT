@@ -114,6 +114,7 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 
 - `fpm.toml` は vendored `lib/ohhelpf` を直接依存に持つ。
 - `src/mpi/ohhelp/drift_ohhelp.F90` は OhHelp 型と定数を DRIFT-local boundary として公開する。
+  OhHelp communicator 上の real-array broadcast/reduce/allreduce wrapper もここに閉じ込める。
 - `src/mpi/ohhelp/drift_ohhelp_spatial.f90` は DRIFT 粒子を OhHelp の grid coordinate と
   `oh_particle%nid` へ写像し、spatial owner 判定の実経路から使う。DRIFT full payload は
   vendored `oh_particle` に直接保持する。DRIFT active particles と native `pbuf/pbase` の
@@ -123,7 +124,7 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
   field/charging/flux を 2 region に slice し、finbound collision geometry を region-local
   cache として複製する。OhHelp `pbase(1:3)` から primary/secondary の particle range も
   作る。`sdid/sdoms` 変更後の region state refresh と、region-local flux の owner/global
-  buffer への scatter-add もここに閉じ込める。
+  buffer への scatter-add、OhHelp broadcast/reduce を使う region grid/flux 同期もここに閉じ込める。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
   rank-local cell range、ghost range、cell owner rank を計算する。OhHelp の 0-based
   half-open subdomain range を受け取るための bounds-based initializer も持つ。
@@ -135,7 +136,7 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 allocation、step 後の static owner particle migration、rank-local final HDF5 output fallback、
 shared MPI-HDF5 での spatial `/records` hyperslab 集約です。未接続の大きな部分は
 OhHelp `oh3_init`/`oh3_transbound` と、それによる `pbuf/pbase` restore、region state refresh、
-secondary accumulation reduce/broadcast を runner step に接続することです。
+secondary accumulation reduce/broadcast helper を runner step に接続することです。
 
 ## 近い上限見積もり
 

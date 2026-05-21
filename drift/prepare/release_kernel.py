@@ -590,24 +590,17 @@ def _launch_direction_from_config(launch: dict[str, object]) -> DistributionSpec
     if representation == "surface_normal":
         return DistributionSpec(representation="surface_normal", values={}, attrs={})
     if representation == "cone":
-        theta = _angle_radians(
-            launch,
-            "direction_theta_rms",
-            "direction_theta_rms_deg",
-            default=0.0,
-        )
+        if "direction_theta_rms" in launch:
+            raise ValueError("launch cone direction uses direction_theta_rms_deg")
+        theta = float(np.deg2rad(float(launch.get("direction_theta_rms_deg", 0.0))))
         return DistributionSpec(representation="cone", values={}, attrs={"theta_rms": theta})
     if representation == "histogram":
-        theta_edges = _angle_array(
-            launch,
-            "theta_bin_edges",
-            "theta_bin_edges_deg",
-        )
-        phi_edges = _angle_array(
-            launch,
-            "phi_bin_edges",
-            "phi_bin_edges_deg",
-        )
+        if "theta_bin_edges" in launch or "phi_bin_edges" in launch:
+            raise ValueError("launch direction histogram uses direction_theta_bin_edges and direction_phi_bin_edges")
+        if "direction_theta_bin_edges" not in launch or "direction_phi_bin_edges" not in launch:
+            raise ValueError("launch direction histogram requires direction_theta_bin_edges and direction_phi_bin_edges")
+        theta_edges = np.asarray(launch["direction_theta_bin_edges"], dtype=np.float64)
+        phi_edges = np.asarray(launch["direction_phi_bin_edges"], dtype=np.float64)
         pdf = np.asarray(launch["direction_pdf"], dtype=np.float64)
         return DistributionSpec(
             representation="histogram",
@@ -619,22 +612,6 @@ def _launch_direction_from_config(launch: dict[str, object]) -> DistributionSpec
             attrs={},
         )
     raise ValueError(f"unsupported launch direction: {representation}")
-
-
-def _angle_radians(section: dict[str, object], rad_key: str, deg_key: str, default: float) -> float:
-    if rad_key in section:
-        return float(section[rad_key])
-    if deg_key in section:
-        return float(np.deg2rad(float(section[deg_key])))
-    return float(default)
-
-
-def _angle_array(section: dict[str, object], rad_key: str, deg_key: str) -> np.ndarray:
-    if rad_key in section:
-        return np.asarray(section[rad_key], dtype=np.float64)
-    if deg_key in section:
-        return np.deg2rad(np.asarray(section[deg_key], dtype=np.float64))
-    raise ValueError(f"launch direction histogram requires {rad_key} or {deg_key}")
 
 
 def main(args: Any) -> int:

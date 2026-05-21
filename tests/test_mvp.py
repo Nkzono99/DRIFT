@@ -2896,6 +2896,64 @@ direction_theta_rms_deg = 5.0
         self.assertEqual(kernel.direction.representation, "cone")
         self.assertAlmostEqual(float(kernel.direction.attrs["theta_rms"]), np.deg2rad(5.0))
 
+    def test_build_release_kernel_reads_direction_histogram_config(self) -> None:
+        field = make_field()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[source_geometry]
+max_sources = 1
+
+[launch]
+direction = "histogram"
+direction_theta_bin_edges = [0.0, 0.05]
+direction_phi_bin_edges = [0.0, 6.283185307179586]
+direction_pdf = [[1.0]]
+""",
+                encoding="utf-8",
+            )
+            build_simple_release_kernel(
+                field_path=str(field_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+            )
+            kernel = ReleaseKernels.read(output_path)
+
+        self.assertEqual(kernel.direction.representation, "histogram")
+        np.testing.assert_allclose(kernel.direction.values["theta_bin_edges"], [0.0, 0.05])
+        np.testing.assert_allclose(kernel.direction.values["phi_bin_edges"], [0.0, 2.0 * np.pi])
+
+    def test_build_release_kernel_rejects_stale_direction_histogram_keys(self) -> None:
+        field = make_field()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[launch]
+direction = "histogram"
+theta_bin_edges = [0.0, 0.05]
+phi_bin_edges = [0.0, 6.283185307179586]
+direction_pdf = [[1.0]]
+""",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "direction_theta_bin_edges"):
+                build_simple_release_kernel(
+                    field_path=str(field_path),
+                    config_path=str(config_path),
+                    output_path=str(output_path),
+                )
+
     def test_radius_sampling_within_size_bin(self) -> None:
         field = make_field()
         kernel = ReleaseKernels.from_arrays(

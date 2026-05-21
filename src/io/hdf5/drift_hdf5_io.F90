@@ -1114,19 +1114,21 @@ contains
   end subroutine require_mpi_ok
 #endif
 
-  subroutine write_flux_density_group(group_id, flux, spatial_mpi, global_shape, global_lower, global_spacing)
+  subroutine write_flux_density_group(group_id, flux, raw, spatial_mpi, global_shape, global_lower, global_spacing)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
     logical, intent(in), optional :: spatial_mpi
     integer, intent(in), optional :: global_shape(3)
     real(dp), intent(in), optional :: global_lower(3)
     real(dp), intent(in), optional :: global_spacing(3)
 
-    call write_flux_component(group_id, "n_d", flux, flux%n_d, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "rho_q", flux, flux%rho_q, spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_flux_component(group_id, "n_d", flux, flux%n_d, raw, spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_flux_component(group_id, "rho_q", flux, flux%rho_q, raw, spatial_mpi, global_shape, global_lower, global_spacing)
     call write_flux_component( &
-      group_id, "solid_volume_fraction", flux, flux%solid_volume_fraction, spatial_mpi, global_shape, global_lower, global_spacing &
+      group_id, "solid_volume_fraction", flux, flux%solid_volume_fraction, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing &
     )
   end subroutine write_flux_density_group
 
@@ -1140,25 +1142,29 @@ contains
     real(dp), intent(in), optional :: global_lower(3)
     real(dp), intent(in), optional :: global_spacing(3)
     integer(HID_T) :: group_id
+    real(dp), allocatable :: raw(:, :, :, :)
+
+    call allocate_flux_raw_buffer(flux, raw)
 
     call create_child_group(parent_id, "dust_density", context, group_id)
-    call write_flux_density_group(group_id, flux, spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_flux_density_group(group_id, flux, raw, spatial_mpi, global_shape, global_lower, global_spacing)
     call close_child_group(group_id, "dust_density", context)
 
     call create_child_group(parent_id, "dust_flux", context, group_id)
-    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z", spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_flux_vector_group(group_id, flux, raw, "Gamma_x", "Gamma_y", "Gamma_z", spatial_mpi, global_shape, global_lower, &
+      global_spacing)
     call close_child_group(group_id, "dust_flux", context)
 
     call create_child_group(parent_id, "dust_charge_flux", context, group_id)
-    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz", spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_flux_vector_group(group_id, flux, raw, "Jx", "Jy", "Jz", spatial_mpi, global_shape, global_lower, global_spacing)
     call close_child_group(group_id, "dust_charge_flux", context)
 
     call create_child_group(parent_id, "dust_volume_flux", context, group_id)
-    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz", spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_flux_vector_group(group_id, flux, raw, "Vx", "Vy", "Vz", spatial_mpi, global_shape, global_lower, global_spacing)
     call close_child_group(group_id, "dust_volume_flux", context)
 
     call create_child_group(parent_id, "grid_accumulation", context, group_id)
-    call write_grid_accumulation_group(group_id, flux, spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_grid_accumulation_group(group_id, flux, raw, spatial_mpi, global_shape, global_lower, global_spacing)
     call close_child_group(group_id, "grid_accumulation", context)
   end subroutine write_flux_output_groups
 
@@ -1197,10 +1203,12 @@ contains
     end if
   end function child_context
 
-  subroutine write_flux_vector_group(group_id, flux, name_x, name_y, name_z, spatial_mpi, global_shape, global_lower, global_spacing)
+  subroutine write_flux_vector_group(group_id, flux, raw, name_x, name_y, name_z, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
     character(len=*), intent(in) :: name_x
     character(len=*), intent(in) :: name_y
     character(len=*), intent(in) :: name_z
@@ -1211,46 +1219,61 @@ contains
 
     select case (trim(name_x))
     case ("Gamma_x")
-      call write_flux_component(group_id, name_x, flux, flux%gamma_x, spatial_mpi, global_shape, global_lower, global_spacing)
-      call write_flux_component(group_id, name_y, flux, flux%gamma_y, spatial_mpi, global_shape, global_lower, global_spacing)
-      call write_flux_component(group_id, name_z, flux, flux%gamma_z, spatial_mpi, global_shape, global_lower, global_spacing)
+      call write_flux_component(group_id, name_x, flux, flux%gamma_x, raw, spatial_mpi, global_shape, global_lower, global_spacing)
+      call write_flux_component(group_id, name_y, flux, flux%gamma_y, raw, spatial_mpi, global_shape, global_lower, global_spacing)
+      call write_flux_component(group_id, name_z, flux, flux%gamma_z, raw, spatial_mpi, global_shape, global_lower, global_spacing)
     case ("Jx")
-      call write_flux_component(group_id, name_x, flux, flux%charge_gamma_x, spatial_mpi, global_shape, global_lower, global_spacing)
-      call write_flux_component(group_id, name_y, flux, flux%charge_gamma_y, spatial_mpi, global_shape, global_lower, global_spacing)
-      call write_flux_component(group_id, name_z, flux, flux%charge_gamma_z, spatial_mpi, global_shape, global_lower, global_spacing)
+      call write_flux_component(group_id, name_x, flux, flux%charge_gamma_x, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+      call write_flux_component(group_id, name_y, flux, flux%charge_gamma_y, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+      call write_flux_component(group_id, name_z, flux, flux%charge_gamma_z, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
     case ("Vx")
-      call write_flux_component(group_id, name_x, flux, flux%volume_gamma_x, spatial_mpi, global_shape, global_lower, global_spacing)
-      call write_flux_component(group_id, name_y, flux, flux%volume_gamma_y, spatial_mpi, global_shape, global_lower, global_spacing)
-      call write_flux_component(group_id, name_z, flux, flux%volume_gamma_z, spatial_mpi, global_shape, global_lower, global_spacing)
+      call write_flux_component(group_id, name_x, flux, flux%volume_gamma_x, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+      call write_flux_component(group_id, name_y, flux, flux%volume_gamma_y, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+      call write_flux_component(group_id, name_z, flux, flux%volume_gamma_z, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
     case default
       error stop "unknown flux vector group"
     end select
   end subroutine write_flux_vector_group
 
-  subroutine write_grid_accumulation_group(group_id, flux, spatial_mpi, global_shape, global_lower, global_spacing)
+  subroutine write_grid_accumulation_group(group_id, flux, raw, spatial_mpi, global_shape, global_lower, global_spacing)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
     logical, intent(in), optional :: spatial_mpi
     integer, intent(in), optional :: global_shape(3)
     real(dp), intent(in), optional :: global_lower(3)
     real(dp), intent(in), optional :: global_spacing(3)
 
-    call write_flux_component(group_id, "generated_count", flux, flux%generated_count, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "generated_charge", flux, flux%generated_charge, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "generated_volume", flux, flux%generated_volume, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "impact_count", flux, flux%impact_count, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "impact_charge", flux, flux%impact_charge, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "impact_volume", flux, flux%impact_volume, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "impact_speed_moment", flux, flux%impact_speed, spatial_mpi, global_shape, global_lower, global_spacing)
+    call write_flux_component(group_id, "generated_count", flux, flux%generated_count, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
+    call write_flux_component(group_id, "generated_charge", flux, flux%generated_charge, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
+    call write_flux_component(group_id, "generated_volume", flux, flux%generated_volume, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
+    call write_flux_component(group_id, "impact_count", flux, flux%impact_count, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
+    call write_flux_component(group_id, "impact_charge", flux, flux%impact_charge, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
+    call write_flux_component(group_id, "impact_volume", flux, flux%impact_volume, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
+    call write_flux_component(group_id, "impact_speed_moment", flux, flux%impact_speed, raw, spatial_mpi, global_shape, global_lower, &
+      global_spacing)
   end subroutine write_grid_accumulation_group
 
-  subroutine write_flux_component(group_id, name, flux, values, spatial_mpi, global_shape, global_lower, global_spacing)
+  subroutine write_flux_component(group_id, name, flux, values, raw, spatial_mpi, global_shape, global_lower, global_spacing)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     character(len=*), intent(in) :: name
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), allocatable, intent(in) :: values(:)
+    real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
     logical, intent(in), optional :: spatial_mpi
     integer, intent(in), optional :: global_shape(3)
     real(dp), intent(in), optional :: global_lower(3)
@@ -1264,12 +1287,12 @@ contains
       if (.not. present(global_shape) .or. .not. present(global_lower) .or. .not. present(global_spacing)) then
         error stop "spatial MPI flux dataset requires global grid metadata"
       end if
-      call write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, raw, global_shape, global_lower, global_spacing)
 #else
       error stop "spatial MPI HDF5 output requested without DRIFT_ENABLE_MPI_HDF5"
 #endif
     else
-      call write_flux_flat_dataset(group_id, name, flux, values)
+      call write_flux_flat_dataset(group_id, name, flux, values, raw)
     end if
   end subroutine write_flux_component
 
@@ -1520,24 +1543,19 @@ contains
     call require_ok(hdferr, "h5sclose_f")
   end subroutine write_int32_2d_output_dataset
 
-  subroutine write_flux_flat_dataset(group_id, name, flux, values)
+  subroutine write_flux_flat_dataset(group_id, name, flux, values, raw)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     character(len=*), intent(in) :: name
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), allocatable, intent(in) :: values(:)
-    real(dp), allocatable :: raw(:, :, :, :)
+    real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
     integer(HID_T) :: space_id
     integer(HID_T) :: dataset_id
     integer(HSIZE_T) :: dims(4)
     integer :: hdferr
 
-    if (flux%enabled .and. allocated(values)) then
-      call pack_flux_flat_values(flux, values, raw)
-    else
-      allocate (raw(1, 1, 1, 1))
-      raw = 0.0_dp
-    end if
+    call pack_flux_flat_values(flux, values, raw)
     dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T), &
       int(size(raw, 3), HSIZE_T), int(size(raw, 4), HSIZE_T)]
     call h5screate_simple_f(4, dims, space_id, hdferr)
@@ -1552,24 +1570,38 @@ contains
     call require_ok(hdferr, "h5sclose_f")
   end subroutine write_flux_flat_dataset
 
+  subroutine allocate_flux_raw_buffer(flux, raw)
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), allocatable, intent(out) :: raw(:, :, :, :)
+
+    if (flux%enabled) then
+      allocate (raw(flux%nsize, flux%grid_shape(3), flux%grid_shape(2), flux%grid_shape(1)))
+    else
+      allocate (raw(1, 1, 1, 1))
+    end if
+  end subroutine allocate_flux_raw_buffer
+
   subroutine pack_flux_flat_values(flux, values, raw)
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), allocatable, intent(in) :: values(:)
-    real(dp), allocatable, intent(out) :: raw(:, :, :, :)
+    real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
     integer :: i
     integer :: j
     integer :: k
     integer :: size_slot
     integer :: cell
+    integer :: ncell
     integer :: slot
 
-    allocate (raw(flux%nsize, flux%grid_shape(3), flux%grid_shape(2), flux%grid_shape(1)))
+    raw = 0.0_dp
+    if (.not. flux%enabled .or. .not. allocated(values)) return
+    ncell = product(flux%grid_shape)
     do i = 1, flux%grid_shape(1)
       do j = 1, flux%grid_shape(2)
         do k = 1, flux%grid_shape(3)
           cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
           do size_slot = 1, flux%nsize
-            slot = cell + (size_slot - 1) * product(flux%grid_shape)
+            slot = cell + (size_slot - 1) * ncell
             raw(size_slot, k, j, i) = values(slot)
           end do
         end do
@@ -1578,16 +1610,16 @@ contains
   end subroutine pack_flux_flat_values
 
 #ifdef DRIFT_ENABLE_MPI_HDF5
-  subroutine write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, global_shape, global_lower, global_spacing)
+  subroutine write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, raw, global_shape, global_lower, global_spacing)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     character(len=*), intent(in) :: name
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), allocatable, intent(in) :: values(:)
+    real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
     integer, intent(in) :: global_shape(3)
     real(dp), intent(in) :: global_lower(3)
     real(dp), intent(in) :: global_spacing(3)
-    real(dp), allocatable :: raw(:, :, :, :)
     integer(HID_T) :: space_id
     integer(HID_T) :: mem_space_id
     integer(HID_T) :: dataset_id

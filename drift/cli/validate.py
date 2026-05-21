@@ -79,6 +79,9 @@ def validate_release_sampling() -> None:
     field = _surface_field()
     kernel = ReleaseKernels.from_arrays(
         face_id=[0, 1],
+        source_position=field.surface.face_center,
+        source_normal=field.surface.face_normal,
+        source_area=field.surface.face_area,
         size_bin=[0],
         j_emit=np.array([[1.0], [3.0]], dtype=np.float64),
         launch_height=np.array([[0.1], [0.1]], dtype=np.float64),
@@ -161,6 +164,9 @@ def validate_charging_equilibrium() -> None:
 def validate_source_scaling() -> None:
     kernel = ReleaseKernels.from_arrays(
         face_id=[0],
+        source_position=[[0.0, 0.0, 0.0]],
+        source_normal=[[0.0, 0.0, 1.0]],
+        source_area=[1.0],
         size_bin=[0],
         j_emit=np.array([[1.0]], dtype=np.float64),
         launch_height=np.array([[0.1]], dtype=np.float64),
@@ -237,6 +243,9 @@ def validate_hdf5_schema() -> None:
         ).write(beach_path)
         ReleaseKernels.from_arrays(
             face_id=[0, 1],
+            source_position=[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+            source_normal=[[0.0, 0.0, 1.0], [0.0, 0.0, 1.0]],
+            source_area=[1.0, 1.0],
             size_bin=[0],
             j_emit=np.ones((2, 1), dtype=np.float64),
             launch_height=np.ones((2, 1), dtype=np.float64),

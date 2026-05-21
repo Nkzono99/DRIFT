@@ -1,5 +1,5 @@
 module drift_ohhelp_runtime
-  use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init, oh3_transbound
+  use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init, oh3_transbound, ohhelp_max_local_particles
   implicit none
   private
 
@@ -53,7 +53,7 @@ module drift_ohhelp_runtime
 contains
 
   subroutine configure_ohhelp_runtime_state( &
-    state, global_shape, nodes, periodic_axes, max_particles, nspec, maxfrac &
+    state, global_shape, nodes, periodic_axes, max_particles, nspec, maxfrac, global_particle_limit, min_particle_margin &
   )
     type(t_OhhelpRuntimeState), intent(inout) :: state
     integer, intent(in) :: global_shape(3)
@@ -62,8 +62,11 @@ contains
     integer, intent(in) :: max_particles
     integer, intent(in), optional :: nspec
     integer, intent(in), optional :: maxfrac
+    integer(kind=8), intent(in), optional :: global_particle_limit
+    integer, intent(in), optional :: min_particle_margin
     integer :: nnode
     integer :: axis
+    integer :: min_margin
 
     if (any(global_shape <= 0)) error stop "OhHelp global_shape entries must be positive"
     if (any(nodes <= 0)) error stop "OhHelp nodes entries must be positive"
@@ -74,8 +77,16 @@ contains
     state%nspec = 1
     if (present(nspec)) state%nspec = max(1, nspec)
     state%maxfrac = OHHELP_MAXFRAC_DEFAULT
-    if (present(maxfrac)) state%maxfrac = max(0, maxfrac)
+    if (present(maxfrac)) state%maxfrac = max(1, min(100, maxfrac))
     state%maxlocalp = max_particles
+    if (present(global_particle_limit)) then
+      min_margin = max(1, max_particles)
+      if (present(min_particle_margin)) min_margin = max(1, min_particle_margin)
+      state%maxlocalp = max( &
+        max_particles, &
+        ohhelp_max_local_particles(global_particle_limit, state%maxfrac, min_margin) &
+      )
+    end if
     state%pcoord = nodes
     state%pbase = [0, 0, 0]
     state%nbound = OHHELP_BOUNDARY_KIND_COUNT

@@ -54,6 +54,7 @@ contains
     type(t_UniformField) :: field
     type(t_DustParticle), allocatable :: particles(:)
     integer :: max_particles
+    integer(kind=8) :: ohhelp_global_particle_limit
     integer :: max_records
     integer :: max_output_records
     integer :: particle_record_interval
@@ -172,9 +173,13 @@ contains
     call initialize_trajectory_history(trajectory_history, max_particles, max_records)
     ohhelp_mode = OHH_PRIMARY_MODE
     if (ohhelp_enabled) then
+      ohhelp_global_particle_limit = int( &
+        configured_particle_id_stride(config, config%macro_particles_per_step), kind=8 &
+      ) * int(max(1, mpi_world_size), kind=8)
       call configure_ohhelp_runtime_state( &
         ohhelp_state, ownership_field_grid%shape, config%parallel_nodes, config%periodic_axes, &
-        max_particles, nspec=size_bin_count &
+        max_particles, nspec=size_bin_count, global_particle_limit=ohhelp_global_particle_limit, &
+        min_particle_margin=max(1, config%macro_particles_per_step) &
       )
       call initialize_ohhelp_runtime_state(ohhelp_state)
       call refresh_ohhelp_region_inputs( &

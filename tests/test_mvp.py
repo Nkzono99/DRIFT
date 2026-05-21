@@ -1754,6 +1754,29 @@ class DriftAnalysisTests(unittest.TestCase):
             with self.assertRaisesRegex(KeyError, "trajectory not recorded"):
                 Drift(path).trajectory()
 
+    def test_grid_accumulation_rows_and_totals_read_hdf5_chunks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "dust_output.h5"
+            shape = (3, 2, 2, 2)
+            generated_count = np.zeros(shape, dtype=np.float64)
+            generated_charge = np.zeros(shape, dtype=np.float64)
+            generated_count[0, 1, 0, 1] = 2.0
+            generated_charge[2, 0, 1, 0] = 3.0
+            with h5py.File(path, "w") as handle:
+                grid = handle.create_group("grid_accumulation")
+                grid.create_dataset("generated_count", data=generated_count)
+                grid.create_dataset("generated_charge", data=generated_charge, chunks=(1, 2, 2, 2))
+                grid.create_dataset("generated_volume", data=np.zeros(shape, dtype=np.float64))
+
+            result = Drift(path)
+            rows = result.generated_grid(nonzero=True)
+            totals = result.grid_accumulation_totals()
+
+        self.assertEqual(rows.size, 2)
+        self.assertEqual(set(rows["cell_id"].tolist()), {3, 8})
+        self.assertEqual(totals["generated_count"], 2.0)
+        self.assertEqual(totals["generated_charge"], 3.0)
+
 
 class MpiemsesImportTests(unittest.TestCase):
     def test_emses_units_prefers_emout_unit_translators(self) -> None:

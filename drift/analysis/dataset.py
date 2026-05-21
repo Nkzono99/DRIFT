@@ -130,12 +130,12 @@ class Drift:
         )
 
     def grid_accumulation_totals(self) -> dict[str, float]:
-        data = self.grid_accumulation()
         totals: dict[str, float] = {}
-        for name, value in data.items():
-            array = np.asarray(value)
-            if np.issubdtype(array.dtype, np.number):
-                totals[name] = float(np.sum(array))
+        with h5py.File(self.product_path(), "r") as handle:
+            group = handle["grid_accumulation"]
+            for name, dataset in group.items():
+                if np.issubdtype(dataset.dtype, np.number):
+                    totals[name] = _dataset_sum(dataset)
         return totals
 
     def escape_boundaries(self) -> np.ndarray:
@@ -229,36 +229,35 @@ class Drift:
                 raise ValueError("grid accumulation datasets must have shape (x, y, z, size_bin)")
             same_shape = [name for name in available if group[name].shape == shape]
             nx, ny, nz, nsize = shape
-            arrays = {name: np.asarray(group[name], dtype=np.float64) for name in same_shape}
-        if nonzero and arrays:
-            mask = np.zeros(shape, dtype=bool)
-            for array in arrays.values():
-                mask |= array != 0.0
-            flat = np.flatnonzero(mask.reshape(-1))
-        else:
-            flat = np.arange(nx * ny * nz * nsize, dtype=np.int64)
-        rows = np.zeros(
-            flat.size,
-            dtype=[
+            dtype = [
                 ("cell_id", np.int64),
                 ("i", np.int64),
                 ("j", np.int64),
                 ("k", np.int64),
                 ("size_bin", np.int64),
                 *[(name, np.float64) for name in same_shape],
-            ],
-        )
-        if flat.size == 0:
-            return rows
-        i, j, k, size = np.unravel_index(flat, shape)
-        rows["cell_id"] = i + j * nx + k * nx * ny
-        rows["i"] = i
-        rows["j"] = j
-        rows["k"] = k
-        rows["size_bin"] = size
-        for name in same_shape:
-            rows[name] = arrays[name].reshape(-1)[flat]
-        return rows
+            ]
+            rows: list[np.ndarray] = []
+            chunk_cells = 262_144
+            slab_cells = max(1, ny * nz * nsize)
+            x_chunk = max(1, min(nx, chunk_cells // slab_cells))
+            for x_start in range(0, nx, x_chunk):
+                x_stop = min(nx, x_start + x_chunk)
+                selection = (slice(x_start, x_stop), slice(None), slice(None), slice(None))
+                arrays = {name: np.asarray(group[name][selection], dtype=np.float64) for name in same_shape}
+                chunk_shape = (x_stop - x_start, ny, nz, nsize)
+                if nonzero and arrays:
+                    mask = np.zeros(chunk_shape, dtype=bool)
+                    for array in arrays.values():
+                        mask |= array != 0.0
+                    flat = np.flatnonzero(mask.reshape(-1))
+                else:
+                    flat = np.arange(np.prod(chunk_shape), dtype=np.int64)
+                if flat.size:
+                    rows.append(_grid_rows_from_chunk(flat, arrays, x_start=x_start, nx=nx, ny=ny, shape=chunk_shape, dtype=dtype))
+        if not rows:
+            return np.zeros(0, dtype=dtype)
+        return np.concatenate(rows)
 
 
 def _read_group(group: object) -> dict[str, Any]:
@@ -267,6 +266,53 @@ def _read_group(group: object) -> dict[str, Any]:
 
 def _read_dataset(dataset: object) -> Any:
     return _decode_strings(dataset[()])
+
+
+def _dataset_sum(dataset: object) -> float:
+    if dataset.shape == ():
+        return float(np.asarray(dataset[()]))
+    total = 0.0
+    try:
+        chunks = dataset.iter_chunks()
+    except TypeError:
+        chunks = _contiguous_chunks(dataset.shape)
+    for selection in chunks:
+        total += float(np.sum(np.asarray(dataset[selection], dtype=np.float64)))
+    return total
+
+
+def _contiguous_chunks(shape: tuple[int, ...], *, target_values: int = 262_144) -> list[tuple[slice, ...]]:
+    if not shape:
+        return [()]
+    tail = int(np.prod(shape[1:], dtype=np.int64)) if len(shape) > 1 else 1
+    first_chunk = max(1, min(int(shape[0]), target_values // max(1, tail)))
+    return [
+        (slice(start, min(start + first_chunk, int(shape[0]))), *[slice(None) for _ in shape[1:]])
+        for start in range(0, int(shape[0]), first_chunk)
+    ]
+
+
+def _grid_rows_from_chunk(
+    flat: np.ndarray,
+    arrays: dict[str, np.ndarray],
+    *,
+    x_start: int,
+    nx: int,
+    ny: int,
+    shape: tuple[int, int, int, int],
+    dtype: list[tuple[str, object]],
+) -> np.ndarray:
+    rows = np.zeros(flat.size, dtype=dtype)
+    i_local, j, k, size = np.unravel_index(flat, shape)
+    i = i_local + int(x_start)
+    rows["cell_id"] = i + j * nx + k * nx * ny
+    rows["i"] = i
+    rows["j"] = j
+    rows["k"] = k
+    rows["size_bin"] = size
+    for name, array in arrays.items():
+        rows[name] = array.reshape(-1)[flat]
+    return rows
 
 
 def linear_cell_id(i: int, j: int, k: int, nx: int, ny: int) -> int:

@@ -3,7 +3,7 @@ program test_ohhelp_build
   use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle
   use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
     ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp, &
-    restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer
+    restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_FieldGrid
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int
@@ -119,6 +119,9 @@ contains
     integer :: pbase(3)
     integer :: nodes(3)
     integer :: particle_count
+    logical :: region_active(2)
+    integer :: region_first(2)
+    integer :: region_last(2)
 
     nodes = [2, 1, 1]
     field_grid%enabled = .true.
@@ -142,7 +145,12 @@ contains
     particles(3)%weight = 3.0_dp
     particles(3)%status = 0
 
-    call sync_particles_to_ohhelp_buffer(particles, 3, field_grid, nodes, pbuf, pbase, dt=0.5_dp)
+    region_active = [.true., .false.]
+    region_first = [1, 1]
+    region_last = [3, 0]
+    call sync_particles_to_ohhelp_buffer_by_region_ranges( &
+      particles, 3, field_grid, nodes, pbuf, pbase, region_active, region_first, region_last, dt=0.5_dp &
+    )
     call assert_equal_int("OhHelp sync primary base", pbase(2), 2)
     call assert_equal_int("OhHelp sync total base", pbase(3), 2)
     call assert_equal_int("OhHelp sync first pid", pbuf(1)%pid, 101)

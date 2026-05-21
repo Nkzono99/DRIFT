@@ -78,7 +78,7 @@
 | `[mpiemses] output_directory` | path | `""` | prepare | - | `field_snapshot.h5` import 元。 |
 | `[mpiemses] plasma_toml` | path | `""` | prepare | - | `[fields] plasma_toml` と同じ用途。CLI が最優先。 |
 
-MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で旧来の coarse mesh になります。カレントに `drift.toml` がある場合、`[fields]` だけでなく MPIEMSES grid 由来の `[domain] lower/upper/periodic_axes` と、`[emissn] pe_ray_cast` + `nflag_emit = 2` から推定した `[photoemission]` も更新します。
+MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で coarse face-level mesh になります。カレントに `drift.toml` がある場合、`[fields]` だけでなく MPIEMSES grid 由来の `[domain] lower/upper/periodic_axes` と、`[emissn] pe_ray_cast` + `nflag_emit = 2` から推定した `[photoemission]` も更新します。
 
 ## ダスト・source・domain
 

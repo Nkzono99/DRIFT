@@ -8,55 +8,14 @@ module drift_ohhelp_spatial
   implicit none
   private
 
-  public :: build_ohhelp_particle_buffer
   public :: dust_particle_to_ohhelp
   public :: ohhelp_grid_coordinate
   public :: ohhelp_owner_rank_for_position
   public :: restore_dust_particle_payload_from_ohhelp
   public :: restore_particles_from_ohhelp_buffer
   public :: sync_particles_to_ohhelp_buffer_by_region_ranges
-  public :: sync_particles_to_ohhelp_buffer
 
 contains
-
-  subroutine build_ohhelp_particle_buffer(particles, field_grid, nodes, pbuf, owners, dt)
-    type(t_DustParticle), intent(in) :: particles(:)
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: nodes(3)
-    type(oh_particle), allocatable, intent(out) :: pbuf(:)
-    integer, allocatable, intent(out) :: owners(:)
-    real(dp), intent(in), optional :: dt
-    integer :: iparticle
-
-    allocate (pbuf(size(particles)), owners(size(particles)))
-    do iparticle = 1, size(particles)
-      call dust_particle_to_ohhelp(particles(iparticle), field_grid, nodes, pbuf(iparticle), owners(iparticle), dt=dt)
-    end do
-  end subroutine build_ohhelp_particle_buffer
-
-  subroutine sync_particles_to_ohhelp_buffer(particles, particle_count, field_grid, nodes, pbuf, pbase, dt)
-    type(t_DustParticle), intent(in) :: particles(:)
-    integer, intent(in) :: particle_count
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: nodes(3)
-    type(oh_particle), intent(inout) :: pbuf(:)
-    integer, intent(out) :: pbase(3)
-    real(dp), intent(in), optional :: dt
-    integer :: iparticle
-    integer :: active_count
-
-    if (particle_count < 0 .or. particle_count > size(particles)) error stop "particle_count outside particle array"
-
-    active_count = 0
-    do iparticle = 1, particle_count
-      if (particles(iparticle)%status /= 0) cycle
-      active_count = active_count + 1
-      if (active_count > size(pbuf)) error stop "OhHelp particle buffer is too small"
-      call dust_particle_to_ohhelp(particles(iparticle), field_grid, nodes, pbuf(active_count), dt=dt)
-    end do
-
-    pbase = [0, active_count, active_count]
-  end subroutine sync_particles_to_ohhelp_buffer
 
   subroutine sync_particles_to_ohhelp_buffer_by_region_ranges( &
     particles, particle_count, field_grid, nodes, pbuf, pbase, region_active, region_first, region_last, &

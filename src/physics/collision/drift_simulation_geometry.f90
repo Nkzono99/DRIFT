@@ -5,7 +5,7 @@ module drift_simulation_geometry
   use drift_simulation_types, only: t_SurfaceMesh
   implicit none
   private
-  public :: surface_index_for_source, surface_size_index, first_surface_intersection, &
+  public :: surface_index_for_source, first_surface_intersection, &
     segment_triangle_intersection, nearest_surface_point, closest_point_on_triangle, point_inside_domain, &
     wrap_periodic_point, minimum_image_displacement, apply_domain_boundary, is_sticking_boundary, &
     escape_boundary_index, vector_norm
@@ -92,13 +92,6 @@ contains
     fraction = max(0.0_dp, min(1.0_dp, fraction))
     hit = .true.
   end function segment_triangle_intersection
-
-  integer function surface_size_index(surface, size_bin) result(index)
-    type(t_SurfaceMesh), intent(in) :: surface
-    integer, intent(in) :: size_bin
-
-    index = max(1, min(surface%nsize, size_bin + 1))
-  end function surface_size_index
 
   subroutine nearest_surface_point(surface, position, closest, vector, distance, normal, face_index, found)
     type(t_SurfaceMesh), intent(in) :: surface

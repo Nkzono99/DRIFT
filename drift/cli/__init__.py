@@ -118,7 +118,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--surface-mesh-target-length",
         type=float,
         default=1.0,
-        help="Target surface mesh spacing in MPIEMSES grid units; set <=0 for legacy coarse mesh.",
+        help="Target surface mesh spacing in MPIEMSES grid units; set <=0 for coarse face-level mesh.",
     )
     import_mpiemses.add_argument("--skip-charge-components", action="store_true")
     import_mpiemses.add_argument("--output", default=str(FIELD_SNAPSHOT))
@@ -155,34 +155,24 @@ def build_parser() -> argparse.ArgumentParser:
     collect_vdist.add_argument("--output", required=True)
     collect_vdist.add_argument("--allow-missing", action="store_true")
 
-    prepare = subparsers.add_parser("prepare")
-    prepare.add_argument("--config", default=str(CONFIG_FILE))
-    prepare.add_argument("--output", default=str(PREPARE_DIR))
-    prepare.add_argument("--mpiemses-output", required=False)
-    prepare.add_argument("--plasma-toml", required=False)
-    prepare.add_argument("--field", required=False)
-    prepare.add_argument("--charging-lut", required=False)
-    prepare.add_argument("--surface-charging-lut", required=False)
-    prepare.add_argument("--release-kernels", dest="release_kernel", required=False)
-    prepare.add_argument("--beach", required=False)
-    prepare.add_argument("--release-config", required=False)
-    prepare.add_argument("--vdist-targets", choices=["grid", "surface", "both"], default="both")
-    prepare.add_argument("--vdist-command-template", required=False)
-    prepare.add_argument("--vdist-workdir", required=False)
-    prepare.add_argument("--vdist-psi", type=float, action="append", default=None)
-    prepare.add_argument("--vdist-input-units", choices=["si", "emses"], default=None)
-    prepare.add_argument("--vdist-max-grid-targets", type=int, default=None)
-    prepare.add_argument("--beach-representative-count", type=int, default=None)
-    prepare.add_argument("--beach-command-template", required=False)
-    prepare.add_argument("--beach-workdir", required=False)
+    prepare = subparsers.add_parser(
+        "prepare",
+        help="low-level prepare workflow with explicit --execute and --run-vdist controls",
+    )
+    _add_prepare_like_arguments(prepare)
     prepare.add_argument("--execute", action="store_true")
     prepare.add_argument("--run-vdist", action="store_true")
-    prepare.add_argument("--n-particles", type=int, default=None)
 
-    scaffold = subparsers.add_parser("scaffold")
+    scaffold = subparsers.add_parser(
+        "scaffold",
+        help="generate prepare jobs and manifest without running vdist",
+    )
     _add_prepare_like_arguments(scaffold)
 
-    pre_sim = subparsers.add_parser("pre-sim")
+    pre_sim = subparsers.add_parser(
+        "pre-sim",
+        help="generate prepare jobs, run local vdist, and collect LUTs",
+    )
     _add_prepare_like_arguments(pre_sim)
 
     inspect_prepare = subparsers.add_parser("inspect-prepare")
@@ -222,7 +212,6 @@ def _add_prepare_like_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--beach-representative-count", type=int, default=None)
     parser.add_argument("--beach-command-template", required=False)
     parser.add_argument("--beach-workdir", required=False)
-    parser.add_argument("--n-particles", type=int, default=None)
 
 
 def _add_build_kernel_arguments(parser: argparse.ArgumentParser) -> None:

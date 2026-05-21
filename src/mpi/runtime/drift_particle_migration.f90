@@ -4,8 +4,8 @@ module drift_particle_migration
   implicit none
   private
 
-  integer, parameter, public :: dust_particle_real_width = 13
-  integer, parameter, public :: dust_particle_int_width = 4
+  integer, parameter :: dust_particle_real_width = 13
+  integer, parameter :: dust_particle_int_width = 4
 
   public :: append_migrated_particles
   public :: build_particle_send_plan

@@ -54,7 +54,6 @@ def prepare_phase(
     beach_workdir: Optional[str] = None,
     execute: bool = False,
     run_vdist: bool = False,
-    n_particles: Optional[int] = None,
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     config_file = Path(config_path).resolve()
@@ -77,9 +76,10 @@ def prepare_phase(
     vdist = _section(config, "vdist")
     vdist_velocity_range = _section(config, "vdist_velocity_range")
 
-    emses_dir = _resolve_optional(mpiemses_output, base_dir) or _resolve_optional(
-        mpiemses.get("output_directory"),
-        base_dir,
+    emses_dir = (
+        _resolve_optional(mpiemses_output, base_dir)
+        or _resolve_optional(mpiemses.get("output_directory"), base_dir)
+        or _resolve_optional(fields.get("emses_output_directory"), base_dir)
     )
     plasma = (
         _resolve_optional(plasma_toml, base_dir)
@@ -794,7 +794,7 @@ def _prepare_vdist_target(
 
     if execute and run_vdist:
         if vdist_command_template is None or str(vdist_command_template).strip() == "":
-            raise ValueError("pre-sim requires [vdist] command_template or --vdist-command-template")
+            raise ValueError("running vdist requires [vdist] command_template or --vdist-command-template")
         _record_step(
             manifest,
             name=f"run_{target}_vdist_runlist",
@@ -894,8 +894,8 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
     path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def main(args: Any) -> int:
-    progress = create_progress_reporter("prepare")
+def run_prepare_command(args: Any, *, label: str, execute: bool, run_vdist: bool) -> int:
+    progress = create_progress_reporter(label)
     progress(f"reading prepare config {args.config}")
     manifest = prepare_phase(
         config_path=args.config,
@@ -917,9 +917,8 @@ def main(args: Any) -> int:
         beach_representative_count=args.beach_representative_count,
         beach_command_template=args.beach_command_template,
         beach_workdir=args.beach_workdir,
-        execute=args.execute,
-        run_vdist=args.run_vdist,
-        n_particles=args.n_particles,
+        execute=execute,
+        run_vdist=run_vdist,
         progress=progress,
     )
     progress(f"wrote manifest {manifest['outputs']['manifest']}")
@@ -927,4 +926,8 @@ def main(args: Any) -> int:
     return 0
 
 
-__all__ = ["main", "prepare_phase"]
+def main(args: Any) -> int:
+    return run_prepare_command(args, label="prepare", execute=args.execute, run_vdist=args.run_vdist)
+
+
+__all__ = ["main", "prepare_phase", "run_prepare_command"]

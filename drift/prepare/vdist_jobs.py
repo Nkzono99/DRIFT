@@ -144,7 +144,7 @@ def _vdist_input_unit_converter(
     name = str(input_unit_system).lower()
     if name == "si":
         return _VdistInputUnitConverter(name="si", units=None)
-    if name not in {"emses", "normalized", "simulation"}:
+    if name != "emses":
         raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
     if plasma_toml is None:
         raise ValueError("plasma_toml is required when writing EMSES-unit vdist jobs")

@@ -9,6 +9,11 @@ import numpy as np
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.charging_lut import ChargingLUT
 
+REQUIRED_COLUMNS = ("node", "target_kind", "target_id", "psi", "j_e", "j_i")
+METADATA_COLUMNS = ("job_id",)
+OPTIONAL_COLUMNS = ("j_photo", "j_total", "tau_Q", "psi_eq", "equilibrium_status", "statistical_error")
+ALLOWED_COLUMNS = REQUIRED_COLUMNS + METADATA_COLUMNS + OPTIONAL_COLUMNS
+
 
 def import_vdist_currents(
     *,
@@ -117,67 +122,55 @@ def _read_rows(path: Path) -> list[dict[str, object]]:
         reader = csv.DictReader(stream)
         if reader.fieldnames is None:
             raise ValueError("vdist current table is missing a header")
+        missing = [name for name in REQUIRED_COLUMNS if name not in reader.fieldnames]
+        if missing:
+            raise ValueError(f"vdist current table is missing required columns: {', '.join(missing)}")
+        unknown = [name for name in reader.fieldnames if name not in ALLOWED_COLUMNS]
+        if unknown:
+            raise ValueError(f"vdist current table has unknown columns: {', '.join(unknown)}")
         return [_parse_row(row) for row in reader]
 
 
 def _parse_row(row: dict[str, str]) -> dict[str, object]:
-    node_text = _first_present(row, ["node", "target_id", "cell_id", "face_id"])
-    target_text = _first_present(row, ["target_id", "cell_id"])
-    psi_text = _first_present(row, ["psi", "phi_d_minus_phi_A", "potential"])
-    electron_text = _first_present(row, ["j_e", "electron_current_density", "Ie_density"])
-    ion_text = _first_present(row, ["j_i", "ion_current_density", "Ii_density"])
+    target_kind = row["target_kind"].strip().lower()
+    if target_kind not in {"grid", "surface"}:
+        raise ValueError("target_kind must be 'grid' or 'surface'")
     parsed = {
-        "node": float(_required(node_text, "node/target_id")),
-        "psi": float(_required(psi_text, "psi")),
-        "j_e": float(_required(electron_text, "j_e/electron_current_density")),
-        "j_i": float(_required(ion_text, "j_i/ion_current_density")),
+        "node": float(_required(row.get("node"), "node")),
+        "target_kind": target_kind,
+        "target_id": float(_required(row.get("target_id"), "target_id")),
+        "psi": float(_required(row.get("psi"), "psi")),
+        "j_e": float(_required(row.get("j_e"), "j_e")),
+        "j_i": float(_required(row.get("j_i"), "j_i")),
     }
-    if row.get("target_kind"):
-        parsed["target_kind"] = str(row["target_kind"])
-    if target_text is not None:
-        parsed["target_id"] = float(target_text)
-    for output_name, candidates in [
-        ("j_photo", ["j_photo", "photoelectron_current_density", "j_pe", "J_photo"]),
-        ("j_total", ["j_total", "total_current_density", "J_total"]),
-        ("tau_Q", ["tau_Q", "tau_q", "charging_time"]),
-        ("psi_eq", ["psi_eq", "equilibrium_psi"]),
-        ("equilibrium_status", ["equilibrium_status", "root_status"]),
-        ("statistical_error", ["statistical_error", "stderr", "error"]),
-    ]:
-        value = _first_present(row, candidates)
+    for output_name in OPTIONAL_COLUMNS:
+        value = row.get(output_name)
         if value is not None:
-            parsed[output_name] = float(value)
+            stripped = value.strip()
+            if stripped != "":
+                parsed[output_name] = float(stripped)
     node = int(parsed["node"])
     if float(node) != parsed["node"] or node < 0:
-        raise ValueError("node/target_id must be a nonnegative integer")
+        raise ValueError("node must be a nonnegative integer")
     parsed["node"] = float(node)
-    if "target_id" in parsed:
-        target = int(parsed["target_id"])
-        if float(target) != parsed["target_id"] or target < 0:
-            raise ValueError("target_id must be a nonnegative integer")
-        parsed["target_id"] = float(target)
+    target = int(parsed["target_id"])
+    if float(target) != parsed["target_id"] or target < 0:
+        raise ValueError("target_id must be a nonnegative integer")
+    parsed["target_id"] = float(target)
     return parsed
 
 
-def _first_present(row: dict[str, str], names: list[str]) -> str | None:
-    for name in names:
-        value = row.get(name)
-        if value is not None and str(value).strip() != "":
-            return value
-    return None
-
-
 def _required(value: str | None, name: str) -> str:
-    if value is None:
+    if value is None or value.strip() == "":
         raise ValueError(f"vdist current table is missing required column: {name}")
     return value
 
 
 def _vdist_units(*, input_unit_system: str, plasma_toml: str | None) -> EmsesUnitSystem | None:
     name = str(input_unit_system).lower()
-    if name in {"si", "physical"}:
+    if name == "si":
         return None
-    if name not in {"emses", "normalized", "simulation"}:
+    if name != "emses":
         raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
     if plasma_toml is None:
         raise ValueError("plasma_toml is required when importing EMSES-unit vdist currents")
@@ -229,8 +222,7 @@ def _equilibrium_from_current_density(psi_grid: np.ndarray, current_density: np.
 
 
 def _looks_like_grid_targets(rows: list[dict[str, object]]) -> bool:
-    kinds = {str(row.get("target_kind", "")).lower() for row in rows if row.get("target_kind") is not None}
-    return not kinds or "grid" in kinds
+    return {str(row["target_kind"]).lower() for row in rows} == {"grid"}
 
 
 def main(args: Any) -> int:
@@ -244,4 +236,4 @@ def main(args: Any) -> int:
     return 0
 
 
-__all__ = ["import_vdist_currents", "main"]
+__all__ = ["import_vdist_currents", "main", "REQUIRED_COLUMNS"]

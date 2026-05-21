@@ -446,13 +446,13 @@ class FieldSnapshotTests(unittest.TestCase):
             currents_path = tmp_path / "vdist_currents.csv"
             lut_path = tmp_path / "charging_lut.h5"
             currents_path.write_text(
-                "target_id,psi,j_e,j_i,j_photo,tau_Q,statistical_error\n"
-                "0,-1.0,-2.0,1.0,0.0,0.5,0.01\n"
-                "0,0.0,-1.0,1.0,0.0,0.5,0.02\n"
-                "0,1.0,0.0,1.0,0.0,0.5,0.03\n"
-                "1,-1.0,-3.0,1.0,1.0,1.5,0.04\n"
-                "1,0.0,-2.0,1.0,1.0,1.5,0.05\n"
-                "1,1.0,-1.0,1.0,1.0,1.5,0.06\n",
+                "node,target_kind,target_id,psi,j_e,j_i,j_photo,tau_Q,statistical_error\n"
+                "0,grid,0,-1.0,-2.0,1.0,0.0,0.5,0.01\n"
+                "0,grid,0,0.0,-1.0,1.0,0.0,0.5,0.02\n"
+                "0,grid,0,1.0,0.0,1.0,0.0,0.5,0.03\n"
+                "1,grid,1,-1.0,-3.0,1.0,1.0,1.5,0.04\n"
+                "1,grid,1,0.0,-2.0,1.0,1.0,1.5,0.05\n"
+                "1,grid,1,1.0,-1.0,1.0,1.0,1.5,0.06\n",
                 encoding="utf-8",
             )
             import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
@@ -485,9 +485,9 @@ class FieldSnapshotTests(unittest.TestCase):
             plasma_toml.write_text("[meta.unit_conversion]\ndx = 0.5\nto_c = 1000.0\n", encoding="utf-8")
             units = EmsesUnitSystem.from_toml_file(plasma_toml)
             currents_path.write_text(
-                "target_id,psi,j_e,j_i,tau_Q,psi_eq\n"
-                "0,-1.0,-2.0,1.0,0.5,0.25\n"
-                "0,0.0,-1.0,1.0,0.5,0.25\n",
+                "node,target_kind,target_id,psi,j_e,j_i,tau_Q,psi_eq\n"
+                "0,grid,0,-1.0,-2.0,1.0,0.5,0.25\n"
+                "0,grid,0,0.0,-1.0,1.0,0.5,0.25\n",
                 encoding="utf-8",
             )
             import_vdist_currents(
@@ -503,6 +503,36 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(lut.ion_current_density[0], np.array([1.0, 1.0]) * units.current_density)
         np.testing.assert_allclose(lut.tau_q, [0.5 * units.time])
         np.testing.assert_allclose(lut.psi_eq, [0.25 * units.potential])
+
+    def test_import_vdist_currents_rejects_legacy_alias_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            currents_path = tmp_path / "legacy_currents.csv"
+            currents_path.write_text(
+                "target_id,psi,electron_current_density,ion_current_density\n"
+                "0,0.0,-1.0,1.0\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "missing required columns: node, target_kind, j_e, j_i"):
+                import_vdist_currents(
+                    input_path=str(currents_path),
+                    output_path=str(tmp_path / "charging_lut.h5"),
+                )
+
+    def test_import_vdist_currents_rejects_unknown_current_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            currents_path = tmp_path / "vdist_currents.csv"
+            currents_path.write_text(
+                "node,target_kind,target_id,psi,j_e,j_i,electron_current_density\n"
+                "0,grid,0,0.0,-1.0,1.0,-1.0\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "unknown columns: electron_current_density"):
+                import_vdist_currents(
+                    input_path=str(currents_path),
+                    output_path=str(tmp_path / "charging_lut.h5"),
+                )
 
     def test_build_vdist_jobs_converts_si_field_to_emses_units(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -694,6 +724,22 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(lut.node_count, 2)
         np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0])
 
+    def test_collect_vdist_currents_rejects_unknown_current_columns(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            currents_path = tmp_path / "vdist_currents.csv"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="surface")
+            build_vdist_runlist(jobs_path=str(jobs_path), output_path=str(runlist_path), workdir="work")
+            current_path = tmp_path / "work" / "job_000000" / "currents.csv"
+            current_path.write_text("psi,j_e,j_i,legacy_extra\n0.0,-1.0,1.0,2.0\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unknown columns: legacy_extra"):
+                collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
+
     def test_sparse_grid_vdist_interpolates_dense_charging_lut(self) -> None:
         field = make_field(surface=make_surface())
         with tempfile.TemporaryDirectory() as tmp:
@@ -842,7 +888,6 @@ zssurf = 0.0
                 charging_lut_path=str(lut_path),
                 release_kernel_path=str(release_path),
                 execute=True,
-                n_particles=8,
             )
             self.assertTrue((output_path / "prepare_manifest.json").exists())
             summary_path = tmp_path / "prepare_summary.json"
@@ -916,6 +961,18 @@ speed_quantile = 2.0
             self.assertIn("build_surface_charging_lut_with_vdist_solver", summary["pending_steps"])
             self.assertGreater(summary["external_job_counts"]["vdist_surface_runlist"], 0)
             self.assertTrue(any("vdist runner" in action for action in summary["next_actions"]))
+
+    def test_prepare_phase_reads_fields_emses_output_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            emses_path = tmp_path / "emses"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            emses_path.mkdir()
+            config_path.write_text(f'[fields]\nemses_output_directory = "{emses_path}"\n', encoding="utf-8")
+            manifest = prepare_phase(config_path=str(config_path), output_directory=str(output_path))
+        self.assertEqual(manifest["inputs"]["mpiemses_output"], str(emses_path))
+        self.assertEqual(manifest["outputs"]["field_snapshot"], str(output_path / "field_snapshot.h5"))
 
     def test_prepare_phase_can_run_vdist_chain(self) -> None:
         field = make_field(surface=make_surface())
@@ -1164,7 +1221,6 @@ peel_factor = 0.25
                 vdist_targets="both",
                 vdist_command_template=_python_script_command(writer_path, "{input_json_q}", "{output_csv_q}"),
                 vdist_psi_grid=[-1.0, 0.0],
-                n_particles=4,
             )
             grid_lut = ChargingLUT.read(output_path / "vdist" / "grid" / "charging_lut.h5")
             surface_lut = ChargingLUT.read(output_path / "vdist" / "surface" / "surface_charging_lut.h5")
@@ -1247,7 +1303,6 @@ peel_factor = 0.25
                 beach_path=str(beach_path),
                 release_config_path=str(release_config_path),
                 execute=True,
-                n_particles=4,
             )
             self.assertTrue((output_path / "release_kernels" / "release_kernels.h5").exists())
             steps = {step["name"]: step["status"] for step in manifest["steps"]}

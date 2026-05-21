@@ -23,6 +23,14 @@ BASE_COLUMNS = [
 
 REQUIRED_RUNLIST_COLUMNS = ["job_id", "target_kind", "target_id", "output_csv"]
 REQUIRED_CURRENT_COLUMNS = ["psi", "j_e", "j_i"]
+OPTIONAL_CURRENT_COLUMNS = [
+    "j_photo",
+    "j_total",
+    "tau_Q",
+    "psi_eq",
+    "equilibrium_status",
+    "statistical_error",
+]
 
 
 def collect_vdist_currents(
@@ -33,7 +41,6 @@ def collect_vdist_currents(
 ) -> None:
     runlist = _read_runlist(Path(runlist_path))
     rows: list[dict[str, str]] = []
-    extra_columns: set[str] = set()
     for job in runlist:
         current_path = Path(job["output_csv"])
         if not current_path.exists():
@@ -47,18 +54,15 @@ def collect_vdist_currents(
             row["target_kind"] = job["target_kind"]
             row["target_id"] = job["target_id"]
             rows.append(row)
-            extra_columns.update(row)
     if not rows:
         raise ValueError("no vdist current rows were collected")
-    columns = [name for name in BASE_COLUMNS if name in extra_columns or name in REQUIRED_CURRENT_COLUMNS]
-    columns.extend(sorted(extra_columns.difference(columns)))
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns, extrasaction="ignore")
+        writer = csv.DictWriter(stream, fieldnames=BASE_COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
-            writer.writerow({name: row.get(name, "") for name in columns})
+            writer.writerow({name: row.get(name, "") for name in BASE_COLUMNS})
 
 
 def _read_runlist(path: Path) -> list[dict[str, str]]:
@@ -80,6 +84,10 @@ def _read_current_rows(path: Path) -> list[dict[str, str]]:
         reader = csv.DictReader(stream)
         if reader.fieldnames is None:
             raise ValueError(f"vdist current output is missing a header: {path}")
+        allowed = set(REQUIRED_CURRENT_COLUMNS).union(OPTIONAL_CURRENT_COLUMNS)
+        unknown = [name for name in reader.fieldnames if name not in allowed]
+        if unknown:
+            raise ValueError(f"vdist current output {path} has unknown columns: {', '.join(unknown)}")
         for name in REQUIRED_CURRENT_COLUMNS:
             if name not in reader.fieldnames:
                 raise ValueError(f"vdist current output {path} is missing required column: {name}")

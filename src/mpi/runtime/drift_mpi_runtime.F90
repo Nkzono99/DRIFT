@@ -6,7 +6,6 @@ module drift_mpi_runtime
   private
 
   public :: finalize_mpi_runtime
-  public :: mpi_runtime_is_active
   public :: mpi_runtime_is_enabled
   public :: start_mpi_runtime
 
@@ -24,14 +23,6 @@ contains
     enabled = .false.
 #endif
   end function mpi_runtime_is_enabled
-
-  logical function mpi_runtime_is_active() result(active)
-#ifdef DRIFT_ENABLE_MPI_RUNTIME
-    active = runtime_active
-#else
-    active = .false.
-#endif
-  end function mpi_runtime_is_active
 
   subroutine start_mpi_runtime(requested, rank, world_size, active)
     logical, intent(in) :: requested

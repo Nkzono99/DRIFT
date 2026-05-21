@@ -10,29 +10,17 @@ module drift_ohhelp
   use iso_c_binding, only: c_double, c_int
   use mpi, only: MPI_DOUBLE_PRECISION, MPI_SUM
   use ohhelp1, only: oh1_reduce
-  use oh_type, only: oh_mycomm, oh_particle, OH_PCL_ALIVE, OH_PCL_INJECTED, OH_PCL_TO_BE_ACCUMULATED, &
-    OH_PCL_TO_BE_ACCUMULATED_AS_ANTIPCL, OH_PCL_TO_BE_ACCUMULATED_TO_COND, &
-    OH_PCL_TO_BE_ACCUMULATED_TO_COND_AS_ANTIPCL
+  use oh_type, only: oh_mycomm, oh_particle, OH_PCL_ALIVE
   implicit none
   private
   public :: OH_PCL_ALIVE
-  public :: OH_PCL_INJECTED
-  public :: OH_PCL_TO_BE_ACCUMULATED
-  public :: OH_PCL_TO_BE_ACCUMULATED_AS_ANTIPCL
-  public :: OH_PCL_TO_BE_ACCUMULATED_TO_COND
-  public :: OH_PCL_TO_BE_ACCUMULATED_TO_COND_AS_ANTIPCL
   public :: oh_mycomm
   public :: oh_particle
-  public :: oh2_set_total_particles
   public :: oh3_init
-  public :: oh3_map_particle_to_neighbor
   public :: oh3_transbound
   public :: ohhelp_reduce_real_sum
 
   interface
-    subroutine oh2_set_total_particles() bind(C, name="oh2_set_total_particles_")
-    end subroutine oh2_set_total_particles
-
     subroutine oh3_init(sdid, nspec, maxfrac, nphgram, totalp, &
                         pbuf, pbase, maxlocalp, mycomm, nbor, pcoord, &
                         sdoms, scoord, nbound, bcond, bounds, ftypes, &
@@ -69,14 +57,6 @@ module drift_ohhelp
       integer(c_int), intent(in) :: currmode
       integer(c_int), intent(in) :: stats
     end function oh3_transbound
-
-    integer(c_int) function oh3_map_particle_to_neighbor(x, y, z, ps) bind(C, name="oh3_map_particle_to_neighbor_")
-      import :: c_double, c_int
-      real(c_double), intent(inout) :: x
-      real(c_double), intent(inout) :: y
-      real(c_double), intent(inout) :: z
-      integer(c_int), intent(in) :: ps
-    end function oh3_map_particle_to_neighbor
   end interface
 
 contains

@@ -484,7 +484,6 @@ flux = 1.0
             vdist_targets="both",
             vdist_command_template=_script_command(writer_path, "{input_json_q}", "{output_csv_q}"),
             vdist_psi_grid=[-1.0, 0.0],
-            n_particles=3,
         )
         validate_charging_lut_schema(prepare_dir / "vdist" / "grid" / "charging_lut.h5")
         validate_release_kernels_schema(prepare_dir / "release_kernels" / "release_kernels.h5")

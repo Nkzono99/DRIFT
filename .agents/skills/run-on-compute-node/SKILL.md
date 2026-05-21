@@ -67,6 +67,20 @@ focused MPI executable checks through an MPI launcher or a batch script designed
 for the target queue. Do not treat a plain `fpm test` MPI_Init/PMI failure as a
 solver regression until the launch method is checked.
 
+For short single-node Intel MPI smoke tests inside a `tssrun` allocation, Hydra's
+fork bootstrap avoids nested Slurm step creation:
+
+```bash
+tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:10:0 --rsc p=1:t=2:c=2:m=4G \
+  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
+  I_MPI_HYDRA_BOOTSTRAP=fork mpiexec -n 2 ./build/<mpi-build-id>/test/test_mpi_spatial_migration'
+```
+
+Build the MPI-enabled test executable first, for example with
+`ENABLE_MPI_RUNTIME=1 PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh test --target test_mpi_spatial_migration`.
+The direct `fpm test` execution may still report a PMI error after compiling; in
+that case use the generated executable with the launcher above.
+
 For long-running commands, use an `exec_command` session with `tty=true` and
 poll it instead of blocking without feedback.
 

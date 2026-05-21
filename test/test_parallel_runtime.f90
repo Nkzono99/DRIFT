@@ -1,7 +1,7 @@
 program test_parallel_runtime
   use drift_kinds, only: dp
-  use drift_parallel_runtime, only: configure_launch_table_spatial, migrate_particles_spatial, particle_owner_rank_spatial, &
-                                    partition_particles_spatial
+  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, migrate_particles_spatial, &
+                                    particle_owner_rank_spatial, partition_particles_spatial
   use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   use test_helpers, only: assert_close_vec, assert_equal_int, assert_true
@@ -13,6 +13,7 @@ program test_parallel_runtime
   call test_particle_owner_rank_uses_geometry_only()
   call test_partition_particles_spatial()
   call test_migrate_particles_spatial_single_rank_noop()
+  call test_rank_local_output_directory()
 
   print *, "test_parallel_runtime: all tests passed."
 
@@ -133,6 +134,14 @@ contains
     call assert_equal_int("single rank migrate first id", particles(1)%id, 11)
     call assert_equal_int("single rank migrate second id", particles(2)%id, 22)
   end subroutine test_migrate_particles_spatial_single_rank_noop
+
+  subroutine test_rank_local_output_directory()
+    character(len=128) :: output_directory
+
+    call effective_output_directory("build/output", rank=3, world_size=8, split_enabled=.true., output_directory=output_directory)
+
+    call assert_true("rank-local output directory", trim(output_directory) == "build/output/rank_000003")
+  end subroutine test_rank_local_output_directory
 
   subroutine initialize_field_grid(field_grid)
     type(t_FieldGrid), intent(inout) :: field_grid

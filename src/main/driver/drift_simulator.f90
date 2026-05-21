@@ -103,6 +103,7 @@ contains
     character(len=512) :: output_directory
     logical :: mpi_split_enabled
     logical :: mpi_io_enabled
+    logical :: output_rank_split_enabled
     logical :: particle_records_enabled
     logical :: spatial_enabled
     logical :: write_raw_csv
@@ -111,12 +112,13 @@ contains
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled, mpi_io_enabled)
     local_macro_particles_per_step = local_macro_count(config%macro_particles_per_step, mpi_rank, mpi_world_size, mpi_split_enabled)
-    call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, mpi_split_enabled, output_directory)
     call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
     call read_release_kernel_if_available(config, launch_table)
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     spatial_enabled = is_spatial_decomposition(config) .and. field_grid%enabled
+    output_rank_split_enabled = mpi_split_enabled .or. (is_spatial_decomposition(config) .and. mpi_world_size > 1 .and. .not. mpi_io_enabled)
+    call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, output_rank_split_enabled, output_directory)
     if (spatial_enabled) then
       call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
       call copy_field_grid_geometry(field_grid, ownership_field_grid)
@@ -194,13 +196,13 @@ contains
       end if
       if (mod(step, max(1, config%output_interval)) == 0) then
         call append_flux_record(flux, step)
-        call flush_hdf5_record_if_requested(config, trim(output_directory), mpi_split_enabled, mpi_io_enabled, flux, step)
+        call flush_hdf5_record_if_requested(config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, flux, step)
         if (write_raw_csv) then
           call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
         end if
       else if (step == config%max_steps) then
         call append_flux_record(flux, step)
-        call flush_hdf5_record_if_requested(config, trim(output_directory), mpi_split_enabled, mpi_io_enabled, flux, step)
+        call flush_hdf5_record_if_requested(config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, flux, step)
       end if
       if (step == config%max_steps) exit
 
@@ -264,7 +266,7 @@ contains
     write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
     close (diagnostics_unit)
     call write_hdf5_output_if_requested( &
-      config, trim(output_directory), mpi_split_enabled, mpi_io_enabled, particles, particle_count, trajectory_history, &
+      config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, particles, particle_count, trajectory_history, &
       flux, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &

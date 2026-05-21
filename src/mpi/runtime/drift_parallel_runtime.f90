@@ -54,8 +54,8 @@ contains
     if (spatial_requested .and. node_product /= world_size) then
       error stop "parallel.nodes product must match MPI world size for spatial_ohhelp"
     end if
-    if (spatial_requested .and. world_size > 1) then
-      error stop "parallel.decomposition=spatial_ohhelp is not wired into the particle runner yet"
+    if (spatial_requested .and. world_size > 1 .and. .not. mpi_active) then
+      error stop "parallel.decomposition=spatial_ohhelp with world_size > 1 requires MPI runtime support"
     end if
     split_enabled = config%mpi_particle_split .and. .not. spatial_requested .and. world_size > 1
     if (present(mpi_io_enabled)) mpi_io_enabled = split_enabled .and. mpi_active

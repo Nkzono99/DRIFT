@@ -7,8 +7,59 @@
 !> DRIFT-specific spatial decomposition layer without spreading `ohhelp_f.h`
 !> includes across physics and I/O modules.
 module drift_ohhelp
+  use iso_c_binding, only: c_double, c_int
   use oh_type, only: oh_mycomm, oh_particle, OH_PCL_ALIVE, OH_PCL_INJECTED, OH_PCL_TO_BE_ACCUMULATED, &
     OH_PCL_TO_BE_ACCUMULATED_AS_ANTIPCL, OH_PCL_TO_BE_ACCUMULATED_TO_COND, &
     OH_PCL_TO_BE_ACCUMULATED_TO_COND_AS_ANTIPCL
   implicit none
+
+  interface
+    subroutine oh2_set_total_particles() bind(C, name="oh2_set_total_particles_")
+    end subroutine oh2_set_total_particles
+
+    subroutine oh3_init(sdid, nspec, maxfrac, nphgram, totalp, &
+                        pbuf, pbase, maxlocalp, mycomm, nbor, pcoord, &
+                        sdoms, scoord, nbound, bcond, bounds, ftypes, &
+                        cfields, ctypes, fsizes, &
+                        stats, repiter, verbose) bind(C, name="oh3_init_")
+      import :: c_int, oh_mycomm, oh_particle
+      integer(c_int), intent(out) :: sdid(*)
+      integer(c_int), intent(in) :: nspec
+      integer(c_int), intent(in) :: maxfrac
+      integer(c_int), intent(inout) :: nphgram(*)
+      integer(c_int), intent(out) :: totalp(*)
+      type(oh_particle), intent(inout) :: pbuf(*)
+      integer(c_int), intent(out) :: pbase(*)
+      integer(c_int), intent(in) :: maxlocalp
+      type(oh_mycomm), intent(out) :: mycomm
+      integer(c_int), intent(inout) :: nbor(*)
+      integer(c_int), intent(in) :: pcoord(*)
+      integer(c_int), intent(inout) :: sdoms(*)
+      integer(c_int), intent(in) :: scoord(*)
+      integer(c_int), intent(in) :: nbound
+      integer(c_int), intent(in) :: bcond(*)
+      integer(c_int), intent(inout) :: bounds(*)
+      integer(c_int), intent(in) :: ftypes(*)
+      integer(c_int), intent(in) :: cfields(*)
+      integer(c_int), intent(in) :: ctypes(*)
+      integer(c_int), intent(out) :: fsizes(*)
+      integer(c_int), intent(in) :: stats
+      integer(c_int), intent(in) :: repiter
+      integer(c_int), intent(in) :: verbose
+    end subroutine oh3_init
+
+    integer(c_int) function oh3_transbound(currmode, stats) bind(C, name="oh3_transbound_")
+      import :: c_int
+      integer(c_int), intent(in) :: currmode
+      integer(c_int), intent(in) :: stats
+    end function oh3_transbound
+
+    integer(c_int) function oh3_map_particle_to_neighbor(x, y, z, ps) bind(C, name="oh3_map_particle_to_neighbor_")
+      import :: c_double, c_int
+      real(c_double), intent(inout) :: x
+      real(c_double), intent(inout) :: y
+      real(c_double), intent(inout) :: z
+      integer(c_int), intent(in) :: ps
+    end function oh3_map_particle_to_neighbor
+  end interface
 end module drift_ohhelp

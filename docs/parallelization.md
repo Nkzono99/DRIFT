@@ -18,7 +18,8 @@ rank-local に抑えるため、MPIEMSES3D と同じく OhHelp を使った領�
   - `parallel.decomposition = "spatial_ohhelp"` では launch table を spatial owner rank へ compact し、
     field grid、charging LUT、flux accumulator を rank-local slab + ghost へ slice する。
   - step 後の active 粒子は OhHelp 互換の grid 座標/owner 判定を通し、DRIFT full payload を
-    `MPI_Alltoallv` で交換する。OhHelp `oh3_transbound` の native particle buffer への置換は次段階。
+    `MPI_Alltoallv` で交換する。これは static owner 分割の経路であり、OhHelp の
+    primary/secondary load balance はまだ有効化しない。
   - shared MPI-HDF5 は粒子 trajectory hyperslab と final aggregate に対応している。
     spatial mode の streaming `/records` も rank-local slab を shared file の global
     grid hyperslab へ集約して逐次 flush する。spatial mode の final aggregate はまだ
@@ -39,6 +40,24 @@ MPIEMSES3D では `ohhelp-for-fpm` を `fpm.toml` に直接依存として追加
 - `oh3_transbound`: rank 間を越えた粒子移動と load balance。
 - `oh3_reduce_field`, `oh3_allreduce_field`, `oh3_exchange_borders`, `oh3_bcast_field`:
   ghost cell と rank 境界の field / accumulation 同期。
+
+重要な前提として、OhHelp は rank ごとに primary subdomain と、必要に応じて
+secondary subdomain を持ちます。`sdid(1)` が primary、`sdid(2) >= 0` のとき
+secondary が有効です。secondary は「粒子だけを受け取る buffer」ではなく、
+支援先 subdomain の field lookup、charging lookup、grid accumulation、境界交換を
+同じ rank で行う実行領域です。そのため DRIFT で native `oh3_transbound` を本線に
+するには、MPIEMSES3D の `fields%eb(..., ps)` と同様に、少なくとも次の product を
+`ps=1:2` で保持する必要があります。
+
+- `field_grid(ps)`: `Ex/Ey/Ez` と component offset 付き ghost。
+- `charging_table(ps)`: `psi_eq/tau_Q` の同じ subdomain slice。
+- `flux(ps)`: density、flux、generated/impact accumulation。secondary の蓄積は
+  output 前に primary owner へ reduce する。
+- `finbound/collision cache(ps)`: local slab と近傍 ghost に対応する query state。
+
+この 2-region 化なしに particle buffer だけを `oh3_transbound` へ渡すと、粒子は
+secondary subdomain へ分散できても、その後の力評価と蓄積が old primary slab を
+参照してしまうため不正です。
 
 DRIFT でそのまま使うには、次を rank-local 化する必要があります。
 
@@ -67,9 +86,17 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
    - release source は `oh3_map_particle_to_subdomain` で owner rank を決め、owner だけが粒子を生成する。
    - step 後に subdomain 外へ出た粒子を migration buffer へ移し、OhHelp-compatible owner へ送る。
    - OpenMP は rank 内の active particle loop に限定する。
-5. Dynamic load balancing を有効化する。
+5. primary/secondary 実行領域を導入する。
+   - OhHelp `sdid(1:2)`, `pbase(1:3)`, `totalp(:,1:2)` を DRIFT state に保持する。
+   - active particle loop は `ps=1` と、`sdid(2) >= 0` のとき `ps=2` を別々の
+     field/charging/flux slice で進める。
+   - `oh3_transbound` 後に secondary が有効化された場合は、その subdomain の
+     field/charging/collision state を HDF5 hyperslab reload か OhHelp field broadcast で用意する。
+   - secondary の flux/accumulation は出力前に primary owner へ reduce する。
+6. Dynamic load balancing を有効化する。
    - 粒子数 histogram と local work estimate を OhHelp に渡す。
-   - subdomain 変更後に local grid bounds、collision geometry cache、output hyperslab を更新する。
+   - subdomain 変更後に primary/secondary の local grid bounds、collision geometry cache、
+     output hyperslab を更新する。
 
 ## 設計上の注意
 
@@ -96,9 +123,10 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
   MPI world size と一致している必要がある。
 
 接続済みの部分は release source の spatial compact、rank-local field/charging/accumulation
-allocation、step 後の particle migration、rank-local final HDF5 output fallback、shared
-MPI-HDF5 での spatial `/records` hyperslab 集約です。未接続の大きな部分は OhHelp
-`oh3_init`/`oh3_transbound` を runner step に接続することです。
+allocation、step 後の static owner particle migration、rank-local final HDF5 output fallback、
+shared MPI-HDF5 での spatial `/records` hyperslab 集約です。未接続の大きな部分は
+OhHelp `oh3_init`/`oh3_transbound` と `sdid(1:2)` 対応の primary/secondary 実行領域を
+runner step に接続することです。
 
 ## 近い上限見積もり
 

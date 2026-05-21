@@ -1,5 +1,6 @@
 module drift_simulator
   use drift_config, only: t_DriftConfig
+  use drift_domain_decomposition, only: initialize_spatial_decomposition, t_SpatialDecomposition
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
@@ -20,6 +21,8 @@ module drift_simulator
   use drift_simulation_source, only: inject_particles, initialize_random_seed
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
+  use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
+    slice_flux_accumulator_spatial
   implicit none
   private
 
@@ -80,13 +83,17 @@ contains
     real(dp) :: mean_charge
     real(dp) :: mean_velocity
     type(t_FluxAccumulator) :: flux
+    type(t_FluxAccumulator) :: global_flux
     type(t_LaunchTable) :: launch_table
     type(t_FieldGrid) :: field_grid
+    type(t_FieldGrid) :: local_field_grid
     type(t_ChargingTable) :: charging_table
+    type(t_ChargingTable) :: local_charging_table
     type(t_SurfaceMesh) :: surface_mesh
     type(t_FinboundCollisionGeometry) :: finbound_geometry
     type(t_GenerationAccumulator) :: generation
     type(t_TrajectoryHistory) :: trajectory_history
+    type(t_SpatialDecomposition) :: spatial_decomp
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
@@ -96,6 +103,7 @@ contains
     logical :: mpi_split_enabled
     logical :: mpi_io_enabled
     logical :: particle_records_enabled
+    logical :: spatial_enabled
     logical :: write_raw_csv
     integer :: size_bin_count
 
@@ -107,7 +115,9 @@ contains
     call read_release_kernel_if_available(config, launch_table)
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
-    if (is_spatial_decomposition(config)) then
+    spatial_enabled = is_spatial_decomposition(config) .and. field_grid%enabled
+    if (spatial_enabled) then
+      call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
     end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
@@ -117,6 +127,16 @@ contains
     end if
     call read_finbound_primitives_if_available(trim(config%field_snapshot), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
+    if (spatial_enabled) then
+      call slice_field_grid_spatial(field_grid, spatial_decomp, local_field_grid, include_ghost=.true.)
+      field_grid = local_field_grid
+      if (charging_table%enabled) then
+        call slice_charging_table_spatial(charging_table, spatial_decomp, local_charging_table, include_ghost=.true.)
+        charging_table = local_charging_table
+      end if
+      call slice_flux_accumulator_spatial(flux, spatial_decomp, global_flux)
+      flux = global_flux
+    end if
     max_output_records = configured_output_record_count(config)
     call initialize_flux_records(flux, max_output_records)
     max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)

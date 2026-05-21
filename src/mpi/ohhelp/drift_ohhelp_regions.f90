@@ -1,8 +1,7 @@
 module drift_ohhelp_regions
-  use drift_domain_decomposition, only: cell_from_linear_index, cell_is_local, initialize_spatial_decomposition_from_bounds, &
-    linear_cell_index, t_SpatialDecomposition
+  use drift_domain_decomposition, only: initialize_spatial_decomposition_from_bounds, t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
-  use drift_flux_accumulator_ops, only: add_flux_slot_values, copy_flux_storage, reduce_flux_storage, zero_flux_storage
+  use drift_flux_accumulator_ops, only: copy_flux_storage, reduce_flux_storage, zero_flux_storage
   use drift_kinds, only: dp
   use drift_ohhelp, only: ohhelp_reduce_real_sum
   use drift_simulation_accumulators, only: destroy_flux_accumulator
@@ -32,13 +31,10 @@ module drift_ohhelp_regions
   public :: OHHELP_REGION_COUNT
   public :: OHHELP_SECONDARY
   public :: t_OhhelpRegionSet
-  public :: configure_ohhelp_region_decompositions
   public :: configure_ohhelp_region_particle_ranges
   public :: copy_ohhelp_primary_flux_to_local
   public :: refresh_ohhelp_region_inputs
   public :: reduce_ohhelp_region_flux
-  public :: scatter_ohhelp_region_flux
-  public :: slice_ohhelp_region_inputs
 
 contains
 
@@ -159,53 +155,6 @@ contains
     call reduce_flux_storage(regions%flux(OHHELP_PRIMARY), regions%flux(OHHELP_SECONDARY), reduce_region_flux_array)
     call zero_flux_storage(regions%flux(OHHELP_SECONDARY))
   end subroutine reduce_ohhelp_region_flux
-
-  subroutine scatter_ohhelp_region_flux(regions, target, include_ghost)
-    type(t_OhhelpRegionSet), intent(in) :: regions
-    type(t_FluxAccumulator), intent(inout) :: target
-    logical, intent(in), optional :: include_ghost
-    integer :: region
-    integer :: local_cell
-    integer :: local_ncell
-    integer :: global_ncell
-    integer :: isize
-    integer :: source_slot
-    integer :: target_slot
-    integer :: local_cell_index(3)
-    integer :: global_cell(3)
-    integer :: cell_offset(3)
-    logical :: with_ghost
-
-    if (.not. target%enabled) return
-    with_ghost = .false.
-    if (present(include_ghost)) with_ghost = include_ghost
-
-    do region = 1, OHHELP_REGION_COUNT
-      if (.not. regions%active(region)) cycle
-      associate (source => regions%flux(region))
-        if (.not. source%enabled) cycle
-        if (source%nsize /= target%nsize) error stop "OhHelp region flux nsize does not match target"
-        if (any(regions%decomp(region)%global_shape /= target%grid_shape)) then
-          error stop "OhHelp region flux target grid shape does not match decomposition"
-        end if
-        cell_offset = nint((source%lower - target%lower) / target%spacing)
-        local_ncell = product(source%grid_shape)
-        global_ncell = product(target%grid_shape)
-        do isize = 1, max(1, source%nsize)
-          do local_cell = 1, local_ncell
-            local_cell_index = cell_from_linear_index(local_cell, source%grid_shape)
-            global_cell = cell_offset + local_cell_index
-            if (.not. with_ghost .and. .not. cell_is_local(global_cell, regions%decomp(region))) cycle
-            target_slot = linear_cell_index(global_cell, target%grid_shape)
-            if (target_slot <= 0) cycle
-            source_slot = local_cell + (isize - 1) * local_ncell
-            target_slot = target_slot + (isize - 1) * global_ncell
-            call add_flux_slot_values(target, target_slot, source, source_slot)
-          end do
-        end do
-      end associate
-    end do
-  end subroutine scatter_ohhelp_region_flux
 
   subroutine copy_ohhelp_primary_flux_to_local(regions, target)
     type(t_OhhelpRegionSet), intent(in) :: regions

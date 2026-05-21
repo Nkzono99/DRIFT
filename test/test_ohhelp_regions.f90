@@ -4,9 +4,8 @@ program test_ohhelp_regions
     t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_ohhelp, only: oh_particle
-  use drift_ohhelp_regions, only: configure_ohhelp_region_decompositions, configure_ohhelp_region_particle_ranges, &
-    copy_ohhelp_primary_flux_to_local, refresh_ohhelp_region_inputs, scatter_ohhelp_region_flux, &
-    slice_ohhelp_region_inputs, t_OhhelpRegionSet
+  use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, copy_ohhelp_primary_flux_to_local, &
+    refresh_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_ohhelp_spatial, only: sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_simulation_particles, only: advance_active_particles_for_regions
@@ -28,8 +27,13 @@ program test_ohhelp_regions
   nodes = [2, 2, 1]
   sdid = [1, 2]
   call initialize_ohhelp_sdoms(sdoms)
-  call configure_ohhelp_region_decompositions( &
-    regions, global_shape=global_shape, nodes=nodes, sdid=sdid, sdoms=sdoms, ghost_width=1 &
+  call initialize_field_grid(field_grid)
+  call initialize_charging_table(charging_table)
+  call initialize_flux(flux)
+  call initialize_finbound(finbound_geometry)
+  call refresh_ohhelp_region_inputs( &
+    regions, global_shape=global_shape, nodes=nodes, sdid=sdid, sdoms=sdoms, field_grid=field_grid, &
+    charging_table=charging_table, flux=flux, finbound_geometry=finbound_geometry, ghost_width=1, include_ghost=.false. &
   )
 
   call assert_true("primary region active", regions%active(1))
@@ -40,12 +44,6 @@ program test_ohhelp_regions
   call assert_equal_int("primary upper x from half-open sdom", regions%decomp(1)%upper(1), 4)
   call assert_equal_int("secondary lower y from half-open sdom", regions%decomp(2)%lower(2), 3)
   call assert_equal_int("secondary upper y from half-open sdom", regions%decomp(2)%upper(2), 3)
-
-  call initialize_field_grid(field_grid)
-  call initialize_charging_table(charging_table)
-  call initialize_flux(flux)
-  call initialize_finbound(finbound_geometry)
-  call slice_ohhelp_region_inputs(regions, field_grid, charging_table, flux, finbound_geometry, include_ghost=.false.)
 
   call assert_true("primary field enabled", regions%field_grid(1)%enabled)
   call assert_equal_int("primary field nx", regions%field_grid(1)%shape(1), 2)
@@ -65,7 +63,6 @@ program test_ohhelp_regions
   call assert_region_finbound("primary finbound clone", regions%finbound_geometry(1))
   call assert_region_finbound("secondary finbound clone", regions%finbound_geometry(2))
   call test_region_refresh(global_shape, nodes, sdoms, field_grid, charging_table, flux, finbound_geometry)
-  call test_region_flux_scatter(regions)
   call test_primary_flux_copy(regions)
   call test_region_particle_ranges(regions)
   call test_region_particle_buffer_pack(field_grid)
@@ -265,18 +262,6 @@ contains
     call destroy_finbound_geometry(refreshed%finbound_geometry(1))
     call destroy_finbound_geometry(refreshed%finbound_geometry(2))
   end subroutine test_region_refresh
-
-  subroutine test_region_flux_scatter(regions)
-    type(t_OhhelpRegionSet), intent(in) :: regions
-    type(t_FluxAccumulator) :: scattered
-
-    call initialize_flux(scattered)
-    call zero_flux(scattered)
-    call scatter_ohhelp_region_flux(regions, scattered)
-    call assert_close("scatter primary generated", scattered%generated_count(3), 3.0_dp)
-    call assert_close("scatter secondary generated", scattered%generated_count(9), 9.0_dp)
-    call assert_close("scatter untouched generated", scattered%generated_count(1), 0.0_dp)
-  end subroutine test_region_flux_scatter
 
   subroutine test_primary_flux_copy(regions)
     type(t_OhhelpRegionSet), intent(in) :: regions

@@ -244,7 +244,8 @@ contains
         "photoemission.ray_azimuth_angle_deg", "photoemission.periodic_raycast", &
         "photoemission.max_periodic_shift", "vdist.psi_grid", "vdist.command_template", "vdist.workdir", &
         "vdist.input_unit_system", "vdist.output_unit_system", "vdist.max_grid_targets", &
-        "vdist.grid_selection", "vdist.interpolation_neighbors", "vdist_velocity_range.enabled", &
+        "vdist.max_surface_targets", "vdist.grid_selection", "vdist.surface_selection", &
+        "vdist.interpolation_neighbors", "vdist_velocity_range.enabled", &
         "vdist_velocity_range.reference", "vdist_velocity_range.reference_phi_mode", &
         "vdist_velocity_range.margin_fraction", "vdist_velocity_range.margin_speed", &
         "vdist_velocity_range.speed_min", "beach_cases.representative_count", &

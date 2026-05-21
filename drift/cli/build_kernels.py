@@ -41,7 +41,7 @@ def build_charging_kernels(
             output_path=str(paths["lut"]),
             input_unit_system=vdist_output_units,
             plasma_toml=None if plasma_toml is None else str(plasma_toml),
-            field_path=str(field_path) if target == "grid" and field_path is not None and Path(field_path).exists() else None,
+            field_path=str(field_path) if field_path is not None and Path(field_path).exists() else None,
             interpolation_neighbors=interpolation_neighbors,
         )
         built.append(paths["lut"])

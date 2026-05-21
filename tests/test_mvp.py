@@ -763,6 +763,38 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(lut.node_count, 2)
         np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0])
 
+    def test_collect_vdist_currents_reindexes_missing_jobs(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="surface")
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                workdir="work",
+                psi_grid=[-1.0, 0.0],
+            )
+            (tmp_path / "work" / "job_000001" / "currents.csv").write_text(
+                "psi,j_e,j_i,tau_Q,psi_eq\n"
+                "-1.0,-3.0,1.0,0.5,0.0\n"
+                "0.0,-2.0,1.0,0.5,0.0\n",
+                encoding="utf-8",
+            )
+            collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path), allow_missing=True)
+            import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+            collected_text = currents_path.read_text(encoding="utf-8")
+            lut = ChargingLUT.read(lut_path)
+
+        self.assertIn("0,1,surface,1,-1.0,-3.0,1.0", collected_text)
+        self.assertEqual(lut.node_count, 1)
+        np.testing.assert_allclose(lut.electron_current_density[0], [-3.0, -2.0])
+
     def test_collect_vdist_currents_rejects_unknown_current_columns(self) -> None:
         field = make_field(surface=make_surface())
         with tempfile.TemporaryDirectory() as tmp:
@@ -911,6 +943,41 @@ class FieldSnapshotTests(unittest.TestCase):
 
         self.assertEqual(built, [prepare_dir / "vdist" / "grid" / "charging_lut.h5"])
         self.assertEqual(lut.node_count, int(np.prod(field.shape)))
+
+    def test_build_charging_kernels_densifies_surface_targets(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prepare_dir = tmp_path / "prepare"
+            target_dir = prepare_dir / "vdist" / "surface"
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = target_dir / "jobs.csv"
+            runlist_path = target_dir / "runlist.csv"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="surface",
+                max_surface_targets=1,
+            )
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                workdir="work",
+                psi_grid=[-1.0, 0.0],
+            )
+            for job_dir in sorted((target_dir / "work").glob("job_*")):
+                (job_dir / "currents.csv").write_text(
+                    "psi,j_e,j_i,tau_Q,psi_eq\n"
+                    "-1.0,-2.0,1.0,0.5,0.0\n"
+                    "0.0,-1.0,1.0,0.5,0.0\n",
+                    encoding="utf-8",
+                )
+            built = build_charging_kernels(prepare_dir=prepare_dir, targets="surface", field_path=field_path)
+            lut = ChargingLUT.read(prepare_dir / "vdist" / "surface" / "surface_charging_lut.h5")
+
+        self.assertEqual(built, [prepare_dir / "vdist" / "surface" / "surface_charging_lut.h5"])
+        self.assertEqual(lut.node_count, field.surface.nfaces)
 
     def test_prepare_phase_writes_manifest(self) -> None:
         field = make_field(surface=make_surface())

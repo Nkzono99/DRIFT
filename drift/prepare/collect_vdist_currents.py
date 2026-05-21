@@ -41,6 +41,7 @@ def collect_vdist_currents(
 ) -> None:
     runlist = _read_runlist(Path(runlist_path))
     rows: list[dict[str, str]] = []
+    node = 0
     for job in runlist:
         current_path = Path(job["output_csv"])
         if not current_path.exists():
@@ -49,11 +50,12 @@ def collect_vdist_currents(
             raise FileNotFoundError(f"vdist current output not found: {current_path}")
         for current in _read_current_rows(current_path):
             row = dict(current)
-            row["node"] = str(int(job["job_id"]))
+            row["node"] = str(node)
             row["job_id"] = str(int(job["job_id"]))
             row["target_kind"] = job["target_kind"]
             row["target_id"] = job["target_id"]
             rows.append(row)
+        node += 1
     if not rows:
         raise ValueError("no vdist current rows were collected")
     output = Path(output_path)

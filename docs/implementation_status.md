@@ -63,6 +63,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
 | `drift_ohhelp` | OhHelp 型と定数の DRIFT-local wrapper |
 | `drift_ohhelp_spatial` | DRIFT 粒子を OhHelp grid coordinate / `oh_particle%nid` へ写像し、vendored `oh_particle` payload から full state を復元する spatial owner adapter |
+| `drift_ohhelp_regions` | OhHelp `sdid(1:2)` / `sdoms` から primary/secondary の field/charging/flux region slice を作る helper |
 | `drift_domain_decomposition` | 静的 Cartesian process grid の local/ghost cell range と owner rank |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き |
 | `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |

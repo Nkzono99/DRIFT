@@ -6,6 +6,7 @@ module drift_domain_decomposition
   public :: cell_from_linear_index
   public :: cell_is_local
   public :: initialize_spatial_decomposition
+  public :: initialize_spatial_decomposition_from_bounds
   public :: global_cell_from_local_index
   public :: local_linear_cell_index
   public :: linear_cell_index
@@ -53,6 +54,36 @@ contains
       decomp%ghost_upper(axis) = min(global_shape(axis), decomp%upper(axis) + width)
     end do
   end subroutine initialize_spatial_decomposition
+
+  subroutine initialize_spatial_decomposition_from_bounds(global_shape, nodes, rank, lower, upper, decomp, ghost_width)
+    integer, intent(in) :: global_shape(3)
+    integer, intent(in) :: nodes(3)
+    integer, intent(in) :: rank
+    integer, intent(in) :: lower(3)
+    integer, intent(in) :: upper(3)
+    type(t_SpatialDecomposition), intent(out) :: decomp
+    integer, intent(in), optional :: ghost_width
+    integer :: width
+
+    if (any(global_shape <= 0)) error stop "spatial decomposition global_shape entries must be positive"
+    if (any(nodes <= 0)) error stop "spatial decomposition nodes entries must be positive"
+    if (rank < 0 .or. rank >= product(nodes)) error stop "spatial decomposition rank outside node product"
+    if (any(lower < 1) .or. any(upper < lower) .or. any(upper > global_shape)) then
+      error stop "spatial decomposition bounds outside global shape"
+    end if
+    width = 1
+    if (present(ghost_width)) width = max(0, ghost_width)
+
+    decomp%rank = rank
+    decomp%world_size = product(nodes)
+    decomp%nodes = nodes
+    decomp%global_shape = global_shape
+    decomp%coord = rank_to_coord(rank, nodes)
+    decomp%lower = lower
+    decomp%upper = upper
+    decomp%ghost_lower = max(1, lower - width)
+    decomp%ghost_upper = min(global_shape, upper + width)
+  end subroutine initialize_spatial_decomposition_from_bounds
 
   subroutine split_axis_range(count, parts, coord, lower, upper)
     integer, intent(in) :: count

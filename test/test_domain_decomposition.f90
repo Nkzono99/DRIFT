@@ -1,5 +1,6 @@
 program test_domain_decomposition
   use drift_domain_decomposition, only: cell_from_linear_index, cell_is_local, initialize_spatial_decomposition, &
+                                        initialize_spatial_decomposition_from_bounds, &
                                         global_cell_from_local_index, linear_cell_index, local_cell_count, &
                                         local_linear_cell_index, owner_rank_from_cell, split_axis_range, t_SpatialDecomposition
   use test_helpers, only: assert_equal_int, assert_true
@@ -57,6 +58,15 @@ program test_domain_decomposition
   call assert_equal_int("local ghost inverse x", cell(1), 3)
   call assert_equal_int("local ghost inverse y", cell(2), 4)
   call assert_equal_int("local ghost inverse z", cell(3), 2)
+
+  call initialize_spatial_decomposition_from_bounds([10, 8, 6], [2, 2, 1], 3, [6, 5, 1], [10, 8, 6], decomp, ghost_width=2)
+  call assert_equal_int("bounds decomp rank", decomp%rank, 3)
+  call assert_equal_int("bounds decomp coord x", decomp%coord(1), 1)
+  call assert_equal_int("bounds decomp coord y", decomp%coord(2), 1)
+  call assert_equal_int("bounds decomp lower x", decomp%lower(1), 6)
+  call assert_equal_int("bounds decomp upper z", decomp%upper(3), 6)
+  call assert_equal_int("bounds decomp ghost lower x", decomp%ghost_lower(1), 4)
+  call assert_equal_int("bounds decomp ghost upper y", decomp%ghost_upper(2), 8)
 
   print *, "test_domain_decomposition: all tests passed."
 end program test_domain_decomposition

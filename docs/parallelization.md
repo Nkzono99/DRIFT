@@ -116,8 +116,12 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 - `src/mpi/ohhelp/drift_ohhelp_spatial.f90` は DRIFT 粒子を OhHelp の grid coordinate と
   `oh_particle%nid` へ写像し、spatial owner 判定の実経路から使う。DRIFT full payload は
   vendored `oh_particle` に直接保持する。
+- `src/mpi/ohhelp/drift_ohhelp_regions.f90` は OhHelp の `sdid(1:2)` と
+  `sdoms(:, :, sdid(ps)+1)` から primary/secondary の DRIFT `t_SpatialDecomposition` を作り、
+  field/charging/flux を 2 region に slice する。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
-  rank-local cell range、ghost range、cell owner rank を計算する。
+  rank-local cell range、ghost range、cell owner rank を計算する。OhHelp の 0-based
+  half-open subdomain range を受け取るための bounds-based initializer も持つ。
 - `parallel.decomposition = "particle_split"` が現行本線で、
   `"spatial_ohhelp"` は設定として読み込む。`parallel.nodes` の product は spatial mode で
   MPI world size と一致している必要がある。

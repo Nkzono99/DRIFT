@@ -47,7 +47,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
-| OhHelp spatial domain decomposition | 部分実装 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、rank-local field/charging/accumulation slab + ghost、release source compact、step 後の static owner particle migration、shared spatial `/records` hyperslab、rank-local final output fallback は接続済み。OhHelp coordinate/pbuf adapter、vendored `oh_particle` full payload、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、region-local particle advance helper、region state refresh helper、region flux scatter helper も実装済み。native `oh3_transbound` は runner step と OhHelp reduce/broadcast が未接続。 |
+| OhHelp spatial domain decomposition | 部分実装 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、rank-local field/charging/accumulation slab + ghost、release source compact、step 後の static owner particle migration、shared spatial `/records` hyperslab、rank-local final output fallback は接続済み。OhHelp coordinate/pbuf adapter、vendored `oh_particle` full payload、active particles と native `pbuf/pbase` の同期、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、region-local particle advance helper、region state refresh helper、region flux scatter helper も実装済み。native `oh3_transbound` は runner step と OhHelp reduce/broadcast が未接続。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
 | shared MPI `/records` aggregation | 部分実装 | spatial mode の streaming records は shared MPI-HDF5 file へ rank-local hyperslab で書く。spatial mode の final aggregate は rank-local fallback のまま。 |
@@ -62,7 +62,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_simulation_types` | runner 内部型 |
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
 | `drift_ohhelp` | OhHelp 型と定数の DRIFT-local wrapper |
-| `drift_ohhelp_spatial` | DRIFT 粒子を OhHelp grid coordinate / `oh_particle%nid` へ写像し、vendored `oh_particle` payload から full state を復元する spatial owner adapter |
+| `drift_ohhelp_spatial` | DRIFT 粒子を OhHelp grid coordinate / `oh_particle%nid` へ写像し、vendored `oh_particle` payload と native `pbuf/pbase` から full state を復元する spatial owner adapter |
 | `drift_ohhelp_regions` | OhHelp `sdid(1:2)` / `sdoms` から primary/secondary の field/charging/flux/collision region state と `pbase` 由来の particle range を作り、region state refresh と region flux scatter を担う helper |
 | `drift_domain_decomposition` | 静的 Cartesian process grid の local/ghost cell range と owner rank |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き |

@@ -2,7 +2,8 @@ program test_ohhelp_build
   use drift_kinds, only: dp
   use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle
   use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
-    ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp
+    ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp, &
+    restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer
   use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_FieldGrid
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int
@@ -10,6 +11,7 @@ program test_ohhelp_build
 
   call test_ohhelp_particle_adapter()
   call test_ohhelp_particle_payload_roundtrip()
+  call test_ohhelp_buffer_sync()
 
   print *, "test_ohhelp_build: all tests passed."
 
@@ -108,5 +110,51 @@ contains
     call assert_equal_int("OhHelp payload source face", restored%source_face, particle%source_face)
     call assert_equal_int("OhHelp payload size bin", restored%size_bin, particle%size_bin)
   end subroutine test_ohhelp_particle_payload_roundtrip
+
+  subroutine test_ohhelp_buffer_sync()
+    type(t_FieldGrid) :: field_grid
+    type(t_DustParticle) :: particles(4)
+    type(t_DustParticle) :: restored(4)
+    type(oh_particle) :: pbuf(4)
+    integer :: pbase(3)
+    integer :: nodes(3)
+    integer :: particle_count
+
+    nodes = [2, 1, 1]
+    field_grid%enabled = .true.
+    field_grid%shape = [4, 2, 1]
+    field_grid%lower = [10.0_dp, 20.0_dp, 0.0_dp]
+    field_grid%spacing = [2.0_dp, 5.0_dp, 1.0_dp]
+
+    particles = t_DustParticle()
+    particles(1)%id = 101
+    particles(1)%position = [11.0_dp, 20.0_dp, 0.0_dp]
+    particles(1)%velocity = [2.0_dp, 0.0_dp, 0.0_dp]
+    particles(1)%mass = 1.0_dp
+    particles(1)%weight = 1.0_dp
+    particles(1)%status = 0
+    particles(2)%id = 102
+    particles(2)%status = 2
+    particles(3)%id = 103
+    particles(3)%position = [15.0_dp, 25.0_dp, 0.0_dp]
+    particles(3)%velocity = [4.0_dp, 5.0_dp, 0.0_dp]
+    particles(3)%mass = 2.0_dp
+    particles(3)%weight = 3.0_dp
+    particles(3)%status = 0
+
+    call sync_particles_to_ohhelp_buffer(particles, 3, field_grid, nodes, pbuf, pbase, dt=0.5_dp)
+    call assert_equal_int("OhHelp sync primary base", pbase(2), 2)
+    call assert_equal_int("OhHelp sync total base", pbase(3), 2)
+    call assert_equal_int("OhHelp sync first pid", pbuf(1)%pid, 101)
+    call assert_equal_int("OhHelp sync skips inactive pid", pbuf(2)%pid, 103)
+
+    pbase = [0, 1, 2]
+    pbuf(2)%x = pbuf(2)%x + 0.5_dp
+    call restore_particles_from_ohhelp_buffer(pbuf, pbase, field_grid, restored, particle_count, dt=0.5_dp)
+    call assert_equal_int("OhHelp restore count", particle_count, 2)
+    call assert_equal_int("OhHelp restore primary pid", restored(1)%id, 101)
+    call assert_equal_int("OhHelp restore secondary pid", restored(2)%id, 103)
+    call assert_close_vec("OhHelp restore secondary position", restored(2)%position, [16.0_dp, 25.0_dp, 0.0_dp])
+  end subroutine test_ohhelp_buffer_sync
 
 end program test_ohhelp_build

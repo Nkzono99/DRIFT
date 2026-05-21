@@ -116,7 +116,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 - `src/mpi/ohhelp/drift_ohhelp.F90` は OhHelp 型と定数を DRIFT-local boundary として公開する。
 - `src/mpi/ohhelp/drift_ohhelp_spatial.f90` は DRIFT 粒子を OhHelp の grid coordinate と
   `oh_particle%nid` へ写像し、spatial owner 判定の実経路から使う。DRIFT full payload は
-  vendored `oh_particle` に直接保持する。
+  vendored `oh_particle` に直接保持する。DRIFT active particles と native `pbuf/pbase` の
+  compact/restore もここで行う。
 - `src/mpi/ohhelp/drift_ohhelp_regions.f90` は OhHelp の `sdid(1:2)` と
   `sdoms(:, :, sdid(ps)+1)` から primary/secondary の DRIFT `t_SpatialDecomposition` を作り、
   field/charging/flux を 2 region に slice し、finbound collision geometry を region-local
@@ -133,8 +134,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 接続済みの部分は release source の spatial compact、rank-local field/charging/accumulation
 allocation、step 後の static owner particle migration、rank-local final HDF5 output fallback、
 shared MPI-HDF5 での spatial `/records` hyperslab 集約です。未接続の大きな部分は
-OhHelp `oh3_init`/`oh3_transbound` と、それによる region state refresh、secondary accumulation
-reduce/broadcast を runner step に接続することです。
+OhHelp `oh3_init`/`oh3_transbound` と、それによる `pbuf/pbase` restore、region state refresh、
+secondary accumulation reduce/broadcast を runner step に接続することです。
 
 ## 近い上限見積もり
 

@@ -87,6 +87,7 @@ contains
     integer(HSIZE_T) :: dims(2)
     integer(HSIZE_T) :: maxdims(2)
     integer :: hdferr
+    logical :: exists
 
     particles(1)%id = 42
     particles(1)%position = [1.0_dp, 2.0_dp, 3.0_dp]
@@ -125,16 +126,9 @@ contains
     call assert_equal_int("dust_output no-record source_area", hdferr, 0)
     call h5dclose_f(dataset_id, hdferr)
 
-    call h5dopen_f(file_id, "/trajectory/x", dataset_id, hdferr)
-    call assert_equal_int("dust_output no-record trajectory x", hdferr, 0)
-    call h5dget_space_f(dataset_id, space_id, hdferr)
-    call assert_equal_int("dust_output no-record trajectory space", hdferr, 0)
-    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
-    call assert_true("dust_output no-record trajectory dims status", hdferr >= 0)
-    call assert_equal_int("dust_output no-record trajectory nparticle", int(dims(2)), 1)
-    call assert_equal_int("dust_output no-record trajectory nrecord", int(dims(1)), 1)
-    call h5sclose_f(space_id, hdferr)
-    call h5dclose_f(dataset_id, hdferr)
+    call h5lexists_f(file_id, "/trajectory", exists, hdferr)
+    call assert_equal_int("dust_output no-record trajectory link check", hdferr, 0)
+    call assert_true("dust_output no-record omits trajectory", .not. exists)
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)
   end subroutine test_dust_output_without_particle_records
@@ -148,9 +142,6 @@ contains
     integer :: hdferr
     integer(HID_T) :: file_id
     integer(HID_T) :: dataset_id
-    integer(HID_T) :: space_id
-    integer(HSIZE_T) :: dims(1)
-    integer(HSIZE_T) :: maxdims(1)
     logical :: exists
 
     call execute_command_line("rm -rf build/test-hdf5-default-output")
@@ -187,15 +178,9 @@ contains
     call h5open_f(hdferr)
     call h5fopen_f(output_hdf5, H5F_ACC_RDONLY_F, file_id, hdferr)
     call assert_equal_int("default HDF5 h5fopen", hdferr, 0)
-    call h5dopen_f(file_id, "/trajectory/record_count", dataset_id, hdferr)
-    call assert_equal_int("default HDF5 record_count open", hdferr, 0)
-    call h5dget_space_f(dataset_id, space_id, hdferr)
-    call assert_equal_int("default HDF5 record_count space", hdferr, 0)
-    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
-    call assert_true("default HDF5 record_count dims status", hdferr >= 0)
-    call assert_equal_int("default HDF5 final snapshot record count", int(dims(1)), 1)
-    call h5sclose_f(space_id, hdferr)
-    call h5dclose_f(dataset_id, hdferr)
+    call h5lexists_f(file_id, "/trajectory", exists, hdferr)
+    call assert_equal_int("default HDF5 trajectory link check", hdferr, 0)
+    call assert_true("default HDF5 omits trajectory", .not. exists)
     call h5dopen_f(file_id, "/grid_accumulation/generated_count", dataset_id, hdferr)
     call assert_equal_int("default HDF5 grid accumulation open", hdferr, 0)
     call h5dclose_f(dataset_id, hdferr)
@@ -380,6 +365,7 @@ contains
     write (unit, "(A)") "release_kernels = """//release_path//""""
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-hdf5-runner-output"""
+    write (unit, "(A)") "particle_records = 2"
     close (unit)
 
     call read_drift_config(config_path, config)
@@ -508,6 +494,7 @@ contains
     write (unit, "(A)") "mode = ""stick"""
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "grid_shape = [2, 2, 2]"
+    write (unit, "(A)") "particle_records = 2"
     close (unit)
 
     call read_drift_config(config_path, config)

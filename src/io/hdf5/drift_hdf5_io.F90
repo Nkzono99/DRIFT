@@ -634,11 +634,13 @@ contains
     call h5gclose_f(group_id, hdferr)
     call require_ok(hdferr, "h5gclose_f(/particles)")
 
-    call h5gcreate_f(file_id, "/trajectory", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/trajectory)")
-    call write_trajectory_group(group_id, particles, particle_count, history, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/trajectory)")
+    if (allocated(history%record_count)) then
+      call h5gcreate_f(file_id, "/trajectory", group_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(/trajectory)")
+      call write_trajectory_group(group_id, particles, particle_count, history, flux)
+      call h5gclose_f(group_id, hdferr)
+      call require_ok(hdferr, "h5gclose_f(/trajectory)")
+    end if
 
     call write_flux_output_groups(file_id, flux, "")
 

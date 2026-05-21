@@ -260,6 +260,9 @@ def validate_hdf5_schema() -> None:
 
         _write_synthetic_dust_output(dust_output_path)
         validate_dust_output_schema(dust_output_path)
+        dust_output_without_trajectory_path = tmp_path / "dust_output_without_trajectory.h5"
+        _write_synthetic_dust_output(dust_output_without_trajectory_path, include_trajectory=False)
+        validate_dust_output_schema(dust_output_without_trajectory_path)
 
 
 def validate_beach_release_kernel() -> None:
@@ -484,12 +487,14 @@ flux = 1.0
             raise AssertionError("prepare pipeline did not import surface vdist currents")
 
 
-def _write_synthetic_dust_output(path: Path) -> None:
+def _write_synthetic_dust_output(path: Path, *, include_trajectory: bool = True) -> None:
     import h5py
 
     with h5py.File(path, "w") as handle:
         write_product_metadata(handle, schema="drift.dust_output", product="dust_output.h5")
-        _write_synthetic_particles_and_trajectory(handle)
+        _write_synthetic_particles(handle)
+        if include_trajectory:
+            _write_synthetic_trajectory(handle)
 
         shape = (1, 1, 1, 1)
         _write_synthetic_output_grid(handle, shape)
@@ -498,7 +503,7 @@ def _write_synthetic_dust_output(path: Path) -> None:
         _write_synthetic_diagnostics(handle)
 
 
-def _write_synthetic_particles_and_trajectory(handle: Any) -> None:
+def _write_synthetic_particles(handle: Any) -> None:
     particles = handle.create_group("particles")
     particles.create_dataset("particle_id", data=np.asarray([1], dtype=np.int64))
     particles.create_dataset("weight", data=np.asarray([1.0], dtype=np.float64))
@@ -509,6 +514,8 @@ def _write_synthetic_particles_and_trajectory(handle: Any) -> None:
     particles.create_dataset("source_time", data=np.asarray([0.0], dtype=np.float64))
     particles.create_dataset("status", data=np.asarray([b"stuck"]))
 
+
+def _write_synthetic_trajectory(handle: Any) -> None:
     trajectory = handle.create_group("trajectory")
     trajectory.create_dataset("record_count", data=np.asarray([2], dtype=np.int64))
     for name in ["t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi"]:

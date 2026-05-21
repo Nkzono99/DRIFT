@@ -10,9 +10,10 @@ Initial schema targets:
 - [`charging_lut.h5`](../schemas/charging_lut.schema.yaml)
 - [`release_kernels.h5`](../schemas/release_kernels.schema.yaml)
 - [`beach_charge_history.h5`](../schemas/beach_charge_history.schema.yaml)
-- [`dust_output.h5`](../schemas/dust_output.schema.yaml) with groups `/particles`, `/trajectory`,
+- [`dust_output.h5`](../schemas/dust_output.schema.yaml) with groups `/particles`,
   `/grid_accumulation`, `/dust_density`, `/dust_flux`,
-  `/dust_charge_flux`, `/dust_volume_flux`, optional `/records`, and `/diagnostics`
+  `/dust_charge_flux`, `/dust_volume_flux`, optional `/trajectory`, optional `/records`,
+  and `/diagnostics`
 
 The schema files are draft YAML contracts. `python -m drift.cli validate --case hdf5_schema`
 creates synthetic input products, including a BEACH charge-history product and the combined

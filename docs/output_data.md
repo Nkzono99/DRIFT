@@ -26,8 +26,8 @@ cell center 座標を保存します。`[output] grid_shape` で field grid よ�
 
 ## `/particles`
 
-`/particles` は粒子ごとの metadata です。粒子軌道は重いため、既定では空です。
-`[output] particle_records = N` を指定した場合だけ、出力対象粒子が入ります。
+`/particles` は粒子ごとの metadata です。粒子軌道の有無に関わらず、
+runner が最後に保持している粒子 metadata を保存します。
 
 | dataset | shape | 単位 | 内容 |
 |---|---:|---|---|
@@ -42,8 +42,9 @@ cell center 座標を保存します。`[output] grid_shape` で field grid よ�
 
 ## `/trajectory`
 
-`/trajectory` は optional な粒子軌道 record です。通常の解析では grid output を
-使い、粒子軌道は詳細確認時だけ有効化します。
+`/trajectory` は optional な粒子軌道 record です。`[output] particle_records = 0`
+では group 自体を作りません。通常の解析では grid output を使い、粒子軌道は
+詳細確認時だけ有効化します。
 
 | dataset | shape | 単位 | 内容 |
 |---|---:|---|---|

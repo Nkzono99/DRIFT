@@ -35,6 +35,9 @@ groups:
     - Q
     - psi
     - cell_id
+optional_groups:
+  - /trajectory
+  - /records
   /grid_accumulation:
     - generated_count
     - generated_charge

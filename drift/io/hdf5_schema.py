@@ -297,9 +297,7 @@ def _validate_beach_object_metadata(group: object, nelem: int) -> None:
 
 def _validate_particles_and_trajectory(handle: object) -> None:
     _require_group(handle, "particles")
-    _require_group(handle, "trajectory")
     particles = handle["particles"]
-    trajectory = handle["trajectory"]
     particle_fields = ["particle_id", "weight", "size", "mass", "source_face", "source_area", "source_time", "status"]
     for name in particle_fields:
         _require_dataset(particles, name)
@@ -309,6 +307,9 @@ def _validate_particles_and_trajectory(handle: object) -> None:
             raise ValueError(f"/particles/{name} must have shape ({nparticle},)")
     _validate_particle_statuses(particles["status"])
 
+    if "trajectory" not in handle:
+        return
+    trajectory = handle["trajectory"]
     trajectory_fields = ["record_count", "t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi", "cell_id"]
     for name in trajectory_fields:
         _require_dataset(trajectory, name)

@@ -253,6 +253,24 @@ contains
       call parse_logical(value, config%particle_parallel)
     case ("parallel.nodes")
       call parse_integer_vector3(value, config%parallel_nodes)
+    case ( &
+        "fields.plasma_toml", "fields.emses_output_directory", "charging.surface_charging_lut", &
+        "photoemission.plasma_toml", "photoemission.species_index", "photoemission.ray_zenith_angle_deg", &
+        "photoemission.ray_azimuth_angle_deg", "photoemission.periodic_raycast", &
+        "photoemission.max_periodic_shift", "vdist.psi_grid", "vdist.command_template", "vdist.workdir", &
+        "vdist.input_unit_system", "vdist.output_unit_system", "vdist.max_grid_targets", &
+        "vdist.grid_selection", "vdist.interpolation_neighbors", "vdist_velocity_range.enabled", &
+        "vdist_velocity_range.reference", "vdist_velocity_range.reference_phi_mode", &
+        "vdist_velocity_range.margin_fraction", "vdist_velocity_range.margin_speed", &
+        "vdist_velocity_range.speed_min", "beach_cases.representative_count", &
+        "beach_cases.velocity_distribution", "beach_cases.velocity_distance_metric", &
+        "beach_cases.velocity_weight", "beach_cases.feature_weight", "beach_cases.velocity_radial_bins", &
+        "beach_cases.assignment_neighbors", "beach_cases.assignment_sigma", "beach_cases.command_template", &
+        "beach_cases.workdir" &
+      )
+      continue
+    case default
+      error stop "unknown key in drift.toml"
     end select
   end subroutine apply_key_value
 

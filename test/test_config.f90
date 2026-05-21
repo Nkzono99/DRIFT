@@ -20,7 +20,6 @@ program test_config
   write (unit, "(A)") "max_steps = 3"
   write (unit, "(A)") "output_interval = 2"
   write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "mode = ""uniform"""
   write (unit, "(A)") "electric = [1.0, 2.0, 3.0]"
   write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[forces]"

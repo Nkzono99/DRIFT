@@ -17,7 +17,7 @@ Use this skill to validate the Fortran side of DRIFT.
    via `$run-on-compute-node`:
    ```bash
    tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:30:0 --rsc p=1:t=4:c=4:m=8G \
-     bash -lc 'cd <work>/Github/DRIFT && fpm test'
+     bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && make test OPENMP=1'
    ```
 3. If the user explicitly wants a local quick check, or the environment is not
    on the supercomputer, run:
@@ -27,9 +27,13 @@ Use this skill to validate the Fortran side of DRIFT.
 4. For a focused check, run a single fpm target, preferably through `tssrun`
    when on the supercomputer:
    ```bash
-   fpm test --target test_integrator
+   source env/camphor.env && PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh test --target test_integrator
    ```
-5. If output is long, summarize the important failure lines and rerun the
+5. For MPI runtime builds, do not use plain `fpm test` with
+   `ENABLE_MPI_RUNTIME=1` unless an MPI runner is configured. Plain fpm test
+   starts executables without PMI metadata and MPI_Init may fail. Use
+   `$run-on-compute-node` and run a focused MPI launcher check instead.
+6. If output is long, summarize the important failure lines and rerun the
    failing target without truncation when the first error is unclear.
 
 ## Failure Triage

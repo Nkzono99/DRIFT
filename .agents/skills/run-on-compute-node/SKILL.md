@@ -44,20 +44,28 @@ Run from the repository root and keep setup inside `bash -lc`:
 
 ```bash
 tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:30:0 --rsc p=1:t=4:c=4:m=8G \
-  bash -lc 'cd <work>/Github/DRIFT && source .venv/bin/activate && make test'
+  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && make test'
 ```
 
 Focused examples:
 
 ```bash
 tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:30:0 --rsc p=1:t=4:c=4:m=8G \
-  bash -lc 'cd <work>/Github/DRIFT && fpm test'
+  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && make test OPENMP=1'
 ```
 
 ```bash
 tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:10:0 --rsc p=1:t=2:c=2:m=4G \
   bash -lc 'cd <work>/Github/DRIFT && .venv/bin/python -m drift.cli validate --case all'
 ```
+
+MPI runtime builds need separate care. `ENABLE_MPI_RUNTIME=1 fpm test` launches
+test executables directly unless a runner is configured; tests that call
+`MPI_Init` can fail with missing PMI job metadata. For MPI-runtime code paths,
+first verify compilation with `ENABLE_MPI_RUNTIME=1 ... fpm build`, then run
+focused MPI executable checks through an MPI launcher or a batch script designed
+for the target queue. Do not treat a plain `fpm test` MPI_Init/PMI failure as a
+solver regression until the launch method is checked.
 
 For long-running commands, use an `exec_command` session with `tty=true` and
 poll it instead of blocking without feedback.

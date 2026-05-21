@@ -13,7 +13,7 @@ MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / seco
     thread-local merge を使う。
 - MPI:
   - `drift_parallel_runtime` が MPI runtime startup、rank/world size 検出、rank 別 output directory を扱う。
-  - launch table を spatial owner rank へ compact し、
+  - release sampler の source face rate を spatial owner rank だけに絞り、
     field grid、charging LUT、flux accumulator を primary / secondary の 2 region state へ slice する。
   - step 前後の active 粒子は OhHelp native `pbuf/pbase` と同期し、`oh3_transbound` で
     rank 間移動と primary/secondary load balance を行う。
@@ -85,7 +85,8 @@ rank-local 化の対象は次です。
 - `t_ChargingLUT`: `psi_eq/tau_Q` の local slab と ghost。field grid と同じ ownership にする。
 - `t_FluxAccumulator`: density、flux、generated/impact accumulation を local grid にする。
 - `t_FinboundGeometry`: global primitive は持てるが、collision query は local slab と近傍 ghost に限定できる形にする。
-- `t_LaunchTable`: release source 位置を owner subdomain へ inject し、rank striding ではなく spatial ownership で分配する。
+- `t_LaunchTable`: `release_kernels.h5` の source/size rate CDF と representative assignment CDF を保持する。
+  MPI では source face rate を owner subdomain に限定し、rank striding ではなく spatial ownership で分配する。
 - HDF5 output: `/records` と final grid を local hyperslab で逐次 flush する。
 
 ## 実装順と現状

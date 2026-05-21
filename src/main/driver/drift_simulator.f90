@@ -4,7 +4,7 @@ module drift_simulator
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
-    hdf5_parallel_is_enabled, read_finbound_primitives_hdf5, read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, &
+    hdf5_parallel_is_enabled, read_finbound_primitives_hdf5, read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5, &
     flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
@@ -142,7 +142,7 @@ contains
       call copy_field_grid_geometry(field_grid, ownership_field_grid)
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
       if (mpi_world_size > 1 .and. launch_table%enabled) then
-        if (launch_table%count <= 0) local_macro_particles_per_step = 0
+        if (launch_table%total_rate <= 0.0_dp) local_macro_particles_per_step = 0
       end if
     end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
@@ -360,7 +360,6 @@ contains
     type(t_DriftConfig), intent(in) :: config
     type(t_LaunchTable), intent(inout) :: launch_table
     logical :: release_exists
-    integer :: nlaunch
     real(dp) :: source_scale
 
     if (launch_table%enabled) return
@@ -369,12 +368,10 @@ contains
     inquire (file=trim(config%source_release_kernel), exist=release_exists)
     if (.not. release_exists) error stop "source.release_kernels was configured but the file does not exist"
 
-    nlaunch = max(config%run_n_particles, config%macro_particles_per_step)
-    if (nlaunch <= 0) nlaunch = 1
     source_scale = 1.0_dp
     if (config%source_flux > 0.0_dp) source_scale = config%source_flux
-    call read_release_kernel_launch_table_hdf5( &
-      trim(config%source_release_kernel), config%dust_density, config%dust_mass, nlaunch, source_scale, launch_table &
+    call read_release_kernel_sampler_hdf5( &
+      trim(config%source_release_kernel), source_scale, launch_table &
     )
   end subroutine read_release_kernel_if_available
 
@@ -682,8 +679,8 @@ contains
     nsize = 1
     if (allocated(config%dust_radius_bins)) nsize = max(nsize, size(config%dust_radius_bins))
     if (allocated(config%dust_size_weights)) nsize = max(nsize, size(config%dust_size_weights))
-    if (launch_table%enabled .and. launch_table%count > 0) then
-      nsize = max(nsize, maxval(launch_table%size_bin(1:launch_table%count)) + 1)
+    if (launch_table%enabled .and. launch_table%nsize > 0) then
+      nsize = max(nsize, maxval(launch_table%size_bin(1:launch_table%nsize)) + 1)
     end if
   end function configured_size_bin_count
 

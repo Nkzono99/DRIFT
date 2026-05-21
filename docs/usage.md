@@ -309,9 +309,10 @@ drift-sim drift.toml
 `fields.field_snapshot` から grid field、surface mesh、finbound primitives、
 `source.release_kernels` から launch 条件と source geometry、
 `charging.charging_lut` から平衡電位を読みます。launch sampling は
-`release_kernels.h5` 単独で完結します。`build-release-kernels` の既定では
+`release_kernels.h5` から作った runtime sampler が step ごとに行い、事前に
+`run.n_particles` 個の launch rows へ展開しません。`build-release-kernels` の既定では
 release source も面積 stratified sampling で粗視化されるため、dense surface mesh の
-face 数がそのまま launch table の計算量になることは避けます。
+face 数がそのまま runtime cost になることは避けます。
 
 標準出力:
 

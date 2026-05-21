@@ -54,17 +54,26 @@ module drift_simulation_types
   type :: t_LaunchTable
     logical :: enabled = .false.
     integer :: count = 0
-    integer :: cursor = 1
-    integer :: stride = 1
-    real(dp), allocatable :: position(:, :)
-    real(dp), allocatable :: velocity(:, :)
+    integer :: nsize = 0
+    integer :: nrep = 0
+    integer :: nassign = 0
+    real(dp) :: total_rate = 0.0_dp
+    real(dp), allocatable :: source_position(:, :)
+    real(dp), allocatable :: source_normal(:, :)
+    real(dp), allocatable :: launch_height(:, :)
     real(dp), allocatable :: radius(:)
-    real(dp), allocatable :: mass(:)
-    real(dp), allocatable :: charge(:)
-    real(dp), allocatable :: weight_rate(:)
     real(dp), allocatable :: source_area(:)
+    real(dp), allocatable :: face_size_rate(:)
+    real(dp), allocatable :: face_size_cdf(:)
+    real(dp), allocatable :: representative_velocity(:, :)
+    real(dp), allocatable :: representative_charge(:, :)
+    real(dp), allocatable :: assignment_cdf(:)
     integer, allocatable :: source_face(:)
     integer, allocatable :: size_bin(:)
+    integer, allocatable :: representative_id(:)
+    integer, allocatable :: assignment_start(:)
+    integer, allocatable :: assignment_end(:)
+    integer, allocatable :: assignment_rep_slot(:)
   end type t_LaunchTable
 
   type :: t_FieldGrid

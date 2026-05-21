@@ -38,7 +38,7 @@ contains
     generated_volume = 0.0_dp
     if (config%macro_particles_per_step <= 0 .or. local_macro_particles_per_step <= 0) return
     if (.not. launch_table%enabled) error stop "source.release_kernels is required for dust release"
-    if (launch_table%enabled .and. launch_table%count <= 0) return
+    if (launch_table%count <= 0 .or. launch_table%total_rate <= 0.0_dp) return
     if (step < config%source_start_step) return
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
@@ -48,7 +48,9 @@ contains
     if (emit_count <= 0) return
     do i = 1, emit_count
       particle_count = particle_count + 1
-      call fill_particle_from_launch_table(config, launch_table, particles(particle_count), particle_weight)
+      call fill_particle_from_launch_table( &
+        config, launch_table, particles(particle_count), particle_weight, local_macro_particles_per_step &
+      )
       if (particle_weight < 0.0_dp) then
         particle_count = particle_count - 1
         exit
@@ -67,40 +69,85 @@ contains
     end do
   end subroutine inject_particles
 
-  subroutine fill_particle_from_launch_table(config, table, particle, particle_weight)
+  subroutine fill_particle_from_launch_table(config, table, particle, particle_weight, emit_count)
     type(t_DriftConfig), intent(in) :: config
     type(t_LaunchTable), intent(inout) :: table
     type(t_DustParticle), intent(inout) :: particle
     real(dp), intent(out) :: particle_weight
-    integer :: row
+    integer, intent(in) :: emit_count
+    integer :: face_slot
+    integer :: size_slot
+    integer :: rep_slot
+    integer :: assignment_slot
+    integer :: assignment_begin
+    integer :: assignment_end
+    integer :: flat
+    real(dp) :: threshold
+    real(dp) :: assignment_total
 
     particle_weight = -1.0_dp
     if (.not. table%enabled) return
     if (table%count <= 0) return
-    if (table%cursor > table%count) then
-      do while (table%cursor > table%count)
-        table%cursor = table%cursor - table%count
-      end do
-    end if
+    if (table%total_rate <= 0.0_dp) return
+    if (table%nsize <= 0) return
 
-    row = table%cursor
-    table%cursor = table%cursor + max(1, table%stride)
-    particle%position = table%position(:, row)
-    particle%velocity = table%velocity(:, row)
-    particle%radius = table%radius(row)
-    particle%mass = table%mass(row)
-    if (particle%mass <= 0.0_dp) particle%mass = particle_mass_for_radius(config, particle%radius)
-    particle%charge = table%charge(row)
-    particle%source_area = table%source_area(row)
-    particle%source_face = table%source_face(row)
-    particle%size_bin = table%size_bin(row)
+    call random_number(threshold)
+    threshold = threshold * table%total_rate
+    flat = sample_cdf_index(table%face_size_cdf, threshold)
+    face_slot = 1 + (flat - 1) / table%nsize
+    size_slot = flat - (face_slot - 1) * table%nsize
+    if (face_slot < 1 .or. face_slot > table%count) return
+    if (size_slot < 1 .or. size_slot > table%nsize) return
 
-    particle_weight = table%weight_rate(row) * config%dt
-    if (particle_weight <= 0.0_dp .and. config%source_flux > 0.0_dp) then
-      particle_weight = config%source_flux * config%dt / real(max(1, config%macro_particles_per_step), dp)
+    rep_slot = 1
+    assignment_begin = table%assignment_start(face_slot)
+    assignment_end = table%assignment_end(face_slot)
+    if (assignment_begin > 0 .and. assignment_end >= assignment_begin) then
+      assignment_total = table%assignment_cdf(assignment_end)
+      if (assignment_total > 0.0_dp) then
+        call random_number(threshold)
+        threshold = threshold * assignment_total
+        assignment_slot = sample_cdf_index(table%assignment_cdf(assignment_begin:assignment_end), threshold)
+        rep_slot = table%assignment_rep_slot(assignment_begin + assignment_slot - 1)
+      end if
     end if
-    if (particle_weight <= 0.0_dp) particle_weight = 1.0_dp
+    if (rep_slot < 1 .or. rep_slot > table%nrep) rep_slot = 1
+
+    particle%position = table%source_position(face_slot, :) + &
+      table%launch_height(face_slot, size_slot) * table%source_normal(face_slot, :)
+    particle%velocity = table%representative_velocity(rep_slot, size_slot) * table%source_normal(face_slot, :)
+    particle%radius = table%radius(size_slot)
+    particle%mass = particle_mass_for_radius(config, particle%radius)
+    particle%charge = table%representative_charge(rep_slot, size_slot)
+    particle%source_area = max(table%source_area(face_slot), tiny(1.0_dp))
+    particle%source_face = table%source_face(face_slot)
+    particle%size_bin = table%size_bin(size_slot)
+    particle_weight = table%total_rate * config%dt / real(max(1, emit_count), dp)
   end subroutine fill_particle_from_launch_table
+
+  integer function sample_cdf_index(cdf, threshold) result(index)
+    real(dp), intent(in) :: cdf(:)
+    real(dp), intent(in) :: threshold
+    integer :: left
+    integer :: right
+    integer :: middle
+
+    if (size(cdf) <= 0) then
+      index = 0
+      return
+    end if
+    left = 1
+    right = size(cdf)
+    do while (left < right)
+      middle = (left + right) / 2
+      if (threshold <= cdf(middle)) then
+        right = middle
+      else
+        left = middle + 1
+      end if
+    end do
+    index = left
+  end function sample_cdf_index
 
   subroutine initialize_random_seed(seed)
     integer, intent(in) :: seed

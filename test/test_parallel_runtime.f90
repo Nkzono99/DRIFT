@@ -26,21 +26,18 @@ contains
     call initialize_field_grid(field_grid)
     call initialize_launch_table(table)
     nodes = [2, 2, 1]
-    table%position(:, 1) = [0.25_dp, 0.25_dp, 0.25_dp]
-    table%position(:, 2) = [1.25_dp, 0.25_dp, 0.25_dp]
-    table%position(:, 3) = [0.25_dp, 1.25_dp, 0.25_dp]
-    table%position(:, 4) = [1.25_dp, 1.25_dp, 0.25_dp]
+    table%source_position(1, :) = [0.25_dp, 0.25_dp, 0.25_dp]
+    table%source_position(2, :) = [1.25_dp, 0.25_dp, 0.25_dp]
+    table%source_position(3, :) = [0.25_dp, 1.25_dp, 0.25_dp]
+    table%source_position(4, :) = [1.25_dp, 1.25_dp, 0.25_dp]
 
     call configure_launch_table_spatial(table, field_grid, rank=1, nodes=nodes)
 
     call assert_true("spatial table remains enabled", table%enabled)
-    call assert_equal_int("spatial table count", table%count, 1)
-    call assert_equal_int("spatial table cursor", table%cursor, 1)
-    call assert_equal_int("spatial table stride", table%stride, 1)
-    call assert_close_vec("spatial selected position", table%position(:, 1), [1.25_dp, 0.25_dp, 0.25_dp])
-    call assert_close("spatial selected source area", table%source_area(1), 2.0_dp)
-    call assert_equal_int("spatial selected face", table%source_face(1), 102)
-    call assert_equal_int("spatial selected size", table%size_bin(1), 1)
+    call assert_equal_int("spatial table keeps source faces", table%count, 4)
+    call assert_close("spatial table local rate", table%total_rate, 2.0_dp)
+    call assert_close("spatial table disabled first face", table%face_size_rate(1), 0.0_dp)
+    call assert_close("spatial table selected face rate", table%face_size_rate(2), 2.0_dp)
   end subroutine test_spatial_launch_table_filtering
 
   subroutine test_spatial_launch_table_empty_rank_keeps_table_configured()
@@ -51,15 +48,16 @@ contains
     call initialize_field_grid(field_grid)
     call initialize_launch_table(table)
     nodes = [4, 1, 1]
-    table%position(:, 1) = [0.25_dp, 0.25_dp, 0.25_dp]
-    table%position(:, 2) = [1.25_dp, 0.25_dp, 0.25_dp]
-    table%position(:, 3) = [0.25_dp, 1.25_dp, 0.25_dp]
-    table%position(:, 4) = [1.25_dp, 1.25_dp, 0.25_dp]
+    table%source_position(1, :) = [0.25_dp, 0.25_dp, 0.25_dp]
+    table%source_position(2, :) = [1.25_dp, 0.25_dp, 0.25_dp]
+    table%source_position(3, :) = [0.25_dp, 1.25_dp, 0.25_dp]
+    table%source_position(4, :) = [1.25_dp, 1.25_dp, 0.25_dp]
 
     call configure_launch_table_spatial(table, field_grid, rank=3, nodes=nodes)
 
     call assert_true("empty spatial table remains configured", table%enabled)
-    call assert_equal_int("empty spatial table count", table%count, 0)
+    call assert_equal_int("empty spatial table keeps source faces", table%count, 4)
+    call assert_close("empty spatial table local rate", table%total_rate, 0.0_dp)
   end subroutine test_spatial_launch_table_empty_rank_keeps_table_configured
 
   subroutine test_empty_launch_table_does_not_emit_scalar_source()
@@ -127,23 +125,32 @@ contains
 
     table%enabled = .true.
     table%count = 4
-    table%cursor = 3
-    table%stride = 2
+    table%nsize = 1
+    table%nrep = 1
     allocate ( &
-      table%position(3, 4), table%velocity(3, 4), table%radius(4), table%mass(4), &
-      table%charge(4), table%weight_rate(4), table%source_area(4), table%source_face(4), table%size_bin(4) &
+      table%source_position(4, 3), table%source_normal(4, 3), table%launch_height(4, 1), table%radius(1), &
+      table%source_area(4), table%source_face(4), table%size_bin(1), table%face_size_rate(4), table%face_size_cdf(4), &
+      table%representative_velocity(1, 1), table%representative_charge(1, 1), table%representative_id(1), &
+      table%assignment_start(4), table%assignment_end(4), table%assignment_rep_slot(0), table%assignment_cdf(0) &
     )
-    table%position = 0.0_dp
-    table%velocity = 0.0_dp
+    table%source_position = 0.0_dp
+    table%source_normal = 0.0_dp
+    table%source_normal(:, 3) = 1.0_dp
+    table%launch_height = 0.0_dp
     table%radius = 1.0e-6_dp
-    table%mass = 1.0_dp
-    table%charge = 0.0_dp
-    table%weight_rate = 1.0_dp
+    table%representative_velocity = 0.0_dp
+    table%representative_charge = 0.0_dp
+    table%representative_id = [0]
+    table%assignment_start = 0
+    table%assignment_end = 0
+    table%size_bin = [0]
     table%source_area = 1.0_dp
     do row = 1, table%count
       table%source_area(row) = real(row, dp)
       table%source_face(row) = 100 + row
-      table%size_bin(row) = row - 1
+      table%face_size_rate(row) = real(row, dp)
+      table%total_rate = table%total_rate + table%face_size_rate(row)
+      table%face_size_cdf(row) = table%total_rate
     end do
   end subroutine initialize_launch_table
 end program test_parallel_runtime

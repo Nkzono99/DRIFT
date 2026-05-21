@@ -100,43 +100,37 @@ contains
     type(t_FieldGrid), intent(in) :: field_grid
     integer, intent(in) :: rank
     integer, intent(in) :: nodes(3)
-    integer :: read_slot
-    integer :: write_slot
+    integer :: face_slot
+    integer :: size_slot
+    integer :: flat
     integer :: owner
+    real(dp) :: source_position(3)
 
     if (.not. table%enabled) return
-    table%cursor = 1
-    table%stride = 1
     if (.not. field_grid%enabled) return
     if (any(field_grid%shape <= 0) .or. any(field_grid%spacing <= 0.0_dp)) return
     if (any(nodes <= 0)) error stop "parallel.nodes entries must be positive for spatial launch ownership"
 
-    write_slot = 0
-    do read_slot = 1, table%count
-      owner = ohhelp_owner_rank_for_position(field_grid, table%position(:, read_slot), nodes)
-      if (owner /= rank) cycle
-      write_slot = write_slot + 1
-      if (write_slot /= read_slot) call copy_launch_row(table, read_slot, write_slot)
+    do face_slot = 1, table%count
+      source_position = table%source_position(face_slot, :)
+      owner = ohhelp_owner_rank_for_position(field_grid, source_position, nodes)
+      if (owner == rank) cycle
+      do size_slot = 1, table%nsize
+        flat = (face_slot - 1) * table%nsize + size_slot
+        table%face_size_rate(flat) = 0.0_dp
+      end do
     end do
-    table%count = write_slot
-    if (table%count <= 0) then
-      table%cursor = 1
-    end if
+    call rebuild_launch_table_cdf(table)
   end subroutine configure_launch_table_spatial
 
-  subroutine copy_launch_row(table, source, target)
+  subroutine rebuild_launch_table_cdf(table)
     type(t_LaunchTable), intent(inout) :: table
-    integer, intent(in) :: source
-    integer, intent(in) :: target
+    integer :: flat
 
-    table%position(:, target) = table%position(:, source)
-    table%velocity(:, target) = table%velocity(:, source)
-    table%radius(target) = table%radius(source)
-    table%mass(target) = table%mass(source)
-    table%charge(target) = table%charge(source)
-    table%weight_rate(target) = table%weight_rate(source)
-    table%source_area(target) = table%source_area(source)
-    table%source_face(target) = table%source_face(source)
-    table%size_bin(target) = table%size_bin(source)
-  end subroutine copy_launch_row
+    table%total_rate = 0.0_dp
+    do flat = 1, size(table%face_size_cdf)
+      table%total_rate = table%total_rate + max(0.0_dp, table%face_size_rate(flat))
+      table%face_size_cdf(flat) = table%total_rate
+    end do
+  end subroutine rebuild_launch_table_cdf
 end module drift_parallel_runtime

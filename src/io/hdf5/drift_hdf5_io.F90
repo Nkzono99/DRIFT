@@ -10,7 +10,7 @@ module drift_hdf5_io
   public :: read_field_snapshot_hdf5
   public :: read_finbound_primitives_hdf5
   public :: read_charging_lut_table_hdf5
-  public :: read_release_kernel_launch_table_hdf5
+  public :: read_release_kernel_sampler_hdf5
   public :: read_surface_mesh_hdf5
   public :: flush_dust_record_hdf5
   public :: flush_dust_record_hdf5_spatial_mpi
@@ -46,17 +46,26 @@ contains
 
     table%enabled = .false.
     table%count = 0
-    table%cursor = 1
-    table%stride = 1
-    if (allocated(table%position)) deallocate (table%position)
-    if (allocated(table%velocity)) deallocate (table%velocity)
+    table%nsize = 0
+    table%nrep = 0
+    table%nassign = 0
+    table%total_rate = 0.0_dp
+    if (allocated(table%source_position)) deallocate (table%source_position)
+    if (allocated(table%source_normal)) deallocate (table%source_normal)
+    if (allocated(table%launch_height)) deallocate (table%launch_height)
     if (allocated(table%radius)) deallocate (table%radius)
-    if (allocated(table%mass)) deallocate (table%mass)
-    if (allocated(table%charge)) deallocate (table%charge)
-    if (allocated(table%weight_rate)) deallocate (table%weight_rate)
     if (allocated(table%source_area)) deallocate (table%source_area)
+    if (allocated(table%face_size_rate)) deallocate (table%face_size_rate)
+    if (allocated(table%face_size_cdf)) deallocate (table%face_size_cdf)
+    if (allocated(table%representative_velocity)) deallocate (table%representative_velocity)
+    if (allocated(table%representative_charge)) deallocate (table%representative_charge)
+    if (allocated(table%assignment_cdf)) deallocate (table%assignment_cdf)
     if (allocated(table%source_face)) deallocate (table%source_face)
     if (allocated(table%size_bin)) deallocate (table%size_bin)
+    if (allocated(table%representative_id)) deallocate (table%representative_id)
+    if (allocated(table%assignment_start)) deallocate (table%assignment_start)
+    if (allocated(table%assignment_end)) deallocate (table%assignment_end)
+    if (allocated(table%assignment_rep_slot)) deallocate (table%assignment_rep_slot)
   end subroutine reset_launch_table
 
   subroutine reset_charging_table(table)
@@ -317,14 +326,11 @@ contains
     call require_ok(hdferr, "h5close_f")
   end subroutine read_finbound_primitives_hdf5
 
-  subroutine read_release_kernel_launch_table_hdf5( &
-    release_path, dust_density, fallback_mass, n_launches, source_scale, table &
+  subroutine read_release_kernel_sampler_hdf5( &
+    release_path, source_scale, table &
   )
     use HDF5
     character(len=*), intent(in) :: release_path
-    real(dp), intent(in) :: dust_density
-    real(dp), intent(in) :: fallback_mass
-    integer, intent(in) :: n_launches
     real(dp), intent(in) :: source_scale
     type(t_LaunchTable), intent(inout) :: table
     integer(HID_T) :: release_file
@@ -347,28 +353,23 @@ contains
     real(dp), allocatable :: representative_charge(:, :)
     real(dp), allocatable :: assignment_weight(:)
     real(dp), allocatable :: assignment_distance(:)
-    real(dp), allocatable :: weights(:)
-    real(dp) :: total_rate
-    real(dp) :: threshold
-    real(dp) :: running
-    real(dp) :: assignment_total
-    integer :: launch
+    integer, allocatable :: assignment_count(:)
+    integer, allocatable :: assignment_next(:)
     integer :: face_slot
     integer :: size_slot
     integer :: rep_slot
-    integer :: selected_rep
     integer :: assignment_row
-    integer :: selected_assignment_row
+    integer :: assignment_slot
     integer :: flat
-    integer :: nflat
     integer :: nface
     integer :: nsize
     integer :: nrep
     integer :: nassign
+    integer :: nvalid_assign
+    real(dp) :: cumulative
 
     call reset_launch_table(table)
     if (len_trim(release_path) == 0) return
-    if (n_launches <= 0) return
 
     call h5open_f(hdferr)
     call require_ok(hdferr, "h5open_f")
@@ -414,82 +415,96 @@ contains
     if (size(assignment_representative_id) /= nassign .or. size(assignment_rank) /= nassign .or. &
       size(assignment_weight) /= nassign .or. size(assignment_distance) /= nassign) &
       error stop "release_kernels assignment shape mismatch"
-    nflat = nface * nsize
-    allocate (weights(nflat))
+    table%enabled = .true.
+    table%count = nface
+    table%nsize = nsize
+    table%nrep = nrep
+    table%nassign = 0
+    allocate ( &
+      table%source_position(nface, 3), table%source_normal(nface, 3), table%launch_height(nface, nsize), &
+      table%radius(nsize), table%source_area(nface), table%face_size_rate(nface * nsize), &
+      table%face_size_cdf(nface * nsize), table%representative_velocity(nrep, nsize), &
+      table%representative_charge(nrep, nsize), table%source_face(nface), table%size_bin(nsize), &
+      table%representative_id(nrep), table%assignment_start(nface), table%assignment_end(nface) &
+    )
+    table%source_position = source_position
+    table%source_normal = source_normal
+    table%source_area = source_area
+    table%launch_height = launch_height
+    table%radius = radius
+    table%representative_velocity = representative_velocity
+    table%representative_charge = representative_charge
+    table%source_face = face_id
+    table%size_bin = size_bin
+    table%representative_id = representative_id
+    table%assignment_start = 0
+    table%assignment_end = 0
+
     flat = 0
-    total_rate = 0.0_dp
+    table%total_rate = 0.0_dp
     do face_slot = 1, nface
       do size_slot = 1, nsize
         flat = flat + 1
-        weights(flat) = max(0.0_dp, j_emit(face_slot, size_slot) * source_weight(face_slot, size_slot) * &
+        table%face_size_rate(flat) = max(0.0_dp, j_emit(face_slot, size_slot) * source_weight(face_slot, size_slot) * &
           source_area(face_slot) * max(source_scale, 0.0_dp))
-        total_rate = total_rate + weights(flat)
+        table%total_rate = table%total_rate + table%face_size_rate(flat)
+        table%face_size_cdf(flat) = table%total_rate
       end do
     end do
-    if (total_rate <= 0.0_dp) return
 
-    allocate ( &
-      table%position(3, n_launches), table%velocity(3, n_launches), table%radius(n_launches), &
-      table%mass(n_launches), table%charge(n_launches), table%weight_rate(n_launches), &
-      table%source_area(n_launches), &
-      table%source_face(n_launches), table%size_bin(n_launches) &
-    )
-    do launch = 1, n_launches
-      call random_number(threshold)
-      threshold = threshold * total_rate
-      running = 0.0_dp
-      flat = 0
-      do face_slot = 1, nface
-        do size_slot = 1, nsize
-          flat = flat + 1
-          running = running + weights(flat)
-          if (threshold <= running .or. flat == nflat) exit
-        end do
-        if (threshold <= running .or. flat == nflat) exit
-      end do
-      table%source_face(launch) = face_id(face_slot)
-      table%size_bin(launch) = size_bin(size_slot)
-      table%source_area(launch) = max(source_area(face_slot), tiny(1.0_dp))
-      table%radius(launch) = radius(size_slot)
-      table%mass(launch) = mass_for_radius(dust_density, fallback_mass, table%radius(launch))
-      assignment_total = 0.0_dp
-      do assignment_row = 1, nassign
-        if (assignment_face_id(assignment_row) == face_id(face_slot)) then
-          assignment_total = assignment_total + max(0.0_dp, assignment_weight(assignment_row))
-        end if
-      end do
-      selected_rep = representative_id(1)
-      if (assignment_total > 0.0_dp) then
-        call random_number(threshold)
-        threshold = threshold * assignment_total
-        running = 0.0_dp
-        selected_assignment_row = 1
-        do assignment_row = 1, nassign
-          if (assignment_face_id(assignment_row) /= face_id(face_slot)) cycle
-          running = running + max(0.0_dp, assignment_weight(assignment_row))
-          selected_assignment_row = assignment_row
-          if (threshold <= running) exit
-        end do
-        selected_rep = assignment_representative_id(selected_assignment_row)
-      end if
-      rep_slot = 1
-      do assignment_row = 1, nrep
-        if (representative_id(assignment_row) == selected_rep) then
-          rep_slot = assignment_row
-          exit
-        end if
-      end do
-      table%charge(launch) = representative_charge(rep_slot, size_slot)
-      table%position(:, launch) = source_position(face_slot, :) + &
-        launch_height(face_slot, size_slot) * source_normal(face_slot, :)
-      table%velocity(:, launch) = representative_velocity(rep_slot, size_slot) * source_normal(face_slot, :)
-      table%weight_rate(launch) = total_rate / real(n_launches, dp)
+    allocate (assignment_count(nface), assignment_next(nface))
+    assignment_count = 0
+    do assignment_row = 1, nassign
+      face_slot = find_integer_slot(face_id, assignment_face_id(assignment_row))
+      if (face_slot <= 0) cycle
+      rep_slot = find_integer_slot(representative_id, assignment_representative_id(assignment_row))
+      if (rep_slot <= 0) cycle
+      if (assignment_weight(assignment_row) <= 0.0_dp) cycle
+      assignment_count(face_slot) = assignment_count(face_slot) + 1
     end do
-    table%enabled = .true.
-    table%count = n_launches
-    table%cursor = 1
-    table%stride = 1
-  end subroutine read_release_kernel_launch_table_hdf5
+
+    nvalid_assign = sum(assignment_count)
+    table%nassign = nvalid_assign
+    allocate (table%assignment_rep_slot(nvalid_assign), table%assignment_cdf(nvalid_assign))
+    assignment_slot = 1
+    do face_slot = 1, nface
+      if (assignment_count(face_slot) <= 0) cycle
+      table%assignment_start(face_slot) = assignment_slot
+      table%assignment_end(face_slot) = assignment_slot + assignment_count(face_slot) - 1
+      assignment_slot = table%assignment_end(face_slot) + 1
+    end do
+    assignment_next = table%assignment_start
+    do assignment_row = 1, nassign
+      face_slot = find_integer_slot(face_id, assignment_face_id(assignment_row))
+      if (face_slot <= 0) cycle
+      rep_slot = find_integer_slot(representative_id, assignment_representative_id(assignment_row))
+      if (rep_slot <= 0) cycle
+      if (assignment_weight(assignment_row) <= 0.0_dp) cycle
+      assignment_slot = assignment_next(face_slot)
+      table%assignment_rep_slot(assignment_slot) = rep_slot
+      if (assignment_slot == table%assignment_start(face_slot)) then
+        cumulative = assignment_weight(assignment_row)
+      else
+        cumulative = table%assignment_cdf(assignment_slot - 1) + assignment_weight(assignment_row)
+      end if
+      table%assignment_cdf(assignment_slot) = cumulative
+      assignment_next(face_slot) = assignment_slot + 1
+    end do
+  end subroutine read_release_kernel_sampler_hdf5
+
+  integer function find_integer_slot(values, target) result(slot)
+    integer, intent(in) :: values(:)
+    integer, intent(in) :: target
+    integer :: index
+
+    slot = 0
+    do index = 1, size(values)
+      if (values(index) == target) then
+        slot = index
+        return
+      end if
+    end do
+  end function find_integer_slot
 
   subroutine read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table)
     use HDF5
@@ -1943,18 +1958,6 @@ contains
       link_exists(file_id, "/grid_accumulation") .or. &
       link_exists(file_id, "/diagnostics")
   end function has_final_output_groups
-
-  real(dp) function mass_for_radius(dust_density, fallback_mass, radius) result(mass)
-    real(dp), intent(in) :: dust_density
-    real(dp), intent(in) :: fallback_mass
-    real(dp), intent(in) :: radius
-
-    if (dust_density > 0.0_dp) then
-      mass = dust_density * (4.0_dp / 3.0_dp) * acos(-1.0_dp) * radius**3
-    else
-      mass = fallback_mass
-    end if
-  end function mass_for_radius
 
   real(dp) function equilibrium_psi_from_currents(psi_grid, electron, ion, radius) result(psi)
     real(dp), intent(in) :: psi_grid(:)

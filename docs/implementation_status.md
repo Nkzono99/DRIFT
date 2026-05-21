@@ -29,7 +29,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH release kernel charging gate | 実装済み | `drift build-release-kernels --charging-lut ...` で明示した LUT を使う |
 | Fortran runner | 実装済み | `drift-sim` |
 | Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B` |
-| Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source geometry から direct sampling |
+| Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source/size rate CDF と representative assignment CDF から runtime direct sampling |
 | Fortran HDF5 charging input | 実装済み | `charging_lut.h5`, fixed/equilibrium/relaxation/photoemission |
 | Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh を image/near-surface/raycast 補助に使用。release sampling と impact/sticking accumulation は mesh 非依存 |

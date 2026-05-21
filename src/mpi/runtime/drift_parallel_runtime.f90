@@ -1,11 +1,13 @@
 module drift_parallel_runtime
   use drift_config, only: t_DriftConfig
+  use drift_domain_decomposition, only: owner_rank_from_cell
+  use drift_kinds, only: dp
   use drift_mpi_runtime, only: mpi_runtime_is_active, mpi_runtime_is_enabled, start_mpi_runtime
-  use drift_simulation_types, only: t_LaunchTable
+  use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   implicit none
   private
   public :: resolve_parallel_runtime, local_macro_count, effective_output_directory, &
-    configure_launch_table_parallel, parallel_hdf5_is_active
+    configure_launch_table_parallel, configure_launch_table_spatial, parallel_hdf5_is_active
 
 contains
 
@@ -139,4 +141,69 @@ contains
       table%stride = world_size
     end if
   end subroutine configure_launch_table_parallel
+
+  subroutine configure_launch_table_spatial(table, field_grid, rank, nodes)
+    type(t_LaunchTable), intent(inout) :: table
+    type(t_FieldGrid), intent(in) :: field_grid
+    integer, intent(in) :: rank
+    integer, intent(in) :: nodes(3)
+    integer :: read_slot
+    integer :: write_slot
+    integer :: owner
+    integer :: cell(3)
+
+    if (.not. table%enabled) return
+    table%cursor = 1
+    table%stride = 1
+    if (.not. field_grid%enabled) return
+    if (any(field_grid%shape <= 0) .or. any(field_grid%spacing <= 0.0_dp)) return
+    if (any(nodes <= 0)) error stop "parallel.nodes entries must be positive for spatial launch ownership"
+
+    write_slot = 0
+    do read_slot = 1, table%count
+      cell = grid_cell_for_position(field_grid, table%position(:, read_slot))
+      owner = owner_rank_from_cell(cell, field_grid%shape, nodes)
+      if (owner /= rank) cycle
+      write_slot = write_slot + 1
+      if (write_slot /= read_slot) call copy_launch_row(table, read_slot, write_slot)
+    end do
+    table%count = write_slot
+    if (table%count <= 0) then
+      table%enabled = .false.
+      table%cursor = 1
+    end if
+  end subroutine configure_launch_table_spatial
+
+  pure function grid_cell_for_position(field_grid, position) result(cell)
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: position(3)
+    integer :: cell(3)
+    integer :: axis
+    real(dp) :: coord
+
+    do axis = 1, 3
+      if (field_grid%shape(axis) <= 1 .or. field_grid%spacing(axis) <= 0.0_dp) then
+        cell(axis) = 1
+      else
+        coord = (position(axis) - field_grid%lower(axis)) / field_grid%spacing(axis)
+        cell(axis) = int(floor(coord)) + 1
+        cell(axis) = max(1, min(field_grid%shape(axis), cell(axis)))
+      end if
+    end do
+  end function grid_cell_for_position
+
+  subroutine copy_launch_row(table, source, target)
+    type(t_LaunchTable), intent(inout) :: table
+    integer, intent(in) :: source
+    integer, intent(in) :: target
+
+    table%position(:, target) = table%position(:, source)
+    table%velocity(:, target) = table%velocity(:, source)
+    table%radius(target) = table%radius(source)
+    table%mass(target) = table%mass(source)
+    table%charge(target) = table%charge(source)
+    table%weight_rate(target) = table%weight_rate(source)
+    table%source_face(target) = table%source_face(source)
+    table%size_bin(target) = table%size_bin(source)
+  end subroutine copy_launch_row
 end module drift_parallel_runtime

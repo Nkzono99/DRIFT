@@ -8,8 +8,8 @@ module drift_simulator
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_parallel_runtime, only: configure_launch_table_parallel, effective_output_directory, &
-    local_macro_count, resolve_parallel_runtime
+  use drift_parallel_runtime, only: configure_launch_table_parallel, configure_launch_table_spatial, &
+    effective_output_directory, local_macro_count, resolve_parallel_runtime
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
@@ -107,6 +107,9 @@ contains
     call read_release_kernel_if_available(config, launch_table)
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
+    if (is_spatial_decomposition(config)) then
+      call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
+    end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
     size_bin_count = configured_size_bin_count(config, launch_table)
     if (config%force_image .or. config%force_near_surface .or. config%photoemission_explicit_charging) then
@@ -266,6 +269,13 @@ contains
       trim(config%source_release_kernel), config%dust_density, config%dust_mass, nlaunch, source_scale, launch_table &
     )
   end subroutine read_release_kernel_if_available
+
+  logical function is_spatial_decomposition(config) result(spatial)
+    type(t_DriftConfig), intent(in) :: config
+
+    spatial = trim(config%parallel_decomposition) == "spatial_ohhelp" .or. &
+      trim(config%parallel_decomposition) == "spatial"
+  end function is_spatial_decomposition
 
   subroutine read_field_snapshot_if_available(path, field_grid)
     character(len=*), intent(in) :: path

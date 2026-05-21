@@ -1,0 +1,86 @@
+program test_parallel_runtime
+  use drift_kinds, only: dp
+  use drift_parallel_runtime, only: configure_launch_table_spatial
+  use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
+  use test_helpers, only: assert_close_vec, assert_equal_int, assert_true
+  implicit none
+
+  call test_spatial_launch_table_compaction()
+  call test_spatial_launch_table_empty_rank_disables_table()
+
+  print *, "test_parallel_runtime: all tests passed."
+
+contains
+
+  subroutine test_spatial_launch_table_compaction()
+    type(t_FieldGrid) :: field_grid
+    type(t_LaunchTable) :: table
+
+    call initialize_field_grid(field_grid)
+    call initialize_launch_table(table)
+    table%position(:, 1) = [0.25_dp, 0.25_dp, 0.25_dp]
+    table%position(:, 2) = [1.25_dp, 0.25_dp, 0.25_dp]
+    table%position(:, 3) = [0.25_dp, 1.25_dp, 0.25_dp]
+    table%position(:, 4) = [1.25_dp, 1.25_dp, 0.25_dp]
+
+    call configure_launch_table_spatial(table, field_grid, rank=1, nodes=[2, 2, 1])
+
+    call assert_true("spatial table remains enabled", table%enabled)
+    call assert_equal_int("spatial table count", table%count, 1)
+    call assert_equal_int("spatial table cursor", table%cursor, 1)
+    call assert_equal_int("spatial table stride", table%stride, 1)
+    call assert_close_vec("spatial selected position", table%position(:, 1), [1.25_dp, 0.25_dp, 0.25_dp])
+    call assert_equal_int("spatial selected face", table%source_face(1), 102)
+    call assert_equal_int("spatial selected size", table%size_bin(1), 1)
+  end subroutine test_spatial_launch_table_compaction
+
+  subroutine test_spatial_launch_table_empty_rank_disables_table()
+    type(t_FieldGrid) :: field_grid
+    type(t_LaunchTable) :: table
+
+    call initialize_field_grid(field_grid)
+    call initialize_launch_table(table)
+    table%position(:, 1) = [0.25_dp, 0.25_dp, 0.25_dp]
+    table%position(:, 2) = [1.25_dp, 0.25_dp, 0.25_dp]
+    table%position(:, 3) = [0.25_dp, 1.25_dp, 0.25_dp]
+    table%position(:, 4) = [1.25_dp, 1.25_dp, 0.25_dp]
+
+    call configure_launch_table_spatial(table, field_grid, rank=3, nodes=[4, 1, 1])
+
+    call assert_true("empty spatial table disabled", .not. table%enabled)
+    call assert_equal_int("empty spatial table count", table%count, 0)
+  end subroutine test_spatial_launch_table_empty_rank_disables_table
+
+  subroutine initialize_field_grid(field_grid)
+    type(t_FieldGrid), intent(inout) :: field_grid
+
+    field_grid%enabled = .true.
+    field_grid%shape = [2, 2, 1]
+    field_grid%lower = [0.0_dp, 0.0_dp, 0.0_dp]
+    field_grid%spacing = [1.0_dp, 1.0_dp, 1.0_dp]
+  end subroutine initialize_field_grid
+
+  subroutine initialize_launch_table(table)
+    type(t_LaunchTable), intent(inout) :: table
+    integer :: row
+
+    table%enabled = .true.
+    table%count = 4
+    table%cursor = 3
+    table%stride = 2
+    allocate ( &
+      table%position(3, 4), table%velocity(3, 4), table%radius(4), table%mass(4), &
+      table%charge(4), table%weight_rate(4), table%source_face(4), table%size_bin(4) &
+    )
+    table%position = 0.0_dp
+    table%velocity = 0.0_dp
+    table%radius = 1.0e-6_dp
+    table%mass = 1.0_dp
+    table%charge = 0.0_dp
+    table%weight_rate = 1.0_dp
+    do row = 1, table%count
+      table%source_face(row) = 100 + row
+      table%size_bin(row) = row - 1
+    end do
+  end subroutine initialize_launch_table
+end program test_parallel_runtime

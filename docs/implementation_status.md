@@ -19,11 +19,12 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
 | `plasma.toml` finbound/surface/periodic import | 実装済み | SI 座標へ変換済みの finbound primitives と派生 surface mesh を `field_snapshot.h5` へ格納 |
 | DRIFT root setup | 実装済み | `drift init <drift-root>` |
-| vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid` |
+| vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid`。`max_grid_targets` による代表点 vdist と feature-kNN dense 補間に対応 |
 | vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface` |
 | grid/surface split vdist scaffold/build | 実装済み | `drift scaffold`, `drift build-kernels` |
 | BEACH representative case work scaffold | 実装済み | `drift scaffold`, `drift build-beach-case-work` |
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
+| photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Fortran runner | 実装済み | `drift-sim` |

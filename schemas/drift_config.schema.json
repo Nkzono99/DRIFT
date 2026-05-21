@@ -427,6 +427,19 @@
           "type": "string",
           "enum": ["si", "emses"],
           "description": "Unit system expected from vdist output."
+        },
+        "max_grid_targets": {
+          "type": "integer",
+          "description": "Maximum representative grid targets for vdist; <=0 means all grid nodes."
+        },
+        "grid_selection": {
+          "type": "string",
+          "enum": ["feature_stratified", "all"],
+          "description": "Representative grid target selection method."
+        },
+        "interpolation_neighbors": {
+          "type": "integer",
+          "description": "Number of representative grid targets used in feature-space kNN interpolation."
         }
       }
     },

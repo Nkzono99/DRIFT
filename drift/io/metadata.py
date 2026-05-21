@@ -52,8 +52,11 @@ CHARGING_LUT_UNITS = {
     "/charging_lut/psi_grid": "V",
     "/charging_lut/j_e": "A/m^2",
     "/charging_lut/j_i": "A/m^2",
+    "/charging_lut/j_photo": "A/m^2",
+    "/charging_lut/j_total": "A/m^2",
     "/charging_lut/tau_Q": "s",
     "/charging_lut/psi_eq": "V",
+    "/charging_lut/equilibrium_status": "1",
     "/charging_lut/statistical_error": "1",
 }
 

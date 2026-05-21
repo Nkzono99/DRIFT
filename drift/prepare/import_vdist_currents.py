@@ -16,6 +16,8 @@ def import_vdist_currents(
     output_path: str,
     input_unit_system: str = "si",
     plasma_toml: str | None = None,
+    field_path: str | None = None,
+    interpolation_neighbors: int = 4,
 ) -> None:
     rows = _read_rows(Path(input_path))
     if not rows:
@@ -33,17 +35,32 @@ def import_vdist_currents(
     shape = (len(node_ids), psi_grid.size)
     j_e = np.full(shape, np.nan, dtype=np.float64)
     j_i = np.full(shape, np.nan, dtype=np.float64)
+    j_photo = np.full(shape, np.nan, dtype=np.float64)
+    j_total = np.full(shape, np.nan, dtype=np.float64)
     statistical_error = np.full(shape, np.nan, dtype=np.float64)
     tau_q = np.full(len(node_ids), np.nan, dtype=np.float64)
     psi_eq = np.full(len(node_ids), np.nan, dtype=np.float64)
+    equilibrium_status = np.full(len(node_ids), -1, dtype=np.int32)
+    target_id = np.arange(len(node_ids), dtype=np.int64)
+    has_photo = False
+    has_total = False
     has_error = False
     has_tau = False
     has_psi_eq = False
+    has_status = False
     for row in rows:
         node = int(row["node"])
         psi_slot = psi_index[float(row["psi"])]
+        if row.get("target_id") is not None:
+            target_id[node] = int(row["target_id"])
         j_e[node, psi_slot] = row["j_e"]
         j_i[node, psi_slot] = row["j_i"]
+        if row.get("j_photo") is not None:
+            j_photo[node, psi_slot] = row["j_photo"]
+            has_photo = True
+        if row.get("j_total") is not None:
+            j_total[node, psi_slot] = row["j_total"]
+            has_total = True
         if row.get("statistical_error") is not None:
             statistical_error[node, psi_slot] = row["statistical_error"]
             has_error = True
@@ -53,20 +70,49 @@ def import_vdist_currents(
         if row.get("psi_eq") is not None:
             psi_eq[node] = row["psi_eq"]
             has_psi_eq = True
+        if row.get("equilibrium_status") is not None:
+            equilibrium_status[node] = int(row["equilibrium_status"])
+            has_status = True
     if np.isnan(j_e).any() or np.isnan(j_i).any():
         raise ValueError("vdist current table must contain every node/psi pair")
+    if has_photo:
+        j_photo = np.nan_to_num(j_photo, nan=0.0)
+    if has_total:
+        j_total = np.nan_to_num(j_total, nan=0.0)
+    else:
+        j_total = j_e + j_i + (j_photo if has_photo else 0.0)
+    if not has_psi_eq or not has_status:
+        computed_psi, computed_status = _equilibrium_from_current_density(psi_grid, j_total)
+        if not has_psi_eq:
+            psi_eq = computed_psi
+            has_psi_eq = True
+        if not has_status:
+            equilibrium_status = computed_status
+            has_status = True
     lut = ChargingLUT.from_arrays(
         psi_grid=psi_grid,
         j_e=j_e,
         j_i=j_i,
+        j_photo=None if not has_photo else j_photo,
+        j_total=j_total,
         tau_q=None if not has_tau else np.nan_to_num(tau_q, nan=0.0),
         psi_eq=None if not has_psi_eq else np.nan_to_num(psi_eq, nan=0.0),
+        equilibrium_status=None if not has_status else equilibrium_status,
         statistical_error=None if not has_error else np.nan_to_num(statistical_error, nan=0.0),
     )
+    if field_path is not None and _looks_like_grid_targets(rows):
+        from drift.prepare.vdist_sampling import interpolate_grid_charging_lut
+
+        lut = interpolate_grid_charging_lut(
+            field_path=field_path,
+            sparse_lut=lut,
+            target_id=target_id,
+            neighbors=interpolation_neighbors,
+        )
     lut.write(output_path)
 
 
-def _read_rows(path: Path) -> list[dict[str, float]]:
+def _read_rows(path: Path) -> list[dict[str, object]]:
     with path.open("r", encoding="utf-8", newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames is None:
@@ -74,8 +120,9 @@ def _read_rows(path: Path) -> list[dict[str, float]]:
         return [_parse_row(row) for row in reader]
 
 
-def _parse_row(row: dict[str, str]) -> dict[str, float]:
+def _parse_row(row: dict[str, str]) -> dict[str, object]:
     node_text = _first_present(row, ["node", "target_id", "cell_id", "face_id"])
+    target_text = _first_present(row, ["target_id", "cell_id"])
     psi_text = _first_present(row, ["psi", "phi_d_minus_phi_A", "potential"])
     electron_text = _first_present(row, ["j_e", "electron_current_density", "Ie_density"])
     ion_text = _first_present(row, ["j_i", "ion_current_density", "Ii_density"])
@@ -85,9 +132,16 @@ def _parse_row(row: dict[str, str]) -> dict[str, float]:
         "j_e": float(_required(electron_text, "j_e/electron_current_density")),
         "j_i": float(_required(ion_text, "j_i/ion_current_density")),
     }
+    if row.get("target_kind"):
+        parsed["target_kind"] = str(row["target_kind"])
+    if target_text is not None:
+        parsed["target_id"] = float(target_text)
     for output_name, candidates in [
+        ("j_photo", ["j_photo", "photoelectron_current_density", "j_pe", "J_photo"]),
+        ("j_total", ["j_total", "total_current_density", "J_total"]),
         ("tau_Q", ["tau_Q", "tau_q", "charging_time"]),
         ("psi_eq", ["psi_eq", "equilibrium_psi"]),
+        ("equilibrium_status", ["equilibrium_status", "root_status"]),
         ("statistical_error", ["statistical_error", "stderr", "error"]),
     ]:
         value = _first_present(row, candidates)
@@ -97,6 +151,11 @@ def _parse_row(row: dict[str, str]) -> dict[str, float]:
     if float(node) != parsed["node"] or node < 0:
         raise ValueError("node/target_id must be a nonnegative integer")
     parsed["node"] = float(node)
+    if "target_id" in parsed:
+        target = int(parsed["target_id"])
+        if float(target) != parsed["target_id"] or target < 0:
+            raise ValueError("target_id must be a nonnegative integer")
+        parsed["target_id"] = float(target)
     return parsed
 
 
@@ -125,16 +184,53 @@ def _vdist_units(*, input_unit_system: str, plasma_toml: str | None) -> EmsesUni
     return EmsesUnitSystem.from_toml_file(plasma_toml)
 
 
-def _convert_vdist_row_to_si(row: dict[str, float], units: EmsesUnitSystem) -> dict[str, float]:
+def _convert_vdist_row_to_si(row: dict[str, object], units: EmsesUnitSystem) -> dict[str, object]:
     converted = dict(row)
     converted["psi"] = converted["psi"] * units.potential
     converted["j_e"] = converted["j_e"] * units.current_density
     converted["j_i"] = converted["j_i"] * units.current_density
+    if "j_photo" in converted:
+        converted["j_photo"] = converted["j_photo"] * units.current_density
+    if "j_total" in converted:
+        converted["j_total"] = converted["j_total"] * units.current_density
     if "tau_Q" in converted:
         converted["tau_Q"] = converted["tau_Q"] * units.time
     if "psi_eq" in converted:
         converted["psi_eq"] = converted["psi_eq"] * units.potential
     return converted
+
+
+def _equilibrium_from_current_density(psi_grid: np.ndarray, current_density: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    psi_eq = np.zeros(current_density.shape[0], dtype=np.float64)
+    status = np.zeros(current_density.shape[0], dtype=np.int32)
+    for node, current in enumerate(current_density):
+        exact = np.where(current == 0.0)[0]
+        if exact.size:
+            psi_eq[node] = float(psi_grid[int(exact[0])])
+            status[node] = 0
+            continue
+        signs = np.sign(current)
+        crossings = np.where(signs[:-1] * signs[1:] < 0.0)[0]
+        if crossings.size:
+            slopes = current[crossings + 1] - current[crossings]
+            stable = np.where(slopes < 0.0)[0]
+            slot = int(crossings[int(stable[0])]) if stable.size else int(crossings[0])
+            x0 = psi_grid[slot]
+            x1 = psi_grid[slot + 1]
+            y0 = current[slot]
+            y1 = current[slot + 1]
+            psi_eq[node] = float(x0 - y0 * (x1 - x0) / (y1 - y0))
+            status[node] = 2 if crossings.size > 1 else 0
+            continue
+        nearest = int(np.argmin(np.abs(current)))
+        psi_eq[node] = float(psi_grid[nearest])
+        status[node] = 1
+    return psi_eq, status
+
+
+def _looks_like_grid_targets(rows: list[dict[str, object]]) -> bool:
+    kinds = {str(row.get("target_kind", "")).lower() for row in rows if row.get("target_kind") is not None}
+    return not kinds or "grid" in kinds
 
 
 def main(args: Any) -> int:

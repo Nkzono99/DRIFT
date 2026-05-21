@@ -19,12 +19,21 @@ def inspect_charging_lut(*, input_path: str, output_path: str | None = None) -> 
         "psi_max": float(np.max(lut.psi_grid)) if lut.psi_grid.size else None,
         "j_e": _range(lut.electron_current_density),
         "j_i": _range(lut.ion_current_density),
-        "net_current_density": _range(lut.electron_current_density + lut.ion_current_density),
+        "j_photo": None if lut.photoelectron_current_density is None else _range(lut.photoelectron_current_density),
+        "j_total": None if lut.total_current_density is None else _range(lut.total_current_density),
+        "net_current_density": _range(
+            lut.total_current_density
+            if lut.total_current_density is not None
+            else lut.electron_current_density + lut.ion_current_density
+        ),
         "has_tau_Q": lut.tau_q is not None,
         "has_psi_eq": lut.psi_eq is not None,
+        "has_j_photo": lut.photoelectron_current_density is not None,
+        "has_equilibrium_status": lut.equilibrium_status is not None,
         "has_statistical_error": lut.statistical_error is not None,
         "tau_Q": None if lut.tau_q is None else _range(lut.tau_q),
         "psi_eq": None if lut.psi_eq is None else _range(lut.psi_eq),
+        "equilibrium_status": None if lut.equilibrium_status is None else _range(lut.equilibrium_status),
         "statistical_error": None if lut.statistical_error is None else _range(lut.statistical_error),
     }
     if output_path is not None:

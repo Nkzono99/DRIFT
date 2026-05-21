@@ -48,6 +48,7 @@ def prepare_phase(
     vdist_workdir: Optional[str] = None,
     vdist_psi_grid: Optional[list[float]] = None,
     vdist_input_units: Optional[str] = None,
+    vdist_max_grid_targets: Optional[int] = None,
     beach_representative_count: Optional[int] = None,
     beach_command_template: Optional[str] = None,
     beach_workdir: Optional[str] = None,
@@ -140,6 +141,12 @@ def prepare_phase(
     if vdist_input_units is None:
         vdist_input_units = str(vdist.get("input_unit_system", "emses" if plasma else "si"))
     vdist_output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
+    if vdist_max_grid_targets is None:
+        vdist_max_grid_targets = _optional_int(vdist.get("max_grid_targets"))
+    vdist_grid_selection = str(vdist.get("grid_selection", "feature_stratified"))
+    vdist_interpolation_neighbors = _optional_int(vdist.get("interpolation_neighbors"))
+    if vdist_interpolation_neighbors is None:
+        vdist_interpolation_neighbors = 4
     vdist_velocity_range_config = velocity_range_config_from_mapping(vdist_velocity_range)
     if beach_representative_count is None:
         beach_representative_count = _optional_int(beach_cases.get("representative_count"))
@@ -278,6 +285,9 @@ def prepare_phase(
                     vdist_psi_grid=vdist_psi_grid,
                     vdist_input_units=vdist_input_units,
                     vdist_output_units=vdist_output_units,
+                    vdist_max_grid_targets=vdist_max_grid_targets,
+                    vdist_grid_selection=vdist_grid_selection,
+                    vdist_interpolation_neighbors=vdist_interpolation_neighbors,
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
@@ -305,6 +315,9 @@ def prepare_phase(
                     vdist_psi_grid=vdist_psi_grid,
                     vdist_input_units=vdist_input_units,
                     vdist_output_units=vdist_output_units,
+                    vdist_max_grid_targets=vdist_max_grid_targets,
+                    vdist_grid_selection=vdist_grid_selection,
+                    vdist_interpolation_neighbors=vdist_interpolation_neighbors,
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
@@ -332,7 +345,13 @@ def prepare_phase(
                 manifest,
                 name="build_vdist_jobs",
                 status=_run_if(execute),
-                inputs={"field_snapshot": field_for_tables, "targets": vdist_targets, "input_units": vdist_input_units},
+                inputs={
+                    "field_snapshot": field_for_tables,
+                    "targets": vdist_targets,
+                    "input_units": vdist_input_units,
+                    "max_grid_targets": vdist_max_grid_targets if vdist_target_mode in {"grid", "both"} else None,
+                    "grid_selection": vdist_grid_selection if vdist_target_mode in {"grid", "both"} else None,
+                },
                 outputs={"vdist_jobs": default_vdist["jobs"]},
                 notes="Use this table to drive vdist-solver-fortran current-phi jobs.",
             )
@@ -345,6 +364,8 @@ def prepare_phase(
                     velocity_range_config=vdist_velocity_range_config,
                     input_unit_system=vdist_input_units,
                     plasma_toml=None if plasma is None else str(plasma),
+                    max_grid_targets=vdist_max_grid_targets if vdist_target_mode in {"grid", "both"} else None,
+                    grid_selection=vdist_grid_selection,
                 )
                 _last_step(manifest)["status"] = "done"
             _record_step(
@@ -421,6 +442,8 @@ def prepare_phase(
                     output_path=str(default_vdist["lut"]),
                     input_unit_system=vdist_output_units,
                     plasma_toml=None if plasma is None else str(plasma),
+                    field_path=str(field_for_tables) if vdist_target_mode == "grid" else None,
+                    interpolation_neighbors=vdist_interpolation_neighbors,
                 )
                 charging_lut = default_vdist["lut"]
                 manifest["inputs"]["charging_lut"] = str(charging_lut)
@@ -732,6 +755,9 @@ def _prepare_vdist_target(
     vdist_psi_grid: list[float] | None,
     vdist_input_units: str,
     vdist_output_units: str,
+    vdist_max_grid_targets: int | None,
+    vdist_grid_selection: str,
+    vdist_interpolation_neighbors: int,
     vdist_velocity_range_config: Any,
     execute: bool,
     run_vdist: bool,
@@ -743,7 +769,13 @@ def _prepare_vdist_target(
         manifest,
         name=f"build_{target}_vdist_jobs",
         status=_run_if(execute),
-        inputs={"field_snapshot": field_for_tables, "targets": target, "input_units": vdist_input_units},
+        inputs={
+            "field_snapshot": field_for_tables,
+            "targets": target,
+            "input_units": vdist_input_units,
+            "max_grid_targets": vdist_max_grid_targets if target == "grid" else None,
+            "grid_selection": vdist_grid_selection if target == "grid" else None,
+        },
         outputs={"vdist_jobs": jobs_path},
         notes=f"Builds {target} targets with background phi/E context for vdist-solver-fortran.",
     )
@@ -756,6 +788,8 @@ def _prepare_vdist_target(
             velocity_range_config=vdist_velocity_range_config,
             input_unit_system=vdist_input_units,
             plasma_toml=None if plasma is None else str(plasma),
+            max_grid_targets=vdist_max_grid_targets if target == "grid" else None,
+            grid_selection=vdist_grid_selection,
         )
         _last_step(manifest)["status"] = "done"
 
@@ -831,6 +865,8 @@ def _prepare_vdist_target(
             output_path=str(lut_path),
             input_unit_system=vdist_output_units,
             plasma_toml=None if plasma is None else str(plasma),
+            field_path=str(field_for_tables) if target == "grid" else None,
+            interpolation_neighbors=vdist_interpolation_neighbors,
         )
         _last_step(manifest)["status"] = "done"
     else:
@@ -909,6 +945,7 @@ def main(args: Any) -> int:
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
         vdist_input_units=args.vdist_input_units,
+        vdist_max_grid_targets=args.vdist_max_grid_targets,
         beach_representative_count=args.beach_representative_count,
         beach_command_template=args.beach_command_template,
         beach_workdir=args.beach_workdir,

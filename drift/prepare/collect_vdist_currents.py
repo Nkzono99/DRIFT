@@ -13,8 +13,11 @@ BASE_COLUMNS = [
     "psi",
     "j_e",
     "j_i",
+    "j_photo",
+    "j_total",
     "tau_Q",
     "psi_eq",
+    "equilibrium_status",
     "statistical_error",
 ]
 

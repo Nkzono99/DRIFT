@@ -391,13 +391,13 @@ class FieldSnapshotTests(unittest.TestCase):
             currents_path = tmp_path / "vdist_currents.csv"
             lut_path = tmp_path / "charging_lut.h5"
             currents_path.write_text(
-                "target_id,psi,j_e,j_i,tau_Q,psi_eq,statistical_error\n"
-                "0,-1.0,-2.0,1.0,0.5,0.0,0.01\n"
-                "0,0.0,-1.0,1.0,0.5,0.0,0.02\n"
-                "0,1.0,0.0,1.0,0.5,0.0,0.03\n"
-                "1,-1.0,-3.0,1.0,1.5,0.5,0.04\n"
-                "1,0.0,-2.0,1.0,1.5,0.5,0.05\n"
-                "1,1.0,-1.0,1.0,1.5,0.5,0.06\n",
+                "target_id,psi,j_e,j_i,j_photo,tau_Q,statistical_error\n"
+                "0,-1.0,-2.0,1.0,0.0,0.5,0.01\n"
+                "0,0.0,-1.0,1.0,0.0,0.5,0.02\n"
+                "0,1.0,0.0,1.0,0.0,0.5,0.03\n"
+                "1,-1.0,-3.0,1.0,1.0,1.5,0.04\n"
+                "1,0.0,-2.0,1.0,1.0,1.5,0.05\n"
+                "1,1.0,-1.0,1.0,1.0,1.5,0.06\n",
                 encoding="utf-8",
             )
             import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
@@ -410,11 +410,16 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(summary["node_count"], 2)
         self.assertEqual(summary["psi_count"], 3)
         self.assertTrue(summary["has_tau_Q"])
+        self.assertTrue(summary["has_j_photo"])
+        self.assertTrue(summary["has_equilibrium_status"])
         self.assertTrue(summary_written)
         np.testing.assert_allclose(lut.psi_grid, [-1.0, 0.0, 1.0])
         np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0, -1.0])
+        np.testing.assert_allclose(lut.photoelectron_current_density[1], [1.0, 1.0, 1.0])
+        np.testing.assert_allclose(lut.total_current_density[1], [-1.0, 0.0, 1.0])
         np.testing.assert_allclose(lut.tau_q, [0.5, 1.5])
-        np.testing.assert_allclose(lut.psi_eq, [0.0, 0.5])
+        np.testing.assert_allclose(lut.psi_eq, [0.0, 0.0])
+        np.testing.assert_array_equal(lut.equilibrium_status, [0, 0])
 
     def test_import_vdist_currents_converts_emses_units_to_si(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -633,6 +638,42 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertIn("node,job_id,target_kind,target_id,psi,j_e,j_i", collected_text)
         self.assertEqual(lut.node_count, 2)
         np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0])
+
+    def test_sparse_grid_vdist_interpolates_dense_charging_lut(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="grid",
+                max_grid_targets=4,
+            )
+            with jobs_path.open("r", encoding="utf-8", newline="") as stream:
+                jobs = list(csv.DictReader(stream))
+            rows = ["node,target_kind,target_id,psi,j_e,j_i,j_photo\n"]
+            for node, job in enumerate(jobs):
+                for psi in [-1.0, 0.0, 1.0]:
+                    rows.append(f"{node},grid,{job['target_id']},{psi},{-1.0 + psi},1.0,0.5\n")
+            currents_path.write_text("".join(rows), encoding="utf-8")
+            import_vdist_currents(
+                input_path=str(currents_path),
+                output_path=str(lut_path),
+                field_path=str(field_path),
+                interpolation_neighbors=2,
+            )
+            lut = ChargingLUT.read(lut_path)
+
+        self.assertLess(len(jobs), int(np.prod(field.shape)))
+        self.assertEqual(lut.node_count, int(np.prod(field.shape)))
+        self.assertIsNotNone(lut.photoelectron_current_density)
+        self.assertIsNotNone(lut.total_current_density)
+        self.assertIsNotNone(lut.psi_eq)
 
     def test_run_vdist_runlist_executes_commands(self) -> None:
         field = make_field(surface=make_surface())

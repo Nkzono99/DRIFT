@@ -107,9 +107,14 @@ def validate_charging_lut_schema(path: Union[str, Path]) -> None:
         if j_i.shape != j_e.shape:
             raise ValueError("/charging_lut/j_i must have the same shape as /charging_lut/j_e")
         node_count = j_e.shape[0]
+        for name in ["j_photo", "j_total"]:
+            if name in group and group[name].shape != j_e.shape:
+                raise ValueError(f"/charging_lut/{name} must have the same shape as /charging_lut/j_e")
         for name in ["tau_Q", "psi_eq"]:
             if name in group:
                 _require_node_or_node_size(group[name], node_count, f"/charging_lut/{name}")
+        if "equilibrium_status" in group and group["equilibrium_status"].shape != (node_count,):
+            raise ValueError(f"/charging_lut/equilibrium_status must have shape ({node_count},)")
         if "statistical_error" in group and group["statistical_error"].shape != j_e.shape:
             raise ValueError("/charging_lut/statistical_error must have the same shape as /charging_lut/j_e")
 

@@ -25,6 +25,7 @@ def main(args: Any) -> int:
         vdist_workdir=args.vdist_workdir,
         vdist_psi_grid=args.vdist_psi,
         vdist_input_units=args.vdist_input_units,
+        vdist_max_grid_targets=args.vdist_max_grid_targets,
         beach_representative_count=args.beach_representative_count,
         beach_command_template=args.beach_command_template,
         beach_workdir=args.beach_workdir,

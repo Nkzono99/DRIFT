@@ -128,6 +128,11 @@ velocity = [0.0, 0.0, 0.0]
 # vdist/current wrapper. After the jobs write psi,j_e,j_i CSV rows, use
 # drift build-charging-kernels or drift build-kernels to create the LUT products.
 psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
+# Grid charging uses representative vdist targets by default when this is set;
+# build-kernels interpolates the representative currents back to dense grid LUT.
+max_grid_targets = 8192
+grid_selection = "feature_stratified"
+interpolation_neighbors = 4
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
 # workdir is normally omitted; scaffold uses prepare/vdist/<target>/work.
 # field_snapshot.h5 is canonical SI. When inputs/plasma.toml is available,

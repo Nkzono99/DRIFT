@@ -10,6 +10,7 @@ import numpy as np
 
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
+from drift.prepare.vdist_sampling import select_grid_target_ids
 
 
 HEADER = [
@@ -108,6 +109,8 @@ def build_vdist_jobs(
     velocity_range_config: VdistVelocityRangeConfig | None = None,
     input_unit_system: str = "si",
     plasma_toml: str | None = None,
+    max_grid_targets: int | None = None,
+    grid_selection: str = "feature_stratified",
 ) -> None:
     field = FieldSnapshot.read(field_path)
     unit_converter = _vdist_input_unit_converter(input_unit_system=input_unit_system, plasma_toml=plasma_toml)
@@ -121,7 +124,14 @@ def build_vdist_jobs(
         writer.writerow(HEADER)
         velocity_context = _velocity_range_context(field, velocity_range_config)
         if target_mode in {"grid", "both"}:
-            _write_grid_jobs(writer, field, velocity_context, unit_converter)
+            _write_grid_jobs(
+                writer,
+                field,
+                velocity_context,
+                unit_converter,
+                max_targets=max_grid_targets,
+                selection=grid_selection,
+            )
         if target_mode in {"surface", "both"}:
             _write_surface_jobs(writer, field, velocity_context, unit_converter)
 
@@ -185,30 +195,37 @@ def _write_grid_jobs(
     field: FieldSnapshot,
     velocity_context: dict[str, object] | None,
     unit_converter: _VdistInputUnitConverter,
+    *,
+    max_targets: int | None,
+    selection: str,
 ) -> None:
-    target_id = 0
-    for k, z in enumerate(field.z):
-        for j, y in enumerate(field.y):
-            for i, x in enumerate(field.x):
-                electric = [field.electric_x[i, j, k], field.electric_y[i, j, k], field.electric_z[i, j, k]]
-                writer.writerow(
-                    _row(
-                        target_kind="grid",
-                        target_id=target_id,
-                        i=i,
-                        j=j,
-                        k=k,
-                        face_id=-1,
-                        position=[x, y, z],
-                        phi=field.phi[i, j, k],
-                        electric=electric,
-                        space_charge=_grid_value(field.space_charge_density, i, j, k),
-                        accumulated_charge=_grid_value(field.accumulated_charge_density, i, j, k),
-                        velocity_range=_velocity_range_payload(velocity_context, field.phi[i, j, k]),
-                        unit_converter=unit_converter,
-                    )
-                )
-                target_id += 1
+    nx, ny, _nz = field.shape
+    for target_id in select_grid_target_ids(field, max_targets=max_targets, method=selection):
+        target = int(target_id)
+        i = target % nx
+        j = (target // nx) % ny
+        k = target // (nx * ny)
+        x = field.x[i]
+        y = field.y[j]
+        z = field.z[k]
+        electric = [field.electric_x[i, j, k], field.electric_y[i, j, k], field.electric_z[i, j, k]]
+        writer.writerow(
+            _row(
+                target_kind="grid",
+                target_id=target,
+                i=i,
+                j=j,
+                k=k,
+                face_id=-1,
+                position=[x, y, z],
+                phi=field.phi[i, j, k],
+                electric=electric,
+                space_charge=_grid_value(field.space_charge_density, i, j, k),
+                accumulated_charge=_grid_value(field.accumulated_charge_density, i, j, k),
+                velocity_range=_velocity_range_payload(velocity_context, field.phi[i, j, k]),
+                unit_converter=unit_converter,
+            )
+        )
 
 
 def _write_surface_jobs(
@@ -452,6 +469,8 @@ def main(args: Any) -> int:
         targets=args.targets,
         input_unit_system=getattr(args, "input_units", "si"),
         plasma_toml=getattr(args, "plasma_toml", None),
+        max_grid_targets=getattr(args, "max_grid_targets", None),
+        grid_selection=getattr(args, "grid_selection", "feature_stratified"),
     )
     print(f"wrote {args.output}")
     return 0

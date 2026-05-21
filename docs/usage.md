@@ -115,6 +115,8 @@ root/
 `prepare/vdist/grid/charging_lut.h5` は dust simulation が読みます。
 `prepare/vdist/surface/surface_charging_lut.h5` は BEACH 由来の release kernel を
 作るときの release gate 用です。dust simulation が直接読むのは grid LUT です。
+grid LUT は `[vdist].max_grid_targets` を設定している場合、代表 grid 点だけを
+vdist で解いた後、位置・電場・密度・電位の特徴量空間 kNN で全 grid へ補間して作ります。
 
 `run/` は最終成果物の置き場ではありません。`run/raw/` には debug/fallback 出力や
 diagnostics text を置けます。正式な dust simulation output は `output/` に置きます。
@@ -245,6 +247,10 @@ drift build-charging-kernels
 |---|---|
 | `prepare/vdist/grid/charging_lut.h5` | 飛翔中帯電用 LUT |
 | `prepare/vdist/surface/surface_charging_lut.h5` | release gate 用 surface LUT |
+
+vdist current output は `j_e`, `j_i` に加えて `j_photo` または `j_total` を含められます。
+`j_photo` がある場合、`build-kernels` は `j_total = j_e + j_i + j_photo` から
+`psi_eq` と `equilibrium_status` を計算します。
 
 BEACH 結果から release kernel を作ります。
 

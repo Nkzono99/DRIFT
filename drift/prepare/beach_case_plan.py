@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from drift.io.field_snapshot import FieldSnapshot
+from drift.prepare.representatives import select_priority_farthest
 
 
 PLAN_HEADER = [
@@ -413,41 +414,20 @@ def _select_representatives(
     velocity_weight: float,
     velocity_metric: str,
 ) -> np.ndarray:
-    n_faces = features.shape[0]
-    selected: list[int] = []
-    priority_norm = _normalize_priority(priority)
-    first = int(np.argmax(priority_norm))
-    selected.append(first)
-    min_distance = _combined_distance_to(
-        features,
-        features[first],
-        velocity_features=velocity_features,
-        velocity_vector=None if velocity_features is None else velocity_features[first],
-        feature_weight=feature_weight,
-        velocity_weight=velocity_weight,
-        velocity_metric=velocity_metric,
+    return select_priority_farthest(
+        total=features.shape[0],
+        count=count,
+        priority=priority,
+        distance_to=lambda index: _combined_distance_to(
+            features,
+            features[int(index)],
+            velocity_features=velocity_features,
+            velocity_vector=None if velocity_features is None else velocity_features[int(index)],
+            feature_weight=feature_weight,
+            velocity_weight=velocity_weight,
+            velocity_metric=velocity_metric,
+        ),
     )
-    while len(selected) < count:
-        score = min_distance * (0.25 + 0.75 * priority_norm)
-        score[selected] = -1.0
-        candidate = int(np.argmax(score))
-        if score[candidate] <= 0.0:
-            remaining = [idx for idx in np.argsort(priority_norm)[::-1] if int(idx) not in selected]
-            candidate = int(remaining[0])
-        selected.append(candidate)
-        min_distance = np.minimum(
-            min_distance,
-            _combined_distance_to(
-                features,
-                features[candidate],
-                velocity_features=velocity_features,
-                velocity_vector=None if velocity_features is None else velocity_features[candidate],
-                feature_weight=feature_weight,
-                velocity_weight=velocity_weight,
-                velocity_metric=velocity_metric,
-            ),
-        )
-    return np.asarray(selected, dtype=np.int64)
 
 
 def _assignment_rows(
@@ -573,17 +553,6 @@ def _standardize(values: np.ndarray) -> np.ndarray:
     scale = np.std(clean, axis=0)
     scale[scale <= 0.0] = 1.0
     return (clean - center[None, :]) / scale[None, :]
-
-
-def _normalize_priority(priority: np.ndarray) -> np.ndarray:
-    clean = np.nan_to_num(priority, nan=0.0, posinf=0.0, neginf=0.0)
-    if clean.size == 0:
-        return clean
-    minimum = float(np.min(clean))
-    maximum = float(np.max(clean))
-    if maximum <= minimum:
-        return np.ones_like(clean)
-    return (clean - minimum) / (maximum - minimum)
 
 
 def _unit(vector: np.ndarray) -> np.ndarray:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -8,22 +7,7 @@ from scipy.spatial import cKDTree
 
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
-
-
-@dataclass(frozen=True)
-class GridFeatureNormalizer:
-    mean: np.ndarray
-    scale: np.ndarray
-
-    @classmethod
-    def from_features(cls, features: np.ndarray) -> "GridFeatureNormalizer":
-        mean = np.mean(features, axis=0)
-        scale = np.std(features, axis=0)
-        scale[scale <= 0.0] = 1.0
-        return cls(mean=mean, scale=scale)
-
-    def transform(self, features: np.ndarray) -> np.ndarray:
-        return (features - self.mean) / self.scale
+from drift.prepare.representatives import FeatureNormalizer, inverse_distance_weights, weighted_rows
 
 
 def select_grid_target_ids(
@@ -44,7 +28,7 @@ def select_grid_target_ids(
     candidate_count = min(total, max(4096, min(200000, requested * 32)))
     candidates = np.unique(np.linspace(0, total - 1, candidate_count, dtype=np.int64))
     features = grid_features_for_target_ids(field, candidates)
-    normalizer = GridFeatureNormalizer.from_features(features)
+    normalizer = FeatureNormalizer.from_features(features)
     normalized = normalizer.transform(features)
 
     selected: set[int] = set()
@@ -111,7 +95,7 @@ def interpolate_grid_charging_lut(
         return sparse_lut
     if ids.size != sparse_lut.node_count:
         raise ValueError("target_id count must match sparse charging LUT node count")
-    normalizer = GridFeatureNormalizer.from_features(grid_features_for_target_ids(field, ids))
+    normalizer = FeatureNormalizer.from_features(grid_features_for_target_ids(field, ids))
     representative = normalizer.transform(grid_features_for_target_ids(field, ids))
     tree = cKDTree(representative)
     k = max(1, min(int(neighbors), ids.size))
@@ -133,24 +117,23 @@ def interpolate_grid_charging_lut(
         if k == 1:
             index = index[:, None]
             distance = distance[:, None]
-        weight = 1.0 / np.maximum(distance, 1.0e-12) ** float(power)
-        weight /= np.sum(weight, axis=1)[:, None]
-        j_e[start:stop] = _weighted_rows(weight, sparse_lut.electron_current_density[index])
-        j_i[start:stop] = _weighted_rows(weight, sparse_lut.ion_current_density[index])
+        weight = inverse_distance_weights(distance, power=power)
+        j_e[start:stop] = weighted_rows(weight, sparse_lut.electron_current_density[index])
+        j_i[start:stop] = weighted_rows(weight, sparse_lut.ion_current_density[index])
         if j_photo is not None and sparse_lut.photoelectron_current_density is not None:
-            j_photo[start:stop] = _weighted_rows(weight, sparse_lut.photoelectron_current_density[index])
+            j_photo[start:stop] = weighted_rows(weight, sparse_lut.photoelectron_current_density[index])
         source_total = sparse_lut.total_current_density
         if source_total is None:
             source_total = sparse_lut.electron_current_density + sparse_lut.ion_current_density
             if sparse_lut.photoelectron_current_density is not None:
                 source_total = source_total + sparse_lut.photoelectron_current_density
-        j_total[start:stop] = _weighted_rows(weight, source_total[index])
+        j_total[start:stop] = weighted_rows(weight, source_total[index])
         if tau_q is not None and sparse_lut.tau_q is not None:
-            tau_q[start:stop] = _weighted_rows(weight, sparse_lut.tau_q[index])
+            tau_q[start:stop] = weighted_rows(weight, sparse_lut.tau_q[index])
         if psi_eq is not None and sparse_lut.psi_eq is not None:
-            psi_eq[start:stop] = _weighted_rows(weight, sparse_lut.psi_eq[index])
+            psi_eq[start:stop] = weighted_rows(weight, sparse_lut.psi_eq[index])
         if error is not None and sparse_lut.statistical_error is not None:
-            error[start:stop] = _weighted_rows(weight, sparse_lut.statistical_error[index])
+            error[start:stop] = weighted_rows(weight, sparse_lut.statistical_error[index])
         if status is not None and sparse_lut.equilibrium_status is not None:
             nearest = index[:, 0]
             status[start:stop] = sparse_lut.equilibrium_status[nearest]
@@ -172,12 +155,6 @@ def _optional_grid_values(values: np.ndarray | None, i: np.ndarray, j: np.ndarra
     if values is None:
         return np.zeros(i.shape, dtype=np.float64)
     return np.asarray(values[i, j, k], dtype=np.float64)
-
-
-def _weighted_rows(weight: np.ndarray, values: np.ndarray) -> np.ndarray:
-    if values.ndim == 2:
-        return np.sum(weight * values, axis=1)
-    return np.einsum("ij,ijk->ik", weight, values)
 
 
 __all__ = ["grid_features_for_target_ids", "interpolate_grid_charging_lut", "select_grid_target_ids"]

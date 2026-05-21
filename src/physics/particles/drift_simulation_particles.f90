@@ -407,13 +407,13 @@ contains
     real(dp), intent(in) :: domain_lower(3)
     real(dp), intent(in) :: domain_upper(3)
     logical, intent(in) :: periodic_axes(3)
-    real(dp), intent(inout) :: escape_boundary_count(6)
-    real(dp), intent(inout) :: escape_boundary_charge(6)
-    real(dp), intent(inout) :: total_escape_weight
-    real(dp), intent(inout) :: impact_boundary_count(6)
-    real(dp), intent(inout) :: impact_boundary_charge(6)
-    real(dp), intent(inout) :: impact_boundary_volume(6)
-    real(dp), intent(inout) :: total_impact_weight
+    real(dp), intent(inout) :: escape_boundary_count(:, :)
+    real(dp), intent(inout) :: escape_boundary_charge(:, :)
+    real(dp), intent(inout) :: total_escape_weight(:)
+    real(dp), intent(inout) :: impact_boundary_count(:, :)
+    real(dp), intent(inout) :: impact_boundary_charge(:, :)
+    real(dp), intent(inout) :: impact_boundary_volume(:, :)
+    real(dp), intent(inout) :: total_impact_weight(:)
     character(len=*), intent(in) :: collision_mode
     type(t_FluxAccumulator), intent(inout) :: flux(:)
     integer :: region
@@ -422,8 +422,17 @@ contains
     region_count = size(region_active)
     if (size(region_first) /= region_count .or. size(region_last) /= region_count .or. &
       size(field_grid) /= region_count .or. size(charging_table) /= region_count .or. &
-      size(finbound_geometry) /= region_count .or. size(flux) /= region_count) then
+      size(finbound_geometry) /= region_count .or. size(flux) /= region_count .or. &
+      size(escape_boundary_count, 2) /= region_count .or. size(escape_boundary_charge, 2) /= region_count .or. &
+      size(impact_boundary_count, 2) /= region_count .or. size(impact_boundary_charge, 2) /= region_count .or. &
+      size(impact_boundary_volume, 2) /= region_count .or. size(total_escape_weight) /= region_count .or. &
+      size(total_impact_weight) /= region_count) then
       error stop "region particle advancement arrays must have matching sizes"
+    end if
+    if (size(escape_boundary_count, 1) /= 6 .or. size(escape_boundary_charge, 1) /= 6 .or. &
+      size(impact_boundary_count, 1) /= 6 .or. size(impact_boundary_charge, 1) /= 6 .or. &
+      size(impact_boundary_volume, 1) /= 6) then
+      error stop "region boundary diagnostic arrays must have six boundary slots"
     end if
     do region = 1, region_count
       if (.not. region_active(region)) cycle
@@ -437,8 +446,9 @@ contains
         ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &
         near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
         domain_configured, domain_lower, domain_upper, periodic_axes, &
-        escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-        impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
+        escape_boundary_count(:, region), escape_boundary_charge(:, region), total_escape_weight(region), &
+        impact_boundary_count(:, region), impact_boundary_charge(:, region), impact_boundary_volume(:, region), &
+        total_impact_weight(region), &
         collision_mode, flux(region), first_particle=region_first(region), last_particle=region_last(region) &
       )
     end do

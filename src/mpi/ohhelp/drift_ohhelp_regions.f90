@@ -25,6 +25,13 @@ module drift_ohhelp_regions
     type(t_ChargingTable) :: charging_table(OHHELP_REGION_COUNT)
     type(t_FluxAccumulator) :: flux(OHHELP_REGION_COUNT)
     type(t_FinboundCollisionGeometry) :: finbound_geometry(OHHELP_REGION_COUNT)
+    real(dp) :: escape_boundary_count(6, OHHELP_REGION_COUNT) = 0.0_dp
+    real(dp) :: escape_boundary_charge(6, OHHELP_REGION_COUNT) = 0.0_dp
+    real(dp) :: impact_boundary_count(6, OHHELP_REGION_COUNT) = 0.0_dp
+    real(dp) :: impact_boundary_charge(6, OHHELP_REGION_COUNT) = 0.0_dp
+    real(dp) :: impact_boundary_volume(6, OHHELP_REGION_COUNT) = 0.0_dp
+    real(dp) :: total_escape_weight(OHHELP_REGION_COUNT) = 0.0_dp
+    real(dp) :: total_impact_weight(OHHELP_REGION_COUNT) = 0.0_dp
   end type t_OhhelpRegionSet
 
   public :: OHHELP_PRIMARY
@@ -33,7 +40,9 @@ module drift_ohhelp_regions
   public :: t_OhhelpRegionSet
   public :: configure_ohhelp_region_particle_ranges
   public :: copy_ohhelp_primary_flux_to_local
+  public :: copy_ohhelp_primary_diagnostics_to_local
   public :: refresh_ohhelp_region_inputs
+  public :: merge_ohhelp_region_diagnostics
   public :: reduce_ohhelp_region_flux
 
 contains
@@ -176,6 +185,43 @@ contains
     end associate
   end subroutine copy_ohhelp_primary_flux_to_local
 
+  subroutine merge_ohhelp_region_diagnostics(regions)
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+
+    if (.not. regions%active(OHHELP_PRIMARY)) return
+
+    call merge_boundary_diagnostics(regions%escape_boundary_count, regions%active(OHHELP_SECONDARY))
+    call merge_boundary_diagnostics(regions%escape_boundary_charge, regions%active(OHHELP_SECONDARY))
+    call merge_boundary_diagnostics(regions%impact_boundary_count, regions%active(OHHELP_SECONDARY))
+    call merge_boundary_diagnostics(regions%impact_boundary_charge, regions%active(OHHELP_SECONDARY))
+    call merge_boundary_diagnostics(regions%impact_boundary_volume, regions%active(OHHELP_SECONDARY))
+    call merge_scalar_diagnostic(regions%total_escape_weight, regions%active(OHHELP_SECONDARY))
+    call merge_scalar_diagnostic(regions%total_impact_weight, regions%active(OHHELP_SECONDARY))
+  end subroutine merge_ohhelp_region_diagnostics
+
+  subroutine copy_ohhelp_primary_diagnostics_to_local( &
+    regions, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+    impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+  )
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    real(dp), intent(inout) :: escape_boundary_count(6)
+    real(dp), intent(inout) :: escape_boundary_charge(6)
+    real(dp), intent(inout) :: total_escape_weight
+    real(dp), intent(inout) :: impact_boundary_count(6)
+    real(dp), intent(inout) :: impact_boundary_charge(6)
+    real(dp), intent(inout) :: impact_boundary_volume(6)
+    real(dp), intent(inout) :: total_impact_weight
+
+    if (.not. regions%active(OHHELP_PRIMARY)) return
+    escape_boundary_count = regions%escape_boundary_count(:, OHHELP_PRIMARY)
+    escape_boundary_charge = regions%escape_boundary_charge(:, OHHELP_PRIMARY)
+    total_escape_weight = regions%total_escape_weight(OHHELP_PRIMARY)
+    impact_boundary_count = regions%impact_boundary_count(:, OHHELP_PRIMARY)
+    impact_boundary_charge = regions%impact_boundary_charge(:, OHHELP_PRIMARY)
+    impact_boundary_volume = regions%impact_boundary_volume(:, OHHELP_PRIMARY)
+    total_impact_weight = regions%total_impact_weight(OHHELP_PRIMARY)
+  end subroutine copy_ohhelp_primary_diagnostics_to_local
+
   subroutine clear_region_inputs(regions, ps)
     type(t_OhhelpRegionSet), intent(inout) :: regions
     integer, intent(in) :: ps
@@ -198,5 +244,21 @@ contains
       call ohhelp_reduce_real_sum(primary, empty)
     end if
   end subroutine reduce_region_flux_array
+
+  subroutine merge_boundary_diagnostics(values, secondary_active)
+    real(dp), intent(inout) :: values(6, OHHELP_REGION_COUNT)
+    logical, intent(in) :: secondary_active
+
+    if (secondary_active) values(:, OHHELP_PRIMARY) = values(:, OHHELP_PRIMARY) + values(:, OHHELP_SECONDARY)
+    values(:, OHHELP_SECONDARY) = 0.0_dp
+  end subroutine merge_boundary_diagnostics
+
+  subroutine merge_scalar_diagnostic(values, secondary_active)
+    real(dp), intent(inout) :: values(OHHELP_REGION_COUNT)
+    logical, intent(in) :: secondary_active
+
+    if (secondary_active) values(OHHELP_PRIMARY) = values(OHHELP_PRIMARY) + values(OHHELP_SECONDARY)
+    values(OHHELP_SECONDARY) = 0.0_dp
+  end subroutine merge_scalar_diagnostic
 
 end module drift_ohhelp_regions

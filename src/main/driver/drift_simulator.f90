@@ -9,7 +9,8 @@ module drift_simulator
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_ohhelp_regions, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, configure_ohhelp_region_particle_ranges, &
-    copy_ohhelp_primary_flux_to_local, reduce_ohhelp_region_flux, refresh_ohhelp_region_inputs, t_OhhelpRegionSet
+    copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
+    reduce_ohhelp_region_flux, refresh_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_ohhelp_runtime, only: OHH_PRIMARY_MODE, OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE, &
     configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState, &
     transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
@@ -233,7 +234,12 @@ contains
         end do
       end if
 
-      if (ohhelp_enabled) call prepare_ohhelp_flux_for_output(ohhelp_regions, flux)
+      if (ohhelp_enabled) then
+        call prepare_ohhelp_for_output( &
+          ohhelp_regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+        )
+      end if
       if (particle_records_enabled .and. should_record_particle_step(step, config%max_steps, particle_record_interval)) then
         call append_trajectory_snapshot(trajectory_history, particles, particle_count, real(step, dp) * config%dt, flux)
       end if
@@ -272,8 +278,10 @@ contains
           config%force_near_surface, config%near_surface_factor, config%near_surface_debye_length, &
           config%near_surface_cutoff_distance, &
           config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
-          escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
+          ohhelp_regions%escape_boundary_count, ohhelp_regions%escape_boundary_charge, &
+          ohhelp_regions%total_escape_weight, ohhelp_regions%impact_boundary_count, &
+          ohhelp_regions%impact_boundary_charge, ohhelp_regions%impact_boundary_volume, &
+          ohhelp_regions%total_impact_weight, &
           trim(config%collision_mode), ohhelp_regions%flux &
         )
       else
@@ -377,13 +385,28 @@ contains
     )
   end subroutine read_release_kernel_if_available
 
-  subroutine prepare_ohhelp_flux_for_output(regions, flux)
+  subroutine prepare_ohhelp_for_output( &
+    regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+    impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+  )
     type(t_OhhelpRegionSet), intent(inout) :: regions
     type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(inout) :: escape_boundary_count(6)
+    real(dp), intent(inout) :: escape_boundary_charge(6)
+    real(dp), intent(inout) :: total_escape_weight
+    real(dp), intent(inout) :: impact_boundary_count(6)
+    real(dp), intent(inout) :: impact_boundary_charge(6)
+    real(dp), intent(inout) :: impact_boundary_volume(6)
+    real(dp), intent(inout) :: total_impact_weight
 
     call reduce_ohhelp_region_flux(regions)
+    call merge_ohhelp_region_diagnostics(regions)
     call copy_ohhelp_primary_flux_to_local(regions, flux)
-  end subroutine prepare_ohhelp_flux_for_output
+    call copy_ohhelp_primary_diagnostics_to_local( &
+      regions, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+      impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+    )
+  end subroutine prepare_ohhelp_for_output
 
   subroutine sync_ohhelp_particles_before_advance( &
     ohhelp_state, particles, particle_count, field_grid, nodes, dt, regions, primary_append_first, &

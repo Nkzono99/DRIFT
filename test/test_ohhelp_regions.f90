@@ -67,6 +67,7 @@ program test_ohhelp_regions
   call test_region_particle_ranges(regions)
   call test_region_particle_buffer_pack(field_grid)
   call test_region_particle_advancement(regions)
+  call test_region_boundary_diagnostics(regions)
 
   call destroy_finbound_geometry(regions%finbound_geometry(1))
   call destroy_finbound_geometry(regions%finbound_geometry(2))
@@ -342,13 +343,13 @@ contains
     type(t_ChargingTable) :: charging_disabled(2)
     type(t_FinboundCollisionGeometry) :: finbound_disabled(2)
     type(t_FluxAccumulator) :: flux_disabled(2)
-    real(dp) :: escape_boundary_count(6)
-    real(dp) :: escape_boundary_charge(6)
-    real(dp) :: impact_boundary_count(6)
-    real(dp) :: impact_boundary_charge(6)
-    real(dp) :: impact_boundary_volume(6)
-    real(dp) :: total_escape_weight
-    real(dp) :: total_impact_weight
+    real(dp) :: escape_boundary_count(6, 2)
+    real(dp) :: escape_boundary_charge(6, 2)
+    real(dp) :: impact_boundary_count(6, 2)
+    real(dp) :: impact_boundary_charge(6, 2)
+    real(dp) :: impact_boundary_volume(6, 2)
+    real(dp) :: total_escape_weight(2)
+    real(dp) :: total_impact_weight(2)
     real(dp) :: zero_vector(3)
     real(dp) :: domain_lower(3)
     real(dp) :: domain_upper(3)
@@ -412,4 +413,74 @@ contains
     call assert_close("primary region particle velocity", particles(1)%velocity(1), 1.0_dp)
     call assert_close("secondary region particle velocity", particles(2)%velocity(1), 3.0_dp)
   end subroutine test_region_particle_advancement
+
+  subroutine test_region_boundary_diagnostics(regions)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    type(t_DustParticle) :: particles(1)
+    type(t_UniformField) :: field
+    type(t_SurfaceMesh) :: surface_mesh
+    type(t_ChargingTable) :: charging_disabled(2)
+    type(t_FinboundCollisionGeometry) :: finbound_disabled(2)
+    type(t_FluxAccumulator) :: flux_disabled(2)
+    real(dp) :: escape_boundary_count(6, 2)
+    real(dp) :: escape_boundary_charge(6, 2)
+    real(dp) :: impact_boundary_count(6, 2)
+    real(dp) :: impact_boundary_charge(6, 2)
+    real(dp) :: impact_boundary_volume(6, 2)
+    real(dp) :: total_escape_weight(2)
+    real(dp) :: total_impact_weight(2)
+    real(dp) :: zero_vector(3)
+    logical :: periodic_axes(3)
+    logical :: active(2)
+    integer :: first(2)
+    integer :: last(2)
+
+    particles = t_DustParticle()
+    particles(1)%position = [0.5_dp, 0.5_dp, 0.5_dp]
+    particles(1)%velocity = [2.0_dp, 0.0_dp, 0.0_dp]
+    particles(1)%mass = 1.0_dp
+    particles(1)%charge = 0.25_dp
+    particles(1)%weight = 4.0_dp
+    particles(1)%status = 0
+    field%electric = 0.0_dp
+    field%magnetic = 0.0_dp
+    zero_vector = 0.0_dp
+    periodic_axes = .false.
+    active = [.false., .true.]
+    first = [1, 1]
+    last = [0, 1]
+    escape_boundary_count = 0.0_dp
+    escape_boundary_charge = 0.0_dp
+    impact_boundary_count = 0.0_dp
+    impact_boundary_charge = 0.0_dp
+    impact_boundary_volume = 0.0_dp
+    total_escape_weight = 0.0_dp
+    total_impact_weight = 0.0_dp
+
+    call advance_active_particles_for_regions( &
+      particles, particle_count=1, region_active=active, region_first=first, region_last=last, &
+      field=field, gravity=zero_vector, dt=1.0_dp, surface_detection_substep=0.0_dp, &
+      particle_parallel=.false., field_grid=regions%field_grid, charging_table=charging_disabled, &
+      charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
+      explicit_photoemission=.false., photoemission_current_density=0.0_dp, &
+      photoemission_decrease_current=.true., electrostatic_enabled=.false., &
+      polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
+      image_enabled=.false., image_factor=0.0_dp, image_min_distance=0.0_dp, &
+      ion_drag_enabled=.false., ion_drag_velocity=zero_vector, ion_drag_density=0.0_dp, &
+      ion_drag_ion_mass=1.0_dp, ion_drag_coefficient=0.0_dp, ion_drag_thermal_speed=0.0_dp, &
+      near_surface_enabled=.false., near_surface_factor=0.0_dp, near_surface_debye_length=0.0_dp, &
+      near_surface_cutoff_distance=0.0_dp, domain_configured=.true., &
+      domain_lower=[0.0_dp, 0.0_dp, 0.0_dp], domain_upper=[1.0_dp, 1.0_dp, 1.0_dp], periodic_axes=periodic_axes, &
+      escape_boundary_count=escape_boundary_count, &
+      escape_boundary_charge=escape_boundary_charge, total_escape_weight=total_escape_weight, &
+      impact_boundary_count=impact_boundary_count, impact_boundary_charge=impact_boundary_charge, &
+      impact_boundary_volume=impact_boundary_volume, total_impact_weight=total_impact_weight, &
+      collision_mode="open", flux=flux_disabled &
+    )
+
+    call assert_close("secondary escape boundary count", escape_boundary_count(2, 2), 4.0_dp)
+    call assert_close("secondary escape boundary charge", escape_boundary_charge(2, 2), 1.0_dp)
+    call assert_close("secondary total escape", total_escape_weight(2), 4.0_dp)
+    call assert_close("primary escape untouched", total_escape_weight(1), 0.0_dp)
+  end subroutine test_region_boundary_diagnostics
 end program test_ohhelp_regions

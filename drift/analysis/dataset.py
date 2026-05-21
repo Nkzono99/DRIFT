@@ -76,12 +76,13 @@ class Drift:
             count = int(trajectory["record_count"][index]) if "record_count" in trajectory else None
             out: dict[str, Any] = {}
             for name, dataset in trajectory.items():
-                value = _read_dataset(dataset)
-                if np.asarray(value).ndim > 0:
-                    value = value[index]
-                    if trim and count is not None and name != "record_count":
-                        value = value[:count]
-                out[name] = value
+                if dataset.shape == ():
+                    value = dataset[()]
+                elif name != "record_count" and trim and count is not None and len(dataset.shape) > 1:
+                    value = dataset[index, :count]
+                else:
+                    value = dataset[index]
+                out[name] = _decode_strings(value)
             return out
 
     def flux(self, group: str = "dust_flux", name: str | None = None) -> Any:
@@ -98,7 +99,7 @@ class Drift:
                     continue
                 group = handle[group_name]
                 for dataset_name in group:
-                    totals[f"{group_name}/{dataset_name}"] = float(np.sum(np.asarray(group[dataset_name])))
+                    totals[f"{group_name}/{dataset_name}"] = _dataset_sum(group[dataset_name])
         return totals
 
     def grid_accumulation(self, name: str | None = None) -> Any:

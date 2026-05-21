@@ -23,18 +23,6 @@ groups:
     - source_area
     - source_time
     - status
-  /trajectory:
-    - record_count
-    - t
-    - x
-    - y
-    - z
-    - vx
-    - vy
-    - vz
-    - Q
-    - psi
-    - cell_id
 optional_groups:
   - /trajectory
   - /records

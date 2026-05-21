@@ -530,6 +530,8 @@ contains
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-hdf5-direct-products/raw"""
     write (unit, "(A)") "hdf5 = """//output_hdf5//""""
+    write (unit, "(A)") "grid_shape = [2, 2, 2]"
+    write (unit, "(A)") "particle_records = 2"
     write (unit, "(A)") "[fields]"
     write (unit, "(A)") "field_snapshot = ""build/test-hdf5-direct-products/field_snapshot.h5"""
     write (unit, "(A)") "[forces]"
@@ -549,9 +551,6 @@ contains
     write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
     write (unit, "(A)") "[collision]"
     write (unit, "(A)") "mode = ""stick"""
-    write (unit, "(A)") "[output]"
-    write (unit, "(A)") "grid_shape = [2, 2, 2]"
-    write (unit, "(A)") "particle_records = 2"
     close (unit)
 
     call read_drift_config(config_path, config)

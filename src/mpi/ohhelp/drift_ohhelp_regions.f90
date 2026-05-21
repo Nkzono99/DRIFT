@@ -19,6 +19,7 @@ module drift_ohhelp_regions
 
   public :: t_OhhelpRegionSet
   public :: configure_ohhelp_region_decompositions
+  public :: configure_ohhelp_region_particle_ranges
   public :: slice_ohhelp_region_inputs
 
 contains
@@ -51,6 +52,32 @@ contains
       regions%active(ps) = .true.
     end do
   end subroutine configure_ohhelp_region_decompositions
+
+  subroutine configure_ohhelp_region_particle_ranges(regions, pbase, region_active, region_first, region_last)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    integer, intent(in) :: pbase(3)
+    logical, intent(out) :: region_active(2)
+    integer, intent(out) :: region_first(2)
+    integer, intent(out) :: region_last(2)
+
+    region_active = regions%active
+    region_first = 1
+    region_last = 0
+
+    if (pbase(2) > 0) then
+      region_first(1) = 1
+      region_last(1) = pbase(2)
+    else
+      region_active(1) = .false.
+    end if
+
+    if (regions%active(2) .and. pbase(3) > pbase(2)) then
+      region_first(2) = pbase(2) + 1
+      region_last(2) = pbase(3)
+    else
+      region_active(2) = .false.
+    end if
+  end subroutine configure_ohhelp_region_particle_ranges
 
   subroutine slice_ohhelp_region_inputs(regions, field_grid, charging_table, flux, finbound_geometry, include_ghost)
     type(t_OhhelpRegionSet), intent(inout) :: regions

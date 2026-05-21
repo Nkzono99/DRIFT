@@ -49,7 +49,8 @@ secondary が有効です。secondary は「粒子だけを受け取る buffer�
 するには、MPIEMSES3D の `fields%eb(..., ps)` と同様に、少なくとも次の product を
 `ps=1:2` で保持する必要があります。
 
-- `field_grid(ps)`: `Ex/Ey/Ez` と component offset 付き ghost。
+- `field_grid(ps)`: `Ex/Ey/Ez` と component offset 付き ghost。実装上は
+  `field_grid(1:2)` のように primary/secondary それぞれが別の grid state を持つ。
 - `charging_table(ps)`: `psi_eq/tau_Q` の同じ subdomain slice。
 - `flux(ps)`: density、flux、generated/impact accumulation。secondary の蓄積は
   output 前に primary owner へ reduce する。
@@ -88,8 +89,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
    - OpenMP は rank 内の active particle loop に限定する。
 5. primary/secondary 実行領域を導入する。
    - OhHelp `sdid(1:2)`, `pbase(1:3)`, `totalp(:,1:2)` を DRIFT state に保持する。
-   - active particle loop は `ps=1` と、`sdid(2) >= 0` のとき `ps=2` を別々の
-     field/charging/flux slice で進める。
+   - active particle loop は `pbase(2)` までを `ps=1`、`pbase(2)+1:pbase(3)` を
+     `ps=2` として、別々の field/charging/flux slice で進める。
    - `oh3_transbound` 後に secondary が有効化された場合は、その subdomain の
      field/charging/collision state を HDF5 hyperslab reload か OhHelp field broadcast で用意する。
    - secondary の flux/accumulation は出力前に primary owner へ reduce する。
@@ -119,7 +120,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 - `src/mpi/ohhelp/drift_ohhelp_regions.f90` は OhHelp の `sdid(1:2)` と
   `sdoms(:, :, sdid(ps)+1)` から primary/secondary の DRIFT `t_SpatialDecomposition` を作り、
   field/charging/flux を 2 region に slice し、finbound collision geometry を region-local
-  cache として複製する。
+  cache として複製する。OhHelp `pbase(1:3)` から primary/secondary の particle range も
+  作る。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
   rank-local cell range、ghost range、cell owner rank を計算する。OhHelp の 0-based
   half-open subdomain range を受け取るための bounds-based initializer も持つ。
@@ -130,8 +132,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 接続済みの部分は release source の spatial compact、rank-local field/charging/accumulation
 allocation、step 後の static owner particle migration、rank-local final HDF5 output fallback、
 shared MPI-HDF5 での spatial `/records` hyperslab 集約です。未接続の大きな部分は
-OhHelp `oh3_init`/`oh3_transbound` と `sdid(1:2)` 対応の primary/secondary 実行領域を
-runner step に接続することです。
+OhHelp `oh3_init`/`oh3_transbound` と、それによる region state 更新、secondary accumulation
+reduce を runner step に接続することです。
 
 ## 近い上限見積もり
 

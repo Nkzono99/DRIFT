@@ -1,9 +1,13 @@
 program test_ohhelp_regions
+  use drift_field, only: t_UniformField
   use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, first_finbound_intersection, &
     t_FinboundCollisionGeometry
   use drift_kinds, only: dp
-  use drift_ohhelp_regions, only: configure_ohhelp_region_decompositions, slice_ohhelp_region_inputs, t_OhhelpRegionSet
-  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
+  use drift_ohhelp_regions, only: configure_ohhelp_region_decompositions, configure_ohhelp_region_particle_ranges, &
+    slice_ohhelp_region_inputs, t_OhhelpRegionSet
+  use drift_particle, only: t_DustParticle
+  use drift_simulation_particles, only: advance_active_particles_for_regions
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
   implicit none
 
@@ -57,6 +61,8 @@ program test_ohhelp_regions
   call assert_close("secondary flux first generated", regions%flux(2)%generated_count(1), 9.0_dp)
   call assert_region_finbound("primary finbound clone", regions%finbound_geometry(1))
   call assert_region_finbound("secondary finbound clone", regions%finbound_geometry(2))
+  call test_region_particle_ranges(regions)
+  call test_region_particle_advancement(regions)
 
   call destroy_finbound_geometry(regions%finbound_geometry(1))
   call destroy_finbound_geometry(regions%finbound_geometry(2))
@@ -193,4 +199,105 @@ contains
     call assert_equal_int(trim(label)//" hit tag", hit_tag, 8)
     call assert_close(trim(label)//" hit x", hit_position(1), 12.0_dp)
   end subroutine assert_region_finbound
+
+  subroutine test_region_particle_ranges(regions)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    logical :: active(2)
+    integer :: first(2)
+    integer :: last(2)
+    integer :: pbase(3)
+
+    pbase = [0, 3, 5]
+    call configure_ohhelp_region_particle_ranges(regions, pbase, active, first, last)
+    call assert_true("primary particle range active", active(1))
+    call assert_true("secondary particle range active", active(2))
+    call assert_equal_int("primary particle first", first(1), 1)
+    call assert_equal_int("primary particle last", last(1), 3)
+    call assert_equal_int("secondary particle first", first(2), 4)
+    call assert_equal_int("secondary particle last", last(2), 5)
+
+    pbase = [0, 4, 4]
+    call configure_ohhelp_region_particle_ranges(regions, pbase, active, first, last)
+    call assert_true("primary only particle range active", active(1))
+    call assert_true("empty secondary particle range inactive", .not. active(2))
+    call assert_equal_int("primary only particle last", last(1), 4)
+  end subroutine test_region_particle_ranges
+
+  subroutine test_region_particle_advancement(regions)
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+    type(t_DustParticle) :: particles(2)
+    type(t_UniformField) :: field
+    type(t_SurfaceMesh) :: surface_mesh
+    type(t_ChargingTable) :: charging_disabled(2)
+    type(t_FinboundCollisionGeometry) :: finbound_disabled(2)
+    type(t_FluxAccumulator) :: flux_disabled(2)
+    real(dp) :: escape_boundary_count(6)
+    real(dp) :: escape_boundary_charge(6)
+    real(dp) :: impact_boundary_count(6)
+    real(dp) :: impact_boundary_charge(6)
+    real(dp) :: impact_boundary_volume(6)
+    real(dp) :: total_escape_weight
+    real(dp) :: total_impact_weight
+    real(dp) :: zero_vector(3)
+    real(dp) :: domain_lower(3)
+    real(dp) :: domain_upper(3)
+    logical :: periodic_axes(3)
+    logical :: active(2)
+    integer :: first(2)
+    integer :: last(2)
+
+    regions%field_grid(1)%electric_x = 1.0_dp
+    regions%field_grid(1)%electric_y = 0.0_dp
+    regions%field_grid(1)%electric_z = 0.0_dp
+    regions%field_grid(2)%electric_x = 3.0_dp
+    regions%field_grid(2)%electric_y = 0.0_dp
+    regions%field_grid(2)%electric_z = 0.0_dp
+
+    particles = t_DustParticle()
+    particles(1)%position = [14.0_dp, 20.0_dp, 30.0_dp]
+    particles(2)%position = [10.0_dp, 26.0_dp, 30.0_dp]
+    particles%mass = 1.0_dp
+    particles%charge = 1.0_dp
+    particles%status = 0
+
+    field%electric = 0.0_dp
+    field%magnetic = 0.0_dp
+    active = [.true., .true.]
+    first = [1, 2]
+    last = [1, 2]
+    escape_boundary_count = 0.0_dp
+    escape_boundary_charge = 0.0_dp
+    impact_boundary_count = 0.0_dp
+    impact_boundary_charge = 0.0_dp
+    impact_boundary_volume = 0.0_dp
+    total_escape_weight = 0.0_dp
+    total_impact_weight = 0.0_dp
+    zero_vector = 0.0_dp
+    domain_lower = 0.0_dp
+    domain_upper = 0.0_dp
+    periodic_axes = .false.
+
+    call advance_active_particles_for_regions( &
+      particles, particle_count=2, region_active=active, region_first=first, region_last=last, &
+      field=field, gravity=zero_vector, dt=1.0_dp, surface_detection_substep=0.0_dp, &
+      particle_parallel=.false., field_grid=regions%field_grid, charging_table=charging_disabled, &
+      charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
+      explicit_photoemission=.false., photoemission_current_density=0.0_dp, electrostatic_enabled=.true., &
+      polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
+      image_enabled=.false., image_factor=0.0_dp, image_min_distance=0.0_dp, &
+      ion_drag_enabled=.false., ion_drag_velocity=zero_vector, ion_drag_density=0.0_dp, &
+      ion_drag_ion_mass=1.0_dp, ion_drag_coefficient=0.0_dp, ion_drag_thermal_speed=0.0_dp, &
+      near_surface_enabled=.false., near_surface_factor=0.0_dp, near_surface_debye_length=0.0_dp, &
+      near_surface_cutoff_distance=0.0_dp, domain_configured=.false., &
+      domain_lower=domain_lower, domain_upper=domain_upper, periodic_axes=periodic_axes, &
+      escape_boundary_count=escape_boundary_count, &
+      escape_boundary_charge=escape_boundary_charge, total_escape_weight=total_escape_weight, &
+      impact_boundary_count=impact_boundary_count, impact_boundary_charge=impact_boundary_charge, &
+      impact_boundary_volume=impact_boundary_volume, total_impact_weight=total_impact_weight, &
+      collision_mode="stick", flux=flux_disabled &
+    )
+
+    call assert_close("primary region particle velocity", particles(1)%velocity(1), 1.0_dp)
+    call assert_close("secondary region particle velocity", particles(2)%velocity(1), 3.0_dp)
+  end subroutine test_region_particle_advancement
 end program test_ohhelp_regions

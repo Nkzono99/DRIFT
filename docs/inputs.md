@@ -136,7 +136,7 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | Key | 型 | 既定値 | 読み手 | 説明 |
 |---|---|---:|---|---|
 | `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
-| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時の `/records` は shared `dust_output.h5`、final output は rank-local fallback では `rank_000000` 形式を作る。 |
+| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。spatial MPI の `/records` は shared `dust_output.h5` へ書くため MPI-HDF5 が必須。final output は rank-local fallback では `rank_000000` 形式を作る。 |
 | `[output] hdf5` | path | `""` | pipeline / Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
 | `[output] particle_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
 | `[output] grid_shape` | integer[3] | `[1,1,1]` | Fortran | dust grid 蓄積格子。field snapshot がある場合は field domain 上の粗視化 grid、未指定時は field grid をそのまま使う。 |

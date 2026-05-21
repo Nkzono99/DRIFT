@@ -4,7 +4,7 @@ module drift_simulator
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
-    hdf5_parallel_is_enabled, read_finbound_primitives_hdf5, read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5, &
+    read_finbound_primitives_hdf5, read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5, &
     flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
@@ -507,21 +507,18 @@ contains
     integer, intent(in) :: step
     character(len=512) :: output_path
     character(len=512) :: output_parent
-    logical :: shared_hdf5_records_enabled
 
     if (.not. flux%enabled) return
     if (flux%record_count <= 0) return
 
-    shared_hdf5_records_enabled = rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled .and. &
-      hdf5_parallel_is_enabled()
-    if (shared_hdf5_records_enabled) then
+    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
       output_path = resolved_hdf5_output_path(config, config%output_directory, .false.)
     else
       output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
     end if
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    if (shared_hdf5_records_enabled) then
+    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
       call flush_dust_record_hdf5_spatial_mpi( &
         trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
         step, flux%record_count - 1 &

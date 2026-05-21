@@ -6,7 +6,6 @@ module drift_hdf5_io
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   implicit none
   private
-  public :: hdf5_parallel_is_enabled
   public :: read_field_snapshot_hdf5
   public :: read_finbound_primitives_hdf5
   public :: read_charging_lut_table_hdf5
@@ -17,14 +16,6 @@ module drift_hdf5_io
   public :: write_dust_output_hdf5
 
 contains
-
-  logical function hdf5_parallel_is_enabled() result(enabled)
-#ifdef DRIFT_ENABLE_MPI_HDF5
-    enabled = .true.
-#else
-    enabled = .false.
-#endif
-  end function hdf5_parallel_is_enabled
 
   subroutine reset_field_grid(field_grid)
     type(t_FieldGrid), intent(inout) :: field_grid

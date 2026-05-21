@@ -22,7 +22,8 @@ Python 側にはシミュレーション backend を置きません。
   - `src/io/hdf5/`: canonical HDF5 product の読み書き。
   - `src/io/diagnostics/`: text/CSV fallback diagnostics。
   - `src/mpi/runtime/`: MPI startup、rank split、output policy。
-  - 将来の `src/mpi/ohhelp/`: OhHelp 領域分割 wrapper。設計方針は
+  - `src/mpi/ohhelp/`: OhHelp 領域分割 wrapper。
+  - `src/mpi/domain/`: 静的 Cartesian 空間分割 helper。設計方針は
     [parallelization.md](parallelization.md) に置きます。
 - `drift/`: Python パッケージ。canonical HDF5 データモデル、
   MPIEMSES3D import、prepare workflow、可視化・解析の実装層。

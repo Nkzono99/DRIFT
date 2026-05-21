@@ -81,6 +81,8 @@ program test_config
   write (unit, "(A)") "[parallel]"
   write (unit, "(A)") "particle_parallel = false"
   write (unit, "(A)") "mpi_particle_split = true"
+  write (unit, "(A)") "decomposition = ""spatial_ohhelp"""
+  write (unit, "(A)") "nodes = [1, 3, 1]"
   write (unit, "(A)") "rank = 1"
   write (unit, "(A)") "world_size = 3"
   close (unit)
@@ -147,6 +149,10 @@ program test_config
   call assert_true("output raw csv parsed", config%output_raw_csv)
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
   call assert_true("mpi split parsed", config%mpi_particle_split)
+  call assert_true("parallel decomposition parsed", trim(config%parallel_decomposition) == "spatial_ohhelp")
+  call assert_equal_int("parallel node x parsed", config%parallel_nodes(1), 1)
+  call assert_equal_int("parallel node y parsed", config%parallel_nodes(2), 3)
+  call assert_equal_int("parallel node z parsed", config%parallel_nodes(3), 1)
   call assert_equal_int("parallel rank parsed", config%parallel_rank, 1)
   call assert_equal_int("parallel world size parsed", config%parallel_world_size, 3)
 

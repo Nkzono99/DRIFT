@@ -77,6 +77,19 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
   MPIEMSES3D にあります。DRIFT でも大規模 OpenMP 経路で問題が出る場合は、
   particle loop helper を module procedure へ移します。
 
+## 実装済みの入口
+
+- `fpm.toml` は `ohhelp-for-fpm` を直接依存に持つ。
+- `src/mpi/ohhelp/drift_ohhelp.F90` は MPIEMSES3D と同じく `ohhelp3` を re-export する。
+- `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
+  rank-local cell range、ghost range、cell owner rank を計算する。
+- `parallel.decomposition = "particle_split"` が現行本線で、
+  `"spatial_ohhelp"` は設定として読み込む。`parallel.nodes` の product は spatial mode で
+  MPI world size と一致している必要がある。
+
+未接続の部分は粒子 migration、rank-local field/charging/accumulation allocation、
+OhHelp `oh3_transbound`、rank-local HDF5 hyperslab output です。
+
 ## 近い上限見積もり
 
 rank-local grid 化前の full-copy 方式では、grid memory と final allreduce が rank 数に比例して重くなります。

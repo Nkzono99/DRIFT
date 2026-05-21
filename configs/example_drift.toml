@@ -204,9 +204,16 @@ particle_records = 0
 [parallel]
 # OpenMP particle loop.
 particle_parallel = true
-# MPI launcher support without linking libmpi: when world size is detected from
-# OMPI/PMI/SLURM/MV2 environment variables, each rank writes output/rank_000000
-# style subdirectories and receives a disjoint macro-particle subset.
+# Current production mode is rank-strided particle splitting. Spatial OhHelp is
+# the next MPI path and currently has a build/config boundary but is not wired
+# into the particle runner yet.
+decomposition = "particle_split" # "particle_split" or "spatial_ohhelp"
+# MPI launcher support: in particle_split mode, each rank writes
+# output/rank_000000 style subdirectories and receives a disjoint
+# macro-particle subset.
 mpi_particle_split = true
+# Cartesian MPI process grid for future spatial_ohhelp mode. Product must match
+# MPI world size when spatial_ohhelp is enabled.
+nodes = [1, 1, 1]
 # rank = 0
 # world_size = 1

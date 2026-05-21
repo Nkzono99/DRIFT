@@ -61,6 +61,8 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- |
 | `drift_simulation_types` | runner 内部型 |
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
+| `drift_ohhelp` | OhHelp level-3 interface の DRIFT-local wrapper |
+| `drift_domain_decomposition` | 静的 Cartesian process grid の local/ghost cell range と owner rank |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き |
 | `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |
 | `drift_simulation_source` | 粒子注入、粒径 sampling、質量計算 |

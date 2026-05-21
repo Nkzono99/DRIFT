@@ -159,8 +159,8 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[vdist] workdir` | path | `prepare/vdist/<target>/work` | job ごとの `input.json` / `output.csv` 作業 directory。通常は未指定でよい。 |
 | `[vdist] input_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
 | `[vdist] output_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
-| `[vdist] max_grid_targets` | integer | - | grid vdist の代表点上限。設定時は feature-stratified 代表点だけを vdist で解き、dense grid LUT は特徴量空間 kNN で補間する。 |
-| `[vdist] max_surface_targets` | integer | - | surface vdist の代表面上限。設定時は代表 surface face だけを vdist で解き、dense surface LUT は surface feature 空間 kNN で補間する。 |
+| `[vdist] max_grid_targets` | integer | `8192` | grid vdist の代表点上限。`grid_selection = "feature_stratified"` では代表点だけを vdist で解き、dense grid LUT は特徴量空間 kNN で補間する。`<=0` または `grid_selection = "all"` で全 grid 点。 |
+| `[vdist] max_surface_targets` | integer | `8192` | surface vdist の代表面上限。`surface_selection = "feature_stratified"` では代表 surface face だけを vdist で解き、dense surface LUT は surface feature 空間 kNN で補間する。`<=0` または `surface_selection = "all"` で全 surface face。 |
 | `[vdist] grid_selection` | string | `"feature_stratified"` | grid 代表点選択。`"all"` で全 grid 点。 |
 | `[vdist] surface_selection` | string | `"feature_stratified"` | surface 代表面選択。`"all"` で全 surface face。 |
 | `[vdist] interpolation_neighbors` | integer | `4` | dense grid/surface LUT へ補間するときに使う代表点数。 |

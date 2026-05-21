@@ -376,11 +376,13 @@
         },
         "max_grid_targets": {
           "type": "integer",
-          "description": "Maximum representative grid targets for vdist; <=0 means all grid nodes."
+          "default": 8192,
+          "description": "Maximum representative grid targets for vdist; <=0 or grid_selection='all' means all grid nodes."
         },
         "max_surface_targets": {
           "type": "integer",
-          "description": "Maximum representative surface targets for vdist; <=0 means all surface faces."
+          "default": 8192,
+          "description": "Maximum representative surface targets for vdist; <=0 or surface_selection='all' means all surface faces."
         },
         "grid_selection": {
           "type": "string",

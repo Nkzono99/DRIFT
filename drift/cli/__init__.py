@@ -4,6 +4,7 @@ import argparse
 from collections.abc import Sequence
 from typing import Optional
 
+from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
 from drift.workspace import (
     CONFIG_FILE,
     FIELD_SNAPSHOT,
@@ -31,9 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
     vdist_jobs.add_argument("--targets", choices=["grid", "surface", "both"], default="surface")
     vdist_jobs.add_argument("--input-units", choices=["si", "emses"], default="si")
     vdist_jobs.add_argument("--plasma-toml", required=False)
-    vdist_jobs.add_argument("--max-grid-targets", type=int, default=None)
+    vdist_jobs.add_argument("--max-grid-targets", type=int, default=DEFAULT_MAX_VDIST_TARGETS)
     vdist_jobs.add_argument("--grid-selection", choices=["feature_stratified", "all"], default="feature_stratified")
-    vdist_jobs.add_argument("--max-surface-targets", type=int, default=None)
+    vdist_jobs.add_argument("--max-surface-targets", type=int, default=DEFAULT_MAX_VDIST_TARGETS)
     vdist_jobs.add_argument("--surface-selection", choices=["feature_stratified", "all"], default="feature_stratified")
 
     vdist_runlist = subparsers.add_parser("build-vdist-runlist")

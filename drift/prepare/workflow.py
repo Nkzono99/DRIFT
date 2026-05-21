@@ -19,6 +19,7 @@ from drift.prepare.config_values import optional_float
 from drift.prepare.config_values import optional_int
 from drift.prepare.config_values import resolve_optional_path
 from drift.prepare.config_values import string_or_none
+from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
 from drift.prepare.import_vdist_currents import import_vdist_currents
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
@@ -128,8 +129,12 @@ def prepare_phase(
     vdist_output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
     if vdist_max_grid_targets is None:
         vdist_max_grid_targets = optional_int(vdist.get("max_grid_targets"))
+    if vdist_max_grid_targets is None:
+        vdist_max_grid_targets = DEFAULT_MAX_VDIST_TARGETS
     if vdist_max_surface_targets is None:
         vdist_max_surface_targets = optional_int(vdist.get("max_surface_targets"))
+    if vdist_max_surface_targets is None:
+        vdist_max_surface_targets = DEFAULT_MAX_VDIST_TARGETS
     vdist_grid_selection = str(vdist.get("grid_selection", "feature_stratified"))
     vdist_surface_selection = str(vdist.get("surface_selection", "feature_stratified"))
     vdist_interpolation_neighbors = optional_int(vdist.get("interpolation_neighbors"))

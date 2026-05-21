@@ -10,6 +10,7 @@ import numpy as np
 
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
+from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
 from drift.prepare.vdist_sampling import select_grid_target_ids, select_surface_target_ids
 from drift.prepare.vdist_units import resolve_vdist_units
 
@@ -110,9 +111,9 @@ def build_vdist_jobs(
     velocity_range_config: VdistVelocityRangeConfig | None = None,
     input_unit_system: str = "si",
     plasma_toml: str | None = None,
-    max_grid_targets: int | None = None,
+    max_grid_targets: int | None = DEFAULT_MAX_VDIST_TARGETS,
     grid_selection: str = "feature_stratified",
-    max_surface_targets: int | None = None,
+    max_surface_targets: int | None = DEFAULT_MAX_VDIST_TARGETS,
     surface_selection: str = "feature_stratified",
 ) -> None:
     field = FieldSnapshot.read(field_path)
@@ -482,9 +483,9 @@ def main(args: Any) -> int:
         targets=args.targets,
         input_unit_system=getattr(args, "input_units", "si"),
         plasma_toml=getattr(args, "plasma_toml", None),
-        max_grid_targets=getattr(args, "max_grid_targets", None),
+        max_grid_targets=getattr(args, "max_grid_targets", DEFAULT_MAX_VDIST_TARGETS),
         grid_selection=getattr(args, "grid_selection", "feature_stratified"),
-        max_surface_targets=getattr(args, "max_surface_targets", None),
+        max_surface_targets=getattr(args, "max_surface_targets", DEFAULT_MAX_VDIST_TARGETS),
         surface_selection=getattr(args, "surface_selection", "feature_stratified"),
     )
     print(f"wrote {args.output}")

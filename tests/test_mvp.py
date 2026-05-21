@@ -435,6 +435,38 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("grid,0,") for line in lines[1:]))
         self.assertTrue(any(line.startswith("surface,0,") for line in lines[1:]))
 
+    def test_build_vdist_jobs_caps_grid_targets_by_default(self) -> None:
+        nx = 9000
+        shape = (nx, 1, 1)
+        field = FieldSnapshot.from_arrays(
+            x=np.linspace(0.0, 1.0, nx),
+            y=[0.0],
+            z=[0.0],
+            phi=np.zeros(shape, dtype=np.float64),
+            electric_x=np.ones(shape, dtype=np.float64),
+            electric_y=np.zeros(shape, dtype=np.float64),
+            electric_z=np.zeros(shape, dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            capped_path = tmp_path / "capped_jobs.csv"
+            all_path = tmp_path / "all_jobs.csv"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(capped_path), targets="grid")
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(all_path),
+                targets="grid",
+                grid_selection="all",
+            )
+            capped_rows = capped_path.read_text(encoding="utf-8").strip().splitlines()
+            all_rows = all_path.read_text(encoding="utf-8").strip().splitlines()
+
+        self.assertEqual(len(capped_rows), 1 + 8192)
+        self.assertEqual(len(all_rows), 1 + nx)
+
     def test_build_vdist_jobs_caps_surface_targets(self) -> None:
         field = make_field(surface=make_surface())
         with tempfile.TemporaryDirectory() as tmp:

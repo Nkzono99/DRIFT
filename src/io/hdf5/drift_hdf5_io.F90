@@ -1726,8 +1726,10 @@ contains
     call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
     call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
     allocate (data(int(dims(1))))
-    call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, data, dims, hdferr)
-    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    if (dims(1) > 0_HSIZE_T) then
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, data, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
     call h5sclose_f(space_id, hdferr)
     call require_ok(hdferr, "h5sclose_f")
     call h5dclose_f(dataset_id, hdferr)
@@ -1760,9 +1762,11 @@ contains
     call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
     call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
     allocate (raw(int(dims(1)), int(dims(2)), int(dims(3))))
-    call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
-    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
     allocate (data(int(dims(3)), int(dims(2)), int(dims(1))))
+    if (all(dims > 0_HSIZE_T)) then
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
     do k = 1, size(data, 3)
       do j = 1, size(data, 2)
         do i = 1, size(data, 1)
@@ -1801,9 +1805,11 @@ contains
     call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
     call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
     allocate (raw(int(dims(1)), int(dims(2))))
-    call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
-    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
     allocate (data(int(dims(2)), int(dims(1))))
+    if (all(dims > 0_HSIZE_T)) then
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
     do j = 1, size(data, 2)
       do i = 1, size(data, 1)
         data(i, j) = raw(j, i)
@@ -1837,8 +1843,10 @@ contains
     call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
     call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
     allocate (data(int(dims(1))))
-    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, data, dims, hdferr)
-    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    if (dims(1) > 0_HSIZE_T) then
+      call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, data, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
     call h5sclose_f(space_id, hdferr)
     call require_ok(hdferr, "h5sclose_f")
     call h5dclose_f(dataset_id, hdferr)
@@ -1870,9 +1878,11 @@ contains
     call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
     call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
     allocate (raw(int(dims(1)), int(dims(2))))
-    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, raw, dims, hdferr)
-    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
     allocate (data(int(dims(2)), int(dims(1))))
+    if (all(dims > 0_HSIZE_T)) then
+      call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, raw, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
     do j = 1, size(data, 2)
       do i = 1, size(data, 1)
         data(i, j) = raw(j, i)

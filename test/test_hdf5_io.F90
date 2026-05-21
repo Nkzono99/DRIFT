@@ -1,11 +1,11 @@
 program test_hdf5_io
   use drift_config, only: read_drift_config, t_DriftConfig
-  use drift_hdf5_io, only: read_field_snapshot_hdf5, write_dust_output_hdf5
+  use drift_hdf5_io, only: read_field_snapshot_hdf5, read_release_kernel_sampler_hdf5, write_dust_output_hdf5
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulator, only: run_configured_simulation
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_TrajectoryHistory
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_TrajectoryHistory
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory, &
     write_minimal_release_kernel
   use HDF5
@@ -18,6 +18,7 @@ program test_hdf5_io
   call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
   call test_python_field_snapshot_read()
+  call test_zero_face_release_kernel_read()
   print *, "test_hdf5_io: all tests passed."
 
 contains
@@ -324,6 +325,52 @@ contains
     call test_runner_field_snapshot_input(field_path)
     call test_runner_direct_hdf5_products()
   end subroutine test_python_field_snapshot_read
+
+  subroutine test_zero_face_release_kernel_read()
+    character(len=*), parameter :: release_path = "build/test_zero_face_release_kernel.h5"
+    character(len=*), parameter :: script_path = "build/test_zero_face_release_kernel.py"
+    character(len=512) :: command
+    type(t_LaunchTable) :: table
+    integer :: unit
+    integer :: exitstat
+
+    command = python_executable()
+    call assert_true("python available for zero-face release", len_trim(command) > 0)
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import h5py"
+    write (unit, "(A)") "import numpy as np"
+    write (unit, "(A)") "with h5py.File('build/test_zero_face_release_kernel.h5', 'w') as f:"
+    write (unit, "(A)") "    r = f.create_group('release')"
+    write (unit, "(A)") "    r.create_dataset('face_id', data=np.empty((0,), dtype=np.int32))"
+    write (unit, "(A)") "    r.create_dataset('source_position', data=np.empty((0, 3), dtype=np.float64))"
+    write (unit, "(A)") "    r.create_dataset('source_normal', data=np.empty((0, 3), dtype=np.float64))"
+    write (unit, "(A)") "    r.create_dataset('source_area', data=np.empty((0,), dtype=np.float64))"
+    write (unit, "(A)") "    r.create_dataset('size_bin', data=np.array([0], dtype=np.int32))"
+    write (unit, "(A)") "    r.create_dataset('J_emit', data=np.empty((0, 1), dtype=np.float64))"
+    write (unit, "(A)") "    r.create_dataset('source_weight', data=np.empty((0, 1), dtype=np.float64))"
+    write (unit, "(A)") "    r.create_dataset('launch_height', data=np.empty((0, 1), dtype=np.float64))"
+    write (unit, "(A)") "    r.create_dataset('radius', data=np.array([1.0e-6], dtype=np.float64))"
+    write (unit, "(A)") "    reps = f.create_group('representatives')"
+    write (unit, "(A)") "    reps.create_dataset('representative_id', data=np.array([0], dtype=np.int32))"
+    write (unit, "(A)") "    reps.create_dataset('face_id', data=np.array([0], dtype=np.int32))"
+    write (unit, "(A)") "    reps.create_group('velocity').create_dataset('value', data=np.zeros((1, 1), dtype=np.float64))"
+    write (unit, "(A)") "    reps.create_group('charge').create_dataset('value', data=np.zeros((1, 1), dtype=np.float64))"
+    write (unit, "(A)") "    a = f.create_group('assignment')"
+    write (unit, "(A)") "    a.create_dataset('face_id', data=np.empty((0,), dtype=np.int32))"
+    write (unit, "(A)") "    a.create_dataset('representative_id', data=np.empty((0,), dtype=np.int32))"
+    write (unit, "(A)") "    a.create_dataset('rank', data=np.empty((0,), dtype=np.int32))"
+    write (unit, "(A)") "    a.create_dataset('weight', data=np.empty((0,), dtype=np.float64))"
+    write (unit, "(A)") "    a.create_dataset('distance', data=np.empty((0,), dtype=np.float64))"
+    close (unit)
+    call execute_command_line(trim(command)//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("zero-face release writer", exitstat, 0)
+
+    call read_release_kernel_sampler_hdf5(release_path, source_scale=1.0_dp, table=table)
+    call assert_true("zero-face release table enabled", table%enabled)
+    call assert_equal_int("zero-face release count", table%count, 0)
+    call assert_equal_int("zero-face release nsize", table%nsize, 1)
+    call assert_close("zero-face release total rate", table%total_rate, 0.0_dp)
+  end subroutine test_zero_face_release_kernel_read
 
   character(len=256) function python_executable() result(command)
     logical :: exists

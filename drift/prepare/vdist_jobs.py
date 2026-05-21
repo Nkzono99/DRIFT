@@ -358,7 +358,7 @@ def _convert_velocity_range(
         for key in ("reference_phi", "target_phi"):
             if key in row:
                 row[key] = unit_converter.potential(float(row[key]))
-        for key in ("boundary_speed_quantile", "speed_min", "speed_max", "margin_speed"):
+        for key in ("speed_quantile", "speed_min", "speed_max", "margin_speed"):
             if key in row:
                 row[key] = unit_converter.velocity(float(row[key]))
         converted_species.append(row)
@@ -442,7 +442,7 @@ def _velocity_range_payload(
                 "charge": charge,
                 "mass": mass,
                 "reference_phi": reference_phi,
-                "boundary_speed_quantile": speed_quantile,
+                "speed_quantile": speed_quantile,
                 "target_phi": float(target_phi),
                 "speed_min": max(0.0, float(row["speed_min"])),
                 "speed_max": float(speed_max),

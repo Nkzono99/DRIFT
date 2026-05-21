@@ -1,13 +1,15 @@
 program test_parallel_runtime
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
-  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
+  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, &
+    is_spatial_source_owner, resolve_parallel_runtime
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   use test_helpers, only: assert_close_vec, assert_equal_int, assert_true
   implicit none
 
   call test_spatial_launch_table_filtering()
   call test_spatial_launch_table_empty_rank_disables_table()
+  call test_spatial_scalar_source_owner()
   call test_rank_local_output_directory()
   call test_serial_parallel_runtime_resolution()
 
@@ -18,15 +20,17 @@ contains
   subroutine test_spatial_launch_table_filtering()
     type(t_FieldGrid) :: field_grid
     type(t_LaunchTable) :: table
+    integer :: nodes(3)
 
     call initialize_field_grid(field_grid)
     call initialize_launch_table(table)
+    nodes = [2, 2, 1]
     table%position(:, 1) = [0.25_dp, 0.25_dp, 0.25_dp]
     table%position(:, 2) = [1.25_dp, 0.25_dp, 0.25_dp]
     table%position(:, 3) = [0.25_dp, 1.25_dp, 0.25_dp]
     table%position(:, 4) = [1.25_dp, 1.25_dp, 0.25_dp]
 
-    call configure_launch_table_spatial(table, field_grid, rank=1, nodes=[2, 2, 1])
+    call configure_launch_table_spatial(table, field_grid, rank=1, nodes=nodes)
 
     call assert_true("spatial table remains enabled", table%enabled)
     call assert_equal_int("spatial table count", table%count, 1)
@@ -40,19 +44,40 @@ contains
   subroutine test_spatial_launch_table_empty_rank_disables_table()
     type(t_FieldGrid) :: field_grid
     type(t_LaunchTable) :: table
+    integer :: nodes(3)
 
     call initialize_field_grid(field_grid)
     call initialize_launch_table(table)
+    nodes = [4, 1, 1]
     table%position(:, 1) = [0.25_dp, 0.25_dp, 0.25_dp]
     table%position(:, 2) = [1.25_dp, 0.25_dp, 0.25_dp]
     table%position(:, 3) = [0.25_dp, 1.25_dp, 0.25_dp]
     table%position(:, 4) = [1.25_dp, 1.25_dp, 0.25_dp]
 
-    call configure_launch_table_spatial(table, field_grid, rank=3, nodes=[4, 1, 1])
+    call configure_launch_table_spatial(table, field_grid, rank=3, nodes=nodes)
 
     call assert_true("empty spatial table disabled", .not. table%enabled)
     call assert_equal_int("empty spatial table count", table%count, 0)
   end subroutine test_spatial_launch_table_empty_rank_disables_table
+
+  subroutine test_spatial_scalar_source_owner()
+    type(t_FieldGrid) :: field_grid
+    real(dp) :: source_position(3)
+    integer :: nodes(3)
+
+    call initialize_field_grid(field_grid)
+    source_position = [1.25_dp, 0.25_dp, 0.25_dp]
+    nodes = [2, 2, 1]
+
+    call assert_true( &
+      "scalar source owner accepted", &
+      is_spatial_source_owner(source_position, field_grid, rank=1, nodes=nodes) &
+    )
+    call assert_true( &
+      "scalar source non-owner rejected", &
+      .not. is_spatial_source_owner(source_position, field_grid, rank=0, nodes=nodes) &
+    )
+  end subroutine test_spatial_scalar_source_owner
 
   subroutine test_rank_local_output_directory()
     character(len=128) :: output_directory

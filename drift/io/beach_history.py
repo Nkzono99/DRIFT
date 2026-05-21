@@ -89,7 +89,7 @@ class BeachChargeHistory:
     def read(cls, path: Union[str, Path]) -> "BeachChargeHistory":
         path = Path(path)
         if path.is_dir():
-            return read_beach_output_directory(path)
+            raise ValueError("BEACH charge history input must be beach_charge_history.h5")
         with h5py.File(path, "r") as handle:
             mesh = handle["mesh"]
             charge = handle["charge_history"]
@@ -213,67 +213,4 @@ class BeachChargeHistory:
             raise ValueError("object_id metadata must match target_flag metadata")
         return np.isin(self.object_id, metadata_ids[flags])
 
-
-def read_beach_output_directory(path: Union[str, Path]) -> BeachChargeHistory:
-    from beach import load_fortran_result
-
-    result = load_fortran_result(path)
-    if result.triangles is None:
-        raise ValueError("BEACH output directory must contain mesh_triangles.csv")
-    if result.history is not None and result.history.has_data:
-        q_mesh = result.history.as_array().T
-        time = result.history.batch_indices.astype(np.float64)
-        selected = result.history.batch_indices
-    else:
-        q_mesh = result.charges[None, :]
-        time = np.asarray([float(result.batches)], dtype=np.float64)
-        selected = np.asarray([int(result.batches)], dtype=np.int64)
-    object_id = (
-        np.ones(result.mesh_nelem, dtype=np.int64)
-        if result.mesh_ids is None
-        else np.asarray(result.mesh_ids, dtype=np.int64)
-    )
-    node_position, connectivity = _triangles_to_unshared_mesh(result.triangles)
-    object_names = None
-    object_types = None
-    if result.mesh_sources:
-        max_mesh_id = max(int(mid) for mid in result.mesh_sources)
-        object_names = np.asarray([str(i) for i in range(max_mesh_id + 1)], dtype="S128")
-        object_types = np.asarray(["" for _ in range(max_mesh_id + 1)], dtype="S64")
-        for mesh_id, source in result.mesh_sources.items():
-            object_names[int(mesh_id)] = f"{source.source_kind}:{source.template_kind}:{mesh_id}"
-            object_types[int(mesh_id)] = source.template_kind
-    phi_mesh = np.zeros_like(q_mesh, dtype=np.float64)
-    if result.mesh_potential_v is not None:
-        phi_mesh = np.tile(
-            np.asarray(result.mesh_potential_v, dtype=np.float64)[None, :],
-            (q_mesh.shape[0], 1),
-        )
-    return BeachChargeHistory.from_arrays(
-        time=time,
-        node_position=node_position,
-        element_connectivity=connectivity,
-        element_area=_triangle_area(result.triangles),
-        object_id=object_id,
-        q_mesh=q_mesh,
-        phi_mesh=phi_mesh,
-        object_name=object_names,
-        object_type=object_types,
-        selected_snapshot_ids=selected,
-    )
-
-
-def _triangles_to_unshared_mesh(triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    tri = np.asarray(triangles, dtype=np.float64)
-    nodes = tri.reshape(-1, 3)
-    connectivity = np.arange(nodes.shape[0], dtype=np.int64).reshape(-1, 3)
-    return nodes, connectivity
-
-
-def _triangle_area(triangles: np.ndarray) -> np.ndarray:
-    tri = np.asarray(triangles, dtype=np.float64)
-    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    return 0.5 * np.linalg.norm(normal, axis=1)
-
-
-__all__ = ["BeachChargeHistory", "read_beach_output_directory"]
+__all__ = ["BeachChargeHistory"]

@@ -707,6 +707,8 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(species["name"], "test_ion")
         self.assertEqual(species["reference_phi"], 10.0)
         self.assertEqual(species["target_phi"], 0.0)
+        self.assertEqual(species["speed_quantile"], 3.0)
+        self.assertNotIn("boundary_speed_quantile", species)
         self.assertAlmostEqual(species["speed_max"], expected_speed_max)
 
     def test_collect_vdist_currents_from_runlist_outputs(self) -> None:
@@ -1675,6 +1677,10 @@ max_periodic_shift = 12.0
         species_schema = schema["properties"]["vdist_velocity_range"]["properties"]["species"]["items"]
         self.assertFalse(species_schema["additionalProperties"])
         self.assertNotIn("boundary_speed_quantile", species_schema["properties"])
+        self.assertIn("speed_quantile", species_schema["properties"])
+        self.assertIn("margin_fraction", species_schema["properties"])
+        self.assertIn("margin_speed", species_schema["properties"])
+        self.assertIn("speed_min", species_schema["properties"])
 
     def test_import_plasma_toml_v2_boundary_groups_with_plane_circle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2284,55 +2290,10 @@ class BeachHistoryTests(unittest.TestCase):
         np.testing.assert_allclose(loaded.target_charge(object_name="target"), [2.0, 5.0])
         np.testing.assert_allclose(loaded.target_charge(), [2.0, 5.0])
 
-    def test_reads_beach_output_directory_with_beach_api(self) -> None:
+    def test_rejects_beach_output_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp)
-            triangles = np.array(
-                [
-                    [[0.0, 0.0, -1.0], [1.0, 0.0, -1.0], [0.0, 1.0, -1.0]],
-                    [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-                ],
-                dtype=np.float64,
-            )
-
-            class FakeHistory:
-                has_data = True
-                batch_indices = np.array([1, 2], dtype=np.int64)
-
-                def as_array(self) -> np.ndarray:
-                    return np.array(
-                        [[1.0e-16, 2.0e-16], [2.0e-16, 4.0e-16]],
-                        dtype=np.float64,
-                    )
-
-            fake_result = type(
-                "FakeBeachResult",
-                (),
-                {
-                    "triangles": triangles,
-                    "history": FakeHistory(),
-                    "charges": np.array([2.0e-16, 4.0e-16], dtype=np.float64),
-                    "batches": 2,
-                    "mesh_nelem": 2,
-                    "mesh_ids": np.array([10, 20], dtype=np.int64),
-                    "mesh_sources": {
-                        10: type("Source", (), {"source_kind": "template", "template_kind": "plane"})(),
-                        20: type("Source", (), {"source_kind": "template", "template_kind": "sphere"})(),
-                    },
-                    "mesh_potential_v": np.array([1.5, -2.5], dtype=np.float64),
-                },
-            )()
-            fake_beach = type(sys)("beach")
-            fake_beach.load_fortran_result = lambda path: fake_result
-            with mock.patch.dict(sys.modules, {"beach": fake_beach}):
-                history = BeachChargeHistory.read(out)
-
-        np.testing.assert_allclose(history.time, [1.0, 2.0])
-        np.testing.assert_allclose(history.target_charge(object_id=20), [2.0e-16, 4.0e-16])
-        np.testing.assert_allclose(history.target_charge(object_name="template:sphere:20"), [2.0e-16, 4.0e-16])
-        np.testing.assert_allclose(history.phi_mesh, [[1.5, -2.5], [1.5, -2.5]])
-        self.assertEqual(history.node_position.shape, (6, 3))
-        self.assertEqual(history.element_connectivity.shape, (2, 3))
+            with self.assertRaisesRegex(ValueError, "beach_charge_history.h5"):
+                BeachChargeHistory.read(Path(tmp))
 
     def test_build_release_kernel_records_beach_target_charge(self) -> None:
         field = make_field()

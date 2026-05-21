@@ -169,6 +169,6 @@ prepare と本体実行を EMSES simulation の数倍程度へ収めるには、
 
 - dense surface mesh 依存を release / accumulation / collision から外す。
 - particle trajectory は既定で出さず、grid record を逐次 flush する。
-- grid record は `output_shape` などで粗視化できるようにする。
+- grid record は `[output] grid_shape` などで粗視化できるようにする。
 - steady source は `macro_particles_per_step` と source step 範囲で上限を持たせる。
 - 本体実行では空間分割後に local grid output を直接 HDF5 hyperslab へ書く。

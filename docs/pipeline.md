@@ -62,10 +62,8 @@ job 分割、再実行、代表 case 選定、HPC scheduler script 生成は DRI
 ```text
 MPIEMSES3D plasma.toml + output
   -> field_snapshot.h5
-  -> target_catalog.h5
 
-target_catalog.h5 + vdist-solver-fortran
-  -> current_kernel_grid.h5
+field_snapshot.h5 + vdist-solver-fortran
   -> surface_velocity_distribution.h5
   -> charging_lut.h5
   -> surface_charging_lut.h5
@@ -73,8 +71,8 @@ target_catalog.h5 + vdist-solver-fortran
 surface_velocity_distribution.h5 + local field/geometry diagnostics
   -> beach_case_plan.csv
   -> BEACH representative cases
-  -> beach_case_results.h5
-  -> release_kernel_assignment.h5
+  -> beach_charge_history.h5
+  -> release_kernel_assignment.csv
   -> release_kernels.h5
 
 field_snapshot.h5 + charging_lut.h5 + release_kernels.h5
@@ -109,7 +107,7 @@ current-phi kernel は、スパコン上の 1 scheduler job で全 target を処
 よいです。ただし、job 内部では target catalog、chunk、checkpoint を持たせます。
 
 ```text
-target_catalog.h5
+prepare/vdist/{grid,surface}/jobs.csv
   target_id
   target_kind = grid | surface
   emses_index
@@ -118,7 +116,7 @@ target_catalog.h5
   psi_grid
   field diagnostics
 
-current_kernel_grid.h5
+prepare/vdist/{grid,surface}/currents.csv
   target_id
   psi
   J_e(psi)
@@ -264,7 +262,7 @@ w_k(face) = exp(-(d_rot(face, rep_k) / sigma)^2)
 ```
 
 を正規化して使います。hard assignment では最近傍 1 case のみ、soft assignment
-では上位 K case を使います。`release_kernel_assignment.h5` には最近傍距離、
+では上位 K case を使います。`release_kernel_assignment.csv` には最近傍距離、
 有効代表数、重み entropy、外挿 flag を保存し、後から BEACH 代表点を増やすべき
 場所を診断できるようにします。
 
@@ -276,9 +274,7 @@ postprocess、BEACH 代表 case plan、Fortran runner が入っています。
 
 次の項目は運用設計中です。
 
-- `target_catalog.h5`
 - `surface_velocity_distribution.h5`
 - 回転同値な速度分布距離
 - BEACH 代表 case adaptive refinement
-- `release_kernel_assignment.h5`
 - DRIFTLINK による HPC job orchestration

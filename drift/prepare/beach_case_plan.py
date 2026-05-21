@@ -263,7 +263,7 @@ def _read_current_summary(path: str | None) -> dict[int, dict[str, float]]:
         for row in reader:
             if row.get("target_kind", "surface") not in {"", "surface"}:
                 continue
-            face_text = row.get("target_id") or row.get("face_id") or row.get("node")
+            face_text = row.get("target_id")
             if face_text is None or str(face_text).strip() == "":
                 continue
             try:

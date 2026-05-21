@@ -34,7 +34,7 @@
    - `ENABLE_MPI_RUNTIME=1 fpm test` は build できても、fpm が MPI launcher なしで test を
      直接起動すると `MPI_Init` が PMI metadata を取れず落ちることがある。
    - skill には記録済み。将来的には `make mpi-test` など、runner 付きの明示 target を追加する。
-5. `output_shape` / output grid coarse-graining がまだ workflow の第一級設定になっていない。
+5. `[output] grid_shape` / output grid coarse-graining がまだ workflow の第一級設定になっていない。
    - EMSES grid をそのまま dust output grid にすると HDF5 record size と memory が大きい。
    - `drift import-mpiemses` または `drift init` で dust output grid を別設定できるようにする。
 6. OhHelp 空間分割後も field/charging input の global read が残る。
@@ -46,7 +46,7 @@
 1. `inspect-prepare` を強化し、未完了 external job、欠損 product、次の推奨 command を表示する。
 2. `make mpi-build` / `make mpi-test-*` または skill 用 command を追加し、MPI runtime の
    build/test の混乱を減らす。
-3. `output_shape` / `output_spacing` を `drift.toml` と schema に入れ、dust output grid を
-   EMSES field grid から明示的に切り離す。
+3. `[output] grid_shape` / `output_spacing` を workflow の help/docs に前面化し、
+   dust output grid を EMSES field grid から明示的に切り離す。
 4. field/charging input を HDF5 hyperslab initial read と OhHelp secondary broadcast へ移す。
 5. `scaffold` と `prepare` の help と docs を整理し、通常使う入口を一つに寄せる。

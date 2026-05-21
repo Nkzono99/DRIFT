@@ -76,7 +76,7 @@ def main(args: Any) -> int:
 
 
 def _emses_root_from_args(args: Any) -> Path:
-    value = getattr(args, "emses_directory", None) or getattr(args, "output_directory", None)
+    value = getattr(args, "emses_directory", None)
     if value is None or str(value).strip() == "":
         raise ValueError("import-mpiemses requires an MPIEMSES3D simulation root directory")
     return Path(value).expanduser().resolve()

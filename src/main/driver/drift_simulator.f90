@@ -16,7 +16,7 @@ module drift_simulator
   use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_spatial, &
-    effective_output_directory, resolve_parallel_runtime
+    effective_output_directory, is_spatial_source_owner, resolve_parallel_runtime
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
@@ -142,6 +142,11 @@ contains
       call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
       call copy_field_grid_geometry(field_grid, ownership_field_grid)
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
+      if (mpi_world_size > 1 .and. .not. launch_table%enabled) then
+        if (.not. is_spatial_source_owner(config%source_position, field_grid, mpi_rank, config%parallel_nodes)) then
+          local_macro_particles_per_step = 0
+        end if
+      end if
     end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
     if (charging_table%enabled) global_charging_table = charging_table

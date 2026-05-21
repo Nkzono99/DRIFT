@@ -30,7 +30,7 @@
 | Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
-| Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | HDF5 有効ビルドでは input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
+| Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
 | Release kernel builder | `drift build-release-kernels --config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
 
 時間発展、力、衝突、蓄積のシミュレーション本体は Fortran runner が担当します。
@@ -61,7 +61,7 @@
 | `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
 | `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
 | `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
-| `[time] output_interval` | integer | `1` | Fortran | step | dust grid / surface mesh の HDF5 `/records` 出力間隔。粒子軌道は `[output] particle_records` 指定時だけ間引いて出す。 |
+| `[time] output_interval` | integer | `1` | Fortran | step | dust grid density / flux / accumulation の HDF5 `/records` 出力間隔。粒子軌道は `[output] particle_records` 指定時だけ間引いて出す。 |
 | `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。 |
 
 ## 場・MPIEMSES3D 連携
@@ -71,7 +71,7 @@
 | `[fields] mode` | string | `"uniform"` | pipeline / Fortran | - | `"uniform"` または外部 field product 由来の運用 mode。 |
 | `[fields] electric` | real[3] | `[0,0,0]` | pipeline / Fortran | V/m | 一様電場。field snapshot がある場合も加算できる。 |
 | `[fields] magnetic` | real[3] | `[0,0,0]` | pipeline / Fortran | T | 一様磁場。 |
-| `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / HDF5 有効 Fortran | - | canonical `field_snapshot.h5`。未指定時は DRIFT root の `inputs/` と `prepare/` を探す。Fortran は `/grid/x,y,z,Ex,Ey,Ez` と surface mesh を読む。 |
+| `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / Fortran | - | canonical `field_snapshot.h5`。未指定時は DRIFT root の `inputs/` と `prepare/` を探す。Fortran は `/grid/x,y,z,Ex,Ey,Ez`、surface mesh、finbound primitives を読む。 |
 | `[fields] plasma_toml` | path | `"inputs/plasma.toml"` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
 | `[fields] emses_output_directory` | path | `""` | prepare | - | MPIEMSES3D 出力 directory。CLI 指定が最優先。 |
 
@@ -94,7 +94,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
 | `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source の初期半ステップ速度。 |
-| `[source] release_kernels` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。Fortran runner が直接 sample する。 |
+| `[source] release_kernels` | path | - | prepare/pipeline / Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。Fortran runner が直接 sample する。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
 | `[domain] periodic_axes` | logical[3] | `[false,false,false]` | prepare/pipeline / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
 | `[domain] grid_shape` | integer[3] | `[1,1,1]` | Fortran | cell | field snapshot が無い場合の dust grid 蓄積格子。field snapshot がある場合はその grid を使う。 |
@@ -104,7 +104,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
-| `[charging] charging_lut` | path | - | pipeline / HDF5 有効 Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。Fortran runner は `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
+| `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。Fortran runner は `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/surface_charging_lut.h5` と `prepare/vdist/surface/surface_charging_lut.h5` を探す。 |
 | `[photoemission] Jph0` / `current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
 | `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
@@ -152,7 +152,7 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 |---|---|---:|---|---|
 | `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
 | `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時の `/records` は shared `dust_output.h5`、final output は rank-local fallback では `rank_000000` 形式を作る。 |
-| `[output] hdf5` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
+| `[output] hdf5` | path | `""` | pipeline / Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
 | `[output] raw_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も追加で出す。 |
 | `[output] particle_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
@@ -271,7 +271,7 @@ release when W_elec(t, a) >= W_barrier(a)
 | `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
 | `dust_output.h5` | `drift-sim` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
-Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場、surface mesh、
-finbound primitives、`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
+Fortran core は `field_snapshot.h5` の格子電場、surface mesh、finbound primitives、
+`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
 release sampling は `release_kernels.h5` 内の source geometry を使うため、dense surface mesh には依存しません。
 Python は import、scaffold、pre-simulation、解析、可視化を担当します。

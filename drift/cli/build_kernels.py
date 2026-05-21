@@ -94,8 +94,6 @@ def _default_beach_path(prepare_dir: Path) -> Path | None:
         history = case_dir / "beach_charge_history.h5"
         if history.exists():
             candidates.append(history)
-        elif (case_dir / "mesh_triangles.csv").exists():
-            candidates.append(case_dir)
     if len(candidates) > 1:
         return workdir
     return candidates[0] if candidates else None

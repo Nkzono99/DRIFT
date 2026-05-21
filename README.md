@@ -14,12 +14,12 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - Fortran core/runner: ダスト注入、時間発展、帯電、力、衝突、HDF5 output、text diagnostics
 - Fortran runner: `drift.toml` のサブセットを読み、ダストを連続注入して
   粒子並列ループで時間発展し、combined `dust_output.h5` と text diagnostics を出力する `drift-sim`。
-  HDF5 有効ビルドでは `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読める。
+  `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読む。
 - fpm / Makefile / setuptools: Fortran テスト、runner build、Python package の骨格
 - Python workflow layer:
   - `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` の読み書き
   - release kernel sampling
-  - Fortran raw CSV/text 出力から `dust_output.h5` または SPEC 名の分割 HDF5 への変換
+  - `dust_output.h5` 優先の解析、可視化、debug 用 raw CSV/text diagnostics の補助
   - `beach_charge_history.h5` の読み込みと target 総電荷計算
   - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` の
     finbound 境界から、SI 単位の `field_snapshot.h5` を作る

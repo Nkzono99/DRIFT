@@ -4,8 +4,8 @@ DRIFT の標準入口は Python CLI の `drift` です。`drift` は DRIFT root 
 MPIEMSES3D import、vdist / BEACH pre-simulation、解析、可視化を担当します。
 ダスト飛翔シミュレーション本体は Fortran runner が担当します。
 
-HDF5 有効ビルドでは、Fortran runner は `field_snapshot.h5`,
-`charging_lut.h5`, `release_kernels.h5` を直接読み、`dust_output.h5` も直接書けます。
+Fortran runner は `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5`
+を直接読み、`dust_output.h5` も直接書けます。
 ダスト飛翔シミュレーションは Python CLI を経由せず、`drift-sim drift.toml` で
 Fortran 実行ファイルを直接起動します。Python CLI の `drift` と名前が衝突するため、
 Fortran executable は `drift-sim` とします。
@@ -237,8 +237,7 @@ HPC scheduler に投げる場合は、`job.sh` を自分の投入方法で実行
 
 BEACH 本体も DRIFT の外部です。`[beach_cases].command_template` を設定している場合は
 `prepare/release_kernels/work/case_*/job.sh` も投入対象になります。完了後の
-`beach_charge_history.h5` または BEACH output directory を `drift build-release-kernels`
-に渡します。
+`beach_charge_history.h5` を `drift build-release-kernels` に渡します。
 
 ## 6. Build Kernels
 
@@ -263,7 +262,7 @@ BEACH 結果から release kernel を作ります。
 
 ```bash
 drift build-release-kernels \
-  --beach /path/to/beach_charge_history_or_output
+  --beach /path/to/beach_charge_history.h5
 ```
 
 `prepare/release_kernels/work/case_*/beach_charge_history.h5` がある場合は
@@ -280,7 +279,7 @@ vdist と BEACH 結果がどちらも揃っている場合は、まとめて実�
 
 ```bash
 drift build-kernels \
-  --beach /path/to/beach_charge_history_or_output
+  --beach /path/to/beach_charge_history.h5
 ```
 
 `build-release-kernels` は、`prepare/vdist/surface/surface_charging_lut.h5` があれば
@@ -303,7 +302,7 @@ drift-sim drift.toml
 | `inputs/release_kernels.h5` | `prepare/release_kernels/release_kernels.h5` |
 | `inputs/plasma.toml` | config 指定があればそれを優先 |
 
-`drift-sim` は `drift.toml` に書かれた path をそのまま読みます。HDF5 有効ビルドでは
+`drift-sim` は `drift.toml` に書かれた path をそのまま読みます。
 `fields.field_snapshot` から grid field、surface mesh、finbound primitives、
 `source.release_kernels` から launch 条件と source geometry、
 `charging.charging_lut` から平衡電位を読みます。launch sampling は
@@ -315,12 +314,12 @@ face 数がそのまま launch table の計算量になることは避けます�
 
 | path | 内容 |
 |---|---|
-| `run/raw/dust_output.h5` | `drift-sim` の combined HDF5 product |
-| `run/raw/drift_diagnostics.txt` | human-readable diagnostics |
+| `run/dust_output.h5` | `drift-sim` の combined HDF5 product |
+| `run/drift_diagnostics.txt` | human-readable diagnostics |
 | `run/staging/` | 手動の scratch/staging 領域 |
 
-HDF5 有効ビルドの `drift-sim` は、`[output] hdf5` を省略した場合も
-`[output] directory` の下へ `dust_output.h5` を直接書きます。別の場所へ置く場合だけ
+`drift-sim` は、`[output] hdf5` を省略した場合も `[output] directory` の下へ
+`dust_output.h5` を直接書きます。別の場所へ置く場合だけ
 次を指定します。
 
 ```toml
@@ -422,10 +421,10 @@ drift import-mpiemses /path/to/MPIEMSES3D_CASE
 drift scaffold
 
 # Submit or run prepare/**/work/*/job.sh here.
-# Run BEACH externally if beach_charge_history_or_output is not ready yet.
+# Run BEACH externally if beach_charge_history.h5 is not ready yet.
 
 drift build-kernels \
-  --beach /path/to/beach_charge_history_or_output
+  --beach /path/to/beach_charge_history.h5
 
 drift-sim drift.toml
 

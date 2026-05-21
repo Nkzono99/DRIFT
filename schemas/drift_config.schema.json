@@ -66,7 +66,7 @@
         },
         "field_snapshot": {
           "type": "string",
-          "description": "Path to canonical field_snapshot.h5 used by HDF5-enabled drift-sim."
+          "description": "Path to canonical field_snapshot.h5 used directly by drift-sim."
         },
         "plasma_toml": {
           "type": "string",
@@ -458,6 +458,11 @@
           "minimum": 0,
           "description": "Absolute speed margin in m/s."
         },
+        "speed_min": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Default lower speed bound in m/s."
+        },
         "species": {
           "type": "array",
           "description": "Species-specific reference speed quantiles.",
@@ -468,7 +473,10 @@
               "name": {"type": "string", "description": "Species name."},
               "charge": {"type": "number", "description": "Species charge in coulombs."},
               "mass": {"type": "number", "exclusiveMinimum": 0, "description": "Species mass in kg."},
-              "speed_quantile": {"type": "number", "minimum": 0, "description": "Reference speed quantile in m/s."}
+              "speed_quantile": {"type": "number", "minimum": 0, "description": "Reference speed quantile in m/s."},
+              "margin_fraction": {"type": "number", "minimum": 0, "description": "Species-specific fractional speed margin."},
+              "margin_speed": {"type": "number", "minimum": 0, "description": "Species-specific absolute speed margin in m/s."},
+              "speed_min": {"type": "number", "minimum": 0, "description": "Species-specific lower speed bound in m/s."}
             }
           }
         }

@@ -8,7 +8,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 - Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、HDF5 output と text diagnostics を行う simulation runner。
-- HDF5: Fortran は HDF5 有効ビルドで `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読み、combined `dust_output.h5` を直接書けます。
+- HDF5: Fortran は `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読み、combined `dust_output.h5` を直接書けます。
 - dust simulation の本線は `drift-sim drift.toml` です。Python CLI は prepare と解析を担当します。
 
 ## 実装済み
@@ -28,11 +28,11 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Fortran runner | 実装済み | `drift-sim` |
-| Fortran HDF5 field input | 実装済み | HDF5 有効ビルドの `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B` |
+| Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source geometry から direct sampling |
 | Fortran HDF5 charging input | 実装済み | `charging_lut.h5`, fixed/equilibrium/relaxation/photoemission |
 | Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
-| Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh, accumulation/near-surface。release sampling は mesh 非依存 |
+| Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh を image/near-surface/raycast 補助に使用。release sampling と impact/sticking accumulation は mesh 非依存 |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と native `oh3_transbound` に一本化。field/charging 入力は global read 後の region slice なので大規模向け最適化中 |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
@@ -42,7 +42,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid/surface は `/records` に出す。spatial mode の streaming `/records` は MPI-HDF5 有効時に rank-local slab を shared file の global grid hyperslab へ逐次 flush する。final output は rank-local fallback のまま。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid density/flux/accumulation は `/records` に出す。spatial mode の streaming `/records` は MPI-HDF5 有効時に rank-local slab を shared file の global grid hyperslab へ逐次 flush する。final output は rank-local fallback のまま。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |

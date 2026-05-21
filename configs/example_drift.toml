@@ -14,7 +14,7 @@ output_interval = 100
 
 [fields]
 # Python import tools can prepare inputs/field_snapshot.h5 from MPIEMSES3D
-# output. HDF5-enabled drift-sim reads this product directly.
+# output. drift-sim reads this product directly.
 mode = "uniform"
 field_snapshot = "inputs/field_snapshot.h5"
 plasma_toml = "inputs/plasma.toml"
@@ -93,7 +93,7 @@ factor = 1.0
 
 [collision]
 mode = "stick"
-# HDF5-enabled drift-sim reads finbound collision primitives from
+# drift-sim reads finbound collision primitives from
 # inputs/field_snapshot.h5 when the MPIEMSES3D import includes them.
 
 [domain]
@@ -178,7 +178,7 @@ representative_count = 16
 
 [output]
 directory = "run"
-# raw_csv is for debugging. HDF5-enabled drift-sim writes
+# raw_csv is for debugging. drift-sim writes
 # directory/dust_output.h5 by default.
 raw_csv = false
 # Particle trajectory records are heavy. Keep 0 for normal grid/surface output.

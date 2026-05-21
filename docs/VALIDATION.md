@@ -8,7 +8,7 @@ Initial targets:
   injection, charging, forces, collision, and output diagnostics (`fpm test`).
 - Charging equilibrium from analytic OML-like lookup tables.
 - Release-kernel face, velocity, direction, and charge sampling probabilities.
-- Fortran flux, accumulation, diagnostics, and source-to-sink output consistency
+- Fortran flux, grid accumulation, and diagnostics consistency
   through the Fortran test suite and HDF5 input smoke tests.
 - BEACH charge-history postprocess into a release kernel with charging-time weights
   and Monte Carlo velocity diagnostics.

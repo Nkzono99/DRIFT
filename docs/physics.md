@@ -12,15 +12,15 @@ DRIFT は forward のテスト粒子手法を基本にします。ダスト粒�
 | 項目 | Python layer | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
 | 軌道積分 | prepare/解析のみ | leapfrog + Boris pusher | `src/physics/particles/drift_simulation_particles.f90`, `src/core/utils/drift_integrator.f90` |
-| 格子電磁場 | HDF5 `field_snapshot.h5` を生成・検査 | HDF5 有効ビルドで `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
+| 格子電磁場 | HDF5 `field_snapshot.h5` を生成・検査 | `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
 | 表面衝突 | finbound primitives と surface mesh を `field_snapshot.h5` に保存 | `field_snapshot.h5` の finbound primitives で `finbound%check_collision`、surface mesh も同 product から読む | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
 | 帯電 | charging LUT を生成・検査 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/io/charging_lut.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/forces/drift_simulation_forces.f90` |
 | 追加力 | パラメータと surface mesh を準備 | polarization, image, ion drag, near-surface | `src/physics/forces/drift_simulation_forces.f90` |
-| BEACH release kernel | 実装済み | HDF5 有効時は代表 kernel と assignment を Fortran が sampling | `drift/release/`, `drift/prepare/release_kernel.py` |
+| BEACH release kernel | 実装済み | 代表 kernel と assignment を Fortran が sampling | `drift/release/`, `drift/prepare/release_kernel.py` |
 | vdist prepare | grid/surface/both を実装済み | Python が LUT を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
 
-`drift import-mpiemses` は `emout.Emout(...).unit` を優先し、利用できない環境では
-`plasma.toml` の `[meta.unit_conversion] dx/to_c` から同じ換算係数を作って、
+`drift import-mpiemses` は `emout.Emout(...).unit` と `plasma.toml` の
+`[meta.unit_conversion] dx/to_c` から換算係数を作って、
 EMSES 正規化単位の `ex/ey/ez/phisp/rho/rhobkac*` と geometry を SI 単位へ変換してから
 canonical `field_snapshot.h5` に保存します。vdist が EMSES 単位で返した `psi,j_e,j_i,tau_Q`
 は同じ単位 adapter で SI へ戻して
@@ -28,7 +28,7 @@ canonical `field_snapshot.h5` に保存します。vdist が EMSES 単位で返�
 `plasma.toml` がある標準 workflow では vdist-solver-fortran 用に EMSES 単位へ戻して
 `jobs.csv` / `input.json` を書きます。BEACH と `drift-sim` は SI の product だけを読みます。
 
-Fortran は HDF5 有効ビルドで canonical `field_snapshot.h5` の格子電場を直接読めます。
+Fortran は canonical `field_snapshot.h5` の格子電場を直接読めます。
 本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
 粒子注入から時間発展までのシミュレーション本体です。Python の trajectory backend と
 Python 側の Fortran 実行 pipeline は削除済みで、dust simulation は `drift-sim` を直接起動します。
@@ -67,7 +67,7 @@ accumulation の累積 record を HDF5 の `/records` に保存します。粒�
 | --- | --- | --- |
 | `[time] dt` | 必須 | 積分 step 幅。 |
 | `[time] max_steps` | `0` | 最大 step 数。`max_time` と `dt` がある場合は `ceil(max_time/dt)` に補完。 |
-| `[time] output_interval` | `1` | dust grid / surface mesh record の出力間隔。 |
+| `[time] output_interval` | `1` | dust grid density / flux / accumulation record の出力間隔。 |
 | `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Fortran は step 線分を分割する。 |
 | `[domain] lower`, `upper` | 未設定 | 設定時は非周期軸から出た粒子を escape とする。 |
 | `[domain] periodic_axes` | `[false,false,false]` | true の軸は domain 内へ wrap する。 |
@@ -78,7 +78,7 @@ accumulation の累積 record を HDF5 の `/records` に保存します。粒�
 `field_snapshot.h5` は格子座標、電場、任意の磁場、任意の surface mesh、finbound primitives、表面電位、
 表面電荷密度、周期軸などを持つ canonical product です。Python はこの product を
 直接補間します。`Bx/By/Bz` が無い product はゼロ磁場として扱います。Fortran runner は
-HDF5 有効ビルドで `field_snapshot.h5` を読み、磁場は `[fields] magnetic` の一様値を使います。
+`field_snapshot.h5` を読み、磁場は `[fields] magnetic` の一様値を使います。
 finbound primitives は一次衝突判定用で、surface mesh と surface attributes も
 `field_snapshot.h5` から直接読みます。
 
@@ -115,13 +115,13 @@ charging LUT の `psi_eq` と `tau_Q` も dust 位置で空間 trilinear 補間�
 | `plane-with-circlex/y/z` | MPIEMSES3D では無限平面。DRIFT の mesh では domain で切った円形開口付き平面として近似。 |
 
 表面幾何では `closest_point_on_triangle` で最近傍点を求めます。最近傍点は
-image force と near-surface correction、finbound hit から蓄積 face への写像にも使います。
+image force と near-surface correction に使います。
 MPIEMSES3D 本体は `finbound` の `check_collision(p_cur,p_end)` を各 boundary に
 適用して最小 `t` を採ります。DRIFT は同じ grid 座標・同じ boundary type/parameter
 を Python prepare/import で `field_snapshot.h5` の `/geometry/finbound` に正規化し、Fortran runner では
 `t_BoundaryList%check_collision` を直接呼びます。hit 位置は `start + t*(finish-start)`
-で再計算します。surface mesh がある場合は最近傍 face に写像して face 別蓄積と
-source-to-sink を更新します。
+で再計算します。impact / sticking は field grid 上へ CIC で蓄積し、可視化時に必要なら
+surface mesh へ補間します。
 
 `drift import-mpiemses` の surface mesh は既定で `--surface-mesh-target-length 1.0`
 grid unit の分割密度を使います。`--surface-mesh-target-length 0` 以下では
@@ -393,7 +393,7 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 
 ## Fortran Runner 入力と出力
 
-Fortran runner は HDF5 有効ビルドで `fields.field_snapshot` から
+Fortran runner は `fields.field_snapshot` から
 `/grid/x,y,z,Ex,Ey,Ez`、surface mesh、`/geometry/finbound` を直接読めます。
 charging は `charging_lut.h5`、release は `release_kernels.h5` を直接読みます。
 公開 façade は `src/main/driver/drift_simulator.f90` の `run_configured_simulation` です。

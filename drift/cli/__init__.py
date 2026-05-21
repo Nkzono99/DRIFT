@@ -110,7 +110,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     import_mpiemses = subparsers.add_parser("import-mpiemses")
     import_mpiemses.add_argument("emses_directory", nargs="?")
-    import_mpiemses.add_argument("--output-directory", required=False)
     import_mpiemses.add_argument("--plasma-toml", required=False)
     import_mpiemses.add_argument("--plasma-output", default=str(PLASMA_TOML))
     import_mpiemses.add_argument("--timestep", type=int, default=-1)

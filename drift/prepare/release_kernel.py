@@ -230,8 +230,6 @@ def _expand_beach_paths(beach_path: Optional[object]) -> list[str]:
             history = case_dir / "beach_charge_history.h5"
             if history.exists():
                 candidates.append(history)
-            elif (case_dir / "mesh_triangles.csv").exists():
-                candidates.append(case_dir)
         return [str(candidate) for candidate in candidates]
     return [str(path)]
 

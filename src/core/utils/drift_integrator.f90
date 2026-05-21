@@ -89,16 +89,4 @@ contains
     particle%position = particle%position + dt * particle%velocity
   end subroutine advance_uniform_particle
 
-  pure subroutine advance_uniform_particle_with_gravity(particle, field, gravity, dt)
-    type(t_DustParticle), intent(inout) :: particle
-    type(t_UniformField), intent(in) :: field
-    real(dp), intent(in) :: gravity(3)
-    real(dp), intent(in) :: dt
-
-    particle%velocity = boris_leapfrog_velocity_update( &
-      particle%velocity, particle%charge, particle%mass, field%electric, field%magnetic, &
-      extra_acceleration=gravity, dt=dt &
-    )
-    particle%position = particle%position + dt * particle%velocity
-  end subroutine advance_uniform_particle_with_gravity
 end module drift_integrator

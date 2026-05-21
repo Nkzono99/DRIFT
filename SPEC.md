@@ -1156,13 +1156,15 @@ surface_detection_substep
 
 ### 11.2 衝突判定
 
-地形 surface mesh と trajectory segment の交差判定を行う。
+地形 collision は MPIEMSES3D `finbound` primitive と trajectory segment の
+交差判定を本線にする。surface mesh は raycast、image / near-surface 補正、
+可視化の補助 product として使う。
 
 [
 \mathbf{x}^n \to \mathbf{x}^{n+1}
 ]
 
-が surface triangle と交差した場合、impact event とする。
+が finbound primitive と交差した場合、impact event とする。
 
 MVP では衝突した粒子は stick とする。
 

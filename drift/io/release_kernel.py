@@ -53,6 +53,20 @@ class DistributionSpec:
             attrs={},
         )
 
+    def scalar_mean(self, *, positive: bool = False, default: float = 0.0) -> float:
+        if self.representation == "constant":
+            value = float(np.asarray(self.values.get("value", default)))
+        elif self.representation == "histogram":
+            edges = np.asarray(self.values["bin_edges"], dtype=np.float64)
+            pdf = np.asarray(self.values["pdf"], dtype=np.float64)
+            centers = 0.5 * (edges[:-1] + edges[1:])
+            value = float(np.sum(centers * pdf) / max(np.sum(pdf), np.finfo(np.float64).tiny))
+        elif self.representation in {"normal", "lognormal"}:
+            value = float(self.attrs.get("mean", default))
+        else:
+            value = float(default)
+        return max(0.0, value) if positive else value
+
 
 @dataclass(frozen=True)
 class LaunchBatch:
@@ -410,25 +424,8 @@ def _representative_scalar_values(
             tiled = np.tile(array[None, :], (nrep, 1))
             return np.maximum(tiled, 0.0) if positive else tiled
         raise ValueError(f"representative scalar values must have shape ({nrep}, {nsize}) or ({nsize},)")
-    if spec.representation == "constant":
-        value = float(np.asarray(spec.values.get("value", 0.0)))
-        if positive:
-            value = max(0.0, value)
-        return np.full((nrep, nsize), value, dtype=np.float64)
-    if spec.representation == "histogram":
-        edges = np.asarray(spec.values["bin_edges"], dtype=np.float64)
-        pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
-        centers = 0.5 * (edges[:-1] + edges[1:])
-        value = float(np.sum(centers * pdf) / max(np.sum(pdf), np.finfo(np.float64).tiny))
-        if positive:
-            value = max(0.0, value)
-        return np.full((nrep, nsize), value, dtype=np.float64)
-    if spec.representation in {"normal", "lognormal"}:
-        value = float(spec.attrs.get("mean", 0.0))
-        if positive:
-            value = max(0.0, value)
-        return np.full((nrep, nsize), value, dtype=np.float64)
-    return np.zeros((nrep, nsize), dtype=np.float64)
+    value = spec.scalar_mean(positive=positive)
+    return np.full((nrep, nsize), value, dtype=np.float64)
 
 
 def _source_matrix(value: Optional[object], nface: int, *, default: tuple[float, float, float], name: str) -> np.ndarray:

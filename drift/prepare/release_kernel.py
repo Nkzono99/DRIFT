@@ -421,17 +421,7 @@ def _representative_values_from_distribution(
     nsize: int,
     positive: bool,
 ) -> np.ndarray:
-    if spec.representation == "constant":
-        value = float(np.asarray(spec.values.get("value", 0.0)))
-    elif spec.representation == "histogram":
-        edges = np.asarray(spec.values["bin_edges"], dtype=np.float64)
-        pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
-        centers = 0.5 * (edges[:-1] + edges[1:])
-        value = float(np.sum(centers * pdf) / max(np.sum(pdf), np.finfo(np.float64).tiny))
-    else:
-        value = float(spec.attrs.get("mean", 0.0))
-    if positive:
-        value = max(0.0, value)
+    value = spec.scalar_mean(positive=positive)
     return np.full((int(count), int(nsize)), value, dtype=np.float64)
 
 

@@ -216,6 +216,27 @@ contains
         end if
       end if
 
+      if (domain_configured) then
+        call first_domain_boundary_intersection( &
+          old_position, particles(iparticle)%position, domain_lower, domain_upper, periodic_axes, &
+          boundary, hit_position, hit_fraction &
+        )
+        if (boundary > 0) then
+          particles(iparticle)%position = hit_position
+          displacement = hit_position - old_position
+          segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * dt
+          particles(iparticle)%flight_time = particles(iparticle)%flight_time + segment_dt
+          particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + vector_norm(displacement)
+          call accumulate_flux_segment(accum_flux, old_position, particles(iparticle), segment_dt, periodic_axes, atomic_updates)
+          call record_domain_boundary_event( &
+            particles(iparticle), accum_flux, hit_position, boundary, local_escape_count, local_escape_charge, &
+            local_escape_weight, local_impact_count, local_impact_charge, local_impact_volume, local_impact_weight, &
+            atomic_updates &
+          )
+          return
+        end if
+      end if
+
       displacement = particles(iparticle)%position - old_position
       segment_length = vector_norm(displacement)
       particles(iparticle)%flight_time = particles(iparticle)%flight_time + dt
@@ -225,21 +246,87 @@ contains
 
       call apply_domain_boundary(particles(iparticle), domain_lower, domain_upper, periodic_axes, boundary)
       if (boundary <= 0) return
-      if (is_sticking_boundary(boundary, collision_mode)) then
-        particles(iparticle)%status = 2
-        local_impact_count(boundary) = local_impact_count(boundary) + particles(iparticle)%weight
-        local_impact_charge(boundary) = local_impact_charge(boundary) + particles(iparticle)%weight * particles(iparticle)%charge
-        local_impact_volume(boundary) = local_impact_volume(boundary) + &
-          particles(iparticle)%weight * particle_solid_volume(particles(iparticle)%radius)
-        hit_position = max(domain_lower, min(domain_upper, particles(iparticle)%position))
-        call accumulate_grid_impact_cic(accum_flux, hit_position, particles(iparticle), local_impact_weight, atomic_updates)
-      else
-        particles(iparticle)%status = 1
-        local_escape_count(boundary) = local_escape_count(boundary) + particles(iparticle)%weight
-        local_escape_charge(boundary) = local_escape_charge(boundary) + particles(iparticle)%weight * particles(iparticle)%charge
-        local_escape_weight = local_escape_weight + particles(iparticle)%weight
-      end if
+      hit_position = max(domain_lower, min(domain_upper, particles(iparticle)%position))
+      call record_domain_boundary_event( &
+        particles(iparticle), accum_flux, hit_position, boundary, local_escape_count, local_escape_charge, &
+        local_escape_weight, local_impact_count, local_impact_charge, local_impact_volume, local_impact_weight, &
+        atomic_updates &
+      )
     end subroutine advance_one_particle
+
+    subroutine record_domain_boundary_event( &
+      particle, accum_flux, hit_position, boundary, local_escape_count, local_escape_charge, local_escape_weight, &
+      local_impact_count, local_impact_charge, local_impact_volume, local_impact_weight, atomic_updates &
+    )
+      type(t_DustParticle), intent(inout) :: particle
+      type(t_FluxAccumulator), intent(inout) :: accum_flux
+      real(dp), intent(in) :: hit_position(3)
+      integer, intent(in) :: boundary
+      real(dp), intent(inout) :: local_escape_count(6)
+      real(dp), intent(inout) :: local_escape_charge(6)
+      real(dp), intent(inout) :: local_escape_weight
+      real(dp), intent(inout) :: local_impact_count(6)
+      real(dp), intent(inout) :: local_impact_charge(6)
+      real(dp), intent(inout) :: local_impact_volume(6)
+      real(dp), intent(inout) :: local_impact_weight
+      logical, intent(in) :: atomic_updates
+
+      particle%position = hit_position
+      if (is_sticking_boundary(boundary, collision_mode)) then
+        particle%status = 2
+        local_impact_count(boundary) = local_impact_count(boundary) + particle%weight
+        local_impact_charge(boundary) = local_impact_charge(boundary) + particle%weight * particle%charge
+        local_impact_volume(boundary) = local_impact_volume(boundary) + particle%weight * particle_solid_volume(particle%radius)
+        call accumulate_grid_impact_cic(accum_flux, hit_position, particle, local_impact_weight, atomic_updates)
+      else
+        particle%status = 1
+        local_escape_count(boundary) = local_escape_count(boundary) + particle%weight
+        local_escape_charge(boundary) = local_escape_charge(boundary) + particle%weight * particle%charge
+        local_escape_weight = local_escape_weight + particle%weight
+      end if
+    end subroutine record_domain_boundary_event
+
+    subroutine first_domain_boundary_intersection( &
+      start, finish, lower, upper, periodic, boundary, hit_position, hit_fraction &
+    )
+      real(dp), intent(in) :: start(3)
+      real(dp), intent(in) :: finish(3)
+      real(dp), intent(in) :: lower(3)
+      real(dp), intent(in) :: upper(3)
+      logical, intent(in) :: periodic(3)
+      integer, intent(out) :: boundary
+      real(dp), intent(out) :: hit_position(3)
+      real(dp), intent(out) :: hit_fraction
+      integer :: axis
+      real(dp) :: delta
+      real(dp) :: candidate
+
+      boundary = 0
+      hit_fraction = 1.0_dp
+      hit_position = finish
+      do axis = 1, 3
+        if (periodic(axis)) cycle
+        delta = finish(axis) - start(axis)
+        if (delta > 0.0_dp .and. start(axis) <= upper(axis) .and. finish(axis) > upper(axis)) then
+          candidate = (upper(axis) - start(axis)) / delta
+          if (candidate >= 0.0_dp .and. candidate <= 1.0_dp) then
+            if (boundary == 0 .or. candidate < hit_fraction) then
+              boundary = 2 * axis
+              hit_fraction = candidate
+            end if
+          end if
+        else if (delta < 0.0_dp .and. start(axis) >= lower(axis) .and. finish(axis) < lower(axis)) then
+          candidate = (lower(axis) - start(axis)) / delta
+          if (candidate >= 0.0_dp .and. candidate <= 1.0_dp) then
+            if (boundary == 0 .or. candidate < hit_fraction) then
+              boundary = 2 * axis - 1
+              hit_fraction = candidate
+            end if
+          end if
+        end if
+      end do
+      if (boundary > 0) hit_position = start + hit_fraction * (finish - start)
+    end subroutine first_domain_boundary_intersection
 
     subroutine record_surface_impact( &
       particle, accum_flux, old_position, hit_position, hit_fraction, dt, periodic_axes, local_impact_weight, atomic_updates &

@@ -22,6 +22,7 @@ program test_fortran_runner
   logical :: found_accumulation_header
   logical :: found_impact_rate
   logical :: found_sticking_boundary
+  logical :: found_sticking_boundary_position
   integer :: flux_lines
   integer :: row_particle_id
   integer :: row_step
@@ -121,7 +122,7 @@ program test_fortran_runner
     if (index(line, "escape_boundary_count=") == 1 .and. index(line, "2.0000000000000000E+00") > 0) then
       found_escape_boundary = .true.
     end if
-    if (index(line, "mean_flight_time=") == 1 .and. index(line, "5.0000000000000000E-01") > 0) then
+    if (index(line, "mean_flight_time=") == 1 .and. index(line, "4.1666666666666669E-01") > 0) then
       found_mean_flight_time = .true.
     end if
     if (index(line, "mean_velocity=") == 1 .and. index(line, "1.0000000000000000E+00") > 0) then
@@ -207,6 +208,18 @@ program test_fortran_runner
 
   call read_drift_config(impact_path, config)
   call run_configured_simulation(config)
+
+  open (newunit=unit, file="build/drift-impact-output/dust_trajectories.csv", status="old", action="read")
+  found_sticking_boundary_position = .false.
+  do
+    read (unit, "(A)", iostat=ios) line
+    if (ios /= 0) exit
+    if (index(line, " -1.0000000000000000E+00") > 0 .and. index(line, ",0,0,2") > 0) then
+      found_sticking_boundary_position = .true.
+    end if
+  end do
+  close (unit)
+  call assert_true("domain sticking trajectory is truncated to boundary", found_sticking_boundary_position)
 
   open (newunit=unit, file="build/drift-impact-output/drift_diagnostics.txt", status="old", action="read")
   found_impact_rate = .false.

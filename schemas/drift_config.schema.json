@@ -378,10 +378,19 @@
           "type": "integer",
           "description": "Maximum representative grid targets for vdist; <=0 means all grid nodes."
         },
+        "max_surface_targets": {
+          "type": "integer",
+          "description": "Maximum representative surface targets for vdist; <=0 means all surface faces."
+        },
         "grid_selection": {
           "type": "string",
           "enum": ["feature_stratified", "all"],
           "description": "Representative grid target selection method."
+        },
+        "surface_selection": {
+          "type": "string",
+          "enum": ["feature_stratified", "all"],
+          "description": "Representative surface target selection method."
         },
         "interpolation_neighbors": {
           "type": "integer",

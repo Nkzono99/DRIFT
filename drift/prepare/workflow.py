@@ -55,6 +55,7 @@ def prepare_phase(
     vdist_psi_grid: Optional[list[float]] = None,
     vdist_input_units: Optional[str] = None,
     vdist_max_grid_targets: Optional[int] = None,
+    vdist_max_surface_targets: Optional[int] = None,
     beach_representative_count: Optional[int] = None,
     beach_command_template: Optional[str] = None,
     beach_workdir: Optional[str] = None,
@@ -127,7 +128,10 @@ def prepare_phase(
     vdist_output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
     if vdist_max_grid_targets is None:
         vdist_max_grid_targets = optional_int(vdist.get("max_grid_targets"))
+    if vdist_max_surface_targets is None:
+        vdist_max_surface_targets = optional_int(vdist.get("max_surface_targets"))
     vdist_grid_selection = str(vdist.get("grid_selection", "feature_stratified"))
+    vdist_surface_selection = str(vdist.get("surface_selection", "feature_stratified"))
     vdist_interpolation_neighbors = optional_int(vdist.get("interpolation_neighbors"))
     if vdist_interpolation_neighbors is None:
         vdist_interpolation_neighbors = 4
@@ -279,7 +283,9 @@ def prepare_phase(
                     vdist_input_units=vdist_input_units,
                     vdist_output_units=vdist_output_units,
                     vdist_max_grid_targets=vdist_max_grid_targets,
+                    vdist_max_surface_targets=vdist_max_surface_targets,
                     vdist_grid_selection=vdist_grid_selection,
+                    vdist_surface_selection=vdist_surface_selection,
                     vdist_interpolation_neighbors=vdist_interpolation_neighbors,
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
@@ -600,7 +606,9 @@ def _prepare_vdist_target(
     vdist_input_units: str,
     vdist_output_units: str,
     vdist_max_grid_targets: int | None,
+    vdist_max_surface_targets: int | None,
     vdist_grid_selection: str,
+    vdist_surface_selection: str,
     vdist_interpolation_neighbors: int,
     vdist_velocity_range_config: Any,
     execute: bool,
@@ -619,7 +627,9 @@ def _prepare_vdist_target(
             "targets": target,
             "input_units": vdist_input_units,
             "max_grid_targets": vdist_max_grid_targets if target == "grid" else None,
+            "max_surface_targets": vdist_max_surface_targets if target == "surface" else None,
             "grid_selection": vdist_grid_selection if target == "grid" else None,
+            "surface_selection": vdist_surface_selection if target == "surface" else None,
         },
         outputs={"vdist_jobs": jobs_path},
         notes=f"Builds {target} targets with background phi/E context for vdist-solver-fortran.",
@@ -635,6 +645,8 @@ def _prepare_vdist_target(
             plasma_toml=None if plasma is None else str(plasma),
             max_grid_targets=vdist_max_grid_targets if target == "grid" else None,
             grid_selection=vdist_grid_selection,
+            max_surface_targets=vdist_max_surface_targets if target == "surface" else None,
+            surface_selection=vdist_surface_selection,
         )
         last_step(manifest)["status"] = "done"
 
@@ -710,7 +722,7 @@ def _prepare_vdist_target(
             output_path=str(lut_path),
             input_unit_system=vdist_output_units,
             plasma_toml=None if plasma is None else str(plasma),
-            field_path=str(field_for_tables) if target == "grid" else None,
+            field_path=str(field_for_tables),
             interpolation_neighbors=vdist_interpolation_neighbors,
         )
         last_step(manifest)["status"] = "done"
@@ -753,6 +765,7 @@ def run_prepare_command(args: Any, *, label: str, execute: bool, run_vdist: bool
         vdist_psi_grid=args.vdist_psi,
         vdist_input_units=args.vdist_input_units,
         vdist_max_grid_targets=args.vdist_max_grid_targets,
+        vdist_max_surface_targets=args.vdist_max_surface_targets,
         beach_representative_count=args.beach_representative_count,
         beach_command_template=args.beach_command_template,
         beach_workdir=args.beach_workdir,

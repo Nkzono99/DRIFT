@@ -110,15 +110,25 @@ def import_vdist_currents(
         equilibrium_status=None if not has_status else equilibrium_status,
         statistical_error=None if not has_error else np.nan_to_num(statistical_error, nan=0.0),
     )
-    if field_path is not None and _looks_like_grid_targets(rows):
-        from drift.prepare.vdist_sampling import interpolate_grid_charging_lut
+    if field_path is not None:
+        if _looks_like_grid_targets(rows):
+            from drift.prepare.vdist_sampling import interpolate_grid_charging_lut
 
-        lut = interpolate_grid_charging_lut(
-            field_path=field_path,
-            sparse_lut=lut,
-            target_id=target_id,
-            neighbors=interpolation_neighbors,
-        )
+            lut = interpolate_grid_charging_lut(
+                field_path=field_path,
+                sparse_lut=lut,
+                target_id=target_id,
+                neighbors=interpolation_neighbors,
+            )
+        elif _looks_like_surface_targets(rows):
+            from drift.prepare.vdist_sampling import interpolate_surface_charging_lut
+
+            lut = interpolate_surface_charging_lut(
+                field_path=field_path,
+                sparse_lut=lut,
+                target_id=target_id,
+                neighbors=interpolation_neighbors,
+            )
     lut.write(output_path)
 
 
@@ -217,6 +227,10 @@ def _equilibrium_from_current_density(psi_grid: np.ndarray, current_density: np.
 
 def _looks_like_grid_targets(rows: list[dict[str, object]]) -> bool:
     return {str(row["target_kind"]).lower() for row in rows} == {"grid"}
+
+
+def _looks_like_surface_targets(rows: list[dict[str, object]]) -> bool:
+    return {str(row["target_kind"]).lower() for row in rows} == {"surface"}
 
 
 def main(args: Any) -> int:

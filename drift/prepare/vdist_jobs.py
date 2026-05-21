@@ -10,7 +10,7 @@ import numpy as np
 
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
-from drift.prepare.vdist_sampling import select_grid_target_ids
+from drift.prepare.vdist_sampling import select_grid_target_ids, select_surface_target_ids
 from drift.prepare.vdist_units import resolve_vdist_units
 
 
@@ -112,6 +112,8 @@ def build_vdist_jobs(
     plasma_toml: str | None = None,
     max_grid_targets: int | None = None,
     grid_selection: str = "feature_stratified",
+    max_surface_targets: int | None = None,
+    surface_selection: str = "feature_stratified",
 ) -> None:
     field = FieldSnapshot.read(field_path)
     unit_converter = _vdist_input_unit_converter(input_unit_system=input_unit_system, plasma_toml=plasma_toml)
@@ -134,7 +136,14 @@ def build_vdist_jobs(
                 selection=grid_selection,
             )
         if target_mode in {"surface", "both"}:
-            _write_surface_jobs(writer, field, velocity_context, unit_converter)
+            _write_surface_jobs(
+                writer,
+                field,
+                velocity_context,
+                unit_converter,
+                max_targets=max_surface_targets,
+                selection=surface_selection,
+            )
 
 
 def _vdist_input_unit_converter(
@@ -233,9 +242,13 @@ def _write_surface_jobs(
     field: FieldSnapshot,
     velocity_context: dict[str, object] | None,
     unit_converter: _VdistInputUnitConverter,
+    *,
+    max_targets: int | None,
+    selection: str,
 ) -> None:
     surface = field.surface
-    for face in range(surface.nfaces):
+    for face in select_surface_target_ids(field, max_targets=max_targets, method=selection):
+        face = int(face)
         position = surface.face_center[face]
         i, j, k = _nearest_indices(field, position)
         phi = field.phi_at(position)
@@ -471,6 +484,8 @@ def main(args: Any) -> int:
         plasma_toml=getattr(args, "plasma_toml", None),
         max_grid_targets=getattr(args, "max_grid_targets", None),
         grid_selection=getattr(args, "grid_selection", "feature_stratified"),
+        max_surface_targets=getattr(args, "max_surface_targets", None),
+        surface_selection=getattr(args, "surface_selection", "feature_stratified"),
     )
     print(f"wrote {args.output}")
     return 0

@@ -177,6 +177,8 @@ drift inspect-field
 `drift scaffold` は、DRIFT root の `drift.toml` と標準ディレクトリを見て、
 標準 workflow に必要なディレクトリ、CSV、job input、`job.sh`、manifest を作ります。
 grid vdist と surface vdist の両方を作るのが既定です。
+`[vdist] max_grid_targets` と `max_surface_targets` を設定すると、代表点だけを
+vdist で解き、dense LUT は特徴量空間 kNN で補間します。
 
 ```bash
 drift scaffold

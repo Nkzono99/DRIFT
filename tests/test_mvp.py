@@ -433,6 +433,25 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("grid,0,") for line in lines[1:]))
         self.assertTrue(any(line.startswith("surface,0,") for line in lines[1:]))
 
+    def test_build_vdist_jobs_caps_surface_targets(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="surface",
+                max_surface_targets=1,
+            )
+            with jobs_path.open("r", encoding="utf-8", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["target_kind"], "surface")
+
     def test_build_vdist_jobs_uses_offset_electric_interpolation(self) -> None:
         field = FieldSnapshot.from_arrays(
             x=[0.0, 1.0],
@@ -793,6 +812,41 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertLess(len(jobs), int(np.prod(field.shape)))
         self.assertEqual(lut.node_count, int(np.prod(field.shape)))
         self.assertIsNotNone(lut.photoelectron_current_density)
+        self.assertIsNotNone(lut.total_current_density)
+        self.assertIsNotNone(lut.psi_eq)
+
+    def test_sparse_surface_vdist_interpolates_dense_charging_lut(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "surface_charging_lut.h5"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="surface",
+                max_surface_targets=1,
+            )
+            with jobs_path.open("r", encoding="utf-8", newline="") as stream:
+                jobs = list(csv.DictReader(stream))
+            rows = ["node,target_kind,target_id,psi,j_e,j_i,psi_eq\n"]
+            for node, job in enumerate(jobs):
+                for psi in [-1.0, 0.0, 1.0]:
+                    rows.append(f"{node},surface,{job['target_id']},{psi},{-1.0 + psi},1.0,0.0\n")
+            currents_path.write_text("".join(rows), encoding="utf-8")
+            import_vdist_currents(
+                input_path=str(currents_path),
+                output_path=str(lut_path),
+                field_path=str(field_path),
+                interpolation_neighbors=2,
+            )
+            lut = ChargingLUT.read(lut_path)
+
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(lut.node_count, field.surface.nfaces)
         self.assertIsNotNone(lut.total_current_density)
         self.assertIsNotNone(lut.psi_eq)
 

@@ -33,6 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
     vdist_jobs.add_argument("--plasma-toml", required=False)
     vdist_jobs.add_argument("--max-grid-targets", type=int, default=None)
     vdist_jobs.add_argument("--grid-selection", choices=["feature_stratified", "all"], default="feature_stratified")
+    vdist_jobs.add_argument("--max-surface-targets", type=int, default=None)
+    vdist_jobs.add_argument("--surface-selection", choices=["feature_stratified", "all"], default="feature_stratified")
 
     vdist_runlist = subparsers.add_parser("build-vdist-runlist")
     vdist_runlist.add_argument("--jobs", required=True)
@@ -210,6 +212,7 @@ def _add_prepare_like_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--vdist-psi", type=float, action="append", default=None)
     parser.add_argument("--vdist-input-units", choices=["si", "emses"], default=None)
     parser.add_argument("--vdist-max-grid-targets", type=int, default=None)
+    parser.add_argument("--vdist-max-surface-targets", type=int, default=None)
     parser.add_argument("--beach-representative-count", type=int, default=None)
     parser.add_argument("--beach-command-template", required=False)
     parser.add_argument("--beach-workdir", required=False)

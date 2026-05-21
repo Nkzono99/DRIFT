@@ -160,8 +160,10 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[vdist] input_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
 | `[vdist] output_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
 | `[vdist] max_grid_targets` | integer | - | grid vdist の代表点上限。設定時は feature-stratified 代表点だけを vdist で解き、dense grid LUT は特徴量空間 kNN で補間する。 |
+| `[vdist] max_surface_targets` | integer | - | surface vdist の代表面上限。設定時は代表 surface face だけを vdist で解き、dense surface LUT は surface feature 空間 kNN で補間する。 |
 | `[vdist] grid_selection` | string | `"feature_stratified"` | grid 代表点選択。`"all"` で全 grid 点。 |
-| `[vdist] interpolation_neighbors` | integer | `4` | dense grid LUT へ補間するときに使う代表点数。 |
+| `[vdist] surface_selection` | string | `"feature_stratified"` | surface 代表面選択。`"all"` で全 surface face。 |
+| `[vdist] interpolation_neighbors` | integer | `4` | dense grid/surface LUT へ補間するときに使う代表点数。 |
 | `[vdist_velocity_range] enabled` | logical | `false` | target JSON に speed range hint を追加。 |
 | `[vdist_velocity_range] reference` | string | `"z_upper"` | 既知速度分布の境界。`z_upper`, `z_lower`, `domain`。 |
 | `[vdist_velocity_range] reference_phi_mode` | string | `"accelerating_extreme"` | 種ごとの加速側 phi extreme。`mean`, `min`, `max` も可。 |

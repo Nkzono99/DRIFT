@@ -20,8 +20,8 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `plasma.toml` finbound/surface/periodic import | 実装済み | `drift.io.mpiemses_geometry` が SI 変換前の finbound primitives と派生 surface mesh を構築し、`drift.io.mpiemses` が SI 座標へ変換して `field_snapshot.h5` へ格納 |
 | DRIFT root setup | 実装済み | `drift init <drift-root>` |
 | vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid`。`max_grid_targets` による代表点 vdist と feature-kNN dense 補間に対応 |
-| vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface` |
-| grid/surface split vdist scaffold/build | 実装済み | `drift scaffold`, `drift build-kernels` |
+| vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface`。`[vdist] max_surface_targets` で代表 surface face だけを解き、dense surface LUT へ kNN 補間できる。 |
+| grid/surface split vdist scaffold/build | 実装済み | `drift scaffold`, `drift build-kernels`。grid/surface とも代表点 vdist + dense LUT 補間に対応。 |
 | BEACH representative case work scaffold | 実装済み | `drift scaffold`, `drift build-beach-case-work` |
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
 | photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成 |

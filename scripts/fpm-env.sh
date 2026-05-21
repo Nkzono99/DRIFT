@@ -30,14 +30,6 @@ if [[ "${build_env}" != "native" ]]; then
   source "${env_file}"
 fi
 
-enable_hdf5="${ENABLE_HDF5:-auto}"
-if [[ "${enable_hdf5}" == "auto" ]]; then
-  if [[ "${build_env}" == "native" ]]; then
-    enable_hdf5="0"
-  else
-    enable_hdf5="1"
-  fi
-fi
 enable_mpi_runtime="${ENABLE_MPI_RUNTIME:-auto}"
 if [[ "${enable_mpi_runtime}" == "auto" ]]; then
   if [[ "${build_env}" == "native" ]]; then
@@ -47,15 +39,11 @@ if [[ "${enable_mpi_runtime}" == "auto" ]]; then
   fi
 fi
 
-if [[ "${enable_hdf5}" == "1" || "${enable_hdf5}" == "true" || "${enable_hdf5}" == "yes" ]]; then
-  FFLAGS="${FFLAGS:-} ${HDF5_FFLAGS:-} -DDRIFT_ENABLE_HDF5"
-  LDFLAGS="${LDFLAGS:-} ${HDF5_LDFLAGS:- -lhdf5_fortran -lhdf5}"
-fi
+FFLAGS="${FFLAGS:-} ${HDF5_FFLAGS:-}"
+LDFLAGS="${LDFLAGS:-} ${HDF5_LDFLAGS:- -lhdf5_fortran -lhdf5}"
 if [[ "${enable_mpi_runtime}" == "1" || "${enable_mpi_runtime}" == "true" || "${enable_mpi_runtime}" == "yes" ]]; then
   FFLAGS="${FFLAGS:-} -DDRIFT_ENABLE_MPI_RUNTIME"
-  if [[ "${enable_hdf5}" == "1" || "${enable_hdf5}" == "true" || "${enable_hdf5}" == "yes" ]]; then
-    FFLAGS="${FFLAGS:-} -DDRIFT_ENABLE_MPI_HDF5"
-  fi
+  FFLAGS="${FFLAGS:-} -DDRIFT_ENABLE_MPI_HDF5"
 fi
 
 if [[ -n "${CC:-}" ]]; then export FPM_CC="${FPM_CC:-${CC}}"; fi
@@ -76,7 +64,7 @@ fi
 args+=("$@")
 
 echo "[fpm-env] BUILD_ENV=${build_env}"
-echo "[fpm-env] ENABLE_HDF5=${enable_hdf5}"
+echo "[fpm-env] HDF5=required"
 echo "[fpm-env] ENABLE_MPI_RUNTIME=${enable_mpi_runtime}"
 if [[ -n "${FPM_FC:-}" ]]; then echo "[fpm-env] FPM_FC=${FPM_FC}"; fi
 if [[ -n "${FPM_FFLAGS:-}" ]]; then echo "[fpm-env] FPM_FFLAGS=${FPM_FFLAGS}"; fi

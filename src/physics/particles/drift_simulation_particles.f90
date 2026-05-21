@@ -3,10 +3,11 @@ module drift_simulation_particles
   use drift_finbound_collision, only: first_finbound_intersection, t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_simulation_accumulators, only: accumulate_flux_segment, accumulate_surface_impact, particle_solid_volume
+  use drift_simulation_accumulators, only: accumulate_flux_segment, accumulate_grid_impact_cic, &
+    particle_solid_volume
   use drift_simulation_forces, only: advance_particle_with_runtime_field, update_particle_charge
   use drift_simulation_geometry, only: apply_domain_boundary, first_surface_intersection, is_sticking_boundary, &
-    nearest_surface_point, vector_norm
+    vector_norm
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   implicit none
   private
@@ -78,14 +79,9 @@ contains
     integer :: finbound_tag
     real(dp) :: old_position(3)
     real(dp) :: hit_position(3)
-    real(dp) :: closest_position(3)
-    real(dp) :: closest_vector(3)
-    real(dp) :: closest_distance
-    real(dp) :: closest_normal(3)
     real(dp) :: segment_length
     real(dp) :: segment_dt
     real(dp) :: hit_fraction
-    logical :: found_surface_face
 
     !$omp parallel do default(none) &
     !$omp& shared(particles, particle_count, field, gravity, dt, surface_detection_substep, &
@@ -101,8 +97,7 @@ contains
     !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
     !$omp& collision_mode, flux) &
     !$omp& private(iparticle, boundary, hit_face, finbound_tag, old_position, hit_position, &
-    !$omp& closest_position, closest_vector, closest_distance, closest_normal, segment_length, &
-    !$omp& segment_dt, hit_fraction, found_surface_face) if(particle_parallel)
+    !$omp& segment_length, segment_dt, hit_fraction) if(particle_parallel)
     do iparticle = 1, particle_count
       if (particles(iparticle)%status == 0) then
         old_position = particles(iparticle)%position
@@ -131,19 +126,7 @@ contains
             particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
             call accumulate_flux_segment(flux, old_position, particles(iparticle), segment_dt, periodic_axes)
             particles(iparticle)%status = 2
-            if (surface_mesh%enabled) then
-              call nearest_surface_point( &
-                surface_mesh, hit_position, closest_position, closest_vector, closest_distance, &
-                closest_normal, hit_face, found_surface_face &
-              )
-              if (found_surface_face) then
-                call accumulate_surface_impact(surface_mesh, hit_face, particles(iparticle), total_impact_weight)
-              else
-                call accumulate_direct_impact(particles(iparticle), total_impact_weight)
-              end if
-            else
-              call accumulate_direct_impact(particles(iparticle), total_impact_weight)
-            end if
+            call accumulate_grid_impact_cic(flux, hit_position, particles(iparticle), total_impact_weight)
             cycle
           end if
         else if (surface_mesh%enabled) then
@@ -159,7 +142,7 @@ contains
             particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
             call accumulate_flux_segment(flux, old_position, particles(iparticle), segment_dt, periodic_axes)
             particles(iparticle)%status = 2
-            call accumulate_surface_impact(surface_mesh, hit_face, particles(iparticle), total_impact_weight)
+            call accumulate_grid_impact_cic(flux, hit_position, particles(iparticle), total_impact_weight)
             cycle
           end if
         end if
@@ -180,8 +163,8 @@ contains
               !$omp atomic update
               impact_boundary_volume(boundary) = impact_boundary_volume(boundary) + &
                 particles(iparticle)%weight * particle_solid_volume(particles(iparticle)%radius)
-              !$omp atomic update
-              total_impact_weight = total_impact_weight + particles(iparticle)%weight
+              hit_position = max(domain_lower, min(domain_upper, particles(iparticle)%position))
+              call accumulate_grid_impact_cic(flux, hit_position, particles(iparticle), total_impact_weight)
             else
               particles(iparticle)%status = 1
               !$omp atomic update
@@ -198,14 +181,6 @@ contains
     end do
     !$omp end parallel do
   end subroutine advance_active_particles
-
-  subroutine accumulate_direct_impact(particle, total_impact_weight)
-    type(t_DustParticle), intent(in) :: particle
-    real(dp), intent(inout) :: total_impact_weight
-
-    !$omp atomic update
-    total_impact_weight = total_impact_weight + particle%weight
-  end subroutine accumulate_direct_impact
 
   subroutine first_surface_intersection_with_substeps( &
     surface, start, finish, dt, max_substep, hit_face, hit_position, hit_fraction &

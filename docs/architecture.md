@@ -61,9 +61,9 @@ text diagnostics を書けます。これは
 MPI + OpenMP 版へ拡張するための最小ランナーです。OpenMP 粒子ループと、
 MPI launcher の rank/world 環境変数を使った粒子分割、MPI runtime startup、
 MPI-HDF5 shared output に対応しています。MPI-HDF5 が使えない場合は
-rank別HDF5出力へ fallback します。raw CSV は `[output] raw_csv = true` の
+rank別HDF5出力を使います。raw CSV は `[output] raw_csv = true` の
 デバッグ実行だけ出します。
-HDF5 有効ビルドでは `fields.field_snapshot`、`source.release_kernels`、
+HDF5 は常時有効で、`fields.field_snapshot`、`source.release_kernels`、
 `charging.charging_lut` を直接読み、combined `dust_output.h5` を直接書けます。
 
 Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade とし、内部責務を

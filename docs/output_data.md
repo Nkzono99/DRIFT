@@ -12,19 +12,18 @@
 run/raw/dust_output.h5
 ```
 
-HDF5 有効ビルドの `drift-sim` は `[output] hdf5` を省略した場合、
-`[output] directory/dust_output.h5` を直接書きます。HDF5 無効ビルド、または
-`[output] raw_csv = true` の debug 実行では CSV/text も出ます。
+`drift-sim` は `[output] hdf5` を省略した場合、
+`[output] directory/dust_output.h5` を直接書きます。
+`[output] raw_csv = true` の debug 実行では CSV/text も追加で出ます。
 
 ## 座標・shape の約束
 
 grid dataset は Fortran 内部では `(size_bin, z, y, x)` の順に書き込みますが、
 `h5py` などから読む時は `(x, y, z, size_bin)` として見えます。時系列 record は
-最後に record 軸を追加し、`(x, y, z, size_bin, record)` になります。
-
-surface dataset は `(face, size_bin)`、surface record は
-`(face, size_bin, record)` です。face index は `field_snapshot.h5` の
-surface face id と対応します。
+`/records/record_######/` 配下に同じ shape で逐次保存されます。
+combined `dust_output.h5` では `/grid/x`, `/grid/y`, `/grid/z` に dust output grid の
+cell center 座標を保存します。`[output] grid_shape` で field grid より粗くした場合、
+可視化はこの dust output grid 座標を使います。
 
 ## `/particles`
 
@@ -43,7 +42,7 @@ surface face id と対応します。
 
 ## `/trajectory`
 
-`/trajectory` は optional な粒子軌道 record です。通常の解析では grid/surface output を
+`/trajectory` は optional な粒子軌道 record です。通常の解析では grid output を
 使い、粒子軌道は詳細確認時だけ有効化します。
 
 | dataset | shape | 単位 | 内容 |
@@ -62,7 +61,8 @@ surface face id と対応します。
 ## `/dust_density`
 
 3D grid 上の累積密度場です。`fields.field_snapshot` がある場合は MPIEMSES grid に
-合わせます。無い場合は `[domain] grid_shape` を使います。
+合わせます。`[output] grid_shape` を指定すると field domain 上でより粗い dust output grid
+を使えます。field snapshot が無い場合は `[domain] grid_shape` を使います。
 
 | dataset | shape | 単位 | 内容 |
 |---|---:|---|---|
@@ -81,50 +81,38 @@ surface face id と対応します。
 | `/dust_charge_flux/Jx`, `Jy`, `Jz` | `(x, y, z, size_bin)` | C/(m2 s) | dust charge current / charge flux。 |
 | `/dust_volume_flux/Vx`, `Vy`, `Vz` | `(x, y, z, size_bin)` | m/s | dust solid volume flux。 |
 
-## `/surface_accumulation`
+## `/grid_accumulation`
 
-surface mesh face 上の release と impact/sticking の累積量です。`fields.field_snapshot`
-に finbound primitives と surface mesh がある場合、衝突判定は
-finbound primitive を優先し、蓄積先と surface physics は mesh face を使います。
+grid 上の release と impact/sticking の累積量です。`fields.field_snapshot`
+に finbound primitives がある場合、衝突判定は finbound primitive を使い、
+蓄積は粒子位置から dust output grid へ 1 次 CIC で入れます。
 
 | dataset | shape | 単位 | 内容 |
 |---|---:|---|---|
-| `generated_count` | `(face, size_bin)` | 1/s | source face ごとの release count rate。 |
-| `generated_flux` | `(face, size_bin)` | 1/(m2 s) | release count flux。 |
-| `generated_charge` | `(face, size_bin)` | C/s | release dust charge rate。 |
-| `generated_charge_flux` | `(face, size_bin)` | C/(m2 s) | release charge flux。 |
-| `generated_volume` | `(face, size_bin)` | m3/s | release solid volume rate。 |
-| `generated_volume_flux` | `(face, size_bin)` | m/s | release solid volume flux。 |
-| `impact_count` | `(face, size_bin)` | 1/s | impact count rate。 |
-| `impact_flux` | `(face, size_bin)` | 1/(m2 s) | impact count flux。 |
-| `impact_charge` | `(face, size_bin)` | C/s | impact dust charge rate。 |
-| `impact_charge_flux` | `(face, size_bin)` | C/(m2 s) | impact charge flux。 |
-| `impact_volume` | `(face, size_bin)` | m3/s | impact solid volume rate。 |
-| `impact_volume_flux` | `(face, size_bin)` | m/s | impact solid volume flux。 |
-| `sticking_*` | `(face, size_bin)` | 各 impact と同じ | 現状の stick model では impact と同じ値。 |
-| `mean_impact_velocity` | `(face, size_bin)` | m/s | weight 平均 impact speed。 |
-| `mean_impact_charge` | `(face, size_bin)` | C | weight 平均 impact charge。 |
+| `generated_count` | `(x, y, z, size_bin)` | 1/s | release count rate。 |
+| `generated_charge` | `(x, y, z, size_bin)` | C/s | release dust charge rate。 |
+| `generated_volume` | `(x, y, z, size_bin)` | m3/s | release solid volume rate。 |
+| `impact_count` | `(x, y, z, size_bin)` | 1/s | impact/sticking count rate。 |
+| `impact_charge` | `(x, y, z, size_bin)` | C/s | impact/sticking dust charge rate。 |
+| `impact_volume` | `(x, y, z, size_bin)` | m3/s | impact/sticking solid volume rate。 |
+| `impact_speed_moment` | `(x, y, z, size_bin)` | m/s2 | `sum(weight * speed)` の impact speed moment。平均 speed はこの値を `impact_count` で割って評価します。 |
 
 ## `/records`
 
-`[time] output_interval` ごとの時系列 record です。final aggregate と同じ dataset 名を
-使い、最後に record 軸を足します。
+`[time] output_interval` ごとの時系列 record です。各 record は書いた直後に HDF5 flush
+されるため、途中終了しても flush 済み record は読めます。
 
 | path | shape | 内容 |
 |---|---:|---|
-| `/records/step` | `(record)` | record の simulation step。 |
-| `/records/dust_density/n_d` など | `(x, y, z, size_bin, record)` | grid density の累積時系列。 |
-| `/records/dust_flux/Gamma_x` など | `(x, y, z, size_bin, record)` | grid flux の累積時系列。 |
-| `/records/dust_charge_flux/Jx` など | `(x, y, z, size_bin, record)` | charge flux の累積時系列。 |
-| `/records/dust_volume_flux/Vx` など | `(x, y, z, size_bin, record)` | volume flux の累積時系列。 |
-| `/records/surface_accumulation/generated_count` | `(face, size_bin, record)` | surface release count の累積時系列。 |
-| `/records/surface_accumulation/generated_charge` | `(face, size_bin, record)` | surface release charge の累積時系列。 |
-| `/records/surface_accumulation/impact_count` | `(face, size_bin, record)` | surface impact count の累積時系列。 |
-| `/records/surface_accumulation/impact_charge` | `(face, size_bin, record)` | surface impact charge の累積時系列。 |
+| `/records/record_######/step` | `(1)` | record の simulation step。 |
+| `/records/record_######/dust_density/n_d` など | `(x, y, z, size_bin)` | grid density の累積時系列。 |
+| `/records/record_######/dust_flux/Gamma_x` など | `(x, y, z, size_bin)` | grid flux の累積時系列。 |
+| `/records/record_######/dust_charge_flux/Jx` など | `(x, y, z, size_bin)` | charge flux の累積時系列。 |
+| `/records/record_######/dust_volume_flux/Vx` など | `(x, y, z, size_bin)` | volume flux の累積時系列。 |
+| `/records/record_######/grid_accumulation/impact_count` など | `(x, y, z, size_bin)` | grid release/impact 蓄積の累積時系列。 |
 
-現時点で shared MPI-HDF5 出力は、粒子 hyperslab、final grid aggregate、diagnostics を
-shared `dust_output.h5` に書きます。`/records` の rank 集約は未実装です。MPI 実行で
-record 時系列が必要な場合は、rank-local fallback 出力または serial 実行で確認してください。
+MPI-HDF5 実行では rank ごとの grid accumulator を reduce して rank 0 が shared
+`dust_output.h5` の record を flush します。
 
 ## `/diagnostics`
 
@@ -147,8 +135,7 @@ run 全体の summary です。
 
 ## Debug CSV/text
 
-`[output] raw_csv = true` または HDF5 無効 build では、Fortran runner が次の fallback
-出力も作ります。
+`[output] raw_csv = true` では、Fortran runner が次の補助出力も作ります。
 
 | file | 内容 |
 |---|---|

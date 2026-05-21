@@ -479,47 +479,23 @@ n_d
 
 ### 6.3 `accumulation_map.h5`
 
-表面への再衝突・蓄積分布。
+grid への release・再衝突・蓄積分布。衝突判定は finbound primitive で行い、
+蓄積は dust output grid へ 1 次 CIC で入れる。
 
 ```text
-/surface_accumulation
-  generated_count[face, size_bin]
-  generated_flux[face, size_bin]
-  generated_charge[face, size_bin]
-  generated_charge_flux[face, size_bin]
-  generated_volume[face, size_bin]
-  generated_volume_flux[face, size_bin]
-  impact_count[face, size_bin]
-  impact_flux[face, size_bin]
-  impact_charge[face, size_bin]
-  impact_charge_flux[face, size_bin]
-  impact_volume[face, size_bin]
-  impact_volume_flux[face, size_bin]
-  sticking_count[face, size_bin]
-  sticking_flux[face, size_bin]
-  sticking_charge[face, size_bin]
-  sticking_charge_flux[face, size_bin]
-  sticking_volume[face, size_bin]
-  sticking_volume_flux[face, size_bin]
-  mean_impact_velocity[face, size_bin]
-  mean_impact_charge[face, size_bin]
+/grid_accumulation
+  generated_count[x, y, z, size_bin]
+  generated_charge[x, y, z, size_bin]
+  generated_volume[x, y, z, size_bin]
+  impact_count[x, y, z, size_bin]
+  impact_charge[x, y, z, size_bin]
+  impact_volume[x, y, z, size_bin]
+  impact_speed_moment[x, y, z, size_bin]
 ```
 
-`generated_*` は、どの地形 face から dust が生成されやすいかを可視化するための
-source 分布である。`impact_count` / `sticking_count` は `rhobk` 的な蓄積 dust
-個数、`impact_charge` / `sticking_charge` はその電荷量である。
-
-表面 face (f) に衝突した superparticle weight の和から、
-
-[
-J_{\mathrm{impact},f}
-=====================
-
-\frac{1}{A_f}
-\sum_{p \to f} \dot{N}_p
-]
-
-を計算する。
+`generated_*` は release 位置、`impact_*` は finbound 衝突位置を CIC で grid へ
+配分した累積量である。可視化で surface 表示が必要な場合は、任意の mesh を作成し
+`/grid_accumulation` から補間する。
 
 ---
 

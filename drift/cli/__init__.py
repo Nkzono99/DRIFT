@@ -85,7 +85,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     analyze = subparsers.add_parser("analyze")
     analyze.add_argument("--input", required=True)
-    analyze.add_argument("--field", required=False)
     analyze.add_argument("--output", required=True)
     analyze.add_argument(
         "--source-scale",

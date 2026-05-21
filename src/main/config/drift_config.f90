@@ -70,7 +70,9 @@ module drift_config
     real(dp) :: domain_upper(3) = 0.0_dp
     logical :: periodic_axes(3) = [.false., .false., .false.]
     integer :: flux_grid_shape(3) = [1, 1, 1]
+    logical :: flux_grid_shape_configured = .false.
     character(len=256) :: collision_mode = "stick"
+    integer :: max_active_particles = 0
     logical :: particle_parallel = .true.
     logical :: mpi_particle_split = .true.
     integer :: parallel_rank = -1
@@ -149,6 +151,12 @@ contains
       call parse_logical(value, config%output_raw_csv)
     case ("output.particle_records")
       call parse_integer(value, config%output_particle_records)
+    case ("output.grid_shape")
+      call parse_integer_vector3(value, config%flux_grid_shape)
+      config%flux_grid_shape_configured = .true.
+    case ("output.shape")
+      call parse_integer_vector3(value, config%flux_grid_shape)
+      config%flux_grid_shape_configured = .true.
     case ("fields.mode")
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")
@@ -242,6 +250,8 @@ contains
       call parse_integer(value, config%source_start_step)
     case ("source.end_step")
       call parse_integer(value, config%source_end_step)
+    case ("source.max_active_particles")
+      call parse_integer(value, config%max_active_particles)
     case ("source.position")
       call parse_real_vector3(value, config%source_position)
     case ("source.velocity")
@@ -258,6 +268,7 @@ contains
       call parse_logical_vector3(value, config%periodic_axes)
     case ("domain.grid_shape")
       call parse_integer_vector3(value, config%flux_grid_shape)
+      config%flux_grid_shape_configured = .true.
     case ("collision.mode")
       call parse_string(value, config%collision_mode)
     case ("parallel.particle_parallel")

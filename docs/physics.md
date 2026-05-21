@@ -401,7 +401,7 @@ Fortran 出力:
 | --- | --- |
 | `dust_output.h5` | primary combined HDF5 product。grid/surface records は `/records`、粒子軌道は要求時のみ `/trajectory` に入る。 |
 | `drift_diagnostics.txt` | escape/impact count, charge, mean flight time など。 |
-| `dust_trajectories.csv` など | `[output] raw_csv = true` または HDF5 無効ビルド時の debug 出力。 |
+| `dust_trajectories.csv` など | `[output] raw_csv = true` 時の debug 出力。 |
 
 ## 検証対応
 

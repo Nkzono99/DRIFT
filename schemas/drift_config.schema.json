@@ -378,6 +378,11 @@
           "minimum": 0,
           "description": "Number of macro-particles emitted each time step in steady_source mode."
         },
+        "max_active_particles": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Optional active-particle buffer cap. Inactive particles are compacted when particle trajectory records are disabled; if the active buffer is full, new particles are skipped until slots are available."
+        },
         "start_step": {
           "type": "integer",
           "minimum": 0,
@@ -562,6 +567,14 @@
           "type": "integer",
           "minimum": 0,
           "description": "Maximum number of detailed particle trajectory records to retain."
+        },
+        "grid_shape": {
+          "$ref": "#/definitions/integerVector3",
+          "description": "Dust output grid shape. When field_snapshot is present, this samples over the imported field domain; otherwise [domain].grid_shape is the fallback."
+        },
+        "shape": {
+          "$ref": "#/definitions/integerVector3",
+          "description": "Alias for output.grid_shape."
         }
       }
     },

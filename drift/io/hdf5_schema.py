@@ -8,6 +8,15 @@ import numpy as np
 from drift.io.metadata import SCHEMA_STATUS, SCHEMA_VERSION, UNIT_SYSTEM
 
 PARTICLE_STATUS_VALUES = {"active", "escaped", "impacted", "stuck", "terminated", "failed"}
+GRID_ACCUMULATION_DATASETS = [
+    "generated_count",
+    "generated_charge",
+    "generated_volume",
+    "impact_count",
+    "impact_charge",
+    "impact_volume",
+    "impact_speed_moment",
+]
 
 
 def _require_h5py():
@@ -253,11 +262,11 @@ def validate_dust_output_schema(path: Union[str, Path]) -> None:
         with h5py.File(path / "dust_flux.h5", "r") as handle:
             _validate_product_metadata(handle, "drift.dust_output", "dust_flux.h5")
             _validate_flux_groups(handle)
-            _validate_record_groups(handle, flux=True, surface=False)
+            _validate_record_groups(handle, flux=True)
         with h5py.File(path / "accumulation_map.h5", "r") as handle:
             _validate_product_metadata(handle, "drift.dust_output", "accumulation_map.h5")
-            _validate_surface_accumulation(handle)
-            _validate_record_groups(handle, flux=False, surface=True)
+            _validate_grid_accumulation(handle)
+            _validate_record_groups(handle, flux=False)
         with h5py.File(path / "drift_diagnostics.h5", "r") as handle:
             _validate_product_metadata(handle, "drift.dust_output", "drift_diagnostics.h5")
             _validate_diagnostics(handle)
@@ -266,8 +275,9 @@ def validate_dust_output_schema(path: Union[str, Path]) -> None:
         _validate_product_metadata(handle, "drift.dust_output", "dust_output.h5")
         _validate_particles_and_trajectory(handle)
         _validate_flux_groups(handle)
-        _validate_surface_accumulation(handle)
-        _validate_record_groups(handle, flux=True, surface=True)
+        _validate_grid_accumulation(handle)
+        _validate_output_grid(handle)
+        _validate_record_groups(handle, flux=True)
         _validate_diagnostics(handle)
 
 
@@ -369,80 +379,80 @@ def _validate_flux_groups(handle: object) -> None:
                 raise ValueError(f"{group.name}/{name} must have shape {shape}")
 
 
-def _validate_surface_accumulation(handle: object) -> None:
-    _require_group(handle, "surface_accumulation")
-    group = handle["surface_accumulation"]
-    generated = [
-        "generated_count",
-        "generated_flux",
-        "generated_charge",
-        "generated_charge_flux",
-        "generated_volume",
-        "generated_volume_flux",
-    ]
-    impact = [
-        "impact_count",
-        "impact_flux",
-        "impact_charge",
-        "impact_charge_flux",
-        "impact_volume",
-        "impact_volume_flux",
-        "sticking_count",
-        "sticking_flux",
-        "sticking_charge",
-        "sticking_charge_flux",
-        "sticking_volume",
-        "sticking_volume_flux",
-        "mean_impact_velocity",
-        "mean_impact_charge",
-    ]
-    for name in generated + impact:
+def _validate_grid_accumulation(handle: object) -> None:
+    _require_group(handle, "grid_accumulation")
+    group = handle["grid_accumulation"]
+    base_shape = _grid_accumulation_base_shape(handle)
+    for name in GRID_ACCUMULATION_DATASETS:
         _require_dataset(group, name)
-    generated_shape = group["generated_count"].shape
-    impact_shape = group["impact_count"].shape
-    if len(generated_shape) != 2 or len(impact_shape) != 2:
-        raise ValueError("surface accumulation datasets must have shape (face, size_bin)")
-    for name in generated:
-        if group[name].shape != generated_shape:
-            raise ValueError(f"/surface_accumulation/{name} must have shape {generated_shape}")
-    for name in impact:
-        if group[name].shape != impact_shape:
-            raise ValueError(f"/surface_accumulation/{name} must have shape {impact_shape}")
+        if group[name].shape != base_shape:
+            raise ValueError(f"/grid_accumulation/{name} must have shape {base_shape}")
 
 
-def _validate_record_groups(handle: object, *, flux: bool, surface: bool) -> None:
+def _validate_output_grid(handle: object) -> None:
+    if "grid" not in handle:
+        return
+    grid = handle["grid"]
+    base_shape = _grid_accumulation_base_shape(handle)
+    for axis, expected in zip(["x", "y", "z"], base_shape[:3], strict=True):
+        _require_dataset(grid, axis)
+        if grid[axis].shape != (expected,):
+            raise ValueError(f"/grid/{axis} must have shape ({expected},)")
+
+
+def _grid_accumulation_base_shape(handle: object) -> tuple[int, ...]:
+    if "dust_density" in handle:
+        _require_dataset(handle["dust_density"], "n_d")
+        return handle["dust_density"]["n_d"].shape
+    _require_group(handle, "grid_accumulation")
+    group = handle["grid_accumulation"]
+    first_name = GRID_ACCUMULATION_DATASETS[0]
+    _require_dataset(group, first_name)
+    return group[first_name].shape
+
+
+def _validate_record_groups(handle: object, *, flux: bool) -> None:
     if "records" not in handle:
         return
     records = handle["records"]
-    _require_dataset(records, "step")
-    nrecord = records["step"].shape[0]
+    _validate_streamed_record_groups(handle, records, flux=flux)
+
+
+def _validate_streamed_record_groups(handle: object, records: object, *, flux: bool) -> None:
+    record_names = sorted(name for name in records if name.startswith("record_"))
+    if not record_names:
+        raise KeyError("missing required streamed record group: /records/record_######")
+    flux_shape = None
     if flux:
-        base_shape = handle["dust_density"]["n_d"].shape
-        for group_name, names in [
-            ("dust_density", ["n_d", "rho_q", "solid_volume_fraction"]),
-            ("dust_flux", ["Gamma_x", "Gamma_y", "Gamma_z"]),
-            ("dust_charge_flux", ["Jx", "Jy", "Jz"]),
-            ("dust_volume_flux", ["Vx", "Vy", "Vz"]),
-        ]:
-            if group_name not in records:
-                continue
-            group = records[group_name]
-            for name in names:
-                _require_dataset(group, name)
-                if group[name].shape != base_shape + (nrecord,):
-                    raise ValueError(f"/records/{group_name}/{name} must have shape {base_shape + (nrecord,)}")
-    if surface and "surface_accumulation" in records:
-        group = records["surface_accumulation"]
-        generated_shape = handle["surface_accumulation"]["generated_count"].shape
-        impact_shape = handle["surface_accumulation"]["impact_count"].shape
-        for name in ["generated_count", "generated_charge"]:
-            _require_dataset(group, name)
-            if group[name].shape != generated_shape + (nrecord,):
-                raise ValueError(f"/records/surface_accumulation/{name} must have shape {generated_shape + (nrecord,)}")
-        for name in ["impact_count", "impact_charge"]:
-            _require_dataset(group, name)
-            if group[name].shape != impact_shape + (nrecord,):
-                raise ValueError(f"/records/surface_accumulation/{name} must have shape {impact_shape + (nrecord,)}")
+        _require_group(handle, "dust_density")
+        _require_dataset(handle["dust_density"], "n_d")
+        flux_shape = handle["dust_density"]["n_d"].shape
+    grid_shape = _grid_accumulation_base_shape(handle) if "grid_accumulation" in handle else None
+    for record_name in record_names:
+        record = records[record_name]
+        _require_dataset(record, "step")
+        if record["step"].shape != (1,):
+            raise ValueError(f"/records/{record_name}/step must have shape (1,)")
+        if flux:
+            for group_name, names in [
+                ("dust_density", ["n_d", "rho_q", "solid_volume_fraction"]),
+                ("dust_flux", ["Gamma_x", "Gamma_y", "Gamma_z"]),
+                ("dust_charge_flux", ["Jx", "Jy", "Jz"]),
+                ("dust_volume_flux", ["Vx", "Vy", "Vz"]),
+            ]:
+                _require_group(record, group_name)
+                group = record[group_name]
+                for name in names:
+                    _require_dataset(group, name)
+                    if group[name].shape != flux_shape:
+                        raise ValueError(f"/records/{record_name}/{group_name}/{name} must have shape {flux_shape}")
+        if grid_shape is not None:
+            _require_group(record, "grid_accumulation")
+            grid = record["grid_accumulation"]
+            for name in GRID_ACCUMULATION_DATASETS:
+                _require_dataset(grid, name)
+                if grid[name].shape != grid_shape:
+                    raise ValueError(f"/records/{record_name}/grid_accumulation/{name} must have shape {grid_shape}")
 
 
 def _validate_diagnostics(handle: object) -> None:

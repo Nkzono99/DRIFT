@@ -1,36 +1,27 @@
 program test_hdf5_io
   use drift_config, only: read_drift_config, t_DriftConfig
-  use drift_hdf5_io, only: hdf5_is_enabled, read_field_snapshot_hdf5, &
+  use drift_hdf5_io, only: read_field_snapshot_hdf5, &
     read_real64_vector_hdf5, write_dust_output_hdf5, write_real64_vector_hdf5
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulator, only: run_configured_simulation
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_SurfaceMesh, t_TrajectoryHistory
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_TrajectoryHistory
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory
-#ifdef DRIFT_ENABLE_HDF5
   use HDF5
-#endif
   implicit none
 
   call ensure_directory("build")
 
-#ifdef DRIFT_ENABLE_HDF5
-  call assert_true("HDF5 enabled", hdf5_is_enabled())
   call test_vector_roundtrip()
   call test_dust_output_write()
   call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
   call test_python_field_snapshot_read()
   print *, "test_hdf5_io: all tests passed."
-#else
-  call assert_true("HDF5 disabled", .not. hdf5_is_enabled())
-  print *, "test_hdf5_io: skipped (HDF5 disabled)."
-#endif
 
 contains
 
-#ifdef DRIFT_ENABLE_HDF5
   subroutine test_vector_roundtrip()
     character(len=*), parameter :: path = "build/test_hdf5_io_vector.h5"
     real(dp) :: expected(4)
@@ -48,8 +39,6 @@ contains
     character(len=*), parameter :: path = "build/test_hdf5_io_dust_output.h5"
     type(t_DustParticle) :: particles(1)
     type(t_FluxAccumulator) :: flux
-    type(t_SurfaceMesh) :: surface
-    type(t_GenerationAccumulator) :: generation
     type(t_TrajectoryHistory) :: history
     integer(HID_T) :: file_id
     integer(HID_T) :: dataset_id
@@ -69,7 +58,7 @@ contains
     call initialize_trajectory_history(history, 1, 1)
     call append_trajectory_snapshot(history, particles, 1, 0.0_dp, flux)
     call write_dust_output_hdf5( &
-      path, particles, 1, history, flux, surface, generation, &
+      path, particles, 1, history, flux, &
       2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, &
       0.0_dp, 0.0_dp, 0.0_dp, 0.5_dp, &
       [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp], &
@@ -128,6 +117,10 @@ contains
     write (unit, "(A)") "end_step = 0"
     write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
     write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+    write (unit, "(A)") "[domain]"
+    write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
+    write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
+    write (unit, "(A)") "grid_shape = [1, 1, 1]"
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-hdf5-default-output"""
     close (unit)
@@ -151,6 +144,12 @@ contains
     call assert_true("default HDF5 record_count dims status", hdferr >= 0)
     call assert_equal_int("default HDF5 particle records disabled", int(dims(1)), 0)
     call h5sclose_f(space_id, hdferr)
+    call h5dclose_f(dataset_id, hdferr)
+    call h5dopen_f(file_id, "/grid_accumulation/generated_count", dataset_id, hdferr)
+    call assert_equal_int("default HDF5 grid accumulation open", hdferr, 0)
+    call h5dclose_f(dataset_id, hdferr)
+    call h5dopen_f(file_id, "/records/record_000000/step", dataset_id, hdferr)
+    call assert_equal_int("default HDF5 streamed record step open", hdferr, 0)
     call h5dclose_f(dataset_id, hdferr)
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)
@@ -628,6 +627,4 @@ contains
       error stop 1
     end if
   end subroutine require_hdf5_ok
-#endif
-
 end program test_hdf5_io

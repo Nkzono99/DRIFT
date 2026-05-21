@@ -22,7 +22,7 @@ def inspect_output(
         "diagnostics": _json_value(result.diagnostics()),
         "particle_count": _particle_count(result),
         "flux_totals": result.flux_totals(),
-        "surface_totals": result.surface_totals(),
+        "grid_accumulation_totals": result.grid_accumulation_totals(),
         "escape_boundaries": _records_to_dicts(result.escape_boundaries()),
     }
     if source_scales:

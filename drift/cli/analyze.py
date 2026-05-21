@@ -7,8 +7,7 @@ from typing import Any
 import numpy as np
 
 from drift.analysis import Drift
-from drift.io.field_snapshot import FieldSnapshot
-from drift.surface.geometry import SurfaceMesh
+from drift.analysis.dataset import linear_cell_id
 
 
 def main(args: Any) -> int:
@@ -22,7 +21,6 @@ def main(args: Any) -> int:
     summary_path = output / "summary.txt"
     input_path = Path(args.input)
     source_scales = _source_scales(getattr(args, "source_scale", None))
-    surface = _analysis_surface(getattr(args, "field", None))
     with h5py.File(_product_path(input_path, "drift_diagnostics.h5"), "r") as handle:
         diagnostics = handle["diagnostics"]
         lines = ["DRIFT diagnostics summary"]
@@ -39,40 +37,25 @@ def main(args: Any) -> int:
     accumulation_path = _product_path(input_path, "accumulation_map.h5", required=False)
     if accumulation_path is not None:
         with h5py.File(accumulation_path, "r") as handle:
-            group = handle["surface_accumulation"]
-            _write_surface_table(
-                output / "generated_surface.csv",
+            group = handle["grid_accumulation"]
+            _write_grid_table(
+                output / "generated_grid.csv",
                 group,
                 [
                     "generated_count",
-                    "generated_flux",
                     "generated_charge",
-                    "generated_charge_flux",
                     "generated_volume",
-                    "generated_volume_flux",
                 ],
-                surface=surface,
             )
-            _write_surface_table(
-                output / "impact_surface.csv",
+            _write_grid_table(
+                output / "impact_grid.csv",
                 group,
                 [
                     "impact_count",
-                    "impact_flux",
                     "impact_charge",
-                    "impact_charge_flux",
                     "impact_volume",
-                    "impact_volume_flux",
-                    "sticking_count",
-                    "sticking_flux",
-                    "sticking_charge",
-                    "sticking_charge_flux",
-                    "sticking_volume",
-                    "sticking_volume_flux",
-                    "mean_impact_velocity",
-                    "mean_impact_charge",
+                    "impact_speed_moment",
                 ],
-                surface=surface,
             )
     if source_scales:
         _write_scaling_rows(output / "source_scaling.csv", Drift(input_path).source_scaling(source_scales))
@@ -123,54 +106,37 @@ def _write_flux_totals(path: Path, handle: object) -> None:
             writer.writerow([quantity, f"{total:.16e}"])
 
 
-def _analysis_surface(field_path: object) -> SurfaceMesh | None:
-    if field_path is None or str(field_path).strip() == "":
-        return None
-    return FieldSnapshot.read(field_path).surface
-
-
-def _write_surface_table(
+def _write_grid_table(
     path: Path,
     group: object,
     names: list[str],
-    *,
-    surface: SurfaceMesh | None = None,
 ) -> None:
     available = [name for name in names if name in group]
     if not available:
         return
     shape = group[available[0]].shape
-    if len(shape) != 2:
+    if len(shape) != 4:
         return
     same_shape = [name for name in available if group[name].shape == shape]
-    geometry = surface is not None and surface.nfaces >= shape[0]
-    geometry_header = ["x", "y", "z", "area", "nx", "ny", "nz"] if geometry else []
+    nx, ny, nz, nsize = shape
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["face_id", *geometry_header, "size_bin", *same_shape])
-        for face in range(shape[0]):
-            geometry_values: list[str] = []
-            if geometry:
-                center = surface.face_center[face]
-                normal = surface.face_normal[face]
-                geometry_values = [
-                    f"{float(center[0]):.16e}",
-                    f"{float(center[1]):.16e}",
-                    f"{float(center[2]):.16e}",
-                    f"{float(surface.face_area[face]):.16e}",
-                    f"{float(normal[0]):.16e}",
-                    f"{float(normal[1]):.16e}",
-                    f"{float(normal[2]):.16e}",
-                ]
-            for size in range(shape[1]):
-                writer.writerow(
-                    [
-                        face,
-                        *geometry_values,
-                        size,
-                        *[f"{float(group[name][face, size]):.16e}" for name in same_shape],
-                    ]
-                )
+        writer.writerow(["cell_id", "i", "j", "k", "size_bin", *same_shape])
+        for i in range(nx):
+            for j in range(ny):
+                for k in range(nz):
+                    cell_id = linear_cell_id(i, j, k, nx, ny)
+                    for size in range(nsize):
+                        writer.writerow(
+                            [
+                                cell_id,
+                                i,
+                                j,
+                                k,
+                                size,
+                                *[f"{float(group[name][i, j, k, size]):.16e}" for name in same_shape],
+                            ]
+                        )
 
 
 def _source_scales(value: object) -> list[float]:

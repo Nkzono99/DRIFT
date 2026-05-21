@@ -14,6 +14,10 @@ root_attrs:
   product: one of dust_output.h5, dust_trajectories.h5, dust_flux.h5, accumulation_map.h5, drift_diagnostics.h5
   unit_system: SI
 groups:
+  /grid:
+    - x
+    - y
+    - z
   /particles:
     - particle_id
     - weight
@@ -34,27 +38,14 @@ groups:
     - Q
     - psi
     - cell_id
-  /surface_accumulation:
+  /grid_accumulation:
     - generated_count
-    - generated_flux
     - generated_charge
-    - generated_charge_flux
     - generated_volume
-    - generated_volume_flux
     - impact_count
-    - impact_flux
     - impact_charge
-    - impact_charge_flux
     - impact_volume
-    - impact_volume_flux
-    - sticking_count
-    - sticking_flux
-    - sticking_charge
-    - sticking_charge_flux
-    - sticking_volume
-    - sticking_volume_flux
-    - mean_impact_velocity
-    - mean_impact_charge
+    - impact_speed_moment
   /dust_density:
     - n_d
     - rho_q
@@ -72,28 +63,12 @@ groups:
     - Vy
     - Vz
   /records:
-    - step
-  /records/dust_density:
-    - n_d
-    - rho_q
-    - solid_volume_fraction
-  /records/dust_flux:
-    - Gamma_x
-    - Gamma_y
-    - Gamma_z
-  /records/dust_charge_flux:
-    - Jx
-    - Jy
-    - Jz
-  /records/dust_volume_flux:
-    - Vx
-    - Vy
-    - Vz
-  /records/surface_accumulation:
-    - generated_count
-    - generated_charge
-    - impact_count
-    - impact_charge
+    - record_######/step
+    - record_######/dust_density
+    - record_######/dust_flux
+    - record_######/dust_charge_flux
+    - record_######/dust_volume_flux
+    - record_######/grid_accumulation
   /diagnostics:
     - total_emission_rate
     - total_impact_rate

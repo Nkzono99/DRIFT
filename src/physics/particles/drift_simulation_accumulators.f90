@@ -2,14 +2,15 @@ module drift_simulation_accumulators
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, surface_size_index, vector_norm, &
+  use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, vector_norm, &
     wrap_periodic_point
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_LaunchTable
   implicit none
   private
-  public :: initialize_flux_accumulator, initialize_flux_records, initialize_surface_records, &
-    append_flux_record, append_surface_record, accumulate_generation, accumulate_surface_impact, &
-    accumulate_flux_segment, flux_cell_index, particle_solid_volume, particle_weight_by_status, &
+  public :: initialize_flux_accumulator, initialize_flux_records, &
+    append_flux_record, accumulate_generation, &
+    accumulate_flux_segment, accumulate_grid_generation_cic, accumulate_grid_impact_cic, &
+    flux_cell_index, particle_solid_volume, particle_weight_by_status, &
     particle_weighted_means
 
 contains
@@ -22,13 +23,24 @@ contains
     integer :: ncell
 
     flux%enabled = .false.
-    if (present(field_grid)) then
+    if (present(field_grid) .and. .not. config%flux_grid_shape_configured) then
       if (field_grid%enabled .and. all(field_grid%shape > 0) .and. all(field_grid%spacing > 0.0_dp)) then
         flux%enabled = .true.
         flux%grid_shape = field_grid%shape
         flux%lower = field_grid%lower
         flux%spacing = field_grid%spacing
         flux%upper = flux%lower + flux%spacing * real(flux%grid_shape, dp)
+      end if
+    end if
+    if (.not. flux%enabled) then
+      if (config%flux_grid_shape_configured .and. present(field_grid)) then
+        if (field_grid%enabled .and. all(field_grid%shape > 0) .and. all(field_grid%spacing > 0.0_dp)) then
+          flux%enabled = .true.
+          flux%grid_shape = max(1, config%flux_grid_shape)
+          flux%lower = field_grid%lower
+          flux%upper = field_grid%lower + field_grid%spacing * real(field_grid%shape, dp)
+          flux%spacing = (flux%upper - flux%lower) / real(flux%grid_shape, dp)
+        end if
       end if
     end if
     if (.not. flux%enabled) then
@@ -48,7 +60,9 @@ contains
       flux%n_d(ncell), flux%rho_q(ncell), flux%solid_volume_fraction(ncell), &
       flux%gamma_x(ncell), flux%gamma_y(ncell), flux%gamma_z(ncell), &
       flux%charge_gamma_x(ncell), flux%charge_gamma_y(ncell), flux%charge_gamma_z(ncell), &
-      flux%volume_gamma_x(ncell), flux%volume_gamma_y(ncell), flux%volume_gamma_z(ncell) &
+      flux%volume_gamma_x(ncell), flux%volume_gamma_y(ncell), flux%volume_gamma_z(ncell), &
+      flux%generated_count(ncell), flux%generated_charge(ncell), flux%generated_volume(ncell), &
+      flux%impact_count(ncell), flux%impact_charge(ncell), flux%impact_volume(ncell), flux%impact_speed(ncell) &
     )
     flux%n_d = 0.0_dp
     flux%rho_q = 0.0_dp
@@ -62,42 +76,25 @@ contains
     flux%volume_gamma_x = 0.0_dp
     flux%volume_gamma_y = 0.0_dp
     flux%volume_gamma_z = 0.0_dp
+    flux%generated_count = 0.0_dp
+    flux%generated_charge = 0.0_dp
+    flux%generated_volume = 0.0_dp
+    flux%impact_count = 0.0_dp
+    flux%impact_charge = 0.0_dp
+    flux%impact_volume = 0.0_dp
+    flux%impact_speed = 0.0_dp
   end subroutine initialize_flux_accumulator
 
   subroutine initialize_flux_records(flux, max_records)
     type(t_FluxAccumulator), intent(inout) :: flux
     integer, intent(in) :: max_records
-    integer :: nslot
 
     flux%record_count = 0
     flux%max_records = 0
     if (.not. flux%enabled .or. max_records <= 0) return
-    nslot = product(flux%grid_shape) * flux%nsize
     flux%max_records = max_records
-    allocate ( &
-      flux%record_step(max_records), &
-      flux%record_n_d(nslot, max_records), flux%record_rho_q(nslot, max_records), &
-      flux%record_solid_volume_fraction(nslot, max_records), &
-      flux%record_gamma_x(nslot, max_records), flux%record_gamma_y(nslot, max_records), &
-      flux%record_gamma_z(nslot, max_records), &
-      flux%record_charge_gamma_x(nslot, max_records), flux%record_charge_gamma_y(nslot, max_records), &
-      flux%record_charge_gamma_z(nslot, max_records), &
-      flux%record_volume_gamma_x(nslot, max_records), flux%record_volume_gamma_y(nslot, max_records), &
-      flux%record_volume_gamma_z(nslot, max_records) &
-    )
+    allocate (flux%record_step(max_records))
     flux%record_step = 0
-    flux%record_n_d = 0.0_dp
-    flux%record_rho_q = 0.0_dp
-    flux%record_solid_volume_fraction = 0.0_dp
-    flux%record_gamma_x = 0.0_dp
-    flux%record_gamma_y = 0.0_dp
-    flux%record_gamma_z = 0.0_dp
-    flux%record_charge_gamma_x = 0.0_dp
-    flux%record_charge_gamma_y = 0.0_dp
-    flux%record_charge_gamma_z = 0.0_dp
-    flux%record_volume_gamma_x = 0.0_dp
-    flux%record_volume_gamma_y = 0.0_dp
-    flux%record_volume_gamma_z = 0.0_dp
   end subroutine initialize_flux_records
 
   subroutine append_flux_record(flux, step)
@@ -110,85 +107,7 @@ contains
     record = flux%record_count + 1
     flux%record_count = record
     flux%record_step(record) = step
-    flux%record_n_d(:, record) = flux%n_d
-    flux%record_rho_q(:, record) = flux%rho_q
-    flux%record_solid_volume_fraction(:, record) = flux%solid_volume_fraction
-    flux%record_gamma_x(:, record) = flux%gamma_x
-    flux%record_gamma_y(:, record) = flux%gamma_y
-    flux%record_gamma_z(:, record) = flux%gamma_z
-    flux%record_charge_gamma_x(:, record) = flux%charge_gamma_x
-    flux%record_charge_gamma_y(:, record) = flux%charge_gamma_y
-    flux%record_charge_gamma_z(:, record) = flux%charge_gamma_z
-    flux%record_volume_gamma_x(:, record) = flux%volume_gamma_x
-    flux%record_volume_gamma_y(:, record) = flux%volume_gamma_y
-    flux%record_volume_gamma_z(:, record) = flux%volume_gamma_z
   end subroutine append_flux_record
-
-  subroutine initialize_surface_records(surface, max_records)
-    type(t_SurfaceMesh), intent(inout) :: surface
-    integer, intent(in) :: max_records
-    integer :: nface
-    integer :: nsize
-
-    surface%record_count = 0
-    surface%max_records = 0
-    surface%record_nface = 0
-    surface%record_nsize = 0
-    if (.not. surface%enabled .or. max_records <= 0) return
-    nface = max(1, maxval(surface%face_id(1:surface%nfaces)) + 1)
-    nsize = max(1, surface%nsize)
-    surface%max_records = max_records
-    surface%record_nface = nface
-    surface%record_nsize = nsize
-    allocate ( &
-      surface%record_step(max_records), &
-      surface%record_generated_count(nface, nsize, max_records), &
-      surface%record_generated_charge(nface, nsize, max_records), &
-      surface%record_impact_count(nface, nsize, max_records), &
-      surface%record_impact_charge(nface, nsize, max_records) &
-    )
-    surface%record_step = 0
-    surface%record_generated_count = 0.0_dp
-    surface%record_generated_charge = 0.0_dp
-    surface%record_impact_count = 0.0_dp
-    surface%record_impact_charge = 0.0_dp
-  end subroutine initialize_surface_records
-
-  subroutine append_surface_record(surface, generation, step)
-    type(t_SurfaceMesh), intent(inout) :: surface
-    type(t_GenerationAccumulator), intent(in) :: generation
-    integer, intent(in) :: step
-    integer :: record
-    integer :: entry
-    integer :: face
-    integer :: size_slot
-
-    if (.not. allocated(surface%record_step)) return
-    if (surface%record_count >= surface%max_records) return
-    record = surface%record_count + 1
-    surface%record_count = record
-    surface%record_step(record) = step
-
-    do entry = 1, generation%count
-      face = generation%source_face(entry) + 1
-      size_slot = generation%size_bin(entry) + 1
-      if (face < 1 .or. face > surface%record_nface) cycle
-      if (size_slot < 1 .or. size_slot > surface%record_nsize) cycle
-      surface%record_generated_count(face, size_slot, record) = &
-        surface%record_generated_count(face, size_slot, record) + generation%generated_count(entry)
-      surface%record_generated_charge(face, size_slot, record) = &
-        surface%record_generated_charge(face, size_slot, record) + generation%generated_charge(entry)
-    end do
-    do face = 1, surface%nfaces
-      if (surface%face_id(face) + 1 < 1 .or. surface%face_id(face) + 1 > surface%record_nface) cycle
-      do size_slot = 1, min(surface%nsize, surface%record_nsize)
-        surface%record_impact_count(surface%face_id(face) + 1, size_slot, record) = &
-          surface%impact_count(face, size_slot)
-        surface%record_impact_charge(surface%face_id(face) + 1, size_slot, record) = &
-          surface%impact_charge(face, size_slot)
-      end do
-    end do
-  end subroutine append_surface_record
 
   subroutine accumulate_generation(generation, particle)
     type(t_GenerationAccumulator), intent(inout) :: generation
@@ -201,6 +120,16 @@ contains
     generation%generated_volume(entry) = generation%generated_volume(entry) + &
       particle%weight * particle_solid_volume(particle%radius)
   end subroutine accumulate_generation
+
+  subroutine accumulate_grid_generation_cic(flux, particle)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    type(t_DustParticle), intent(in) :: particle
+
+    call accumulate_grid_cic( &
+      flux, particle%position, particle, flux%generated_count, flux%generated_charge, &
+      flux%generated_volume &
+    )
+  end subroutine accumulate_grid_generation_cic
 
   integer function generation_entry(generation, source_face, size_bin) result(entry)
     type(t_GenerationAccumulator), intent(inout) :: generation
@@ -257,30 +186,145 @@ contains
     generation%capacity = new_capacity
   end subroutine grow_generation
 
-  subroutine accumulate_surface_impact(surface, hit_face, particle, total_impact_weight)
-    type(t_SurfaceMesh), intent(inout) :: surface
-    integer, intent(in) :: hit_face
+  subroutine accumulate_grid_impact_cic(flux, position, particle, total_impact_weight)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in) :: position(3)
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(inout) :: total_impact_weight
-    integer :: size_index
-    real(dp) :: speed
 
-    size_index = surface_size_index(surface, particle%size_bin)
-    speed = sqrt(dot_product(particle%velocity, particle%velocity))
-    !$omp atomic update
-    surface%impact_count(hit_face, size_index) = surface%impact_count(hit_face, size_index) + particle%weight
-    !$omp atomic update
-    surface%impact_charge(hit_face, size_index) = surface%impact_charge(hit_face, size_index) + &
-      particle%weight * particle%charge
-    !$omp atomic update
-    surface%impact_volume(hit_face, size_index) = surface%impact_volume(hit_face, size_index) + &
-      particle%weight * particle_solid_volume(particle%radius)
-    !$omp atomic update
-    surface%impact_speed(hit_face, size_index) = surface%impact_speed(hit_face, size_index) + &
-      particle%weight * speed
+    call accumulate_grid_cic( &
+      flux, position, particle, flux%impact_count, flux%impact_charge, flux%impact_volume &
+    )
+    call accumulate_grid_speed_cic(flux, position, particle, flux%impact_speed)
     !$omp atomic update
     total_impact_weight = total_impact_weight + particle%weight
-  end subroutine accumulate_surface_impact
+  end subroutine accumulate_grid_impact_cic
+
+  subroutine accumulate_grid_cic(flux, position, particle, count_values, charge_values, volume_values)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in) :: position(3)
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), allocatable, intent(inout) :: count_values(:)
+    real(dp), allocatable, intent(inout) :: charge_values(:)
+    real(dp), allocatable, intent(inout) :: volume_values(:)
+    integer :: i0(3)
+    integer :: i1(3)
+    integer :: axis
+    integer :: ix
+    integer :: iy
+    integer :: iz
+    integer :: cell
+    integer :: slot
+    integer :: size_index
+    real(dp) :: coord
+    real(dp) :: frac(3)
+    real(dp) :: wx
+    real(dp) :: wy
+    real(dp) :: wz
+    real(dp) :: weight
+    real(dp) :: solid_volume
+
+    if (.not. flux%enabled) return
+    if (.not. allocated(count_values)) return
+    if (any(position < flux%lower) .or. any(position > flux%upper)) return
+
+    do axis = 1, 3
+      if (flux%grid_shape(axis) <= 1 .or. flux%spacing(axis) <= 0.0_dp) then
+        i0(axis) = 1
+        i1(axis) = 1
+        frac(axis) = 0.0_dp
+      else
+        coord = (position(axis) - flux%lower(axis)) / flux%spacing(axis) + 0.5_dp
+        coord = max(1.0_dp, min(real(flux%grid_shape(axis), dp), coord))
+        i0(axis) = max(1, min(flux%grid_shape(axis), int(floor(coord))))
+        i1(axis) = min(flux%grid_shape(axis), i0(axis) + 1)
+        frac(axis) = max(0.0_dp, min(1.0_dp, coord - real(i0(axis), dp)))
+      end if
+    end do
+
+    size_index = max(1, min(flux%nsize, particle%size_bin + 1))
+    solid_volume = particle_solid_volume(particle%radius)
+    do iz = 0, 1
+      wz = merge(frac(3), 1.0_dp - frac(3), iz == 1)
+      do iy = 0, 1
+        wy = merge(frac(2), 1.0_dp - frac(2), iy == 1)
+        do ix = 0, 1
+          wx = merge(frac(1), 1.0_dp - frac(1), ix == 1)
+          weight = wx * wy * wz
+          if (weight <= 0.0_dp) cycle
+          cell = merge(i1(1), i0(1), ix == 1) + (merge(i1(2), i0(2), iy == 1) - 1) * flux%grid_shape(1) + &
+            (merge(i1(3), i0(3), iz == 1) - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+          slot = cell + (size_index - 1) * product(flux%grid_shape)
+          !$omp atomic update
+          count_values(slot) = count_values(slot) + weight * particle%weight
+          !$omp atomic update
+          charge_values(slot) = charge_values(slot) + weight * particle%weight * particle%charge
+          !$omp atomic update
+          volume_values(slot) = volume_values(slot) + weight * particle%weight * solid_volume
+        end do
+      end do
+    end do
+  end subroutine accumulate_grid_cic
+
+  subroutine accumulate_grid_speed_cic(flux, position, particle, speed_values)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in) :: position(3)
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), allocatable, intent(inout) :: speed_values(:)
+    integer :: i0(3)
+    integer :: i1(3)
+    integer :: axis
+    integer :: ix
+    integer :: iy
+    integer :: iz
+    integer :: cell
+    integer :: slot
+    integer :: size_index
+    real(dp) :: coord
+    real(dp) :: frac(3)
+    real(dp) :: wx
+    real(dp) :: wy
+    real(dp) :: wz
+    real(dp) :: weight
+    real(dp) :: speed
+
+    if (.not. flux%enabled) return
+    if (.not. allocated(speed_values)) return
+    if (any(position < flux%lower) .or. any(position > flux%upper)) return
+
+    do axis = 1, 3
+      if (flux%grid_shape(axis) <= 1 .or. flux%spacing(axis) <= 0.0_dp) then
+        i0(axis) = 1
+        i1(axis) = 1
+        frac(axis) = 0.0_dp
+      else
+        coord = (position(axis) - flux%lower(axis)) / flux%spacing(axis) + 0.5_dp
+        coord = max(1.0_dp, min(real(flux%grid_shape(axis), dp), coord))
+        i0(axis) = max(1, min(flux%grid_shape(axis), int(floor(coord))))
+        i1(axis) = min(flux%grid_shape(axis), i0(axis) + 1)
+        frac(axis) = max(0.0_dp, min(1.0_dp, coord - real(i0(axis), dp)))
+      end if
+    end do
+
+    size_index = max(1, min(flux%nsize, particle%size_bin + 1))
+    speed = sqrt(dot_product(particle%velocity, particle%velocity))
+    do iz = 0, 1
+      wz = merge(frac(3), 1.0_dp - frac(3), iz == 1)
+      do iy = 0, 1
+        wy = merge(frac(2), 1.0_dp - frac(2), iy == 1)
+        do ix = 0, 1
+          wx = merge(frac(1), 1.0_dp - frac(1), ix == 1)
+          weight = wx * wy * wz
+          if (weight <= 0.0_dp) cycle
+          cell = merge(i1(1), i0(1), ix == 1) + (merge(i1(2), i0(2), iy == 1) - 1) * flux%grid_shape(1) + &
+            (merge(i1(3), i0(3), iz == 1) - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+          slot = cell + (size_index - 1) * product(flux%grid_shape)
+          !$omp atomic update
+          speed_values(slot) = speed_values(slot) + weight * particle%weight * speed
+        end do
+      end do
+    end do
+  end subroutine accumulate_grid_speed_cic
 
   subroutine accumulate_flux_segment(flux, old_position, particle, dt, periodic_axes)
     type(t_FluxAccumulator), intent(inout) :: flux

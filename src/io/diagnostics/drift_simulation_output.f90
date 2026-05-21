@@ -7,7 +7,7 @@ module drift_simulation_output
   implicit none
   private
   public :: write_escape_diagnostics, write_flux_csv, write_generated_csv, write_accumulation_csv, &
-    write_surface_accumulation_csv, write_trajectory_snapshot, ensure_output_directory
+    write_trajectory_snapshot, ensure_output_directory
 
 contains
 
@@ -117,42 +117,6 @@ contains
     end do
     close (unit)
   end subroutine write_accumulation_csv
-
-  subroutine write_surface_accumulation_csv(path, surface)
-    character(len=*), intent(in) :: path
-    type(t_SurfaceMesh), intent(in) :: surface
-    integer :: unit
-    integer :: face
-    real(dp) :: area
-    character(len=32) :: name
-    integer :: size_index
-    real(dp) :: mean_speed
-    real(dp) :: mean_charge
-
-    open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,"// &
-      "impact_charge_flux,impact_volume,impact_volume_flux,sticking_count,sticking_flux,"// &
-      "sticking_charge,sticking_charge_flux,sticking_volume,sticking_volume_flux,"// &
-      "mean_impact_velocity,mean_impact_charge"
-    do face = 1, surface%nfaces
-      area = max(surface%face_area(face), tiny(1.0_dp))
-      write (name, "('surface_',I0)") surface%face_id(face)
-      do size_index = 1, surface%nsize
-        mean_speed = safe_mean(surface%impact_speed(face, size_index), surface%impact_count(face, size_index))
-        mean_charge = safe_mean(surface%impact_charge(face, size_index), surface%impact_count(face, size_index))
-        write (unit, "(I0,',',I0,',',A,14(',',ES24.16))") &
-          surface%face_id(face), size_index - 1, trim(name), &
-          surface%impact_count(face, size_index), surface%impact_count(face, size_index) / area, &
-          surface%impact_charge(face, size_index), surface%impact_charge(face, size_index) / area, &
-          surface%impact_volume(face, size_index), surface%impact_volume(face, size_index) / area, &
-          surface%impact_count(face, size_index), surface%impact_count(face, size_index) / area, &
-          surface%impact_charge(face, size_index), surface%impact_charge(face, size_index) / area, &
-          surface%impact_volume(face, size_index), surface%impact_volume(face, size_index) / area, &
-          mean_speed, mean_charge
-      end do
-    end do
-    close (unit)
-  end subroutine write_surface_accumulation_csv
 
   real(dp) function safe_mean(total, weight) result(mean)
     real(dp), intent(in) :: total

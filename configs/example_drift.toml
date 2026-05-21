@@ -116,6 +116,10 @@ flux = 1.0
 # Fortran runner continuous injection controls. Each step emits this many
 # macro-particles with weight flux * dt / macro_particles_per_step.
 macro_particles_per_step = 10
+# Set a positive cap for long steady-source runs. Inactive particles are compacted
+# when detailed particle trajectory records are disabled. If the active buffer is
+# full, new particles are not injected until inactive slots are compacted.
+# max_active_particles = 1000000
 start_step = 0
 end_step = -1
 position = [0.0, 0.0, 1.0]
@@ -193,6 +197,9 @@ raw_csv = false
 # Particle trajectory records are heavy. Keep 0 for normal grid/surface output.
 # Set to a positive max record count only for detailed trajectory debugging.
 particle_records = 0
+# Optional dust output grid shape. With field_snapshot, this samples over the
+# imported field domain; omit it to use the field grid directly.
+# grid_shape = [128, 64, 256]
 
 [parallel]
 # OpenMP particle loop.

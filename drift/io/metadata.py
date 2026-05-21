@@ -125,6 +125,9 @@ DUST_TRAJECTORY_UNITS = {
 }
 
 DUST_FLUX_UNITS = {
+    "/grid/x": "m",
+    "/grid/y": "m",
+    "/grid/z": "m",
     "/dust_density/n_d": "1/m^3",
     "/dust_density/rho_q": "C/m^3",
     "/dust_density/solid_volume_fraction": "1",
@@ -139,27 +142,14 @@ DUST_FLUX_UNITS = {
     "/dust_volume_flux/Vz": "m/s",
 }
 
-SURFACE_ACCUMULATION_UNITS = {
-    "/surface_accumulation/generated_count": "1/s",
-    "/surface_accumulation/generated_flux": "1/(m^2 s)",
-    "/surface_accumulation/generated_charge": "C/s",
-    "/surface_accumulation/generated_charge_flux": "C/(m^2 s)",
-    "/surface_accumulation/generated_volume": "m^3/s",
-    "/surface_accumulation/generated_volume_flux": "m/s",
-    "/surface_accumulation/impact_count": "1/s",
-    "/surface_accumulation/impact_flux": "1/(m^2 s)",
-    "/surface_accumulation/impact_charge": "C/s",
-    "/surface_accumulation/impact_charge_flux": "C/(m^2 s)",
-    "/surface_accumulation/impact_volume": "m^3/s",
-    "/surface_accumulation/impact_volume_flux": "m/s",
-    "/surface_accumulation/sticking_count": "1/s",
-    "/surface_accumulation/sticking_flux": "1/(m^2 s)",
-    "/surface_accumulation/sticking_charge": "C/s",
-    "/surface_accumulation/sticking_charge_flux": "C/(m^2 s)",
-    "/surface_accumulation/sticking_volume": "m^3/s",
-    "/surface_accumulation/sticking_volume_flux": "m/s",
-    "/surface_accumulation/mean_impact_velocity": "m/s",
-    "/surface_accumulation/mean_impact_charge": "C",
+GRID_ACCUMULATION_UNITS = {
+    "/grid_accumulation/generated_count": "1/s",
+    "/grid_accumulation/generated_charge": "C/s",
+    "/grid_accumulation/generated_volume": "m^3/s",
+    "/grid_accumulation/impact_count": "1/s",
+    "/grid_accumulation/impact_charge": "C/s",
+    "/grid_accumulation/impact_volume": "m^3/s",
+    "/grid_accumulation/impact_speed_moment": "m/s^2",
 }
 
 DUST_DIAGNOSTICS_UNITS = {
@@ -178,25 +168,17 @@ DUST_DIAGNOSTICS_UNITS = {
 }
 
 GRID_RECORD_UNITS = {
-    "/records/step": "1",
-    **{f"/records/{path[1:]}": unit for path, unit in DUST_FLUX_UNITS.items()},
-}
-
-SURFACE_RECORD_UNITS = {
-    "/records/step": "1",
-    "/records/surface_accumulation/generated_count": "1/s",
-    "/records/surface_accumulation/generated_charge": "C/s",
-    "/records/surface_accumulation/impact_count": "1/s",
-    "/records/surface_accumulation/impact_charge": "C/s",
+    "/records/record_######/step": "1",
+    **{f"/records/record_######/{path[1:]}": unit for path, unit in DUST_FLUX_UNITS.items()},
+    **{f"/records/record_######/{path[1:]}": unit for path, unit in GRID_ACCUMULATION_UNITS.items()},
 }
 
 DUST_OUTPUT_UNITS = {
     **DUST_TRAJECTORY_UNITS,
     **DUST_FLUX_UNITS,
-    **SURFACE_ACCUMULATION_UNITS,
+    **GRID_ACCUMULATION_UNITS,
     **DUST_DIAGNOSTICS_UNITS,
     **GRID_RECORD_UNITS,
-    **SURFACE_RECORD_UNITS,
 }
 
 
@@ -211,7 +193,6 @@ __all__ = [
     "RELEASE_KERNEL_UNITS",
     "SCHEMA_STATUS",
     "SCHEMA_VERSION",
-    "SURFACE_ACCUMULATION_UNITS",
     "UNIT_SYSTEM",
     "annotate_units",
     "write_product_metadata",

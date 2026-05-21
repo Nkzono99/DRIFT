@@ -21,25 +21,14 @@ INVARIANT_DIAGNOSTIC_NAMES = [
     "mean_velocity",
 ]
 
-LINEAR_SURFACE_NAMES = [
+LINEAR_GRID_ACCUMULATION_NAMES = [
     "generated_count",
-    "generated_flux",
     "generated_charge",
-    "generated_charge_flux",
     "generated_volume",
-    "generated_volume_flux",
     "impact_count",
-    "impact_flux",
     "impact_charge",
-    "impact_charge_flux",
     "impact_volume",
-    "impact_volume_flux",
-    "sticking_count",
-    "sticking_flux",
-    "sticking_charge",
-    "sticking_charge_flux",
-    "sticking_volume",
-    "sticking_volume_flux",
+    "impact_speed_moment",
 ]
 
 
@@ -126,50 +115,37 @@ class Drift:
                     totals[f"{group_name}/{dataset_name}"] = float(np.sum(np.asarray(group[dataset_name])))
         return totals
 
-    def surface_accumulation(self, name: str | None = None) -> Any:
+    def grid_accumulation(self, name: str | None = None) -> Any:
         h5py = _require_h5py()
         with h5py.File(self.product_path("accumulation_map.h5"), "r") as handle:
-            group = handle["surface_accumulation"]
+            group = handle["grid_accumulation"]
             if name is None:
                 return _read_group(group)
             return _read_dataset(group[name])
 
-    def generated_surface(self, *, nonzero: bool = False) -> np.ndarray:
-        return self._surface_rows(
+    def generated_grid(self, *, nonzero: bool = False) -> np.ndarray:
+        return self._grid_rows(
             [
                 "generated_count",
-                "generated_flux",
                 "generated_charge",
-                "generated_charge_flux",
                 "generated_volume",
-                "generated_volume_flux",
             ],
             nonzero=nonzero,
         )
 
-    def impact_surface(self, *, nonzero: bool = False) -> np.ndarray:
-        return self._surface_rows(
+    def impact_grid(self, *, nonzero: bool = False) -> np.ndarray:
+        return self._grid_rows(
             [
                 "impact_count",
-                "impact_flux",
                 "impact_charge",
-                "impact_charge_flux",
                 "impact_volume",
-                "impact_volume_flux",
-                "sticking_count",
-                "sticking_flux",
-                "sticking_charge",
-                "sticking_charge_flux",
-                "sticking_volume",
-                "sticking_volume_flux",
-                "mean_impact_velocity",
-                "mean_impact_charge",
+                "impact_speed_moment",
             ],
             nonzero=nonzero,
         )
 
-    def surface_totals(self) -> dict[str, float]:
-        data = self.surface_accumulation()
+    def grid_accumulation_totals(self) -> dict[str, float]:
+        data = self.grid_accumulation()
         totals: dict[str, float] = {}
         for name, value in data.items():
             array = np.asarray(value)
@@ -218,9 +194,9 @@ class Drift:
         except FileNotFoundError:
             flux_totals = {}
         try:
-            surface_totals = self.surface_totals()
+            grid_accumulation_totals = self.grid_accumulation_totals()
         except FileNotFoundError:
-            surface_totals = {}
+            grid_accumulation_totals = {}
         for scale in scale_values:
             for name in LINEAR_DIAGNOSTIC_NAMES:
                 if name in diagnostics:
@@ -240,10 +216,10 @@ class Drift:
                 )
             for quantity, total in flux_totals.items():
                 rows.append((scale, f"flux/{quantity}", total * scale, "linear"))
-            for name in LINEAR_SURFACE_NAMES:
-                if name in surface_totals:
-                    value = surface_totals[name] * scale
-                    rows.append((scale, f"surface_accumulation/{name}", value, "linear"))
+            for name in LINEAR_GRID_ACCUMULATION_NAMES:
+                if name in grid_accumulation_totals:
+                    value = grid_accumulation_totals[name] * scale
+                    rows.append((scale, f"grid_accumulation/{name}", value, "linear"))
         return np.asarray(
             rows,
             dtype=[
@@ -259,30 +235,42 @@ class Drift:
         with h5py.File(self.product_path(split_name), "r") as handle:
             return _read_group(handle[group_name])
 
-    def _surface_rows(self, names: list[str], *, nonzero: bool) -> np.ndarray:
+    def _grid_rows(self, names: list[str], *, nonzero: bool) -> np.ndarray:
         h5py = _require_h5py()
         with h5py.File(self.product_path("accumulation_map.h5"), "r") as handle:
-            group = handle["surface_accumulation"]
+            group = handle["grid_accumulation"]
             available = [name for name in names if name in group]
             if not available:
-                return np.zeros(0, dtype=[("face_id", np.int64), ("size_bin", np.int64)])
+                return np.zeros(0, dtype=[("cell_id", np.int64), ("size_bin", np.int64)])
             shape = group[available[0]].shape
-            if len(shape) != 2:
-                raise ValueError("surface accumulation datasets must have shape (face, size_bin)")
+            if len(shape) != 4:
+                raise ValueError("grid accumulation datasets must have shape (x, y, z, size_bin)")
             same_shape = [name for name in available if group[name].shape == shape]
-            nface, nsize = shape
+            nx, ny, nz, nsize = shape
+            ncell = nx * ny * nz
             rows = np.zeros(
-                nface * nsize,
+                ncell * nsize,
                 dtype=[
-                    ("face_id", np.int64),
+                    ("cell_id", np.int64),
+                    ("i", np.int64),
+                    ("j", np.int64),
+                    ("k", np.int64),
                     ("size_bin", np.int64),
                     *[(name, np.float64) for name in same_shape],
                 ],
             )
-            face_id = np.repeat(np.arange(nface, dtype=np.int64), nsize)
-            size_bin = np.tile(np.arange(nsize, dtype=np.int64), nface)
-            rows["face_id"] = face_id
-            rows["size_bin"] = size_bin
+            row = 0
+            for i in range(nx):
+                for j in range(ny):
+                    for k in range(nz):
+                        cell_id = linear_cell_id(i, j, k, nx, ny)
+                        for size in range(nsize):
+                            rows["cell_id"][row] = cell_id
+                            rows["i"][row] = i
+                            rows["j"][row] = j
+                            rows["k"][row] = k
+                            rows["size_bin"][row] = size
+                            row += 1
             for name in same_shape:
                 rows[name] = np.asarray(group[name], dtype=np.float64).reshape(-1)
         if not nonzero or not same_shape:
@@ -299,6 +287,10 @@ def _read_group(group: object) -> dict[str, Any]:
 
 def _read_dataset(dataset: object) -> Any:
     return _decode_strings(dataset[()])
+
+
+def linear_cell_id(i: int, j: int, k: int, nx: int, ny: int) -> int:
+    return int(i + j * nx + k * nx * ny)
 
 
 def _coerce_scales(scales: float | list[float] | tuple[float, ...] | np.ndarray) -> list[float]:

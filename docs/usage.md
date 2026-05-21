@@ -329,21 +329,21 @@ directory = "run"
 hdf5 = "output/dust_output.h5"
 ```
 
-`[time] output_interval` ごとに grid 蓄積量を `/records/dust_density`,
-`/records/dust_flux`, `/records/dust_charge_flux`, `/records/dust_volume_flux` へ保存します。
-dataset shape は final field と同じ `(x, y, z, size_bin)` に record 軸を最後へ足した形です。
-record step は `/records/step` で確認します。`fields.field_snapshot` がある場合、grid 蓄積は
-MPIEMSES 由来の field grid に自動で合わせます。無い場合だけ `[domain] grid_shape` を使います。
+`[time] output_interval` ごとに grid 蓄積量を `/records/record_######/` へ逐次書き、
+HDF5 を flush します。途中でジョブが落ちても、flush 済み record は読み出せます。
+各 record の dataset shape は final field と同じ `(x, y, z, size_bin)` です。record step は
+`/records/record_######/step` で確認します。`fields.field_snapshot` がある場合、grid 蓄積は
+MPIEMSES 由来の field grid に自動で合わせます。粗く出したい場合は `[output] grid_shape` を
+指定します。field snapshot が無い場合だけ `[domain] grid_shape` を使います。
 
 粒子軌道は重いため、標準では `/particles` と `/trajectory` は空です。必要なときだけ
 `[output] particle_records = N` を指定します。この場合、最大 `N` 個の step record に間引いて
 `/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存します。CSV が必要なデバッグ実行だけ
-`[output] raw_csv = true` を指定します。HDF5 無効ビルドでは CSV が fallback です。
+`[output] raw_csv = true` を指定します。
 
-`fields.field_snapshot` に finbound primitives と surface mesh がある場合、衝突判定は
-finbound を優先し、蓄積・release の count/charge は surface mesh face 上に記録します。surface mesh がある場合は
-`/records/surface_accumulation/{generated_count,generated_charge,impact_count,impact_charge}` に
-face/size_bin 別の累積時系列も出ます。
+`fields.field_snapshot` に finbound primitives がある場合、衝突判定は finbound を使い、
+release/impact/sticking の蓄積は grid へ 1 次 CIC で入れます。可視化で surface 表示が
+必要な場合は、解析側で任意の mesh を作り `/grid_accumulation` から補間します。
 
 MPI particle split 実行では、MPI 対応 HDF5 が有効なビルドなら ranks が
 `<output.directory>/dust_output.h5` へ collective に粒子 data を書き、grid/diagnostics は集約して
@@ -365,7 +365,6 @@ drift inspect-output \
 ```bash
 drift analyze \
   --input output/dust_output.h5 \
-  --field inputs/field_snapshot.h5 \
   --output analysis/ \
   --source-scale 0.5 \
   --source-scale 2.0
@@ -389,7 +388,7 @@ from drift import Drift
 result = Drift("output/dust_output.h5")
 diagnostics = result.diagnostics()
 flux = result.flux_totals()
-surface = result.surface_accumulation()
+grid_accumulation = result.grid_accumulation()
 scaled = result.source_scaling([0.5, 2.0])
 ```
 

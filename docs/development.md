@@ -18,8 +18,7 @@ fpm test
 `make build` と `make test` は fpm の wrapper です。既定の `BUILD_ENV=auto` では、
 hostname が `camphor*` の場合だけ `env/camphor.env` を読み、Intel MPI wrapper と
 MPIEMSES3D と同系統の最適化 flag で build します。それ以外の環境では native fpm
-として動きます。`ENABLE_HDF5=auto` では camphor build だけ Fortran HDF5 I/O を
-有効化し、native build では HDF5 なしで通します。
+として動きます。HDF5 Fortran module と library は常に必要です。
 
 ```bash
 make build
@@ -32,13 +31,12 @@ make check BUILD_ENV=camphor   # IPO を切った確認 build
 camphor 以外で明示的に同じ設定を試す場合は `BUILD_ENV=camphor` を指定します。
 module 環境が無い場合は失敗します。
 
-Fortran HDF5 I/O を native 環境で有効化する場合は、HDF5 Fortran module と library
-を見えるようにしてから `ENABLE_HDF5=1` を指定します。
+native 環境では、HDF5 Fortran module と library を見えるようにします。
 
 ```bash
 HDF5_FFLAGS="-I/path/to/hdf5/include" \
 HDF5_LDFLAGS="-L/path/to/hdf5/lib -lhdf5_fortran -lhdf5" \
-make test ENABLE_HDF5=1
+make test
 ```
 
 ## Windows での開発

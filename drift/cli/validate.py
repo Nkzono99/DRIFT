@@ -15,6 +15,7 @@ from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.hdf5_schema import (
+    GRID_ACCUMULATION_DATASETS,
     validate_beach_charge_history_schema,
     validate_charging_lut_schema,
     validate_dust_output_schema,
@@ -264,6 +265,9 @@ def validate_hdf5_schema() -> None:
 
         _write_synthetic_dust_output(dust_output_path)
         validate_dust_output_schema(dust_output_path)
+        split_output_path = tmp_path / "split_dust_output"
+        _write_synthetic_split_dust_output(split_output_path)
+        validate_dust_output_schema(split_output_path)
 
 
 def validate_beach_release_kernel() -> None:
@@ -496,75 +500,107 @@ def _write_synthetic_dust_output(path: Path) -> None:
 
     with h5py.File(path, "w") as handle:
         write_product_metadata(handle, schema="drift.dust_output", product="dust_output.h5")
-        particles = handle.create_group("particles")
-        particles.create_dataset("particle_id", data=np.asarray([1], dtype=np.int64))
-        particles.create_dataset("weight", data=np.asarray([1.0], dtype=np.float64))
-        particles.create_dataset("size", data=np.asarray([1.0e-6], dtype=np.float64))
-        particles.create_dataset("mass", data=np.asarray([1.0], dtype=np.float64))
-        particles.create_dataset("source_face", data=np.asarray([0], dtype=np.int64))
-        particles.create_dataset("source_time", data=np.asarray([0.0], dtype=np.float64))
-        particles.create_dataset("status", data=np.asarray([b"stuck"]))
-
-        trajectory = handle.create_group("trajectory")
-        trajectory.create_dataset("record_count", data=np.asarray([2], dtype=np.int64))
-        for name in ["t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi"]:
-            trajectory.create_dataset(name, data=np.zeros((1, 2), dtype=np.float64))
-        trajectory.create_dataset("cell_id", data=np.zeros((1, 2), dtype=np.int64))
+        _write_synthetic_particles_and_trajectory(handle)
 
         shape = (1, 1, 1, 1)
-        for group_name, names in {
-            "dust_density": ["n_d", "rho_q", "solid_volume_fraction"],
-            "dust_flux": ["Gamma_x", "Gamma_y", "Gamma_z"],
-            "dust_charge_flux": ["Jx", "Jy", "Jz"],
-            "dust_volume_flux": ["Vx", "Vy", "Vz"],
-        }.items():
-            group = handle.create_group(group_name)
-            for name in names:
-                group.create_dataset(name, data=np.zeros(shape, dtype=np.float64))
+        _write_synthetic_output_grid(handle, shape)
+        _write_synthetic_flux_groups(handle, shape)
+        _write_synthetic_grid_accumulation(handle, shape)
+        _write_synthetic_diagnostics(handle)
 
-        surface = handle.create_group("surface_accumulation")
-        for name in [
-            "generated_count",
-            "generated_flux",
-            "generated_charge",
-            "generated_charge_flux",
-            "generated_volume",
-            "generated_volume_flux",
-            "impact_count",
-            "impact_flux",
-            "impact_charge",
-            "impact_charge_flux",
-            "impact_volume",
-            "impact_volume_flux",
-            "sticking_count",
-            "sticking_flux",
-            "sticking_charge",
-            "sticking_charge_flux",
-            "sticking_volume",
-            "sticking_volume_flux",
-            "mean_impact_velocity",
-            "mean_impact_charge",
-        ]:
-            surface.create_dataset(name, data=np.zeros((1, 1), dtype=np.float64))
-        diagnostics = handle.create_group("diagnostics")
-        for name in [
-            "total_emission_rate",
-            "total_impact_rate",
-            "total_escape_rate",
-            "active_rate",
-            "particle_conservation_error",
-            "mean_flight_time",
-            "mean_flight_distance",
-            "mean_charge",
-            "mean_velocity",
-        ]:
-            diagnostics.create_dataset(name, data=np.asarray(0.0, dtype=np.float64))
-        diagnostics.create_dataset(
-            "escape_boundary_name",
-            data=np.asarray([b"x_min", b"x_max", b"y_min", b"y_max", b"z_min", b"z_max"], dtype="S8"),
-        )
-        diagnostics.create_dataset("escape_boundary_count", data=np.zeros(6, dtype=np.float64))
-        diagnostics.create_dataset("escape_boundary_charge", data=np.zeros(6, dtype=np.float64))
+
+def _write_synthetic_split_dust_output(path: Path) -> None:
+    import h5py
+
+    path.mkdir()
+    shape = (1, 1, 1, 1)
+
+    with h5py.File(path / "dust_trajectories.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_trajectories.h5")
+        _write_synthetic_particles_and_trajectory(handle)
+
+    with h5py.File(path / "dust_flux.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_flux.h5")
+        _write_synthetic_flux_groups(handle, shape)
+        records = handle.create_group("records")
+        record = records.create_group("record_000000")
+        record.create_dataset("step", data=np.asarray([0], dtype=np.int64))
+        _write_synthetic_flux_groups(record, shape)
+
+    with h5py.File(path / "accumulation_map.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="accumulation_map.h5")
+        _write_synthetic_grid_accumulation(handle, shape)
+        records = handle.create_group("records")
+        record = records.create_group("record_000000")
+        record.create_dataset("step", data=np.asarray([0], dtype=np.int64))
+        _write_synthetic_grid_accumulation(record, shape)
+
+    with h5py.File(path / "drift_diagnostics.h5", "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="drift_diagnostics.h5")
+        _write_synthetic_diagnostics(handle)
+
+
+def _write_synthetic_particles_and_trajectory(handle: Any) -> None:
+    particles = handle.create_group("particles")
+    particles.create_dataset("particle_id", data=np.asarray([1], dtype=np.int64))
+    particles.create_dataset("weight", data=np.asarray([1.0], dtype=np.float64))
+    particles.create_dataset("size", data=np.asarray([1.0e-6], dtype=np.float64))
+    particles.create_dataset("mass", data=np.asarray([1.0], dtype=np.float64))
+    particles.create_dataset("source_face", data=np.asarray([0], dtype=np.int64))
+    particles.create_dataset("source_time", data=np.asarray([0.0], dtype=np.float64))
+    particles.create_dataset("status", data=np.asarray([b"stuck"]))
+
+    trajectory = handle.create_group("trajectory")
+    trajectory.create_dataset("record_count", data=np.asarray([2], dtype=np.int64))
+    for name in ["t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi"]:
+        trajectory.create_dataset(name, data=np.zeros((1, 2), dtype=np.float64))
+    trajectory.create_dataset("cell_id", data=np.zeros((1, 2), dtype=np.int64))
+
+
+def _write_synthetic_flux_groups(handle: Any, shape: tuple[int, ...]) -> None:
+    for group_name, names in {
+        "dust_density": ["n_d", "rho_q", "solid_volume_fraction"],
+        "dust_flux": ["Gamma_x", "Gamma_y", "Gamma_z"],
+        "dust_charge_flux": ["Jx", "Jy", "Jz"],
+        "dust_volume_flux": ["Vx", "Vy", "Vz"],
+    }.items():
+        group = handle.create_group(group_name)
+        for name in names:
+            group.create_dataset(name, data=np.zeros(shape, dtype=np.float64))
+
+
+def _write_synthetic_output_grid(handle: Any, shape: tuple[int, ...]) -> None:
+    grid = handle.create_group("grid")
+    for axis, count in zip(["x", "y", "z"], shape[:3], strict=True):
+        grid.create_dataset(axis, data=np.arange(count, dtype=np.float64))
+
+
+def _write_synthetic_grid_accumulation(handle: Any, shape: tuple[int, ...]) -> None:
+    grid = handle.create_group("grid_accumulation")
+    for name in GRID_ACCUMULATION_DATASETS:
+        grid.create_dataset(name, data=np.zeros(shape, dtype=np.float64))
+
+
+def _write_synthetic_diagnostics(handle: Any) -> None:
+    diagnostics = handle.create_group("diagnostics")
+    for name in [
+        "total_emission_rate",
+        "total_impact_rate",
+        "total_escape_rate",
+        "active_rate",
+        "particle_conservation_error",
+        "mean_flight_time",
+        "mean_flight_distance",
+        "mean_charge",
+        "mean_velocity",
+    ]:
+        diagnostics.create_dataset(name, data=np.asarray(0.0, dtype=np.float64))
+    diagnostics.create_dataset(
+        "escape_boundary_name",
+        data=np.asarray([b"x_min", b"x_max", b"y_min", b"y_max", b"z_min", b"z_max"], dtype="S8"),
+    )
+    diagnostics.create_dataset("escape_boundary_count", data=np.zeros(6, dtype=np.float64))
+    diagnostics.create_dataset("escape_boundary_charge", data=np.zeros(6, dtype=np.float64))
 
 
 VALIDATION_CASES = {

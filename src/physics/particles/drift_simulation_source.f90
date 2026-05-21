@@ -28,9 +28,11 @@ contains
     real(dp), intent(out) :: generated_charge
     real(dp), intent(out) :: generated_volume
     integer :: i
+    integer :: emit_count
     integer :: end_step
     real(dp) :: radius
     real(dp) :: mass
+    real(dp) :: base_weight
 
     generated_count = 0
     particle_weight = 0.0_dp
@@ -44,9 +46,11 @@ contains
     if (end_step < 0) end_step = config%max_steps
     if (step > end_step) return
 
-    particle_weight = config%source_flux * config%dt / real(config%macro_particles_per_step, dp)
-    do i = 1, local_macro_particles_per_step
-      if (particle_count >= size(particles)) exit
+    emit_count = min(local_macro_particles_per_step, size(particles) - particle_count)
+    if (emit_count <= 0) return
+    base_weight = config%source_flux * config%dt / real(config%macro_particles_per_step, dp)
+    particle_weight = base_weight
+    do i = 1, emit_count
       particle_count = particle_count + 1
       if (launch_table%enabled) then
         call fill_particle_from_launch_table(config, launch_table, particles(particle_count), particle_weight)
@@ -64,7 +68,7 @@ contains
         particles(particle_count)%charge = config%dust_charge
         particles(particle_count)%source_face = 0
         particles(particle_count)%size_bin = 0
-        particle_weight = config%source_flux * config%dt / real(config%macro_particles_per_step, dp)
+        particle_weight = base_weight
       end if
       particles(particle_count)%id = next_particle_id
       particles(particle_count)%weight = particle_weight

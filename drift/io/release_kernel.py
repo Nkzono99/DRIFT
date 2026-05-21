@@ -77,6 +77,9 @@ class LaunchBatch:
 @dataclass(frozen=True)
 class ReleaseKernels:
     face_id: np.ndarray
+    source_position: np.ndarray
+    source_normal: np.ndarray
+    source_area: np.ndarray
     size_bin: np.ndarray
     j_emit: np.ndarray
     source_weight: np.ndarray
@@ -100,6 +103,9 @@ class ReleaseKernels:
         cls,
         *,
         face_id: object,
+        source_position: Optional[object] = None,
+        source_normal: Optional[object] = None,
+        source_area: Optional[object] = None,
         size_bin: object,
         j_emit: object,
         source_weight: Optional[object] = None,
@@ -126,6 +132,13 @@ class ReleaseKernels:
         emit = np.asarray(j_emit, dtype=np.float64)
         if emit.shape != (faces.size, sizes.size):
             raise ValueError("J_emit must have shape (n_face, n_size_bin)")
+        positions = _source_matrix(source_position, faces.size, default=(0.0, 0.0, 0.0), name="source_position")
+        normals = _source_matrix(source_normal, faces.size, default=(0.0, 0.0, 1.0), name="source_normal")
+        areas = np.ones(faces.size, dtype=np.float64) if source_area is None else np.asarray(source_area, dtype=np.float64)
+        if areas.shape != (faces.size,):
+            raise ValueError("source_area must have shape (n_face,)")
+        if np.any(areas < 0.0):
+            raise ValueError("source_area must be non-negative")
         weight = np.ones_like(emit) if source_weight is None else np.asarray(source_weight, dtype=np.float64)
         height = np.zeros_like(emit) if launch_height is None else np.asarray(launch_height, dtype=np.float64)
         radii = (
@@ -182,6 +195,9 @@ class ReleaseKernels:
         )
         return cls(
             face_id=np.ascontiguousarray(faces),
+            source_position=np.ascontiguousarray(positions),
+            source_normal=np.ascontiguousarray(normals),
+            source_area=np.ascontiguousarray(areas),
             size_bin=np.ascontiguousarray(sizes),
             j_emit=np.ascontiguousarray(emit),
             source_weight=np.ascontiguousarray(weight),
@@ -213,6 +229,9 @@ class ReleaseKernels:
             assignment = handle["assignment"]
             return cls.from_arrays(
                 face_id=np.asarray(release["face_id"]),
+                source_position=np.asarray(release["source_position"]),
+                source_normal=np.asarray(release["source_normal"]),
+                source_area=np.asarray(release["source_area"]),
                 size_bin=np.asarray(release["size_bin"]),
                 j_emit=np.asarray(release["J_emit"]),
                 source_weight=_optional(release, "source_weight"),
@@ -243,6 +262,9 @@ class ReleaseKernels:
             write_product_metadata(handle, schema="drift.release_kernels", product="release_kernels.h5")
             release = handle.create_group("release")
             release.create_dataset("face_id", data=self.face_id)
+            release.create_dataset("source_position", data=self.source_position)
+            release.create_dataset("source_normal", data=self.source_normal)
+            release.create_dataset("source_area", data=self.source_area)
             release.create_dataset("size_bin", data=self.size_bin)
             release.create_dataset("J_emit", data=self.j_emit)
             release.create_dataset("source_weight", data=self.source_weight)
@@ -278,18 +300,15 @@ class ReleaseKernels:
     def total_source_strength(self) -> float:
         return float(np.sum(self.j_emit * self.source_weight))
 
-    def source_rate_weights(self, field: FieldSnapshot) -> np.ndarray:
-        if field.surface.nfaces == 0:
-            raise ValueError("field_snapshot surface is required for release source rates")
-        face_area = field.surface.face_area[self.face_id]
-        return self.j_emit * self.source_weight * face_area[:, None]
+    def source_rate_weights(self, field: FieldSnapshot | None = None) -> np.ndarray:
+        return self.j_emit * self.source_weight * self.source_area[:, None]
 
-    def total_source_rate(self, field: FieldSnapshot, *, source_scale: float = 1.0) -> float:
+    def total_source_rate(self, field: FieldSnapshot | None = None, *, source_scale: float = 1.0) -> float:
         return float(np.sum(self.source_rate_weights(field)) * float(source_scale))
 
     def sample_launches(
         self,
-        field: FieldSnapshot,
+        field: FieldSnapshot | None = None,
         *,
         n_particles: int,
         rng: np.random.Generator,
@@ -298,8 +317,6 @@ class ReleaseKernels:
     ) -> LaunchBatch:
         if n_particles <= 0:
             raise ValueError("n_particles must be positive")
-        if field.surface.nfaces == 0:
-            raise ValueError("field_snapshot surface is required for release sampling")
 
         weights = self.source_rate_weights(field)
         total_rate = float(np.sum(weights) * float(source_scale))
@@ -314,8 +331,8 @@ class ReleaseKernels:
         radius = self._sample_radius(size_slot, rng)
         mass = (4.0 / 3.0) * np.pi * radius ** 3 * float(dust_density)
 
-        centers = field.surface.face_center[source_face]
-        normals = field.surface.face_normal[source_face]
+        centers = self.source_position[face_slot]
+        normals = self.source_normal[face_slot]
         height = self.launch_height[face_slot, size_slot]
         position = centers + height[:, None] * normals
 
@@ -403,6 +420,15 @@ def _representative_scalar_values(
             value = max(0.0, value)
         return np.full((nrep, nsize), value, dtype=np.float64)
     return np.zeros((nrep, nsize), dtype=np.float64)
+
+
+def _source_matrix(value: Optional[object], nface: int, *, default: tuple[float, float, float], name: str) -> np.ndarray:
+    if value is None:
+        return np.tile(np.asarray(default, dtype=np.float64), (nface, 1))
+    array = np.asarray(value, dtype=np.float64)
+    if array.shape != (nface, 3):
+        raise ValueError(f"{name} must have shape (n_face, 3)")
+    return array
 
 
 def _normalize_assignment(

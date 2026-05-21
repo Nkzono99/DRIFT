@@ -292,7 +292,11 @@ drift-sim drift.toml
 
 `drift-sim` は `drift.toml` に書かれた path をそのまま読みます。HDF5 有効ビルドでは
 `fields.field_snapshot` から grid field、surface mesh、finbound primitives、
-`source.release_kernels` から launch 条件、`charging.charging_lut` から平衡電位を読みます。
+`source.release_kernels` から launch 条件と source geometry、
+`charging.charging_lut` から平衡電位を読みます。launch sampling は
+`release_kernels.h5` 単独で完結します。`build-release-kernels` の既定では
+release source も面積 stratified sampling で粗視化されるため、dense surface mesh の
+face 数がそのまま launch table の計算量になることは避けます。
 
 標準出力:
 

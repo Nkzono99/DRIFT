@@ -59,6 +59,9 @@ CHARGING_LUT_UNITS = {
 
 RELEASE_KERNEL_UNITS = {
     "/release/face_id": "1",
+    "/release/source_position": "m",
+    "/release/source_normal": "1",
+    "/release/source_area": "m^2",
     "/release/size_bin": "1",
     "/release/J_emit": "1/(m^2 s)",
     "/release/source_weight": "1",

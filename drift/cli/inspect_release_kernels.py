@@ -7,7 +7,6 @@ from typing import Any
 import numpy as np
 
 from drift.io.release_kernel import ReleaseKernels
-from drift.io.field_snapshot import FieldSnapshot
 
 
 def inspect_release_kernels(
@@ -17,7 +16,6 @@ def inspect_release_kernels(
     field_path: str | None = None,
 ) -> dict[str, object]:
     kernel = ReleaseKernels.read(input_path)
-    field = FieldSnapshot.read(field_path) if field_path is not None else None
     summary: dict[str, object] = {
         "input": str(Path(input_path)),
         "field": None if field_path is None else str(Path(field_path)),
@@ -31,9 +29,10 @@ def inspect_release_kernels(
         "radius_edges": None if kernel.radius_edges is None else _range(kernel.radius_edges),
         "J_emit": _range(kernel.j_emit),
         "source_weight": _range(kernel.source_weight),
+        "source_area": _range(kernel.source_area),
         "launch_height": _range(kernel.launch_height),
         "total_source_strength_density": float(kernel.total_source_strength),
-        "total_source_strength": None if field is None else kernel.total_source_rate(field),
+        "total_source_strength": kernel.total_source_rate(),
         "representative_count": int(kernel.representative_id.size),
         "assignment_count": int(kernel.assignment_face_id.size),
         "representative_velocity": _range(kernel.representative_velocity),

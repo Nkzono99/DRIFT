@@ -219,6 +219,8 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[beach_postprocess] launch_height_factor` | real | `10` | radius 倍 | 静電仕事 z-sweep の高さ。 |
 | `[beach_postprocess] z_sweep_points` | integer | `32` | count | z-sweep 分割数。 |
 | `[beach_postprocess] snapshot_selection` | string | `"all"` | - | charge history snapshot の間引き。 |
+| `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。`"area_stratified"` は面積重みの代表点に粗視化し、`"all"` は全 surface face を使う。 |
+| `[source_geometry] max_sources` | integer | `8192` | count | `"area_stratified"` 時の release source 上限。`0` 以下で cap なし。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |
 | `[launch] charge` | real | `0` | C | 簡易 launch charge。 |
 | `[launch] use_beach_q_crit_charge` | logical | `true` | - | BEACH history がある場合、`Q_crit_mean` を release 初期電荷として使う。無効時または `Q_crit_mean` が無い場合は `charge` / `charge_distribution` を使う。 |
@@ -263,10 +265,11 @@ release when W_elec(t, a) >= W_barrier(a)
 | `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare / Fortran | SI 単位へ変換済みの場、surface、finbound primitives、metadata。 |
 | `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
-| `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
+| `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline / Fortran | release source の位置・法線・代表面積、size bin ごとの release rate と launch distribution。 |
 | `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
 | `dust_output.h5` | `drift-sim` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
-Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場と surface mesh、
+Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場、surface mesh、
 finbound primitives、`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
+release sampling は `release_kernels.h5` 内の source geometry を使うため、dense surface mesh には依存しません。
 Python は import、scaffold、pre-simulation、解析、可視化を担当します。

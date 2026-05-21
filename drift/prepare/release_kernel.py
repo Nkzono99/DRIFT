@@ -45,6 +45,7 @@ def build_simple_release_kernel(
         raise ValueError("field_snapshot surface is required to build a release kernel")
 
     source = _section(config, "source")
+    source_geometry_config = _section(config, "source_geometry")
     dust = _section(config, "dust")
     launch = _section(config, "launch")
     beach = _section(config, "beach_postprocess")
@@ -58,7 +59,8 @@ def build_simple_release_kernel(
     radius_edges = dust.get("radius_edges")
     radius_sampling = str(dust.get("radius_sampling", "bin_center"))
     size_bin = np.arange(radii.size, dtype=np.int64)
-    face_id = np.arange(field.surface.nfaces, dtype=np.int64)
+    source_geometry = _release_source_geometry(field, source_geometry_config)
+    face_id = source_geometry["face_id"]
     j0 = float(source.get("flux", 1.0))
     j_emit = np.full((face_id.size, size_bin.size), j0, dtype=np.float64)
     source_weight = np.ones_like(j_emit)
@@ -67,7 +69,7 @@ def build_simple_release_kernel(
     speed = float(launch.get("speed", 0.0))
     charge = float(launch.get("charge", 0.0))
     adhesion_model = AdhesionModel.from_config(adhesion)
-    diagnostics = adhesion_diagnostics(adhesion_model, radii, field.surface.nfaces)
+    diagnostics = adhesion_diagnostics(adhesion_model, radii, face_id.size)
     velocity = _scalar_distribution_from_launch(launch, prefix="speed", default=speed)
     charge_distribution = _scalar_distribution_from_launch(launch, prefix="charge", default=charge)
     direction = _launch_direction_from_config(launch)
@@ -76,7 +78,7 @@ def build_simple_release_kernel(
             path,
             beach,
             radii=radii,
-            nface=field.surface.nfaces,
+            nface=face_id.size,
             launch_height=launch_height,
             adhesion_model=adhesion_model,
             dust_density=float(dust.get("density", 3000.0)),
@@ -99,7 +101,7 @@ def build_simple_release_kernel(
         j_emit *= _face_emission_rate_from_assignments(
             assignment,
             beach_results,
-            nface=face_id.size,
+            face_id=face_id,
             nsize=size_bin.size,
         )
     if charging_lut_path is not None:
@@ -135,6 +137,9 @@ def build_simple_release_kernel(
 
     kernel = ReleaseKernels.from_arrays(
         face_id=face_id,
+        source_position=source_geometry["source_position"],
+        source_normal=source_geometry["source_normal"],
+        source_area=source_geometry["source_area"],
         size_bin=size_bin,
         j_emit=j_emit,
         source_weight=source_weight,
@@ -175,9 +180,27 @@ def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dic
         rows.extend(csv.DictReader(stream))
     if not rows:
         raise ValueError("release kernel assignment CSV has no rows")
+    all_rows = list(rows)
+    selected_faces = {int(face) for face in face_id}
+    rows = [
+        row
+        for row in rows
+        if int(float(row["face_id"])) in selected_faces
+    ]
+    if not rows:
+        return {
+            "representative_id": np.asarray([0], dtype=np.int64),
+            "representative_face": np.asarray([int(face_id[0]) if face_id.size else 0], dtype=np.int64),
+            "face_id": np.asarray(face_id, dtype=np.int64),
+            "assignment_representative_id": np.zeros(face_id.size, dtype=np.int64),
+            "rank": np.zeros(face_id.size, dtype=np.int64),
+            "weight": np.ones(face_id.size, dtype=np.float64),
+            "distance": np.zeros(face_id.size, dtype=np.float64),
+        }
     case_ids = np.asarray([int(float(row["case_id"])) for row in rows], dtype=np.int64)
     representative_faces_by_case: dict[int, int] = {}
-    for row, case_id in zip(rows, case_ids):
+    for row in all_rows:
+        case_id = int(float(row["case_id"]))
         representative_faces_by_case.setdefault(int(case_id), int(float(row["representative_face"])))
     representative_ids = np.asarray(sorted(representative_faces_by_case), dtype=np.int64)
     representative_faces = np.asarray(
@@ -213,6 +236,48 @@ def _expand_beach_paths(beach_path: Optional[object]) -> list[str]:
     return [str(path)]
 
 
+def _release_source_geometry(field: FieldSnapshot, config: dict[str, object]) -> dict[str, np.ndarray]:
+    surface = field.surface
+    method = str(config.get("method", "area_stratified"))
+    max_sources = int(config.get("max_sources", 8192))
+    if method in {"all", "dense"} or max_sources <= 0 or surface.nfaces <= max_sources:
+        source_face = np.arange(surface.nfaces, dtype=np.int64)
+        source_area = np.asarray(surface.face_area, dtype=np.float64)
+    elif method in {"area_stratified", "coarse"}:
+        source_face, source_area = _area_stratified_source_faces(surface.face_area, max_sources)
+    else:
+        raise ValueError("source_geometry.method must be 'area_stratified' or 'all'")
+    return {
+        "face_id": np.ascontiguousarray(source_face, dtype=np.int64),
+        "source_position": np.ascontiguousarray(surface.face_center[source_face], dtype=np.float64),
+        "source_normal": np.ascontiguousarray(surface.face_normal[source_face], dtype=np.float64),
+        "source_area": np.ascontiguousarray(source_area, dtype=np.float64),
+    }
+
+
+def _area_stratified_source_faces(face_area: np.ndarray, max_sources: int) -> tuple[np.ndarray, np.ndarray]:
+    nface = int(np.asarray(face_area).size)
+    if nface == 0:
+        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.float64)
+    requested = max(1, min(int(max_sources), nface))
+    area = np.maximum(np.asarray(face_area, dtype=np.float64), 0.0)
+    total_area = float(np.sum(area))
+    if total_area <= 0.0:
+        selected = np.linspace(0, nface - 1, requested, dtype=np.int64)
+        return selected, np.zeros(selected.size, dtype=np.float64)
+
+    cumulative = np.cumsum(area)
+    represented = np.full(requested, total_area / float(requested), dtype=np.float64)
+    target = (np.arange(requested, dtype=np.float64) + 0.5) * represented
+    selected = np.searchsorted(cumulative, target, side="left")
+    selected = np.minimum(selected, nface - 1).astype(np.int64, copy=False)
+
+    unique, inverse = np.unique(selected, return_inverse=True)
+    source_area = np.zeros(unique.size, dtype=np.float64)
+    np.add.at(source_area, inverse, represented)
+    return unique.astype(np.int64, copy=False), source_area
+
+
 def _use_any_beach_charging_time(
     source: dict[str, object],
     beach_results: list[BeachReleaseDiagnostics],
@@ -225,11 +290,13 @@ def _face_emission_rate_from_assignments(
     assignment: dict[str, np.ndarray],
     beach_results: list[BeachReleaseDiagnostics],
     *,
-    nface: int,
+    face_id: np.ndarray,
     nsize: int,
 ) -> np.ndarray:
+    nface = int(face_id.size)
     if not beach_results:
         return np.ones((nface, nsize), dtype=np.float64)
+    face_slot = {int(face): slot for slot, face in enumerate(face_id)}
     by_rep = {
         int(rep): result
         for rep, result in zip(assignment["representative_id"], beach_results)
@@ -245,8 +312,8 @@ def _face_emission_rate_from_assignments(
         emission = np.asarray(result.emission_rate_by_size, dtype=np.float64)
         if emission.shape != (nsize,):
             emission = np.ones(nsize, dtype=np.float64)
-        face_index = int(face)
-        if 0 <= face_index < nface:
+        if int(face) in face_slot:
+            face_index = face_slot[int(face)]
             w = max(float(weight), 0.0)
             rate[face_index] += w * emission
             weight_sum[face_index] += w

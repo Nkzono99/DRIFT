@@ -20,6 +20,12 @@ flux = 1.0
 # face/size bins satisfying Q_eq_release > Q_crit_mean.
 use_charging_lut_release_gate = false
 
+[source_geometry]
+# Release kernels use their own source geometry. The default keeps a coarse,
+# area-stratified subset so dense import meshes do not become launch-table cost.
+method = "area_stratified"
+max_sources = 8192
+
 [launch]
 speed = 0.0
 charge = 0.0

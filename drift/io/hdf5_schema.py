@@ -120,16 +120,38 @@ def validate_release_kernels_schema(path: Union[str, Path]) -> None:
         _validate_product_metadata(handle, "drift.release_kernels", "release_kernels.h5")
         _require_group(handle, "release")
         release = handle["release"]
-        for name in ["face_id", "size_bin", "J_emit", "source_weight", "launch_height", "radius"]:
+        for name in [
+            "face_id",
+            "source_position",
+            "source_normal",
+            "source_area",
+            "size_bin",
+            "J_emit",
+            "source_weight",
+            "launch_height",
+            "radius",
+        ]:
             _require_dataset(release, name)
         face = release["face_id"]
+        source_position = release["source_position"]
+        source_normal = release["source_normal"]
+        source_area = release["source_area"]
         size = release["size_bin"]
         radius = release["radius"]
         _require_rank(face, 1, "/release/face_id")
+        _require_rank(source_position, 2, "/release/source_position")
+        _require_rank(source_normal, 2, "/release/source_normal")
+        _require_rank(source_area, 1, "/release/source_area")
         _require_rank(size, 1, "/release/size_bin")
         _require_rank(radius, 1, "/release/radius")
         nface = face.shape[0]
         nsize = size.shape[0]
+        if source_position.shape != (nface, 3):
+            raise ValueError(f"/release/source_position must have shape ({nface}, 3); got {source_position.shape}")
+        if source_normal.shape != (nface, 3):
+            raise ValueError(f"/release/source_normal must have shape ({nface}, 3); got {source_normal.shape}")
+        if source_area.shape != (nface,):
+            raise ValueError(f"/release/source_area must have shape ({nface},); got {source_area.shape}")
         if radius.shape != (nsize,):
             raise ValueError(f"/release/radius must have shape ({nsize},); got {radius.shape}")
         for name in ["J_emit", "source_weight", "launch_height"]:

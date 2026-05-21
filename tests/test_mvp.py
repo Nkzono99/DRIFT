@@ -701,6 +701,9 @@ class FieldSnapshotTests(unittest.TestCase):
         lut = make_zero_charge_lut(field)
         kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
+            source_position=field.surface.face_center,
+            source_normal=field.surface.face_normal,
+            source_area=field.surface.face_area,
             size_bin=[0],
             j_emit=np.ones((2, 1), dtype=np.float64),
             launch_height=np.full((2, 1), 1.0e-5, dtype=np.float64),
@@ -1145,6 +1148,9 @@ peel_factor = 0.25
         lut = make_zero_charge_lut(field)
         kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
+            source_position=field.surface.face_center,
+            source_normal=field.surface.face_normal,
+            source_area=field.surface.face_area,
             size_bin=[0],
             j_emit=np.ones((2, 1), dtype=np.float64),
             launch_height=np.ones((2, 1), dtype=np.float64),
@@ -2299,6 +2305,9 @@ class ReleaseKernelsTests(unittest.TestCase):
         field = make_field()
         kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
+            source_position=field.surface.face_center,
+            source_normal=field.surface.face_normal,
+            source_area=field.surface.face_area,
             size_bin=[0],
             j_emit=np.array([[1.0], [3.0]]),
             launch_height=np.array([[0.1], [0.1]]),
@@ -2329,6 +2338,9 @@ class ReleaseKernelsTests(unittest.TestCase):
         field = make_field(surface=surface)
         kernel = ReleaseKernels.from_arrays(
             face_id=[0, 1],
+            source_position=surface.face_center,
+            source_normal=surface.face_normal,
+            source_area=surface.face_area,
             size_bin=[0],
             j_emit=np.array([[1.0], [1.0]]),
             radius=[1.0e-6],
@@ -2371,6 +2383,9 @@ size_bins = [1.0e-6]
 [source]
 flux = 1.0
 
+[source_geometry]
+max_sources = 1
+
 [launch]
 speed_bin_edges = [1.0, 2.0, 3.0]
 speed_pdf = [0.0, 1.0]
@@ -2387,9 +2402,12 @@ direction_theta_rms_deg = 5.0
                 config_path=str(config_path),
                 output_path=str(output_path),
             )
+            validate_release_kernels_schema(output_path)
             kernel = ReleaseKernels.read(output_path)
 
         self.assertEqual(kernel.representative_velocity.shape, (1, 1))
+        self.assertEqual(kernel.face_id.size, 1)
+        self.assertAlmostEqual(float(np.sum(kernel.source_area)), float(np.sum(field.surface.face_area)))
         self.assertGreater(float(kernel.representative_velocity[0, 0]), 0.0)
         self.assertEqual(kernel.representative_charge.shape, (1, 1))
         self.assertAlmostEqual(float(kernel.representative_charge[0, 0]), 1.0e-15)

@@ -17,6 +17,9 @@ required_groups:
 required_datasets:
   /release:
     - face_id
+    - source_position
+    - source_normal
+    - source_area
     - size_bin
     - J_emit
     - source_weight

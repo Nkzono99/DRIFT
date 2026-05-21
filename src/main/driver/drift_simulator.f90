@@ -247,24 +247,21 @@ contains
     type(t_DriftConfig), intent(in) :: config
     type(t_LaunchTable), intent(inout) :: launch_table
     logical :: release_exists
-    logical :: field_exists
     integer :: nlaunch
     real(dp) :: source_scale
 
     if (launch_table%enabled) return
     if (.not. hdf5_is_enabled()) return
-    if (len_trim(config%source_release_kernel) == 0 .or. len_trim(config%field_snapshot) == 0) return
+    if (len_trim(config%source_release_kernel) == 0) return
     inquire (file=trim(config%source_release_kernel), exist=release_exists)
-    inquire (file=trim(config%field_snapshot), exist=field_exists)
-    if (.not. release_exists .or. .not. field_exists) return
+    if (.not. release_exists) return
 
     nlaunch = max(config%run_n_particles, config%macro_particles_per_step)
     if (nlaunch <= 0) nlaunch = 1
     source_scale = 1.0_dp
     if (config%source_flux > 0.0_dp) source_scale = config%source_flux
     call read_release_kernel_launch_table_hdf5( &
-      trim(config%source_release_kernel), trim(config%field_snapshot), config%dust_density, &
-      config%dust_mass, nlaunch, source_scale, launch_table &
+      trim(config%source_release_kernel), config%dust_density, config%dust_mass, nlaunch, source_scale, launch_table &
     )
   end subroutine read_release_kernel_if_available
 

@@ -240,18 +240,16 @@ contains
   end subroutine read_finbound_primitives_hdf5
 
   subroutine read_release_kernel_launch_table_hdf5( &
-    release_path, field_path, dust_density, fallback_mass, n_launches, source_scale, table &
+    release_path, dust_density, fallback_mass, n_launches, source_scale, table &
   )
     use HDF5
     character(len=*), intent(in) :: release_path
-    character(len=*), intent(in) :: field_path
     real(dp), intent(in) :: dust_density
     real(dp), intent(in) :: fallback_mass
     integer, intent(in) :: n_launches
     real(dp), intent(in) :: source_scale
     type(t_LaunchTable), intent(inout) :: table
     integer(HID_T) :: release_file
-    integer(HID_T) :: field_file
     integer :: hdferr
     integer, allocatable :: face_id(:)
     integer, allocatable :: size_bin(:)
@@ -260,11 +258,9 @@ contains
     integer, allocatable :: assignment_face_id(:)
     integer, allocatable :: assignment_representative_id(:)
     integer, allocatable :: assignment_rank(:)
-    integer, allocatable :: faces(:, :)
-    real(dp), allocatable :: vertices(:, :)
-    real(dp), allocatable :: face_center(:, :)
-    real(dp), allocatable :: face_area(:)
-    real(dp), allocatable :: face_normal(:, :)
+    real(dp), allocatable :: source_position(:, :)
+    real(dp), allocatable :: source_normal(:, :)
+    real(dp), allocatable :: source_area(:)
     real(dp), allocatable :: j_emit(:, :)
     real(dp), allocatable :: source_weight(:, :)
     real(dp), allocatable :: launch_height(:, :)
@@ -293,17 +289,18 @@ contains
     integer :: nassign
 
     call reset_launch_table(table)
-    if (len_trim(release_path) == 0 .or. len_trim(field_path) == 0) return
+    if (len_trim(release_path) == 0) return
     if (n_launches <= 0) return
 
     call h5open_f(hdferr)
     call require_ok(hdferr, "h5open_f")
     call h5fopen_f(trim(release_path), H5F_ACC_RDONLY_F, release_file, hdferr)
     call require_ok(hdferr, "h5fopen_f("//trim(release_path)//")")
-    call h5fopen_f(trim(field_path), H5F_ACC_RDONLY_F, field_file, hdferr)
-    call require_ok(hdferr, "h5fopen_f("//trim(field_path)//")")
 
     call read_int32_1d_dataset(release_file, "/release/face_id", face_id)
+    call read_real64_2d_dataset(release_file, "/release/source_position", source_position)
+    call read_real64_2d_dataset(release_file, "/release/source_normal", source_normal)
+    call read_real64_1d_dataset(release_file, "/release/source_area", source_area)
     call read_int32_1d_dataset(release_file, "/release/size_bin", size_bin)
     call read_real64_2d_dataset(release_file, "/release/J_emit", j_emit)
     call read_real64_2d_dataset(release_file, "/release/source_weight", source_weight)
@@ -319,14 +316,6 @@ contains
     call read_real64_1d_dataset(release_file, "/assignment/weight", assignment_weight)
     call read_real64_1d_dataset(release_file, "/assignment/distance", assignment_distance)
 
-    call read_real64_2d_dataset(field_file, "/surface/vertices", vertices)
-    call read_int32_2d_dataset(field_file, "/surface/faces", faces)
-    call read_real64_2d_dataset(field_file, "/surface/face_center", face_center)
-    call read_real64_1d_dataset(field_file, "/surface/face_area", face_area)
-    call read_real64_2d_dataset(field_file, "/surface/face_normal", face_normal)
-
-    call h5fclose_f(field_file, hdferr)
-    call require_ok(hdferr, "h5fclose_f")
     call h5fclose_f(release_file, hdferr)
     call require_ok(hdferr, "h5fclose_f")
     call h5close_f(hdferr)
@@ -337,6 +326,9 @@ contains
     nrep = size(representative_id)
     nassign = size(assignment_face_id)
     if (any(shape(j_emit) /= [nface, nsize])) error stop "release_kernels J_emit shape mismatch"
+    if (any(shape(source_position) /= [nface, 3])) error stop "release_kernels source_position shape mismatch"
+    if (any(shape(source_normal) /= [nface, 3])) error stop "release_kernels source_normal shape mismatch"
+    if (size(source_area) /= nface) error stop "release_kernels source_area shape mismatch"
     if (size(radius) /= nsize) error stop "release_kernels radius shape mismatch"
     if (size(representative_face_id) /= nrep) error stop "release_kernels representative shape mismatch"
     if (any(shape(representative_velocity) /= [nrep, nsize])) error stop "release_kernels velocity shape mismatch"
@@ -351,7 +343,7 @@ contains
       do size_slot = 1, nsize
         flat = flat + 1
         weights(flat) = max(0.0_dp, j_emit(face_slot, size_slot) * source_weight(face_slot, size_slot) * &
-          face_area(face_id(face_slot) + 1) * max(source_scale, 0.0_dp))
+          source_area(face_slot) * max(source_scale, 0.0_dp))
         total_rate = total_rate + weights(flat)
       end do
     end do
@@ -407,9 +399,9 @@ contains
         end if
       end do
       table%charge(launch) = representative_charge(rep_slot, size_slot)
-      table%position(:, launch) = face_center(face_id(face_slot) + 1, :) + &
-        launch_height(face_slot, size_slot) * face_normal(face_id(face_slot) + 1, :)
-      table%velocity(:, launch) = representative_velocity(rep_slot, size_slot) * face_normal(face_id(face_slot) + 1, :)
+      table%position(:, launch) = source_position(face_slot, :) + &
+        launch_height(face_slot, size_slot) * source_normal(face_slot, :)
+      table%velocity(:, launch) = representative_velocity(rep_slot, size_slot) * source_normal(face_slot, :)
       table%weight_rate(launch) = total_rate / real(n_launches, dp)
     end do
     table%enabled = .true.
@@ -2546,10 +2538,9 @@ contains
   end subroutine read_finbound_primitives_hdf5
 
   subroutine read_release_kernel_launch_table_hdf5( &
-    release_path, field_path, dust_density, fallback_mass, n_launches, source_scale, table &
+    release_path, dust_density, fallback_mass, n_launches, source_scale, table &
   )
     character(len=*), intent(in) :: release_path
-    character(len=*), intent(in) :: field_path
     real(dp), intent(in) :: dust_density
     real(dp), intent(in) :: fallback_mass
     integer, intent(in) :: n_launches

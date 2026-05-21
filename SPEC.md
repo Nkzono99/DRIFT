@@ -273,12 +273,20 @@ DRIFT の `build-release-kernels` で生成される。
 または外部で生成して DRIFT に渡してもよい。
 
 表面セル・粒径ビンごとの source condition を持つ。
+Fortran runner は launch 位置・法線・代表面積をこの product から直接読み、
+`field_snapshot.h5` の dense surface mesh には依存しない。
+`build-release-kernels` は既定で surface face を面積 stratified sampling で
+`source_geometry.max_sources` 以下へ粗視化し、必要なら `method = "all"` で
+全 face を使える。
 
 必須項目：
 
 ```text
 /release
-  face_id
+  face_id                         # release source id
+  source_position[face, xyz]      # launch source point, SI
+  source_normal[face, xyz]        # outward normal used for launch direction
+  source_area[face]               # represented source area used for rate weighting
   size_bin
   J_emit[face, size_bin]
   source_weight[face, size_bin]
@@ -302,7 +310,7 @@ DRIFT の `build-release-kernels` で生成される。
 `radius` は size bin の代表半径で、charging LUT の `size_bin` と対応する。
 bin 内半径もサンプリングしたい場合は `radius_edges` と `radius_sampling`
 (`bin_center`, `uniform`, `log_uniform`) を保存する。軌道計算では、まず
-`J_emit(face, size_bin) * A_face` で face と size bin を選び、その後
+`J_emit(face, size_bin) * source_weight(face, size_bin) * source_area(face)` で face と size bin を選び、その後
 選ばれた bin の中で半径をサンプルして質量、光電子面積、体積 flux の重みに使う。
 
 推奨診断項目：

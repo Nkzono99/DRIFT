@@ -45,7 +45,7 @@ program test_fortran_runner
   write (unit, "(A)") "[forces]"
   write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 4.0"
   write (unit, "(A)") "macro_particles_per_step = 2"
@@ -110,7 +110,7 @@ program test_fortran_runner
   write (unit, "(A)") "[forces]"
   write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 10.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
@@ -155,7 +155,7 @@ program test_fortran_runner
   write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "electrostatic = false"
   write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
@@ -200,8 +200,7 @@ program test_fortran_runner
   write (unit, "(A)") "coefficient = 1.0"
   write (unit, "(A)") "thermal_speed = 0.0"
   write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "radius = 1.0"
-  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "density = 0.238732414637843"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
@@ -219,7 +218,7 @@ program test_fortran_runner
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
-    if (index(line, "mean_velocity=") == 1 .and. index(line, "3.1415926535897931E+00") > 0) &
+    if (index(line, "mean_velocity=") == 1 .and. index(line, "3.1415926535897936E+00") > 0) &
       found_ion_drag_velocity = .true.
   end do
   close (unit)
@@ -238,8 +237,7 @@ program test_fortran_runner
   write (unit, "(A)") "[forces]"
   write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "radius = 1.0"
-  write (unit, "(A)") "mass = 1.0"
+  write (unit, "(A)") "density = 0.238732414637843"
   write (unit, "(A)") "[photoemission]"
   write (unit, "(A)") "explicit_charging = true"
   write (unit, "(A)") "current_density = 2.0"

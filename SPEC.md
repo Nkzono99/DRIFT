@@ -1319,7 +1319,6 @@ max_time = 100.0
 max_steps = 1000000
 
 [dust]
-size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
 density = 3000.0
 
 [charging]

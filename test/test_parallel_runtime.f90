@@ -101,7 +101,6 @@ contains
 
     call initialize_launch_table(table)
     config%dt = 1.0_dp
-    config%dust_radius = 9.0e-6_dp
     config%dust_density = 3000.0_dp
     table%radius(1) = 2.0e-6_dp
     table%face_size_rate(1) = 1.0_dp

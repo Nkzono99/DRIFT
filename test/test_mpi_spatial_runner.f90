@@ -76,6 +76,8 @@ contains
     write (unit, "(A)") "field_snapshot = ""build/test-mpi-spatial-runner/field_snapshot.h5"""
     write (unit, "(A)") "[forces]"
     write (unit, "(A)") "gravity = false"
+    write (unit, "(A)") "[dust]"
+    write (unit, "(A)") "density = 3000.0"
     write (unit, "(A)") "[source]"
     write (unit, "(A)") "flux = 1.0"
     write (unit, "(A)") "macro_particles_per_step = 2"

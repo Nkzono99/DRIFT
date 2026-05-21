@@ -43,13 +43,7 @@ program test_config
   write (unit, "(A)") "coefficient = 0.5"
   write (unit, "(A)") "thermal_speed = 4.0"
   write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "radius = 2.0e-6"
-  write (unit, "(A)") "size_bins = [1.0e-6, 2.0e-6]"
-  write (unit, "(A)") "radius_edges = [0.5e-6, 1.5e-6, 2.5e-6]"
-  write (unit, "(A)") "size_weights = [1.0, 3.0]"
-  write (unit, "(A)") "radius_sampling = ""log_uniform"""
   write (unit, "(A)") "density = 3000.0"
-  write (unit, "(A)") "mass = 4.0"
   write (unit, "(A)") "[charging]"
   write (unit, "(A)") "mode = ""relaxation"""
   write (unit, "(A)") "charging_lut = ""charging_lut.h5"""
@@ -84,15 +78,7 @@ program test_config
   call assert_equal_int("max_steps", config%max_steps, 3)
   call assert_equal_int("output_interval", config%output_interval, 2)
   call assert_close_vec("electric", config%electric_field, [1.0_dp, 2.0_dp, 3.0_dp])
-  call assert_close("dust radius", config%dust_radius, 1.0e-6_dp)
-  call assert_true("dust radius bins parsed", allocated(config%dust_radius_bins))
-  call assert_true("dust radius edges parsed", allocated(config%dust_radius_edges))
-  call assert_true("dust size weights parsed", allocated(config%dust_size_weights))
-  call assert_equal_int("dust radius bin count", size(config%dust_radius_bins), 2)
-  call assert_equal_int("dust radius edge count", size(config%dust_radius_edges), 3)
-  call assert_true("radius sampling parsed", trim(config%dust_radius_sampling) == "log_uniform")
-  call assert_close("dust size weight", config%dust_size_weights(2), 3.0_dp)
-  call assert_close("dust mass", config%dust_mass, 4.0_dp)
+  call assert_close("dust density", config%dust_density, 3000.0_dp)
   call assert_true("charging mode parsed", trim(config%charging_mode) == "relaxation")
   call assert_true("charging lut parsed", trim(config%charging_lut) == "charging_lut.h5")
   call assert_true("explicit photoemission parsed", config%photoemission_explicit_charging)

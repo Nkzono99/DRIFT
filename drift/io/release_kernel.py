@@ -148,13 +148,13 @@ class ReleaseKernels:
             raise ValueError("source_area must be finite and non-negative")
         weight = np.ones_like(emit) if source_weight is None else np.asarray(source_weight, dtype=np.float64)
         height = np.zeros_like(emit) if launch_height is None else np.asarray(launch_height, dtype=np.float64)
-        radii = (
-            np.asarray(sizes, dtype=np.float64)
-            if radius is None
-            else np.asarray(radius, dtype=np.float64)
-        )
+        if radius is None:
+            raise ValueError("radius is required and must have shape (n_size_bin,)")
+        radii = np.asarray(radius, dtype=np.float64)
         if radii.shape != (sizes.size,):
             raise ValueError("radius must have shape (n_size_bin,)")
+        if np.any(~np.isfinite(radii)) or np.any(radii <= 0.0):
+            raise ValueError("radius values must be finite and positive")
         edges = None if radius_edges is None else np.asarray(radius_edges, dtype=np.float64)
         if edges is not None and edges.shape != (sizes.size + 1,):
             raise ValueError("radius_edges must have shape (n_size_bin + 1,)")

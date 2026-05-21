@@ -74,44 +74,13 @@
     "mpiemses": false,
     "dust": {
       "type": "object",
-      "description": "Dust radius distribution and material density.",
+      "description": "Dust material density used with release-kernel radii.",
       "additionalProperties": false,
       "properties": {
-        "radius": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Single representative dust radius in meters."
-        },
-        "size_bins": {
-          "$ref": "#/definitions/numberArray",
-          "description": "Representative dust radii in meters."
-        },
-        "radius_edges": {
-          "$ref": "#/definitions/numberArray",
-          "description": "Dust radius bin edges used by continuous radius sampling."
-        },
-        "size_weights": {
-          "$ref": "#/definitions/numberArray",
-          "description": "Relative sampling weights for size_bins or radius bins."
-        },
-        "radius_sampling": {
-          "type": "string",
-          "enum": ["bin_center", "uniform", "log_uniform"],
-          "description": "Radius sampling rule."
-        },
         "density": {
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "Dust material mass density in kg/m3."
-        },
-        "mass": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Dust macro-particle material mass in kg. When omitted, the Fortran runner derives it from radius and density when density is positive."
-        },
-        "charge": {
-          "type": "number",
-          "description": "Initial dust charge in coulombs."
         }
       }
     },

@@ -40,13 +40,7 @@ module drift_config
     real(dp) :: near_surface_factor = 1.0_dp
     real(dp) :: near_surface_debye_length = 0.0_dp
     real(dp) :: near_surface_cutoff_distance = 0.0_dp
-    real(dp) :: dust_radius = 1.0e-6_dp
-    real(dp), allocatable :: dust_radius_bins(:)
-    real(dp), allocatable :: dust_radius_edges(:)
-    real(dp), allocatable :: dust_size_weights(:)
-    character(len=256) :: dust_radius_sampling = "bin_center"
     real(dp) :: dust_density = 0.0_dp
-    real(dp) :: dust_mass = 1.0_dp
     character(len=256) :: charging_mode = "fixed"
     character(len=256) :: charging_lut = ""
     logical :: photoemission_explicit_charging = .false.
@@ -66,7 +60,6 @@ module drift_config
     character(len=256) :: collision_mode = "stick"
     logical :: particle_parallel = .true.
     integer :: parallel_nodes(3) = [1, 1, 1]
-    logical :: dust_mass_configured = .false.
   end type t_DriftConfig
 
 contains
@@ -188,22 +181,8 @@ contains
       call parse_real(value, config%near_surface_debye_length)
     case ("near_surface.cutoff_distance")
       call parse_real(value, config%near_surface_cutoff_distance)
-    case ("dust.radius")
-      call parse_real(value, config%dust_radius)
-    case ("dust.size_bins")
-      call parse_real_array(value, config%dust_radius_bins)
-      if (allocated(config%dust_radius_bins)) config%dust_radius = config%dust_radius_bins(1)
-    case ("dust.radius_edges")
-      call parse_real_array(value, config%dust_radius_edges)
-    case ("dust.size_weights")
-      call parse_real_array(value, config%dust_size_weights)
-    case ("dust.radius_sampling")
-      call parse_string(value, config%dust_radius_sampling)
     case ("dust.density")
       call parse_real(value, config%dust_density)
-    case ("dust.mass")
-      call parse_real(value, config%dust_mass)
-      config%dust_mass_configured = .true.
     case ("charging.mode")
       call parse_string(value, config%charging_mode)
     case ("charging.charging_lut")
@@ -262,13 +241,8 @@ contains
 
   subroutine finalize_config(config)
     type(t_DriftConfig), intent(inout) :: config
-    real(dp), parameter :: pi = acos(-1.0_dp)
-
     if (config%max_steps <= 0 .and. config%max_time > 0.0_dp .and. config%dt > 0.0_dp) then
       config%max_steps = ceiling(config%max_time / config%dt)
-    end if
-    if (.not. config%dust_mass_configured .and. config%dust_density > 0.0_dp .and. config%dust_radius > 0.0_dp) then
-      config%dust_mass = (4.0_dp / 3.0_dp) * pi * config%dust_radius**3 * config%dust_density
     end if
     if (.not. config%gravity_enabled) config%gravity = 0.0_dp
     select case (trim(config%charging_mode))

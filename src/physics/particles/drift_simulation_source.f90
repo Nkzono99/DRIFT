@@ -166,12 +166,7 @@ contains
     type(t_DriftConfig), intent(in) :: config
     real(dp), intent(in) :: radius
 
-    if (config%dust_density > 0.0_dp) then
-      mass = config%dust_density * particle_solid_volume(radius)
-    else if (config%dust_mass_configured) then
-      mass = config%dust_mass
-    else
-      error stop "dust.density or explicit dust.mass is required for release-kernel runtime mass"
-    end if
+    if (config%dust_density <= 0.0_dp) error stop "dust.density must be positive for release-kernel runtime mass"
+    mass = config%dust_density * particle_solid_volume(radius)
   end function particle_mass_for_radius
 end module drift_simulation_source

@@ -42,7 +42,7 @@
 | `[run]` | pipeline / Fortran | 粒子数、乱数 seed、実行 mode。 |
 | `[time]` | pipeline / Fortran | 時間刻み、最大 step、出力間隔。 |
 | `[fields]` | prepare/pipeline / Fortran | 一様場、field snapshot、MPIEMSES3D 出力、plasma.toml。 |
-| `[dust]` | pipeline / Fortran | 半径 bin、密度、質量、初期電荷、半径 sampling。 |
+| `[dust]` | pipeline / Fortran | dust 材料密度。半径 bin と初期電荷は release kernel に保存する。 |
 | `[charging]`, `[photoemission]` | prepare/pipeline / Fortran | LUT 帯電、relaxation、raycast photoemission。 |
 | `[forces]`, `[ion_drag]`, `[near_surface]` | pipeline / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
 | `[collision]`, `[domain]` | prepare/pipeline / Fortran | 衝突モデル、finbound、surface mesh、領域境界、周期軸。 |
@@ -77,14 +77,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[dust] radius` | real | `1.0e-6` | pipeline / Fortran | m | 単一代表半径。 |
-| `[dust] size_bins` | real[] | - | pipeline / Fortran | m | size bin 代表半径。Fortran では先頭が `radius` の fallback。 |
-| `[dust] radius_edges` | real[] | - | pipeline / Fortran | m | `uniform` / `log_uniform` sampling の bin edge。 |
-| `[dust] size_weights` | real[] | - | pipeline / Fortran | - | size bin sampling weight。 |
-| `[dust] radius_sampling` | string | `"bin_center"` | pipeline / Fortran | - | `"bin_center"`, `"uniform"`, `"log_uniform"`。 |
-| `[dust] density` | real | `0` | pipeline / Fortran | kg/m3 | `mass` 未指定時に球体質量を計算。 |
-| `[dust] mass` | real | `1` | pipeline / Fortran | kg | 粒子質量。明示時は density からの補完より優先。 |
-| `[dust] charge` | real | `0` | pipeline / Fortran | C | 初期電荷。 |
+| `[dust] density` | real | `0` | pipeline / Fortran | kg/m3 | release kernel の実半径から粒子質量を計算する材料密度。 |
 | `[source] flux` | real | `0` | pipeline / Fortran | 1/s または相対値 | 連続 source 強度。 |
 | `[source] macro_particles_per_step` | integer | `0` | Fortran | count/step | step ごとに生成する macro particle 数。 |
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |

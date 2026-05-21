@@ -513,7 +513,6 @@ contains
     real(dp), allocatable :: psi_eq(:, :)
     real(dp), allocatable :: tau_q(:, :)
     real(dp), allocatable :: radius(:)
-    integer, allocatable :: size_bin(:)
     integer :: node
     integer :: size_slot
     integer :: slot
@@ -545,7 +544,6 @@ contains
       allocate (tau_q(0, 0))
     end if
     call read_real64_1d_dataset(release_file, "/release/radius", radius)
-    call read_int32_1d_dataset(release_file, "/release/size_bin", size_bin)
     call h5fclose_f(release_file, hdferr)
     call require_ok(hdferr, "h5fclose_f")
     call h5fclose_f(lut_file, hdferr)

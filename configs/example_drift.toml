@@ -19,12 +19,8 @@ electric = [0.0, 0.0, 0.0]
 magnetic = [0.0, 0.0, 0.0]
 
 [dust]
-size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
-# Optional Fortran runner size sampling. With bin_center the representative
-# size_bins are sampled; with uniform/log_uniform, radius_edges are sampled.
-radius_edges = [0.5e-6, 2.0e-6, 6.0e-6, 20.0e-6]
-size_weights = [1.0, 0.3, 0.05]
-radius_sampling = "log_uniform"
+# Runtime radii are sampled from release_kernels.h5. Use release_kernel.toml
+# for size bins and within-bin radius sampling.
 density = 3000.0
 
 [charging]

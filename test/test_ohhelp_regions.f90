@@ -1,4 +1,6 @@
 program test_ohhelp_regions
+  use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, first_finbound_intersection, &
+    t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_ohhelp_regions, only: configure_ohhelp_region_decompositions, slice_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
@@ -9,6 +11,7 @@ program test_ohhelp_regions
   type(t_FieldGrid) :: field_grid
   type(t_ChargingTable) :: charging_table
   type(t_FluxAccumulator) :: flux
+  type(t_FinboundCollisionGeometry) :: finbound_geometry
   integer :: sdoms(2, 3, 4)
   integer :: global_shape(3)
   integer :: nodes(3)
@@ -34,7 +37,8 @@ program test_ohhelp_regions
   call initialize_field_grid(field_grid)
   call initialize_charging_table(charging_table)
   call initialize_flux(flux)
-  call slice_ohhelp_region_inputs(regions, field_grid, charging_table, flux, include_ghost=.false.)
+  call initialize_finbound(finbound_geometry)
+  call slice_ohhelp_region_inputs(regions, field_grid, charging_table, flux, finbound_geometry, include_ghost=.false.)
 
   call assert_true("primary field enabled", regions%field_grid(1)%enabled)
   call assert_equal_int("primary field nx", regions%field_grid(1)%shape(1), 2)
@@ -51,6 +55,12 @@ program test_ohhelp_regions
   call assert_close("primary charging first psi", regions%charging_table(1)%psi_eq(1), 3.0_dp)
   call assert_true("secondary flux enabled", regions%flux(2)%enabled)
   call assert_close("secondary flux first generated", regions%flux(2)%generated_count(1), 9.0_dp)
+  call assert_region_finbound("primary finbound clone", regions%finbound_geometry(1))
+  call assert_region_finbound("secondary finbound clone", regions%finbound_geometry(2))
+
+  call destroy_finbound_geometry(regions%finbound_geometry(1))
+  call destroy_finbound_geometry(regions%finbound_geometry(2))
+  call destroy_finbound_geometry(finbound_geometry)
 
   print *, "test_ohhelp_regions: all tests passed."
 
@@ -153,4 +163,34 @@ contains
       flux%impact_speed(cell) = real(cell, dp)
     end do
   end subroutine initialize_flux
+
+  subroutine initialize_finbound(geometry)
+    type(t_FinboundCollisionGeometry), intent(inout) :: geometry
+    integer :: kind(1)
+    integer :: tag(1)
+    real(dp) :: params(12, 1)
+
+    kind = [1]
+    tag = [7]
+    params = 0.0_dp
+    params(1, 1) = 12.0_dp
+    call configure_finbound_geometry(geometry, kind, tag, params)
+  end subroutine initialize_finbound
+
+  subroutine assert_region_finbound(label, geometry)
+    character(len=*), intent(in) :: label
+    type(t_FinboundCollisionGeometry), intent(in) :: geometry
+    integer :: hit_tag
+    real(dp) :: hit_position(3)
+    real(dp) :: hit_fraction
+    real(dp) :: start(3)
+    real(dp) :: finish(3)
+
+    call assert_true(trim(label)//" enabled", geometry%enabled)
+    start = [9.0_dp, 0.0_dp, 0.0_dp]
+    finish = [15.0_dp, 0.0_dp, 0.0_dp]
+    call first_finbound_intersection(geometry, start, finish, hit_tag, hit_position, hit_fraction)
+    call assert_equal_int(trim(label)//" hit tag", hit_tag, 8)
+    call assert_close(trim(label)//" hit x", hit_position(1), 12.0_dp)
+  end subroutine assert_region_finbound
 end program test_ohhelp_regions

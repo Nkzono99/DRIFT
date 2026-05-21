@@ -1,5 +1,6 @@
 module drift_ohhelp_regions
   use drift_domain_decomposition, only: initialize_spatial_decomposition_from_bounds, t_SpatialDecomposition
+  use drift_finbound_collision, only: copy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
   use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
     slice_flux_accumulator_spatial
@@ -13,6 +14,7 @@ module drift_ohhelp_regions
     type(t_FieldGrid) :: field_grid(2)
     type(t_ChargingTable) :: charging_table(2)
     type(t_FluxAccumulator) :: flux(2)
+    type(t_FinboundCollisionGeometry) :: finbound_geometry(2)
   end type t_OhhelpRegionSet
 
   public :: t_OhhelpRegionSet
@@ -50,11 +52,12 @@ contains
     end do
   end subroutine configure_ohhelp_region_decompositions
 
-  subroutine slice_ohhelp_region_inputs(regions, field_grid, charging_table, flux, include_ghost)
+  subroutine slice_ohhelp_region_inputs(regions, field_grid, charging_table, flux, finbound_geometry, include_ghost)
     type(t_OhhelpRegionSet), intent(inout) :: regions
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_ChargingTable), intent(in) :: charging_table
     type(t_FluxAccumulator), intent(in) :: flux
+    type(t_FinboundCollisionGeometry), intent(in), optional :: finbound_geometry
     logical, intent(in), optional :: include_ghost
     logical :: with_ghost
     integer :: ps
@@ -73,6 +76,7 @@ contains
         )
       end if
       if (flux%enabled) call slice_flux_accumulator_spatial(flux, regions%decomp(ps), regions%flux(ps), include_ghost=with_ghost)
+      if (present(finbound_geometry)) call copy_finbound_geometry(finbound_geometry, regions%finbound_geometry(ps))
     end do
   end subroutine slice_ohhelp_region_inputs
 end module drift_ohhelp_regions

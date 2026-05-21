@@ -13,6 +13,7 @@ module drift_finbound_collision
 
   public :: t_FinboundCollisionGeometry
   public :: configure_finbound_geometry
+  public :: copy_finbound_geometry
   public :: destroy_finbound_geometry
   public :: first_finbound_intersection
 
@@ -20,6 +21,9 @@ module drift_finbound_collision
     logical :: enabled = .false.
     integer :: nprimitive = 0
     type(t_BoundaryList) :: boundaries
+    integer, allocatable :: kind(:)
+    integer, allocatable :: tag(:)
+    real(dp), allocatable :: params(:, :)
   end type t_FinboundCollisionGeometry
 
 contains
@@ -40,6 +44,10 @@ contains
     if (size(params, 1) < 12) error stop "field_snapshot finbound params must have 12 columns"
 
     geometry%boundaries = new_BoundaryList(max(1, nrow))
+    allocate (geometry%kind(nrow), geometry%tag(nrow), geometry%params(size(params, 1), nrow))
+    geometry%kind = kind(1:nrow)
+    geometry%tag = tag(1:nrow)
+    geometry%params = params(:, 1:nrow)
     do primitive = 1, nrow
       call add_finbound_primitive(geometry, primitive - 1, kind(primitive), tag(primitive), params(:, primitive))
     end do
@@ -48,12 +56,27 @@ contains
     geometry%enabled = geometry%nprimitive > 0
   end subroutine configure_finbound_geometry
 
+  subroutine copy_finbound_geometry(source, target)
+    type(t_FinboundCollisionGeometry), intent(in) :: source
+    type(t_FinboundCollisionGeometry), intent(inout) :: target
+
+    if (target%enabled) call destroy_finbound_geometry(target)
+    if (.not. source%enabled) return
+    if (.not. allocated(source%kind) .or. .not. allocated(source%tag) .or. .not. allocated(source%params)) then
+      error stop "finbound geometry cannot be copied without primitive metadata"
+    end if
+    call configure_finbound_geometry(target, source%kind, source%tag, source%params)
+  end subroutine copy_finbound_geometry
+
   subroutine destroy_finbound_geometry(geometry)
     type(t_FinboundCollisionGeometry), intent(inout) :: geometry
 
     if (geometry%enabled) call geometry%boundaries%destroy()
     geometry%enabled = .false.
     geometry%nprimitive = 0
+    if (allocated(geometry%kind)) deallocate (geometry%kind)
+    if (allocated(geometry%tag)) deallocate (geometry%tag)
+    if (allocated(geometry%params)) deallocate (geometry%params)
   end subroutine destroy_finbound_geometry
 
   subroutine first_finbound_intersection(geometry, start, finish, hit_tag, hit_position, hit_fraction)

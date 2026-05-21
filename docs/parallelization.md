@@ -118,7 +118,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
   vendored `oh_particle` に直接保持する。
 - `src/mpi/ohhelp/drift_ohhelp_regions.f90` は OhHelp の `sdid(1:2)` と
   `sdoms(:, :, sdid(ps)+1)` から primary/secondary の DRIFT `t_SpatialDecomposition` を作り、
-  field/charging/flux を 2 region に slice する。
+  field/charging/flux を 2 region に slice し、finbound collision geometry を region-local
+  cache として複製する。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
   rank-local cell range、ghost range、cell owner rank を計算する。OhHelp の 0-based
   half-open subdomain range を受け取るための bounds-based initializer も持つ。

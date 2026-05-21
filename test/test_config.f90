@@ -60,7 +60,9 @@ program test_config
   write (unit, "(A)") "charging_lut = ""charging_lut.h5"""
   write (unit, "(A)") "[photoemission]"
   write (unit, "(A)") "explicit_charging = true"
+  write (unit, "(A)") "Jph0 = 1.25"
   write (unit, "(A)") "current_density = 1.5"
+  write (unit, "(A)") "decrease_current_according_to_incident_angle = false"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 8.0"
   write (unit, "(A)") "macro_particles_per_step = 4"
@@ -106,6 +108,7 @@ program test_config
   call assert_true("charging lut parsed", trim(config%charging_lut) == "charging_lut.h5")
   call assert_true("explicit photoemission parsed", config%photoemission_explicit_charging)
   call assert_close("photoemission current density", config%photoemission_current_density, 1.5_dp)
+  call assert_true("photoemission incident-angle scaling parsed", .not. config%photoemission_decrease_current)
   call assert_close("source flux", config%source_flux, 8.0_dp)
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
   call assert_close_vec("source position", config%source_position, [0.0_dp, 1.0_dp, 2.0_dp])

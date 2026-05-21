@@ -58,6 +58,7 @@ module drift_config
     character(len=256) :: charging_lut = ""
     logical :: photoemission_explicit_charging = .false.
     real(dp) :: photoemission_current_density = 0.0_dp
+    logical :: photoemission_decrease_current = .true.
     real(dp) :: source_flux = 0.0_dp
     integer :: macro_particles_per_step = 0
     integer :: source_start_step = 0
@@ -237,8 +238,10 @@ contains
       call parse_string(value, config%charging_lut)
     case ("photoemission.explicit_charging")
       call parse_logical(value, config%photoemission_explicit_charging)
-    case ("photoemission.current_density")
+    case ("photoemission.current_density", "photoemission.Jph0")
       call parse_real(value, config%photoemission_current_density)
+    case ("photoemission.decrease_current_according_to_incident_angle")
+      call parse_logical(value, config%photoemission_decrease_current)
     case ("source.flux")
       call parse_real(value, config%source_flux)
     case ("source.macro_particles_per_step")

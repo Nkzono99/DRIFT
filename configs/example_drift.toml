@@ -55,6 +55,7 @@ explicit_charging = false
 # current_density = 1.0e-5
 # ray_zenith_angle_deg = 0.0
 # ray_azimuth_angle_deg = 180.0
+# decrease_current_according_to_incident_angle = true
 
 [forces]
 electrostatic = true

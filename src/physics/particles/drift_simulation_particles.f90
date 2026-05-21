@@ -20,7 +20,7 @@ contains
   subroutine advance_active_particles( &
     particles, particle_count, field, gravity, dt, surface_detection_substep, particle_parallel, &
     field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
-    explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
+    explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
     polarization_enabled, polarization_factor, polarization_step, &
     image_enabled, image_factor, image_min_distance, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
@@ -45,6 +45,7 @@ contains
     type(t_FinboundCollisionGeometry), intent(in) :: finbound_geometry
     logical, intent(in) :: explicit_photoemission
     real(dp), intent(in) :: photoemission_current_density
+    logical, intent(in) :: photoemission_decrease_current
     logical, intent(in) :: electrostatic_enabled
     logical, intent(in) :: polarization_enabled
     real(dp), intent(in) :: polarization_factor
@@ -99,7 +100,7 @@ contains
       !$omp parallel default(none) &
       !$omp& shared(particles, particle_count, field, gravity, dt, surface_detection_substep, &
       !$omp& field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
-      !$omp& explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
+      !$omp& explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
       !$omp& polarization_enabled, polarization_factor, polarization_step, image_enabled, image_factor, image_min_distance, &
       !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, &
       !$omp& ion_drag_thermal_speed, near_surface_enabled, near_surface_factor, near_surface_debye_length, &
@@ -182,7 +183,7 @@ contains
       old_position = particles(iparticle)%position
       call update_particle_charge( &
         particles(iparticle), charging_table, charging_mode, surface_mesh, explicit_photoemission, &
-        photoemission_current_density, dt &
+        photoemission_current_density, photoemission_decrease_current, dt &
       )
       call advance_particle_with_runtime_field( &
         particles(iparticle), field, field_grid, surface_mesh, gravity, dt, electrostatic_enabled, &
@@ -269,7 +270,7 @@ contains
   subroutine advance_active_particles_for_regions( &
     particles, particle_count, region_active, region_first, region_last, field, gravity, dt, surface_detection_substep, &
     particle_parallel, field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
-    explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
+    explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
     polarization_enabled, polarization_factor, polarization_step, &
     image_enabled, image_factor, image_min_distance, &
     ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
@@ -297,6 +298,7 @@ contains
     type(t_FinboundCollisionGeometry), intent(in) :: finbound_geometry(:)
     logical, intent(in) :: explicit_photoemission
     real(dp), intent(in) :: photoemission_current_density
+    logical, intent(in) :: photoemission_decrease_current
     logical, intent(in) :: electrostatic_enabled
     logical, intent(in) :: polarization_enabled
     real(dp), intent(in) :: polarization_factor
@@ -342,7 +344,7 @@ contains
       call advance_active_particles( &
         particles, particle_count, field, gravity, dt, surface_detection_substep, particle_parallel, &
         field_grid(region), charging_table(region), charging_mode, surface_mesh, finbound_geometry(region), &
-        explicit_photoemission, photoemission_current_density, electrostatic_enabled, &
+        explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
         polarization_enabled, polarization_factor, polarization_step, &
         image_enabled, image_factor, image_min_distance, &
         ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &

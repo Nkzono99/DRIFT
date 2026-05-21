@@ -13,7 +13,7 @@ module drift_simulation_forces
 contains
 
   subroutine update_particle_charge( &
-      particle, charging_table, charging_mode, surface, explicit_photoemission, current_density, dt &
+      particle, charging_table, charging_mode, surface, explicit_photoemission, current_density, decrease_current, dt &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_ChargingTable), intent(in) :: charging_table
@@ -21,6 +21,7 @@ contains
     type(t_SurfaceMesh), intent(in) :: surface
     logical, intent(in) :: explicit_photoemission
     real(dp), intent(in) :: current_density
+    logical, intent(in) :: decrease_current
     real(dp), intent(in) :: dt
     real(dp) :: q_eq
     real(dp) :: psi_eq
@@ -42,7 +43,7 @@ contains
       end if
     end if
     if (explicit_photoemission) then
-      particle%charge = particle%charge + photoelectron_charge_increment(surface, particle, current_density, dt)
+      particle%charge = particle%charge + photoelectron_charge_increment(surface, particle, current_density, decrease_current, dt)
     end if
   end subroutine update_particle_charge
 
@@ -59,10 +60,11 @@ contains
     end if
   end function equilibrium_charge_for_radius
 
-  real(dp) function photoelectron_charge_increment(surface, particle, current_density, dt) result(dq)
+  real(dp) function photoelectron_charge_increment(surface, particle, current_density, decrease_current, dt) result(dq)
     type(t_SurfaceMesh), intent(in) :: surface
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(in) :: current_density
+    logical, intent(in) :: decrease_current
     real(dp), intent(in) :: dt
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp) :: projected_area
@@ -76,7 +78,7 @@ contains
       face = surface_index_for_source(surface, particle%source_face)
       if (face <= 0) return
       if (surface%illumination_flag(face) == 0) return
-      cosine = max(0.0_dp, cos(surface%solar_incidence_angle(face)))
+      if (decrease_current) cosine = max(0.0_dp, cos(surface%solar_incidence_angle(face)))
     end if
     projected_area = pi * particle%radius**2 * cosine
     dq = dt * current_density * projected_area

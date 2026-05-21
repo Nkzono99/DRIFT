@@ -1,13 +1,16 @@
 program test_fields
   use drift_field, only: t_UniformField
   use drift_kinds, only: dp
+  use drift_particle, only: t_DustParticle
   use drift_simulation_fields, only: charging_values_at, electric_at
-  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid
+  use drift_simulation_forces, only: update_particle_charge
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_SurfaceMesh
   use test_helpers, only: assert_close, assert_close_vec
   implicit none
 
   call test_electric_component_offsets()
   call test_charging_table_trilinear()
+  call test_photoemission_incidence_scaling()
 
   print *, "test_fields: all tests passed."
 
@@ -79,4 +82,34 @@ contains
     call assert_close("charging psi trilinear", psi_eq, 1.5_dp)
     call assert_close("charging tau trilinear", tau_q, 15.0_dp)
   end subroutine test_charging_table_trilinear
+
+  subroutine test_photoemission_incidence_scaling()
+    type(t_DustParticle) :: particle
+    type(t_ChargingTable) :: charging_table
+    type(t_SurfaceMesh) :: surface
+    real(dp), parameter :: pi = acos(-1.0_dp)
+
+    surface%enabled = .true.
+    surface%nfaces = 1
+    allocate (surface%face_id(1), surface%illumination_flag(1), surface%solar_incidence_angle(1))
+    surface%face_id = [7]
+    surface%illumination_flag = [1]
+    surface%solar_incidence_angle = [acos(0.5_dp)]
+
+    particle%radius = 1.0_dp
+    particle%source_face = 7
+    particle%charge = 0.0_dp
+    call update_particle_charge( &
+      particle, charging_table, "fixed", surface, explicit_photoemission=.true., &
+      current_density=2.0_dp, decrease_current=.true., dt=1.0_dp &
+    )
+    call assert_close("photoemission cosine scaling", particle%charge, pi)
+
+    particle%charge = 0.0_dp
+    call update_particle_charge( &
+      particle, charging_table, "fixed", surface, explicit_photoemission=.true., &
+      current_density=2.0_dp, decrease_current=.false., dt=1.0_dp &
+    )
+    call assert_close("photoemission no cosine scaling", particle%charge, 2.0_dp * pi)
+  end subroutine test_photoemission_incidence_scaling
 end program test_fields

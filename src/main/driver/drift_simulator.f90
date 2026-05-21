@@ -258,7 +258,8 @@ contains
           field, config%gravity, config%dt, config%surface_detection_substep, config%particle_parallel, &
           ohhelp_regions%field_grid, ohhelp_regions%charging_table, trim(config%charging_mode), &
           surface_mesh, ohhelp_regions%finbound_geometry, &
-          config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
+          config%photoemission_explicit_charging, config%photoemission_current_density, &
+          config%photoemission_decrease_current, config%force_electrostatic, &
           config%force_polarization, config%polarization_factor, config%polarization_step, &
           config%force_image, config%image_force_factor, config%image_force_min_distance, &
           config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
@@ -275,7 +276,8 @@ contains
           particles, particle_count, field, config%gravity, config%dt, config%surface_detection_substep, &
           config%particle_parallel, &
           field_grid, charging_table, trim(config%charging_mode), surface_mesh, finbound_geometry, &
-          config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
+          config%photoemission_explicit_charging, config%photoemission_current_density, &
+          config%photoemission_decrease_current, config%force_electrostatic, &
           config%force_polarization, config%polarization_factor, config%polarization_step, &
           config%force_image, config%image_force_factor, config%image_force_min_distance, &
           config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &

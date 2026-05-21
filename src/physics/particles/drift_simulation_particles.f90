@@ -195,15 +195,10 @@ contains
           finbound_geometry, old_position, particles(iparticle)%position, finbound_tag, hit_position, hit_fraction &
         )
         if (finbound_tag > 0) then
-          particles(iparticle)%position = hit_position
-          displacement = hit_position - old_position
-          segment_length = vector_norm(displacement)
-          segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * dt
-          particles(iparticle)%flight_time = particles(iparticle)%flight_time + segment_dt
-          particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
-          call accumulate_flux_segment(accum_flux, old_position, particles(iparticle), segment_dt, periodic_axes, atomic_updates)
-          particles(iparticle)%status = 2
-          call accumulate_grid_impact_cic(accum_flux, hit_position, particles(iparticle), local_impact_weight, atomic_updates)
+          call record_surface_impact( &
+            particles(iparticle), accum_flux, old_position, hit_position, hit_fraction, dt, periodic_axes, &
+            local_impact_weight, atomic_updates &
+          )
           return
         end if
       else if (surface_mesh%enabled) then
@@ -212,15 +207,10 @@ contains
           hit_face, hit_position, segment_dt &
         )
         if (hit_face > 0) then
-          particles(iparticle)%position = hit_position
-          displacement = hit_position - old_position
-          segment_length = vector_norm(displacement)
-          segment_dt = max(0.0_dp, min(1.0_dp, segment_dt)) * dt
-          particles(iparticle)%flight_time = particles(iparticle)%flight_time + segment_dt
-          particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
-          call accumulate_flux_segment(accum_flux, old_position, particles(iparticle), segment_dt, periodic_axes, atomic_updates)
-          particles(iparticle)%status = 2
-          call accumulate_grid_impact_cic(accum_flux, hit_position, particles(iparticle), local_impact_weight, atomic_updates)
+          call record_surface_impact( &
+            particles(iparticle), accum_flux, old_position, hit_position, segment_dt, dt, periodic_axes, &
+            local_impact_weight, atomic_updates &
+          )
           return
         end if
       end if
@@ -249,6 +239,31 @@ contains
         local_escape_weight = local_escape_weight + particles(iparticle)%weight
       end if
     end subroutine advance_one_particle
+
+    subroutine record_surface_impact( &
+      particle, accum_flux, old_position, hit_position, hit_fraction, dt, periodic_axes, local_impact_weight, atomic_updates &
+    )
+      type(t_DustParticle), intent(inout) :: particle
+      type(t_FluxAccumulator), intent(inout) :: accum_flux
+      real(dp), intent(in) :: old_position(3)
+      real(dp), intent(in) :: hit_position(3)
+      real(dp), intent(in) :: hit_fraction
+      real(dp), intent(in) :: dt
+      logical, intent(in) :: periodic_axes(3)
+      real(dp), intent(inout) :: local_impact_weight
+      logical, intent(in) :: atomic_updates
+      real(dp) :: displacement(3)
+      real(dp) :: segment_dt
+
+      particle%position = hit_position
+      displacement = hit_position - old_position
+      segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * dt
+      particle%flight_time = particle%flight_time + segment_dt
+      particle%flight_distance = particle%flight_distance + vector_norm(displacement)
+      call accumulate_flux_segment(accum_flux, old_position, particle, segment_dt, periodic_axes, atomic_updates)
+      particle%status = 2
+      call accumulate_grid_impact_cic(accum_flux, hit_position, particle, local_impact_weight, atomic_updates)
+    end subroutine record_surface_impact
   end subroutine advance_active_particles
 
   subroutine advance_active_particles_for_regions( &

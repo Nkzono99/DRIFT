@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +7,7 @@ import numpy as np
 
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.charging_lut import ChargingLUT
+from drift.prepare.csv_table import read_csv_rows
 from drift.prepare.vdist_units import resolve_vdist_units
 
 REQUIRED_COLUMNS = ("node", "target_kind", "target_id", "psi", "j_e", "j_i")
@@ -133,17 +133,15 @@ def import_vdist_currents(
 
 
 def _read_rows(path: Path) -> list[dict[str, object]]:
-    with path.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None:
-            raise ValueError("vdist current table is missing a header")
-        missing = [name for name in REQUIRED_COLUMNS if name not in reader.fieldnames]
-        if missing:
-            raise ValueError(f"vdist current table is missing required columns: {', '.join(missing)}")
-        unknown = [name for name in reader.fieldnames if name not in ALLOWED_COLUMNS]
-        if unknown:
-            raise ValueError(f"vdist current table has unknown columns: {', '.join(unknown)}")
-        return [_parse_row(row) for row in reader]
+    rows = read_csv_rows(
+        path,
+        label="vdist current table",
+        required=REQUIRED_COLUMNS,
+        allowed=ALLOWED_COLUMNS,
+        require_rows=False,
+        plural_missing=True,
+    )
+    return [_parse_row(row) for row in rows]
 
 
 def _parse_row(row: dict[str, str]) -> dict[str, object]:

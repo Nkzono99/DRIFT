@@ -5,6 +5,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from drift.prepare.csv_table import read_csv_rows
+
 
 LOG_COLUMNS = ["job_id", "target_kind", "target_id", "return_code", "workdir", "command"]
 REQUIRED_COLUMNS = ["job_id", "target_kind", "target_id", "workdir", "command"]
@@ -49,17 +51,7 @@ def run_vdist_runlist(
 
 
 def _read_runlist(path: Path) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None:
-            raise ValueError("vdist runlist is missing a header")
-        for name in REQUIRED_COLUMNS:
-            if name not in reader.fieldnames:
-                raise ValueError(f"vdist runlist is missing required column: {name}")
-        rows = [dict(row) for row in reader]
-    if not rows:
-        raise ValueError("vdist runlist has no rows")
-    return rows
+    return read_csv_rows(path, label="vdist runlist", required=REQUIRED_COLUMNS)
 
 
 def main(args: Any) -> int:

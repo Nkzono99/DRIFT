@@ -281,7 +281,7 @@ face normal です。`sigma_s == 0`, bad normal, surface なし、`Q == 0`,
 
 `drift build-release-kernels --beach` は BEACH charge history から release diagnostics
 を作り、`release_kernels.h5` に埋め込みます。BEACH path が directory の場合は
-BEACH Python API で Fortran output directory を読みます。
+`case_*` work directory 内の `beach_charge_history.h5` を読みます。
 
 付着は `_handoff/adh.md` に基づく van der Waals work model です。
 

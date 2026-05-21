@@ -4,6 +4,8 @@ import csv
 from pathlib import Path
 from typing import Any
 
+from drift.prepare.csv_table import read_csv_rows
+
 
 BASE_COLUMNS = [
     "node",
@@ -68,35 +70,20 @@ def collect_vdist_currents(
 
 
 def _read_runlist(path: Path) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None:
-            raise ValueError("vdist runlist is missing a header")
-        for name in REQUIRED_RUNLIST_COLUMNS:
-            if name not in reader.fieldnames:
-                raise ValueError(f"vdist runlist is missing required column: {name}")
-        rows = [dict(row) for row in reader]
-    if not rows:
-        raise ValueError("vdist runlist has no rows")
-    return rows
+    return read_csv_rows(path, label="vdist runlist", required=REQUIRED_RUNLIST_COLUMNS)
 
 
 def _read_current_rows(path: Path) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None:
-            raise ValueError(f"vdist current output is missing a header: {path}")
-        allowed = set(REQUIRED_CURRENT_COLUMNS).union(OPTIONAL_CURRENT_COLUMNS)
-        unknown = [name for name in reader.fieldnames if name not in allowed]
-        if unknown:
-            raise ValueError(f"vdist current output {path} has unknown columns: {', '.join(unknown)}")
-        for name in REQUIRED_CURRENT_COLUMNS:
-            if name not in reader.fieldnames:
-                raise ValueError(f"vdist current output {path} is missing required column: {name}")
-        rows = [dict(row) for row in reader]
-    if not rows:
-        raise ValueError(f"vdist current output has no rows: {path}")
-    return rows
+    return read_csv_rows(
+        path,
+        label="vdist current output",
+        required=REQUIRED_CURRENT_COLUMNS,
+        allowed=tuple(REQUIRED_CURRENT_COLUMNS + OPTIONAL_CURRENT_COLUMNS),
+        include_path_in_header_error=True,
+        include_path_in_missing_error=True,
+        include_path_in_unknown_error=True,
+        include_path_in_empty_error=True,
+    )
 
 
 def main(args: Any) -> int:

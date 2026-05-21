@@ -87,18 +87,7 @@ def propagate_release_uncertainty(
     q_crit = np.full((nsample, nsize), np.nan, dtype=np.float64)
     w_release = np.zeros((nsample, nsize), dtype=np.float64)
 
-    for isample in range(nsample):
-        for isize in range(nsize):
-            crossing = _first_crossing(t, q, work[:, isize], barrier[isample, isize])
-            if crossing is None:
-                continue
-            t_cross, q_cross = crossing
-            t_charge[isample, isize] = t_cross
-            q_crit[isample, isize] = q_cross
-            t_rel = t_cross + f_over[isample, isize] * (t[-1] - t_cross)
-            t_rel = min(max(t_rel, t[0]), t[-1])
-            w_rel = float(np.interp(t_rel, t, work[:, isize])) - barrier[isample, isize]
-            w_release[isample, isize] = max(w_rel, 0.0)
+    _propagate_crossings_by_size(t, q, work, barrier, f_over, t_charge, q_crit, w_release)
 
     positive_time = _minimum_positive_time(t)
     valid = np.isfinite(t_charge)
@@ -232,6 +221,49 @@ def _first_crossing(
     t_cross = _linear_crossing(time[i - 1], time[i], margin[i - 1], margin[i])
     q_cross = float(np.interp(t_cross, time, q_target))
     return t_cross, q_cross
+
+
+def _propagate_crossings_by_size(
+    time: np.ndarray,
+    q_target: np.ndarray,
+    w_elec: np.ndarray,
+    barrier: np.ndarray,
+    f_over: np.ndarray,
+    t_charge: np.ndarray,
+    q_crit: np.ndarray,
+    w_release: np.ndarray,
+) -> None:
+    nsample, nsize = barrier.shape
+    for isize in range(nsize):
+        work = w_elec[:, isize]
+        margin = work[None, :] - barrier[:, isize, None]
+        crossed = margin >= 0.0
+        valid = np.any(crossed, axis=1)
+        if not np.any(valid):
+            continue
+        sample_index = np.nonzero(valid)[0]
+        crossing_index = np.argmax(crossed[valid], axis=1)
+        t_cross = time[crossing_index].astype(np.float64, copy=True)
+        previous = crossing_index > 0
+        if np.any(previous):
+            rows = np.nonzero(previous)[0]
+            i1 = crossing_index[rows]
+            i0 = i1 - 1
+            y0 = margin[sample_index[rows], i0]
+            y1 = margin[sample_index[rows], i1]
+            denom = y1 - y0
+            t_cross[rows] = np.where(
+                denom == 0.0,
+                time[i1],
+                time[i0] - y0 * (time[i1] - time[i0]) / denom,
+            )
+        q_cross = np.interp(t_cross, time, q_target)
+        t_charge[sample_index, isize] = t_cross
+        q_crit[sample_index, isize] = q_cross
+        t_rel = t_cross + f_over[sample_index, isize] * (time[-1] - t_cross)
+        t_rel = np.clip(t_rel, time[0], time[-1])
+        released = np.interp(t_rel, time, work) - barrier[sample_index, isize]
+        w_release[sample_index, isize] = np.maximum(released, 0.0)
 
 
 def _linear_crossing(x0: float, x1: float, y0: float, y1: float) -> float:

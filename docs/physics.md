@@ -141,6 +141,9 @@ Q_eq = 4 pi eps0 a psi_eq
 | `explicit` | Fortran runner で初期電荷を保ち、設定された explicit source term を足す。 |
 
 `tau_Q <= 0` または未指定の場合、relaxation は equilibrium にフォールバックします。
+Fortran runner では charging table / HDF5 LUT から得た `psi_eq` を使い、
+各粒子の実半径 `a` で `Q_eq = 4 pi eps0 a psi_eq` を再計算します。これにより、
+size bin 内で半径をサンプリングする場合も代表半径の `Q_eq` に固定されません。
 
 光電子の current-balance 近似は
 
@@ -291,6 +294,11 @@ release when W_elec(t, a) >= W_barrier(a)
 サンプルし、速度 sample と weighted histogram から release kernel の速度分布を
 作ります。
 
+`[launch] use_beach_q_crit_charge = true` が既定で、BEACH history から
+`Q_crit_mean` が得られる場合は release 初期電荷として保存します。無効化した場合、
+または `Q_crit_mean` が有限値でない場合は `[launch] charge` / `charge_distribution`
+にフォールバックします。
+
 主要パラメータ:
 
 | TOML section | 主な key | 説明 |
@@ -383,7 +391,7 @@ CSV bridge と raw 変換を使います。
 | `field_table.csv` | `drift build-field-table` | 三線形補間する `Ex,Ey,Ez`。 |
 | `finbound_table.csv` | `drift build-finbound-table` | `finbound%check_collision` による一次衝突判定。 |
 | `surface_table.csv` | `drift build-surface-table` | face 別蓄積、source-to-sink、image/near-surface、photoemission。`finbound_table` が無い場合は legacy 衝突判定。 |
-| `charging_table.csv` | `drift build-charging-table` | `Q_eq`, `psi_eq`, `tau_Q`。 |
+| `charging_table.csv` | `drift build-charging-table` | `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | release kernel 由来の発射条件。 |
 
 Fortran 出力:

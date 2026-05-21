@@ -23,6 +23,9 @@ use_charging_lut_release_gate = false
 [launch]
 speed = 0.0
 charge = 0.0
+# When BEACH charge history is available, use Q_crit_mean as the launch charge.
+# Disable this to force the charge / charge_distribution settings below.
+use_beach_q_crit_charge = true
 # Optional distribution inputs for release_kernels.h5:
 # speed_bin_edges = [0.0, 0.1, 0.2]
 # speed_pdf = [0.5, 0.5]

@@ -176,7 +176,6 @@ contains
     integer :: slot
     real(dp) :: position(3)
     real(dp) :: radius
-    real(dp) :: q_eq
     real(dp) :: psi_eq
     real(dp) :: tau_q
     character(len=1024) :: line
@@ -196,7 +195,7 @@ contains
       read (unit, "(A)", iostat=ios) line
       if (ios /= 0) exit
       if (.not. is_launch_data_line(line)) cycle
-      call parse_charging_table_row(line, node, index3, position, size_index, radius, q_eq, psi_eq, tau_q)
+      call parse_charging_table_row(line, node, index3, position, size_index, radius, psi_eq, tau_q)
       table%shape = max(table%shape, index3)
       table%nsize = max(table%nsize, size_index)
       table%lower = min(table%lower, position)
@@ -204,11 +203,9 @@ contains
     if (any(table%shape <= 0) .or. table%nsize <= 0) error stop "charging.charging_table has no data rows"
 
     allocate ( &
-      table%q_eq(product(table%shape) * table%nsize), &
       table%psi_eq(product(table%shape) * table%nsize), &
       table%tau_q(product(table%shape) * table%nsize) &
     )
-    table%q_eq = 0.0_dp
     table%psi_eq = 0.0_dp
     table%tau_q = 0.0_dp
 
@@ -218,12 +215,11 @@ contains
       read (unit, "(A)", iostat=ios) line
       if (ios /= 0) exit
       if (.not. is_launch_data_line(line)) cycle
-      call parse_charging_table_row(line, node, index3, position, size_index, radius, q_eq, psi_eq, tau_q)
+      call parse_charging_table_row(line, node, index3, position, size_index, radius, psi_eq, tau_q)
       call update_charging_spacing(table, index3, position)
       cell = index3(1) + (index3(2) - 1) * table%shape(1) + &
         (index3(3) - 1) * table%shape(1) * table%shape(2)
       slot = cell + (size_index - 1) * product(table%shape)
-      table%q_eq(slot) = q_eq
       table%psi_eq(slot) = psi_eq
       table%tau_q(slot) = tau_q
     end do
@@ -232,21 +228,20 @@ contains
     table%enabled = .true.
   end subroutine read_charging_table
 
-  subroutine parse_charging_table_row(line, node, index3, position, size_index, radius, q_eq, psi_eq, tau_q)
+  subroutine parse_charging_table_row(line, node, index3, position, size_index, radius, psi_eq, tau_q)
     character(len=*), intent(in) :: line
     integer, intent(out) :: node
     integer, intent(out) :: index3(3)
     real(dp), intent(out) :: position(3)
     integer, intent(out) :: size_index
     real(dp), intent(out) :: radius
-    real(dp), intent(out) :: q_eq
     real(dp), intent(out) :: psi_eq
     real(dp), intent(out) :: tau_q
     integer :: ios
 
     read (line, *, iostat=ios) &
       node, index3(1), index3(2), index3(3), position(1), position(2), position(3), &
-      size_index, radius, q_eq, psi_eq, tau_q
+      size_index, radius, psi_eq, tau_q
     if (ios /= 0) error stop "failed to parse charging.charging_table row"
     index3 = index3 + 1
     size_index = size_index + 1

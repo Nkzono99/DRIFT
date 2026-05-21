@@ -24,12 +24,14 @@ contains
     real(dp), intent(in) :: current_density
     real(dp), intent(in) :: dt
     real(dp) :: q_eq
+    real(dp) :: psi_eq
     real(dp) :: tau_q
     character(len=32) :: mode
 
     mode = trim(charging_mode)
     if (charging_table%enabled) then
-      call charging_values_at(charging_table, particle%position, particle%size_bin, q_eq, tau_q)
+      call charging_values_at(charging_table, particle%position, particle%size_bin, psi_eq, tau_q)
+      q_eq = equilibrium_charge_for_radius(particle%radius, psi_eq)
       if (mode == "equilibrium") then
         particle%charge = q_eq
       else if (mode == "relaxation") then
@@ -44,6 +46,19 @@ contains
       particle%charge = particle%charge + photoelectron_charge_increment(surface, particle, current_density, dt)
     end if
   end subroutine update_particle_charge
+
+  pure real(dp) function equilibrium_charge_for_radius(radius, psi_eq) result(charge)
+    real(dp), intent(in) :: radius
+    real(dp), intent(in) :: psi_eq
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+
+    if (radius > 0.0_dp) then
+      charge = 4.0_dp * pi * epsilon_0 * radius * psi_eq
+    else
+      charge = 0.0_dp
+    end if
+  end function equilibrium_charge_for_radius
 
   real(dp) function photoelectron_charge_increment(surface, particle, current_density, dt) result(dq)
     type(t_SurfaceMesh), intent(in) :: surface

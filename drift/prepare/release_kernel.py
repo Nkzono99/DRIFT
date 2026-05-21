@@ -124,11 +124,13 @@ def build_simple_release_kernel(
         fallback=velocity,
         nsize=size_bin.size,
     )
-    representative_charge = _representative_values_from_distribution(
-        charge_distribution,
-        count=representative_ids.size,
+    representative_charge = _representative_charge_values(
+        representative_ids,
+        representative_faces,
+        beach_results,
+        fallback=charge_distribution,
         nsize=size_bin.size,
-        positive=False,
+        use_beach_q_crit=_use_beach_q_crit_charge(launch),
     )
 
     kernel = ReleaseKernels.from_arrays(
@@ -299,6 +301,42 @@ def _representative_velocity_values(
     return values
 
 
+def _representative_charge_values(
+    representative_ids: np.ndarray,
+    representative_faces: np.ndarray,
+    beach_results: list[BeachReleaseDiagnostics],
+    *,
+    fallback: DistributionSpec,
+    nsize: int,
+    use_beach_q_crit: bool,
+) -> np.ndarray:
+    fallback_values = _representative_values_from_distribution(
+        fallback,
+        count=max(1, representative_ids.size),
+        nsize=nsize,
+        positive=False,
+    )
+    if not use_beach_q_crit or not beach_results:
+        return fallback_values[: representative_ids.size]
+
+    values = fallback_values[: representative_ids.size].copy()
+    for slot, face in enumerate(representative_faces):
+        result = beach_results[min(slot, len(beach_results) - 1)]
+        q_crit = np.asarray(result.diagnostics.get("Q_crit_mean", []), dtype=np.float64)
+        if q_crit.ndim == 2 and q_crit.shape[1] == nsize and q_crit.shape[0] > 0:
+            face_slot = int(face)
+            if not 0 <= face_slot < q_crit.shape[0]:
+                face_slot = 0
+            candidate = q_crit[face_slot]
+        elif q_crit.ndim == 1 and q_crit.shape[0] == nsize:
+            candidate = q_crit
+        else:
+            continue
+        finite = np.isfinite(candidate)
+        values[slot, finite] = candidate[finite]
+    return values
+
+
 def _representative_values_from_distribution(
     spec: DistributionSpec,
     *,
@@ -371,6 +409,10 @@ def _use_beach_charging_time(
 def _use_charging_lut_release_gate(source: dict[str, object], beach: dict[str, object]) -> bool:
     value = source.get("use_charging_lut_release_gate", beach.get("use_charging_lut_release_gate", False))
     return _as_bool(value)
+
+
+def _use_beach_q_crit_charge(launch: dict[str, object]) -> bool:
+    return _as_bool(launch.get("use_beach_q_crit_charge", True))
 
 
 def _release_equilibrium_charge(

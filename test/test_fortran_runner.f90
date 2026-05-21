@@ -536,8 +536,8 @@ program test_fortran_runner
   call assert_close("ion drag accelerates Fortran particle", ion_drag_vx, acos(-1.0_dp))
 
   open (newunit=unit, file="build/charging_table.csv", status="replace", action="write")
-  write (unit, "(A)") "node,i,j,k,x,y,z,size_bin,radius,Q_eq,psi_eq,tau_Q"
-  write (unit, "(A)") "0,0,0,0,0.0,0.0,0.0,0,1.0e-6,2.0,0.0,0.0"
+  write (unit, "(A)") "node,i,j,k,x,y,z,size_bin,radius,psi_eq,tau_Q"
+  write (unit, "(A)") "0,0,0,0,0.0,0.0,0.0,0,1.0e-6,1.0,0.0"
   close (unit)
 
   open (newunit=unit, file=charge_path, status="replace", action="write")
@@ -550,6 +550,7 @@ program test_fortran_runner
   write (unit, "(A)") "[forces]"
   write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[dust]"
+  write (unit, "(A)") "radius = 2.0e-6"
   write (unit, "(A)") "mass = 1.0"
   write (unit, "(A)") "charge = 0.0"
   write (unit, "(A)") "[charging]"
@@ -574,10 +575,21 @@ program test_fortran_runner
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
-    if (index(line, "2.0000000000000000E+00") > 0) found_charging_table_charge = .true.
+    if (index(line, "particle_id") > 0) cycle
+    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
+      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
+      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
+    if (ios == 0 .and. row_step == 1) then
+      found_charging_table_charge = .true.
+      call assert_close( &
+        "charging table equilibrium charge uses particle radius", &
+        row_charge, &
+        4.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * 2.0e-6_dp &
+      )
+    end if
   end do
   close (unit)
-  call assert_true("charging table equilibrium charge", found_charging_table_charge)
+  call assert_true("charging table equilibrium charge row", found_charging_table_charge)
 
   open (newunit=unit, file="build/surface_table.csv", status="replace", action="write")
   write (unit, "(A)") "face_id,x0,y0,z0,x1,y1,z1,x2,y2,z2,area,nx,ny,nz,"// &

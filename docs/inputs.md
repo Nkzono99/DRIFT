@@ -110,7 +110,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 |---|---|---:|---|---|---|
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
 | `[charging] charging_lut` / `lut` | path | - | pipeline / HDF5 有効 Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。CSV charging table が無い場合、Fortran runner が直接読む。 |
-| `[charging] charging_table` | path | `""` | Fortran | - | `Q_eq`, `psi_eq`, `tau_Q` の CSV bridge。 |
+| `[charging] charging_table` | path | `""` | Fortran | - | `psi_eq`, `tau_Q` の CSV bridge。Fortran runner は `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/surface_charging_lut.h5` と `prepare/vdist/surface/surface_charging_lut.h5` を探す。 |
 | `[photoemission] Jph0` / `current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
 | `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
@@ -224,6 +224,7 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[beach_postprocess] snapshot_selection` | string | `"all"` | - | charge history snapshot の間引き。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |
 | `[launch] charge` | real | `0` | C | 簡易 launch charge。 |
+| `[launch] use_beach_q_crit_charge` | logical | `true` | - | BEACH history がある場合、`Q_crit_mean` を release 初期電荷として使う。無効時または `Q_crit_mean` が無い場合は `charge` / `charge_distribution` を使う。 |
 | `[launch] speed_distribution` | string | - | - | `"lognormal"` 等の速度分布。 |
 | `[launch] speed_mean`, `speed_sigma_ln` | real | - | m/s, - | lognormal speed parameter。 |
 | `[launch] charge_distribution` | string | - | - | `"normal"` 等の charge 分布。 |
@@ -270,7 +271,7 @@ release when W_elec(t, a) >= W_barrier(a)
 | `field_table.csv` | `drift build-field-table` | Fortran | 三線形補間用 `Ex,Ey,Ez`。 |
 | `finbound_table.csv` | `drift build-finbound-table` | Fortran | SI 座標へ変換済みの finbound primitive。 |
 | `surface_table.csv` | `drift build-surface-table` | prepare/pipeline / Fortran | 派生 surface mesh と surface attributes。 |
-| `charging_table.csv` | `drift build-charging-table` | Fortran | `Q_eq`, `psi_eq`, `tau_Q`。 |
+| `charging_table.csv` | `drift build-charging-table` | Fortran | `psi_eq`, `tau_Q`。 |
 | `launch_table.csv` | `drift build-launch-table` | Fortran | release kernel から sample した launch 条件。 |
 | `dust_output.h5` | `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 

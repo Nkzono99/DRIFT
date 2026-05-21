@@ -8,11 +8,11 @@ module drift_simulation_fields
 
 contains
 
-  subroutine charging_values_at(charging_table, position, size_bin, q_eq, tau_q)
+  subroutine charging_values_at(charging_table, position, size_bin, psi_eq, tau_q)
     type(t_ChargingTable), intent(in) :: charging_table
     real(dp), intent(in) :: position(3)
     integer, intent(in) :: size_bin
-    real(dp), intent(out) :: q_eq
+    real(dp), intent(out) :: psi_eq
     real(dp), intent(out) :: tau_q
     integer :: index3(3)
     integer :: axis
@@ -35,7 +35,7 @@ contains
     cell = index3(1) + (index3(2) - 1) * charging_table%shape(1) + &
       (index3(3) - 1) * charging_table%shape(1) * charging_table%shape(2)
     slot = cell + (size_index - 1) * product(charging_table%shape)
-    q_eq = charging_table%q_eq(slot)
+    psi_eq = charging_table%psi_eq(slot)
     tau_q = charging_table%tau_q(slot)
   end subroutine charging_values_at
 

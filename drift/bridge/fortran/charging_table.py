@@ -8,7 +8,7 @@ from drift.io.field_snapshot import FieldSnapshot
 from drift.io.release_kernel import ReleaseKernels
 
 
-HEADER = "node,i,j,k,x,y,z,size_bin,radius,Q_eq,psi_eq,tau_Q"
+HEADER = "node,i,j,k,x,y,z,size_bin,radius,psi_eq,tau_Q"
 
 
 def write_charging_table(
@@ -32,7 +32,7 @@ def write_charging_table(
                     position = [float(x), float(y), float(z)]
                     for size_slot, size_bin in enumerate(release_kernel.size_bin):
                         radius = float(release_kernel.radius[size_slot])
-                        q_eq, psi_eq = model.charge_at(position, radius, size_bin=int(size_bin))
+                        _, psi_eq = model.charge_at(position, radius, size_bin=int(size_bin))
                         tau_q = lut.relaxation_time(node, size_bin=int(size_bin))
                         row = [
                             node,
@@ -42,7 +42,6 @@ def write_charging_table(
                             *position,
                             int(size_bin),
                             radius,
-                            q_eq,
                             psi_eq,
                             tau_q,
                         ]

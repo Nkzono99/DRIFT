@@ -1736,7 +1736,7 @@ class BeachHistoryTests(unittest.TestCase):
             element_connectivity=np.array([[3, 4, 5], [0, 1, 2]], dtype=np.int64),
             element_area=[1.0, 2.0],
             object_id=[10, 20],
-            q_mesh=np.array([[1.0e-16, 2.0e-16], [3.0e-16, 4.0e-16]], dtype=np.float64),
+            q_mesh=np.array([[1.0e-12, 2.0e-12], [3.0e-12, 4.0e-12]], dtype=np.float64),
             phi_mesh=np.zeros((2, 2), dtype=np.float64),
             object_name=object_names,
         )
@@ -1783,7 +1783,7 @@ peel_factor = 0.25
                 beach_path=str(beach_path),
             )
             kernel = ReleaseKernels.read(output_path)
-        np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0e-16, 4.0e-16])
+        np.testing.assert_allclose(kernel.diagnostics["Q_target"], [2.0e-12, 4.0e-12])
         self.assertIn("F_adh_mean", kernel.diagnostics)
         self.assertIn("W_adh_mean", kernel.diagnostics)
         self.assertIn("W_elec_time", kernel.diagnostics)
@@ -1792,6 +1792,7 @@ peel_factor = 0.25
         self.assertIn("launch_probability", kernel.diagnostics)
         self.assertEqual(kernel.diagnostics["W_adh_mean"].shape, (2, 1))
         self.assertEqual(kernel.diagnostics["W_elec_time"].shape, (2, 1))
+        np.testing.assert_allclose(kernel.representative_charge[0], kernel.diagnostics["Q_crit_mean"][0])
 
     def test_build_release_kernel_uses_charging_lut_release_gate(self) -> None:
         field = make_field()
@@ -2193,7 +2194,7 @@ J0 = 2.0
                 output_path=str(output_path),
             )
             lines = output_path.read_text(encoding="utf-8").strip().splitlines()
-        self.assertEqual(lines[0], "node,i,j,k,x,y,z,size_bin,radius,Q_eq,psi_eq,tau_Q")
+        self.assertEqual(lines[0], "node,i,j,k,x,y,z,size_bin,radius,psi_eq,tau_Q")
         self.assertEqual(len(lines), int(np.prod(field.shape)) + 1)
         self.assertIn("2.5000000000000000e+00", lines[1])
 

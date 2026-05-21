@@ -50,7 +50,7 @@ cell center 座標を保存します。`[output] grid_shape` で field grid よ�
 | `record_count` | `(particle)` | 1 | 各粒子の有効 record 数。 |
 | `t` | `(particle, record)` | s | record 時刻。 |
 | `x`, `y`, `z` | `(particle, record)` | m | 粒子位置。 |
-| `vx`, `vy`, `vz` | `(particle, record)` | m/s | leapfrog の半ステップ粒子速度。 |
+| `vx`, `vy`, `vz` | `(particle, record)` | m/s | 記録位置 `x_n` から次 step へ進む `v_{n+1/2}`。 |
 | `Q` | `(particle, record)` | C | 粒子電荷。 |
 | `psi` | `(particle, record)` | V | 球近似の粒子表面電位。 |
 | `cell_id` | `(particle, record)` | 1 | dust grid cell id。domain 外または grid 無効時は `-1`。 |

@@ -71,10 +71,10 @@ contains
     real(dp), intent(in) :: magnetic_field(3)
     real(dp), intent(in) :: dt
 
+    position = position + dt * velocity
     velocity = boris_leapfrog_velocity_update( &
       velocity, charge, mass, electric_field, magnetic_field, extra_acceleration=[0.0_dp, 0.0_dp, 0.0_dp], dt=dt &
     )
-    position = position + dt * velocity
   end subroutine advance_uniform
 
   pure subroutine advance_uniform_particle(particle, field, dt)
@@ -82,11 +82,11 @@ contains
     type(t_UniformField), intent(in) :: field
     real(dp), intent(in) :: dt
 
+    particle%position = particle%position + dt * particle%velocity
     particle%velocity = boris_leapfrog_velocity_update( &
       particle%velocity, particle%charge, particle%mass, field%electric, field%magnetic, &
       extra_acceleration=[0.0_dp, 0.0_dp, 0.0_dp], dt=dt &
     )
-    particle%position = particle%position + dt * particle%velocity
   end subroutine advance_uniform_particle
 
 end module drift_integrator

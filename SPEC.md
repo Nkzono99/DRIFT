@@ -1132,7 +1132,7 @@ MVP では以下のどちらかを実装する。
 
 ```text
 default:
-  leapfrog state x_n plus half-step velocity
+  leapfrog state x_n plus v_{n+1/2}
   Boris pusher for Lorentz E/B updates in the Fortran runner
 
 optional:

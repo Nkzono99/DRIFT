@@ -37,7 +37,7 @@ contains
     )
 
     call assert_close_vec("velocity", velocity, [0.25_dp, 0.0_dp, 0.0_dp])
-    call assert_close_vec("position", position, [0.125_dp, 0.0_dp, 0.0_dp])
+    call assert_close_vec("position", position, [0.0_dp, 0.0_dp, 0.0_dp])
   end subroutine test_uniform_electric_step
 
   subroutine test_boris_magnetic_rotation()

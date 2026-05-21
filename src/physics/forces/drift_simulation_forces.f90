@@ -118,11 +118,11 @@ contains
     real(dp) :: electric(3)
     real(dp) :: extra_acceleration(3)
 
+    particle%position = particle%position + dt * particle%velocity
     electric = electric_at(uniform_field, field_grid, particle%position)
 
     if (particle%mass <= 0.0_dp) then
       particle%velocity = particle%velocity + dt * gravity
-      particle%position = particle%position + dt * particle%velocity
       return
     else
       extra_acceleration = gravity
@@ -152,7 +152,6 @@ contains
     particle%velocity = boris_leapfrog_velocity_update( &
       particle%velocity, particle%charge, particle%mass, electric, uniform_field%magnetic, extra_acceleration, dt &
     )
-    particle%position = particle%position + dt * particle%velocity
   end subroutine advance_particle_with_runtime_field
 
   function polarization_acceleration(particle, uniform_field, field_grid, factor, step) result(accel)

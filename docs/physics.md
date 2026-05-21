@@ -43,14 +43,14 @@ Canonical `/particles/status` は SPEC の語彙
 
 Fortran runner は連続 source を扱う実行経路で、各 active 粒子に対して
 `x_n` と半ステップ速度を状態として持つ leapfrog 型の更新を使います。
-step `n` の入口では保存速度を `v_{n-1/2}` として扱い、Boris 更新後の
-`v_{n+1/2}` で位置を進めます。
+step `n` の入口では保存速度を `v_{n+1/2}` として扱い、その速度で
+`x_{n+1}` へ drift した後、Boris 更新で次の半ステップ速度を作ります。
 Lorentz force の磁場回転は Boris pusher で進め、電場と gravity/image/ion drag などの
-追加加速度は現在位置・現在速度で評価した kick として扱います。
+追加加速度は drift 後の位置と保存半ステップ速度で評価した kick として扱います。
 
 ```text
-v_{n+1/2} = Boris(v_{n-1/2}, E_n, B_n, a_extra,n, dt)
 x_{n+1} = x_n + v_{n+1/2} dt
+v_{n+3/2} = Boris(v_{n+1/2}, E_{n+1}, B_{n+1}, a_extra,n+1, dt)
 ```
 
 Fortran では step 内の軌道が線分なので

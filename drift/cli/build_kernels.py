@@ -5,6 +5,7 @@ from typing import Any
 
 from drift.prepare.collect_vdist_currents import collect_vdist_currents
 from drift.prepare.import_vdist_currents import import_vdist_currents
+from drift.prepare.paths import target_names, vdist_paths
 from drift.prepare.release_kernel import build_simple_release_kernel
 from drift.workspace import (
     FIELD_SNAPSHOT,
@@ -26,8 +27,8 @@ def build_charging_kernels(
 ) -> list[Path]:
     output = Path(prepare_dir)
     built: list[Path] = []
-    for target in _targets(targets):
-        paths = _vdist_paths(output, target)
+    for target in target_names(targets):
+        paths = vdist_paths(output, target)
         if not paths["runlist"].exists():
             continue
         collect_vdist_currents(
@@ -98,25 +99,6 @@ def _default_beach_path(prepare_dir: Path) -> Path | None:
     if len(candidates) > 1:
         return workdir
     return candidates[0] if candidates else None
-
-
-def _targets(value: str) -> tuple[str, ...]:
-    text = str(value).lower()
-    if text == "both":
-        return ("grid", "surface")
-    if text in {"grid", "surface"}:
-        return (text,)
-    raise ValueError("targets must be 'grid', 'surface', or 'both'")
-
-
-def _vdist_paths(output: Path, target: str) -> dict[str, Path]:
-    root = output / "vdist" / target
-    lut_name = "charging_lut.h5" if target == "grid" else "surface_charging_lut.h5"
-    return {
-        "runlist": root / "runlist.csv",
-        "currents": root / "currents.csv",
-        "lut": root / lut_name,
-    }
 
 
 def main(args: Any) -> int:

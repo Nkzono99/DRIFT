@@ -8,8 +8,7 @@ module drift_simulation_forces
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_SurfaceMesh
   implicit none
   private
-  public :: update_particle_charge, advance_particle_with_runtime_field, polarization_acceleration, &
-    image_force_acceleration, ion_drag_acceleration, near_surface_acceleration
+  public :: update_particle_charge, advance_particle_with_runtime_field
 
 contains
 

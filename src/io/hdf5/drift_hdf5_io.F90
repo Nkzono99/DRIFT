@@ -12,11 +12,9 @@ module drift_hdf5_io
   public :: read_charging_lut_table_hdf5
   public :: read_release_kernel_launch_table_hdf5
   public :: read_surface_mesh_hdf5
-  public :: read_real64_vector_hdf5
   public :: flush_dust_record_hdf5
   public :: flush_dust_record_hdf5_spatial_mpi
   public :: write_dust_output_hdf5
-  public :: write_real64_vector_hdf5
 
 contains
 
@@ -99,12 +97,14 @@ contains
     integer :: hdferr
     logical :: exists
     character(len=64) :: record_name
+    integer :: record_step
 
     if (.not. flux%enabled) return
+    record_step = record_step_for_flush(flux, step, record_index)
     inquire (file=trim(path), exist=exists)
     call h5open_f(hdferr)
     call require_ok(hdferr, "h5open_f")
-    if (exists) then
+    if (exists .and. record_index > 0) then
       call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr)
       call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
     else
@@ -123,7 +123,7 @@ contains
     end if
     write (record_name, '("record_", I6.6)') max(0, record_index)
     if (.not. link_exists(records_id, trim(record_name))) then
-      call write_streamed_record_group(records_id, trim(record_name), flux, step)
+      call write_streamed_record_group(records_id, trim(record_name), flux, record_step)
     end if
     call h5gclose_f(records_id, hdferr)
     call require_ok(hdferr, "h5gclose_f(/records)")
@@ -142,7 +142,6 @@ contains
     type(t_FluxAccumulator), intent(in) :: flux
     integer, intent(in) :: step
     integer(HID_T) :: record_id
-    integer(HID_T) :: group_id
     integer :: hdferr
     integer :: step_array(1)
 
@@ -150,36 +149,27 @@ contains
     call require_ok(hdferr, "h5gcreate_f(record)")
     step_array = [step]
     call write_int32_1d_dataset(record_id, "step", step_array)
-
-    call h5gcreate_f(record_id, "dust_density", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(record/dust_density)")
-    call write_flux_density_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(record/dust_density)")
-    call h5gcreate_f(record_id, "dust_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(record/dust_flux)")
-    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(record/dust_flux)")
-    call h5gcreate_f(record_id, "dust_charge_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(record/dust_charge_flux)")
-    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(record/dust_charge_flux)")
-    call h5gcreate_f(record_id, "dust_volume_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(record/dust_volume_flux)")
-    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(record/dust_volume_flux)")
-    call h5gcreate_f(record_id, "grid_accumulation", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(record/grid_accumulation)")
-    call write_grid_accumulation_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(record/grid_accumulation)")
+    call write_flux_output_groups(record_id, flux, "record")
 
     call h5gclose_f(record_id, hdferr)
     call require_ok(hdferr, "h5gclose_f(record)")
   end subroutine write_streamed_record_group
+
+  integer function record_step_for_flush(flux, step, record_index) result(record_step)
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: step
+    integer, intent(in) :: record_index
+    integer :: slot
+
+    record_step = step
+    if (.not. allocated(flux%record_step)) return
+    slot = record_index + 1
+    if (slot < 1 .or. slot > flux%record_count .or. slot > size(flux%record_step)) then
+      error stop "HDF5 record flush index is inconsistent with flux records"
+    end if
+    record_step = flux%record_step(slot)
+    if (record_step /= step) error stop "HDF5 record flush step is inconsistent with flux records"
+  end function record_step_for_flush
 
   subroutine read_field_snapshot_hdf5(path, field_grid)
     use HDF5
@@ -420,7 +410,8 @@ contains
     if (size(representative_face_id) /= nrep) error stop "release_kernels representative shape mismatch"
     if (any(shape(representative_velocity) /= [nrep, nsize])) error stop "release_kernels velocity shape mismatch"
     if (any(shape(representative_charge) /= [nrep, nsize])) error stop "release_kernels charge shape mismatch"
-    if (size(assignment_representative_id) /= nassign .or. size(assignment_weight) /= nassign) &
+    if (size(assignment_representative_id) /= nassign .or. size(assignment_rank) /= nassign .or. &
+      size(assignment_weight) /= nassign .or. size(assignment_distance) /= nassign) &
       error stop "release_kernels assignment shape mismatch"
     nflat = nface * nsize
     allocate (weights(nflat))
@@ -579,57 +570,6 @@ contains
     table%enabled = .true.
   end subroutine read_charging_lut_table_hdf5
 
-  subroutine read_real64_vector_hdf5(path, dataset, data)
-    use HDF5
-    character(len=*), intent(in) :: path
-    character(len=*), intent(in) :: dataset
-    real(dp), allocatable, intent(out) :: data(:)
-    integer(HID_T) :: file_id
-    integer :: hdferr
-
-    call h5open_f(hdferr)
-    call require_ok(hdferr, "h5open_f")
-    call h5fopen_f(trim(path), H5F_ACC_RDONLY_F, file_id, hdferr)
-    call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
-    call read_real64_1d_dataset(file_id, trim(dataset), data)
-    call h5fclose_f(file_id, hdferr)
-    call require_ok(hdferr, "h5fclose_f")
-    call h5close_f(hdferr)
-    call require_ok(hdferr, "h5close_f")
-  end subroutine read_real64_vector_hdf5
-
-  subroutine write_real64_vector_hdf5(path, dataset, data)
-    use HDF5
-    character(len=*), intent(in) :: path
-    character(len=*), intent(in) :: dataset
-    real(dp), intent(in) :: data(:)
-    integer(HID_T) :: file_id
-    integer(HID_T) :: space_id
-    integer(HID_T) :: dataset_id
-    integer(HSIZE_T) :: dims(1)
-    integer :: hdferr
-
-    call h5open_f(hdferr)
-    call require_ok(hdferr, "h5open_f")
-    call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr)
-    call require_ok(hdferr, "h5fcreate_f("//trim(path)//")")
-    dims = [int(size(data), HSIZE_T)]
-    call h5screate_simple_f(1, dims, space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f")
-    call h5dcreate_f(file_id, trim(dataset), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
-    call require_ok(hdferr, "h5dcreate_f("//trim(dataset)//")")
-    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, data, dims, hdferr)
-    call require_ok(hdferr, "h5dwrite_f("//trim(dataset)//")")
-    call h5dclose_f(dataset_id, hdferr)
-    call require_ok(hdferr, "h5dclose_f")
-    call h5sclose_f(space_id, hdferr)
-    call require_ok(hdferr, "h5sclose_f")
-    call h5fclose_f(file_id, hdferr)
-    call require_ok(hdferr, "h5fclose_f")
-    call h5close_f(hdferr)
-    call require_ok(hdferr, "h5close_f")
-  end subroutine write_real64_vector_hdf5
-
   subroutine write_dust_output_hdf5( &
     path, particles, particle_count, history, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
@@ -694,35 +634,7 @@ contains
     call h5gclose_f(group_id, hdferr)
     call require_ok(hdferr, "h5gclose_f(/trajectory)")
 
-    call h5gcreate_f(file_id, "/dust_density", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_density)")
-    call write_flux_density_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_density)")
-
-    call h5gcreate_f(file_id, "/dust_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_flux)")
-    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_flux)")
-
-    call h5gcreate_f(file_id, "/dust_charge_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_charge_flux)")
-    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_charge_flux)")
-
-    call h5gcreate_f(file_id, "/dust_volume_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_volume_flux)")
-    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_volume_flux)")
-
-    call h5gcreate_f(file_id, "/grid_accumulation", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/grid_accumulation)")
-    call write_grid_accumulation_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/grid_accumulation)")
+    call write_flux_output_groups(file_id, flux, "")
 
     call h5gcreate_f(file_id, "/diagnostics", group_id, hdferr)
     call require_ok(hdferr, "h5gcreate_f(/diagnostics)")
@@ -758,10 +670,10 @@ contains
     integer(HID_T) :: fapl_id
     integer(HID_T) :: records_id
     integer(HID_T) :: record_id
-    integer(HID_T) :: group_id
     integer :: hdferr
     integer :: ierr
     integer :: mpi_rank
+    integer :: record_step
     integer, allocatable :: step_data(:)
     logical :: exists
     logical :: records_exists
@@ -769,6 +681,7 @@ contains
     character(len=64) :: record_name
 
     if (.not. flux%enabled) return
+    record_step = record_step_for_flush(flux, step, record_index)
     if (any(global_shape <= 0) .or. any(global_spacing <= 0.0_dp)) then
       error stop "spatial MPI record flush requires positive global grid geometry"
     end if
@@ -783,7 +696,7 @@ contains
     call require_ok(hdferr, "h5pset_fapl_mpio_f(spatial record)")
 
     inquire (file=trim(path), exist=exists)
-    if (exists) then
+    if (exists .and. record_index > 0) then
       call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr, access_prp=fapl_id)
       call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
     else
@@ -812,41 +725,12 @@ contains
       call require_ok(hdferr, "h5gcreate_f(spatial record)")
       if (mpi_rank == 0) then
         allocate (step_data(1))
-        step_data = step
+        step_data = record_step
       else
         allocate (step_data(0))
       end if
       call write_int32_1d_dataset_mpi(record_id, "step", step_data, 1, 0)
-
-      call h5gcreate_f(record_id, "dust_density", group_id, hdferr)
-      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_density)")
-      call write_flux_density_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
-      call h5gclose_f(group_id, hdferr)
-      call require_ok(hdferr, "h5gclose_f(spatial record/dust_density)")
-
-      call h5gcreate_f(record_id, "dust_flux", group_id, hdferr)
-      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_flux)")
-      call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Gamma_x", "Gamma_y", "Gamma_z")
-      call h5gclose_f(group_id, hdferr)
-      call require_ok(hdferr, "h5gclose_f(spatial record/dust_flux)")
-
-      call h5gcreate_f(record_id, "dust_charge_flux", group_id, hdferr)
-      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_charge_flux)")
-      call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Jx", "Jy", "Jz")
-      call h5gclose_f(group_id, hdferr)
-      call require_ok(hdferr, "h5gclose_f(spatial record/dust_charge_flux)")
-
-      call h5gcreate_f(record_id, "dust_volume_flux", group_id, hdferr)
-      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_volume_flux)")
-      call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Vx", "Vy", "Vz")
-      call h5gclose_f(group_id, hdferr)
-      call require_ok(hdferr, "h5gclose_f(spatial record/dust_volume_flux)")
-
-      call h5gcreate_f(record_id, "grid_accumulation", group_id, hdferr)
-      call require_ok(hdferr, "h5gcreate_f(spatial record/grid_accumulation)")
-      call write_grid_accumulation_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
-      call h5gclose_f(group_id, hdferr)
-      call require_ok(hdferr, "h5gclose_f(spatial record/grid_accumulation)")
+      call write_flux_output_groups_spatial_mpi(record_id, flux, global_shape, global_lower, global_spacing, "spatial record")
 
       call h5gclose_f(record_id, hdferr)
       call require_ok(hdferr, "h5gclose_f(spatial record)")
@@ -1224,6 +1108,45 @@ contains
     call write_flux_flat_dataset(group_id, "solid_volume_fraction", flux, flux%solid_volume_fraction)
   end subroutine write_flux_density_group
 
+  subroutine write_flux_output_groups(parent_id, flux, context)
+    use HDF5
+    integer(HID_T), intent(in) :: parent_id
+    type(t_FluxAccumulator), intent(in) :: flux
+    character(len=*), intent(in) :: context
+    integer(HID_T) :: group_id
+    integer :: hdferr
+
+    call h5gcreate_f(parent_id, "dust_density", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_density)")
+    call write_flux_density_group(group_id, flux)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_density)")
+
+    call h5gcreate_f(parent_id, "dust_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_flux)")
+    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_flux)")
+
+    call h5gcreate_f(parent_id, "dust_charge_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_charge_flux)")
+    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_charge_flux)")
+
+    call h5gcreate_f(parent_id, "dust_volume_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_volume_flux)")
+    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_volume_flux)")
+
+    call h5gcreate_f(parent_id, "grid_accumulation", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/grid_accumulation)")
+    call write_grid_accumulation_group(group_id, flux)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/grid_accumulation)")
+  end subroutine write_flux_output_groups
+
   subroutine write_flux_vector_group(group_id, flux, name_x, name_y, name_z)
     use HDF5
     integer(HID_T), intent(in) :: group_id
@@ -1295,6 +1218,48 @@ contains
       group_id, "solid_volume_fraction", flux, flux%solid_volume_fraction, global_shape, global_lower, global_spacing &
     )
   end subroutine write_flux_density_group_spatial_mpi
+
+  subroutine write_flux_output_groups_spatial_mpi(parent_id, flux, global_shape, global_lower, global_spacing, context)
+    use HDF5
+    integer(HID_T), intent(in) :: parent_id
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    character(len=*), intent(in) :: context
+    integer(HID_T) :: group_id
+    integer :: hdferr
+
+    call h5gcreate_f(parent_id, "dust_density", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_density)")
+    call write_flux_density_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_density)")
+
+    call h5gcreate_f(parent_id, "dust_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_flux)")
+    call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Gamma_x", "Gamma_y", "Gamma_z")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_flux)")
+
+    call h5gcreate_f(parent_id, "dust_charge_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_charge_flux)")
+    call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Jx", "Jy", "Jz")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_charge_flux)")
+
+    call h5gcreate_f(parent_id, "dust_volume_flux", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_volume_flux)")
+    call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Vx", "Vy", "Vz")
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_volume_flux)")
+
+    call h5gcreate_f(parent_id, "grid_accumulation", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/grid_accumulation)")
+    call write_grid_accumulation_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/grid_accumulation)")
+  end subroutine write_flux_output_groups_spatial_mpi
 
   subroutine write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, x_name, y_name, z_name)
     use HDF5
@@ -1731,17 +1696,6 @@ contains
       name = "failed"
     end select
   end function status_name
-
-  real(dp) function safe_divide(total, weight) result(value)
-    real(dp), intent(in) :: total
-    real(dp), intent(in) :: weight
-
-    if (weight > 0.0_dp) then
-      value = total / weight
-    else
-      value = 0.0_dp
-    end if
-  end function safe_divide
 
   subroutine read_real64_1d_dataset(file_id, dataset, data)
     use HDF5

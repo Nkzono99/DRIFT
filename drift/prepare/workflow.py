@@ -11,6 +11,7 @@ from drift.prepare.beach_case_plan import build_beach_case_plan
 from drift.prepare.beach_case_work import build_beach_case_work
 from drift.prepare.collect_vdist_currents import collect_vdist_currents
 from drift.prepare.import_vdist_currents import import_vdist_currents
+from drift.prepare.paths import target_names, vdist_paths, vdist_runner_paths
 from drift.prepare.release_kernel import build_simple_release_kernel
 from drift.prepare.run_vdist_runlist import run_vdist_runlist
 from drift.prepare.vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
@@ -60,7 +61,7 @@ def prepare_phase(
     _progress(progress, f"loading config {config_file}")
     config = _load_toml(str(config_file))
     base_dir = config_file.parent
-    workspace_dir = Path.cwd()
+    workspace_dir = base_dir
     output = Path(output_directory).resolve()
     _progress(progress, f"using prepare output directory {output}")
     output.mkdir(parents=True, exist_ok=True)
@@ -72,7 +73,6 @@ def prepare_phase(
     release = _section(config, "release")
     beach = _section(config, "beach_postprocess")
     beach_cases = _section(config, "beach_cases")
-    prepare = _section(config, "prepare")
     vdist = _section(config, "vdist")
     vdist_velocity_range = _section(config, "vdist_velocity_range")
 
@@ -163,8 +163,7 @@ def prepare_phase(
     if beach_workdir is None and beach_cases.get("workdir") is not None:
         beach_workdir = str(beach_cases.get("workdir"))
     vdist_target_mode = str(vdist_targets).lower()
-    if vdist_target_mode not in {"grid", "surface", "both"}:
-        raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
+    target_names(vdist_target_mode)
     _progress(
         progress,
         "resolved inputs: "
@@ -173,9 +172,9 @@ def prepare_phase(
     )
 
     release_dir = output / "release_kernels"
-    grid_vdist = _vdist_paths(output, "grid")
-    surface_vdist = _vdist_paths(output, "surface")
-    vdist_runner = _vdist_runner_paths(output)
+    grid_vdist = vdist_paths(output, "grid")
+    surface_vdist = vdist_paths(output, "surface")
+    vdist_runner = vdist_runner_paths(output)
     default_vdist = grid_vdist if vdist_target_mode == "grid" else surface_vdist
     for directory in (
         vdist_runner["workdir"],
@@ -275,6 +274,9 @@ def prepare_phase(
 
     needs_grid_vdist = vdist_target_mode in {"grid", "both"} and charging_lut is None
     needs_surface_vdist = vdist_target_mode in {"surface", "both"} and surface_charging_lut is None
+    runner_targets = tuple(
+        target for target, needed in (("grid", needs_grid_vdist), ("surface", needs_surface_vdist)) if needed
+    )
     if needs_grid_vdist or needs_surface_vdist:
         if field_for_tables is not None:
             if needs_grid_vdist:
@@ -352,7 +354,7 @@ def prepare_phase(
                 notes="Provide a field snapshot before running requested vdist workflows.",
             )
 
-    if execute and field_for_tables is not None:
+    if execute and field_for_tables is not None and runner_targets:
         _record_step(
             manifest,
             name="build_vdist_runner",
@@ -369,7 +371,7 @@ def prepare_phase(
             },
             notes="Writes the aggregate vdist job entry point for scheduler submission.",
         )
-        _write_vdist_runner(output, targets=_target_names(vdist_target_mode), progress=progress)
+        _write_vdist_runner(output, targets=runner_targets, progress=progress)
         _last_step(manifest)["status"] = "done"
 
     if beach_representative_count is not None and int(beach_representative_count) > 0:
@@ -515,12 +517,8 @@ def _runlist_workdir_for_manifest(runlist_path: Path, workdir: str) -> Path:
 
 def _surface_vdist_currents_for_plan(output: Path, target_mode: str) -> Path:
     if target_mode == "both":
-        return _vdist_paths(output, "surface")["currents"]
-    return _vdist_paths(output, target_mode if target_mode in {"grid", "surface"} else "surface")["currents"]
-
-
-def _target_names(target_mode: str) -> tuple[str, ...]:
-    return ("grid", "surface") if target_mode == "both" else (target_mode,)
+        return vdist_paths(output, "surface")["currents"]
+    return vdist_paths(output, target_mode if target_mode in {"grid", "surface"} else "surface")["currents"]
 
 
 def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Path:
@@ -532,37 +530,13 @@ def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Pat
     return release_dir / path
 
 
-def _vdist_paths(output: Path, target: str) -> dict[str, Path]:
-    root = output / "vdist" / target
-    lut_name = "charging_lut.h5" if target == "grid" else "surface_charging_lut.h5"
-    return {
-        "root": root,
-        "jobs": root / "jobs.csv",
-        "runlist": root / "runlist.csv",
-        "execution": root / "execution.csv",
-        "currents": root / "currents.csv",
-        "lut": root / lut_name,
-        "workdir": root / "work",
-    }
-
-
-def _vdist_runner_paths(output: Path) -> dict[str, Path]:
-    root = output / "vdist"
-    return {
-        "root": root,
-        "workdir": root / "work",
-        "script": root / "run_vdist.sh",
-        "job": root / "job.sh",
-    }
-
-
 def _write_vdist_runner(
     output: Path,
     *,
     targets: tuple[str, ...],
     progress: Callable[[str], None] | None = None,
 ) -> None:
-    paths = _vdist_runner_paths(output)
+    paths = vdist_runner_paths(output)
     paths["workdir"].mkdir(parents=True, exist_ok=True)
     target_lines = "\n".join(f'run_one "{target}"' for target in targets)
     script = "\n".join(
@@ -577,8 +551,8 @@ def _write_vdist_runner(
             '  local runlist="$ROOT/$target/runlist.csv"',
             '  local log="$ROOT/$target/execution.csv"',
             '  if [[ ! -f "$runlist" ]]; then',
-            '    echo "skip $target: $runlist not found"',
-            "    return 0",
+            '    echo "missing $target vdist runlist: $runlist" >&2',
+            "    return 1",
             "  fi",
             '  echo "run $target vdist: $runlist"',
             '  if [[ "$KEEP_GOING" == "1" || "$KEEP_GOING" == "true" ]]; then',

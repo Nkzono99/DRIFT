@@ -1,7 +1,6 @@
 program test_hdf5_io
   use drift_config, only: read_drift_config, t_DriftConfig
-  use drift_hdf5_io, only: read_field_snapshot_hdf5, &
-    read_real64_vector_hdf5, write_dust_output_hdf5, write_real64_vector_hdf5
+  use drift_hdf5_io, only: read_field_snapshot_hdf5, write_dust_output_hdf5
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
@@ -13,7 +12,6 @@ program test_hdf5_io
 
   call ensure_directory("build")
 
-  call test_vector_roundtrip()
   call test_dust_output_write()
   call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
@@ -21,19 +19,6 @@ program test_hdf5_io
   print *, "test_hdf5_io: all tests passed."
 
 contains
-
-  subroutine test_vector_roundtrip()
-    character(len=*), parameter :: path = "build/test_hdf5_io_vector.h5"
-    real(dp) :: expected(4)
-    real(dp), allocatable :: actual(:)
-
-    expected = [1.0_dp, 2.5_dp, -3.0_dp, 4.25_dp]
-    call write_real64_vector_hdf5(path, "values", expected)
-    call read_real64_vector_hdf5(path, "values", actual)
-
-    call assert_equal_int("vector length", size(actual), size(expected))
-    call assert_close_vec("vector values", actual, expected)
-  end subroutine test_vector_roundtrip
 
   subroutine test_dust_output_write()
     character(len=*), parameter :: path = "build/test_hdf5_io_dust_output.h5"
@@ -126,6 +111,7 @@ contains
     close (unit)
 
     call read_drift_config(config_path, config)
+    call run_configured_simulation(config)
     call run_configured_simulation(config)
 
     inquire (file=output_hdf5, exist=exists)

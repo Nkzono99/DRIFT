@@ -9,7 +9,6 @@ module drift_integrator
   public :: boris_leapfrog_velocity_update
   public :: advance_uniform
   public :: advance_uniform_particle
-  public :: advance_uniform_particle_with_gravity
 
 contains
 

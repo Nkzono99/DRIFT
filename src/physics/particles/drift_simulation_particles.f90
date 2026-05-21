@@ -315,8 +315,12 @@ contains
     integer :: region
     integer :: region_count
 
-    region_count = min(size(region_active), size(region_first), size(region_last), size(field_grid), size(charging_table), &
-      size(finbound_geometry), size(flux))
+    region_count = size(region_active)
+    if (size(region_first) /= region_count .or. size(region_last) /= region_count .or. &
+      size(field_grid) /= region_count .or. size(charging_table) /= region_count .or. &
+      size(finbound_geometry) /= region_count .or. size(flux) /= region_count) then
+      error stop "region particle advancement arrays must have matching sizes"
+    end if
     do region = 1, region_count
       if (.not. region_active(region)) cycle
       if (region_last(region) < region_first(region)) cycle

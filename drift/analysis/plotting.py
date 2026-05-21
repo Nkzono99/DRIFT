@@ -33,18 +33,8 @@ def plot_surface_quantity(
     except ImportError as exc:
         raise RuntimeError("matplotlib is required for DRIFT plotting helpers") from exc
 
-    values = np.asarray(Drift(output_path).grid_accumulation(quantity), dtype=np.float64)
-    if values.ndim != 4:
-        raise ValueError(f"grid quantity must have shape (x, y, z, size_bin): {quantity}")
-    if size_bin is None:
-        grid_values = np.sum(values, axis=3)
-        size_label = "all size bins"
-    else:
-        index = int(size_bin)
-        if index < 0 or index >= values.shape[3]:
-            raise IndexError(f"size_bin out of range for {quantity}: {index}")
-        grid_values = values[:, :, :, index]
-        size_label = f"size_bin {index}"
+    grid_values = Drift(output_path).grid_accumulation_grid(quantity, size_bin=size_bin)
+    size_label = "all size bins" if size_bin is None else f"size_bin {int(size_bin)}"
 
     field = FieldSnapshot.read(field_path)
     centers = np.asarray(field.surface.face_center, dtype=np.float64)

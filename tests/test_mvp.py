@@ -1771,11 +1771,15 @@ class DriftAnalysisTests(unittest.TestCase):
             result = Drift(path)
             rows = result.generated_grid(nonzero=True)
             totals = result.grid_accumulation_totals()
+            summed_grid = result.grid_accumulation_grid("generated_count")
+            size_grid = result.grid_accumulation_grid("generated_count", size_bin=1)
 
         self.assertEqual(rows.size, 2)
         self.assertEqual(set(rows["cell_id"].tolist()), {3, 8})
         self.assertEqual(totals["generated_count"], 2.0)
         self.assertEqual(totals["generated_charge"], 3.0)
+        np.testing.assert_allclose(summed_grid[0, 1, 0], 2.0)
+        np.testing.assert_allclose(size_grid[0, 1, 0], 2.0)
 
 
 class MpiemsesImportTests(unittest.TestCase):

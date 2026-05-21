@@ -108,6 +108,26 @@ class Drift:
                 return _read_group(group)
             return _read_dataset(group[name])
 
+    def grid_accumulation_grid(self, name: str, *, size_bin: int | None = None) -> np.ndarray:
+        with h5py.File(self.product_path(), "r") as handle:
+            dataset = handle["grid_accumulation"][name]
+            if len(dataset.shape) != 4:
+                raise ValueError(f"grid accumulation dataset must have shape (x, y, z, size_bin): {name}")
+            nx, ny, nz, nsize = dataset.shape
+            if size_bin is not None and not 0 <= int(size_bin) < nsize:
+                raise IndexError(f"size_bin out of range for {name}: {int(size_bin)}")
+            output = np.zeros((nx, ny, nz), dtype=np.float64)
+            slab_cells = max(1, ny * nz * nsize)
+            x_chunk = max(1, min(nx, 262_144 // slab_cells))
+            for x_start in range(0, nx, x_chunk):
+                x_stop = min(nx, x_start + x_chunk)
+                if size_bin is None:
+                    values = np.asarray(dataset[x_start:x_stop, :, :, :], dtype=np.float64)
+                    output[x_start:x_stop, :, :] = np.sum(values, axis=3)
+                else:
+                    output[x_start:x_stop, :, :] = np.asarray(dataset[x_start:x_stop, :, :, int(size_bin)], dtype=np.float64)
+            return output
+
     def generated_grid(self, *, nonzero: bool = False) -> np.ndarray:
         return self._grid_rows(
             [

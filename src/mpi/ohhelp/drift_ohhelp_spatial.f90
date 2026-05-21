@@ -14,6 +14,7 @@ module drift_ohhelp_spatial
   public :: ohhelp_owner_rank_for_position
   public :: restore_dust_particle_payload_from_ohhelp
   public :: restore_particles_from_ohhelp_buffer
+  public :: sync_particles_to_ohhelp_buffer_by_region_ranges
   public :: sync_particles_to_ohhelp_buffer
 
 contains
@@ -56,6 +57,63 @@ contains
 
     pbase = [0, active_count, active_count]
   end subroutine sync_particles_to_ohhelp_buffer
+
+  subroutine sync_particles_to_ohhelp_buffer_by_region_ranges( &
+    particles, particle_count, field_grid, nodes, pbuf, pbase, region_active, region_first, region_last, &
+    primary_append_first, dt &
+  )
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_FieldGrid), intent(in) :: field_grid
+    integer, intent(in) :: nodes(3)
+    type(oh_particle), intent(inout) :: pbuf(:)
+    integer, intent(out) :: pbase(3)
+    logical, intent(in) :: region_active(:)
+    integer, intent(in) :: region_first(:)
+    integer, intent(in) :: region_last(:)
+    integer, intent(in), optional :: primary_append_first
+    real(dp), intent(in), optional :: dt
+    integer :: active_count
+    integer :: append_first
+
+    if (particle_count < 0 .or. particle_count > size(particles)) error stop "particle_count outside particle array"
+    if (size(region_active) < 2 .or. size(region_first) < 2 .or. size(region_last) < 2) then
+      error stop "OhHelp region ranges must include primary and secondary entries"
+    end if
+
+    active_count = 0
+    if (region_active(1)) then
+      call pack_particle_range(max(1, region_first(1)), min(particle_count, region_last(1)), active_count)
+    end if
+    append_first = particle_count + 1
+    if (present(primary_append_first)) append_first = max(1, primary_append_first)
+    if (append_first <= particle_count) then
+      call pack_particle_range(append_first, particle_count, active_count)
+    end if
+    pbase(1) = 0
+    pbase(2) = active_count
+    if (region_active(2)) then
+      call pack_particle_range(max(1, region_first(2)), min(particle_count, region_last(2)), active_count)
+    end if
+    pbase(3) = active_count
+
+  contains
+
+    subroutine pack_particle_range(first_particle, last_particle, count)
+      integer, intent(in) :: first_particle
+      integer, intent(in) :: last_particle
+      integer, intent(inout) :: count
+      integer :: iparticle
+
+      if (last_particle < first_particle) return
+      do iparticle = first_particle, last_particle
+        if (particles(iparticle)%status /= 0) cycle
+        count = count + 1
+        if (count > size(pbuf)) error stop "OhHelp particle buffer is too small"
+        call dust_particle_to_ohhelp(particles(iparticle), field_grid, nodes, pbuf(count), dt=dt)
+      end do
+    end subroutine pack_particle_range
+  end subroutine sync_particles_to_ohhelp_buffer_by_region_ranges
 
   subroutine restore_particles_from_ohhelp_buffer(pbuf, pbase, field_grid, particles, particle_count, dt)
     type(oh_particle), intent(in) :: pbuf(:)

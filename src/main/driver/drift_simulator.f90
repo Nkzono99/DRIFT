@@ -9,10 +9,12 @@ module drift_simulator
     write_dust_output_hdf5, write_dust_output_hdf5_mpi
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
-  use drift_ohhelp_runtime, only: OHH_PRIMARY_MODE, OHH_REQUIRES_BCAST, &
+  use drift_ohhelp_regions, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, configure_ohhelp_region_particle_ranges, &
+    copy_ohhelp_primary_flux_to_local, reduce_ohhelp_region_flux, refresh_ohhelp_region_inputs, t_OhhelpRegionSet
+  use drift_ohhelp_runtime, only: OHH_PRIMARY_MODE, OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE, &
     configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState, &
     transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
-  use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer
+  use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_parallel, configure_launch_table_spatial, &
     effective_output_directory, local_macro_count, migrate_particles_spatial, resolve_parallel_runtime
@@ -22,7 +24,7 @@ module drift_simulator
   use drift_simulation_output, only: ensure_output_directory, write_accumulation_csv, write_escape_diagnostics, &
     write_flux_csv, write_generated_csv, write_trajectory_snapshot
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
-  use drift_simulation_particles, only: advance_active_particles
+  use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions
   use drift_simulation_source, only: inject_particles, initialize_random_seed
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
@@ -89,11 +91,14 @@ contains
     real(dp) :: mean_velocity
     type(t_FluxAccumulator) :: flux
     type(t_FluxAccumulator) :: global_flux
+    type(t_FluxAccumulator) :: flux_template
     type(t_LaunchTable) :: launch_table
     type(t_FieldGrid) :: field_grid
+    type(t_FieldGrid) :: global_field_grid
     type(t_FieldGrid) :: local_field_grid
     type(t_FieldGrid) :: ownership_field_grid
     type(t_ChargingTable) :: charging_table
+    type(t_ChargingTable) :: global_charging_table
     type(t_ChargingTable) :: local_charging_table
     type(t_SurfaceMesh) :: surface_mesh
     type(t_FinboundCollisionGeometry) :: finbound_geometry
@@ -101,6 +106,7 @@ contains
     type(t_TrajectoryHistory) :: trajectory_history
     type(t_SpatialDecomposition) :: spatial_decomp
     type(t_OhhelpRuntimeState) :: ohhelp_state
+    type(t_OhhelpRegionSet) :: ohhelp_regions
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
@@ -114,8 +120,12 @@ contains
     logical :: spatial_enabled
     logical :: ohhelp_enabled
     logical :: write_raw_csv
+    logical :: ohhelp_refresh_required
+    logical :: ohhelp_region_active(OHHELP_REGION_COUNT)
     integer :: size_bin_count
     integer :: ohhelp_mode
+    integer :: ohhelp_region_first(OHHELP_REGION_COUNT)
+    integer :: ohhelp_region_last(OHHELP_REGION_COUNT)
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled, mpi_io_enabled)
@@ -124,6 +134,7 @@ contains
     call read_release_kernel_if_available(config, launch_table)
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
+    if (field_grid%enabled) global_field_grid = field_grid
     spatial_enabled = is_spatial_decomposition(config) .and. field_grid%enabled
     ohhelp_enabled = is_ohhelp_decomposition(config) .and. spatial_enabled .and. mpi_world_size > 1
     output_rank_split_enabled = mpi_split_enabled .or. (is_spatial_decomposition(config) .and. mpi_world_size > 1 .and. .not. mpi_io_enabled)
@@ -134,12 +145,14 @@ contains
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
     end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
+    if (charging_table%enabled) global_charging_table = charging_table
     size_bin_count = configured_size_bin_count(config, launch_table)
     if (config%force_image .or. config%force_near_surface .or. config%photoemission_explicit_charging) then
       call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh, size_bin_count)
     end if
     call read_finbound_primitives_if_available(trim(config%field_snapshot), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
+    if (flux%enabled) flux_template = flux
     if (spatial_enabled) then
       call slice_field_grid_spatial(field_grid, spatial_decomp, local_field_grid, include_ghost=.true.)
       field_grid = local_field_grid
@@ -165,6 +178,10 @@ contains
         max_particles, nspec=size_bin_count &
       )
       call initialize_ohhelp_runtime_state(ohhelp_state)
+      call refresh_ohhelp_region_inputs( &
+        ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
+        global_field_grid, global_charging_table, flux_template, finbound_geometry, ghost_width=1, include_ghost=.true. &
+      )
     end if
     particle_count = 0
     next_particle_id = mpi_rank * configured_particle_id_stride(config, local_macro_particles_per_step) + 1
@@ -204,10 +221,15 @@ contains
         generated_volume = generated_volume + step_generated_volume
         do iparticle = old_particle_count + 1, particle_count
           call accumulate_generation(generation, particles(iparticle))
-          call accumulate_grid_generation_cic(flux, particles(iparticle), use_atomic=.false.)
+          if (ohhelp_enabled) then
+            call accumulate_grid_generation_cic(ohhelp_regions%flux(OHHELP_PRIMARY), particles(iparticle), use_atomic=.false.)
+          else
+            call accumulate_grid_generation_cic(flux, particles(iparticle), use_atomic=.false.)
+          end if
         end do
       end if
 
+      if (ohhelp_enabled) call prepare_ohhelp_flux_for_output(ohhelp_regions, flux)
       if (particle_records_enabled .and. should_record_particle_step(step, config%max_steps, particle_record_interval)) then
         call append_trajectory_snapshot(trajectory_history, particles, particle_count, real(step, dp) * config%dt, flux)
       end if
@@ -227,35 +249,66 @@ contains
       end if
       if (step == config%max_steps) exit
 
-      call advance_active_particles( &
-        particles, particle_count, field, config%gravity, config%dt, config%surface_detection_substep, &
-        config%particle_parallel, &
-        field_grid, charging_table, trim(config%charging_mode), surface_mesh, finbound_geometry, &
-        config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
-        config%force_polarization, config%polarization_factor, config%polarization_step, &
-        config%force_image, config%image_force_factor, config%image_force_min_distance, &
-        config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
-        config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
-        config%force_near_surface, config%near_surface_factor, config%near_surface_debye_length, &
-        config%near_surface_cutoff_distance, &
-        config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
-        escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-        impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
-        trim(config%collision_mode), flux &
-      )
+      if (ohhelp_enabled) then
+        call sync_ohhelp_particles_before_advance( &
+          ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
+          ohhelp_regions, old_particle_count + 1, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
+        )
+        call advance_active_particles_for_regions( &
+          particles, particle_count, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, &
+          field, config%gravity, config%dt, config%surface_detection_substep, config%particle_parallel, &
+          ohhelp_regions%field_grid, ohhelp_regions%charging_table, trim(config%charging_mode), &
+          surface_mesh, ohhelp_regions%finbound_geometry, &
+          config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
+          config%force_polarization, config%polarization_factor, config%polarization_step, &
+          config%force_image, config%image_force_factor, config%image_force_min_distance, &
+          config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
+          config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
+          config%force_near_surface, config%near_surface_factor, config%near_surface_debye_length, &
+          config%near_surface_cutoff_distance, &
+          config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
+          escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
+          trim(config%collision_mode), ohhelp_regions%flux &
+        )
+      else
+        call advance_active_particles( &
+          particles, particle_count, field, config%gravity, config%dt, config%surface_detection_substep, &
+          config%particle_parallel, &
+          field_grid, charging_table, trim(config%charging_mode), surface_mesh, finbound_geometry, &
+          config%photoemission_explicit_charging, config%photoemission_current_density, config%force_electrostatic, &
+          config%force_polarization, config%polarization_factor, config%polarization_step, &
+          config%force_image, config%image_force_factor, config%image_force_min_distance, &
+          config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
+          config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
+          config%force_near_surface, config%near_surface_factor, config%near_surface_debye_length, &
+          config%near_surface_cutoff_distance, &
+          config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
+          escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
+          trim(config%collision_mode), flux &
+        )
+      end if
       if (spatial_enabled) then
         if (ohhelp_enabled) then
           call transbound_particles_ohhelp( &
-            ohhelp_state, particles, particle_count, ownership_field_grid, &
-            config%parallel_nodes, config%dt, ohhelp_mode &
+            ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
+            ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, ohhelp_mode, ohhelp_refresh_required &
           )
+          if (ohhelp_refresh_required) then
+            call refresh_ohhelp_region_inputs( &
+              ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
+              global_field_grid, global_charging_table, flux_template, finbound_geometry, ghost_width=1, include_ghost=.true. &
+            )
+            ohhelp_regions%flux(OHHELP_PRIMARY) = flux
+          end if
         else
           call migrate_particles_spatial( &
             particles, particle_count, ownership_field_grid, mpi_rank, mpi_world_size, config%parallel_nodes &
           )
         end if
       end if
-      if (config%max_active_particles > 0 .and. .not. particle_records_enabled) then
+      if (config%max_active_particles > 0 .and. .not. particle_records_enabled .and. .not. ohhelp_enabled) then
         call compact_inactive_particles(particles, particle_count)
       end if
     end do
@@ -340,27 +393,74 @@ contains
     ohhelp = trim(config%parallel_decomposition) == "spatial_ohhelp"
   end function is_ohhelp_decomposition
 
-  subroutine transbound_particles_ohhelp(ohhelp_state, particles, particle_count, field_grid, nodes, dt, currmode)
+  subroutine prepare_ohhelp_flux_for_output(regions, flux)
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+    type(t_FluxAccumulator), intent(inout) :: flux
+
+    call reduce_ohhelp_region_flux(regions)
+    call copy_ohhelp_primary_flux_to_local(regions, flux)
+  end subroutine prepare_ohhelp_flux_for_output
+
+  subroutine sync_ohhelp_particles_before_advance( &
+    ohhelp_state, particles, particle_count, field_grid, nodes, dt, regions, primary_append_first, &
+    region_active, region_first, region_last &
+  )
     type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
     type(t_DustParticle), intent(inout) :: particles(:)
     integer, intent(inout) :: particle_count
     type(t_FieldGrid), intent(in) :: field_grid
     integer, intent(in) :: nodes(3)
     real(dp), intent(in) :: dt
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    integer, intent(in) :: primary_append_first
+    logical, intent(out) :: region_active(OHHELP_REGION_COUNT)
+    integer, intent(out) :: region_first(OHHELP_REGION_COUNT)
+    integer, intent(out) :: region_last(OHHELP_REGION_COUNT)
+
+    call configure_ohhelp_region_particle_ranges(regions, ohhelp_state%pbase, region_active, region_first, region_last)
+    call sync_particles_to_ohhelp_buffer_by_region_ranges( &
+      particles, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, &
+      region_active, region_first, region_last, primary_append_first=primary_append_first, dt=dt &
+    )
+    call update_ohhelp_particle_counts(ohhelp_state)
+    call restore_particles_from_ohhelp_buffer( &
+      ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt &
+    )
+    call configure_ohhelp_region_particle_ranges(regions, ohhelp_state%pbase, region_active, region_first, region_last)
+  end subroutine sync_ohhelp_particles_before_advance
+
+  subroutine transbound_particles_ohhelp( &
+    ohhelp_state, particles, particle_count, field_grid, nodes, dt, region_active, region_first, region_last, currmode, &
+    refresh_required &
+  )
+    type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
+    type(t_DustParticle), intent(inout) :: particles(:)
+    integer, intent(inout) :: particle_count
+    type(t_FieldGrid), intent(in) :: field_grid
+    integer, intent(in) :: nodes(3)
+    real(dp), intent(in) :: dt
+    logical, intent(in) :: region_active(OHHELP_REGION_COUNT)
+    integer, intent(in) :: region_first(OHHELP_REGION_COUNT)
+    integer, intent(in) :: region_last(OHHELP_REGION_COUNT)
     integer, intent(inout) :: currmode
+    logical, intent(out) :: refresh_required
     integer :: newmode
 
-    call sync_particles_to_ohhelp_buffer( &
-      particles, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, dt=dt &
+    refresh_required = .false.
+    call sync_particles_to_ohhelp_buffer_by_region_ranges( &
+      particles, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, &
+      region_active, region_first, region_last, dt=dt &
     )
     call update_ohhelp_particle_counts(ohhelp_state)
     newmode = transbound_ohhelp_runtime_state(ohhelp_state, currmode)
     call restore_particles_from_ohhelp_buffer( &
       ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt &
     )
-    currmode = newmode
-    if (currmode == OHH_REQUIRES_BCAST) then
-      error stop "OhHelp secondary region field refresh is not connected yet"
+    if (newmode == OHH_REQUIRES_BCAST) then
+      refresh_required = .true.
+      currmode = OHH_SECONDARY_MODE
+    else
+      currmode = newmode
     end if
   end subroutine transbound_particles_ohhelp
 

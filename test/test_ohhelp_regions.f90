@@ -3,8 +3,11 @@ program test_ohhelp_regions
   use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, first_finbound_intersection, &
     t_FinboundCollisionGeometry
   use drift_kinds, only: dp
+  use drift_ohhelp, only: oh_particle
   use drift_ohhelp_regions, only: configure_ohhelp_region_decompositions, configure_ohhelp_region_particle_ranges, &
-    refresh_ohhelp_region_inputs, scatter_ohhelp_region_flux, slice_ohhelp_region_inputs, t_OhhelpRegionSet
+    copy_ohhelp_primary_flux_to_local, refresh_ohhelp_region_inputs, scatter_ohhelp_region_flux, &
+    slice_ohhelp_region_inputs, t_OhhelpRegionSet
+  use drift_ohhelp_spatial, only: sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_simulation_particles, only: advance_active_particles_for_regions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
@@ -63,7 +66,9 @@ program test_ohhelp_regions
   call assert_region_finbound("secondary finbound clone", regions%finbound_geometry(2))
   call test_region_refresh(global_shape, nodes, sdoms, field_grid, charging_table, flux, finbound_geometry)
   call test_region_flux_scatter(regions)
+  call test_primary_flux_copy(regions)
   call test_region_particle_ranges(regions)
+  call test_region_particle_buffer_pack(field_grid)
   call test_region_particle_advancement(regions)
 
   call destroy_finbound_geometry(regions%finbound_geometry(1))
@@ -273,6 +278,17 @@ contains
     call assert_close("scatter untouched generated", scattered%generated_count(1), 0.0_dp)
   end subroutine test_region_flux_scatter
 
+  subroutine test_primary_flux_copy(regions)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    type(t_FluxAccumulator) :: target
+
+    target = regions%flux(1)
+    call zero_flux(target)
+    call copy_ohhelp_primary_flux_to_local(regions, target)
+    call assert_close("copy primary generated", target%generated_count(1), regions%flux(1)%generated_count(1))
+    call assert_close("copy primary impact", target%impact_count(1), regions%flux(1)%impact_count(1))
+  end subroutine test_primary_flux_copy
+
   subroutine test_region_particle_ranges(regions)
     type(t_OhhelpRegionSet), intent(in) :: regions
     logical :: active(2)
@@ -295,6 +311,43 @@ contains
     call assert_true("empty secondary particle range inactive", .not. active(2))
     call assert_equal_int("primary only particle last", last(1), 4)
   end subroutine test_region_particle_ranges
+
+  subroutine test_region_particle_buffer_pack(field_grid)
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_DustParticle) :: particles(5)
+    type(oh_particle) :: pbuf(5)
+    logical :: active(2)
+    integer :: first(2)
+    integer :: last(2)
+    integer :: nodes(3)
+    integer :: pbase(3)
+    integer :: iparticle
+
+    particles = t_DustParticle()
+    do iparticle = 1, size(particles)
+      particles(iparticle)%id = iparticle
+      particles(iparticle)%position = [10.5_dp, 20.5_dp, 30.5_dp]
+      particles(iparticle)%mass = 1.0_dp
+      particles(iparticle)%status = 0
+    end do
+    particles(2)%status = 1
+    active = [.true., .true.]
+    first = [1, 3]
+    last = [2, 4]
+    nodes = [2, 2, 1]
+
+    call sync_particles_to_ohhelp_buffer_by_region_ranges( &
+      particles, particle_count=5, field_grid=field_grid, nodes=nodes, pbuf=pbuf, pbase=pbase, &
+      region_active=active, region_first=first, region_last=last, primary_append_first=5, dt=1.0_dp &
+    )
+
+    call assert_equal_int("packed pbase primary", pbase(2), 2)
+    call assert_equal_int("packed pbase total", pbase(3), 4)
+    call assert_equal_int("packed primary first id", pbuf(1)%pid, 1)
+    call assert_equal_int("packed appended primary id", pbuf(2)%pid, 5)
+    call assert_equal_int("packed secondary first id", pbuf(3)%pid, 3)
+    call assert_equal_int("packed secondary last id", pbuf(4)%pid, 4)
+  end subroutine test_region_particle_buffer_pack
 
   subroutine test_region_particle_advancement(regions)
     type(t_OhhelpRegionSet), intent(inout) :: regions

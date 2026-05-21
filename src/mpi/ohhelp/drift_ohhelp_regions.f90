@@ -34,6 +34,7 @@ module drift_ohhelp_regions
   public :: broadcast_ohhelp_region_grid_state
   public :: configure_ohhelp_region_decompositions
   public :: configure_ohhelp_region_particle_ranges
+  public :: copy_ohhelp_primary_flux_to_local
   public :: refresh_ohhelp_region_inputs
   public :: reduce_ohhelp_region_flux
   public :: scatter_ohhelp_region_flux
@@ -144,7 +145,7 @@ contains
           charging_table, regions%decomp(ps), regions%charging_table(ps), include_ghost=with_ghost &
         )
       end if
-      if (flux%enabled) call slice_flux_accumulator_spatial(flux, regions%decomp(ps), regions%flux(ps), include_ghost=with_ghost)
+      if (flux%enabled) call slice_flux_accumulator_spatial(flux, regions%decomp(ps), regions%flux(ps), include_ghost=.false.)
       if (present(finbound_geometry)) call copy_finbound_geometry(finbound_geometry, regions%finbound_geometry(ps))
     end do
   end subroutine slice_ohhelp_region_inputs
@@ -223,6 +224,7 @@ contains
     call reduce_region_flux_array( &
       regions%flux(OHHELP_PRIMARY)%impact_speed, regions%flux(OHHELP_SECONDARY)%impact_speed &
     )
+    call clear_flux_values(regions%flux(OHHELP_SECONDARY))
   end subroutine reduce_ohhelp_region_flux
 
   subroutine scatter_ohhelp_region_flux(regions, target, include_ghost)
@@ -271,6 +273,26 @@ contains
       end associate
     end do
   end subroutine scatter_ohhelp_region_flux
+
+  subroutine copy_ohhelp_primary_flux_to_local(regions, target)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    type(t_FluxAccumulator), intent(inout) :: target
+
+    if (.not. target%enabled) return
+    if (.not. regions%active(OHHELP_PRIMARY)) return
+    associate (source => regions%flux(OHHELP_PRIMARY))
+      if (.not. source%enabled) return
+      if (source%nsize /= target%nsize) error stop "OhHelp primary flux nsize does not match output"
+      if (any(source%grid_shape /= target%grid_shape)) error stop "OhHelp primary flux shape does not match output"
+      if (any(abs(source%lower - target%lower) > 0.5_dp * target%spacing)) then
+        error stop "OhHelp primary flux lower bound does not match output"
+      end if
+      if (any(abs(source%spacing - target%spacing) > 0.0_dp)) then
+        error stop "OhHelp primary flux spacing does not match output"
+      end if
+      call copy_flux_arrays(source, target)
+    end associate
+  end subroutine copy_ohhelp_primary_flux_to_local
 
   subroutine clear_region_inputs(regions, ps)
     type(t_OhhelpRegionSet), intent(inout) :: regions
@@ -374,4 +396,74 @@ contains
       target%impact_speed(target_slot) = target%impact_speed(target_slot) + source%impact_speed(source_slot)
     end if
   end subroutine add_flux_slot
+
+  subroutine copy_flux_arrays(source, target)
+    type(t_FluxAccumulator), intent(in) :: source
+    type(t_FluxAccumulator), intent(inout) :: target
+
+    if (allocated(target%n_d) .and. allocated(source%n_d)) target%n_d = source%n_d
+    if (allocated(target%rho_q) .and. allocated(source%rho_q)) target%rho_q = source%rho_q
+    if (allocated(target%solid_volume_fraction) .and. allocated(source%solid_volume_fraction)) then
+      target%solid_volume_fraction = source%solid_volume_fraction
+    end if
+    if (allocated(target%gamma_x) .and. allocated(source%gamma_x)) target%gamma_x = source%gamma_x
+    if (allocated(target%gamma_y) .and. allocated(source%gamma_y)) target%gamma_y = source%gamma_y
+    if (allocated(target%gamma_z) .and. allocated(source%gamma_z)) target%gamma_z = source%gamma_z
+    if (allocated(target%charge_gamma_x) .and. allocated(source%charge_gamma_x)) then
+      target%charge_gamma_x = source%charge_gamma_x
+    end if
+    if (allocated(target%charge_gamma_y) .and. allocated(source%charge_gamma_y)) then
+      target%charge_gamma_y = source%charge_gamma_y
+    end if
+    if (allocated(target%charge_gamma_z) .and. allocated(source%charge_gamma_z)) then
+      target%charge_gamma_z = source%charge_gamma_z
+    end if
+    if (allocated(target%volume_gamma_x) .and. allocated(source%volume_gamma_x)) then
+      target%volume_gamma_x = source%volume_gamma_x
+    end if
+    if (allocated(target%volume_gamma_y) .and. allocated(source%volume_gamma_y)) then
+      target%volume_gamma_y = source%volume_gamma_y
+    end if
+    if (allocated(target%volume_gamma_z) .and. allocated(source%volume_gamma_z)) then
+      target%volume_gamma_z = source%volume_gamma_z
+    end if
+    if (allocated(target%generated_count) .and. allocated(source%generated_count)) then
+      target%generated_count = source%generated_count
+    end if
+    if (allocated(target%generated_charge) .and. allocated(source%generated_charge)) then
+      target%generated_charge = source%generated_charge
+    end if
+    if (allocated(target%generated_volume) .and. allocated(source%generated_volume)) then
+      target%generated_volume = source%generated_volume
+    end if
+    if (allocated(target%impact_count) .and. allocated(source%impact_count)) target%impact_count = source%impact_count
+    if (allocated(target%impact_charge) .and. allocated(source%impact_charge)) target%impact_charge = source%impact_charge
+    if (allocated(target%impact_volume) .and. allocated(source%impact_volume)) target%impact_volume = source%impact_volume
+    if (allocated(target%impact_speed) .and. allocated(source%impact_speed)) target%impact_speed = source%impact_speed
+  end subroutine copy_flux_arrays
+
+  subroutine clear_flux_values(flux)
+    type(t_FluxAccumulator), intent(inout) :: flux
+
+    if (.not. flux%enabled) return
+    if (allocated(flux%n_d)) flux%n_d = 0.0_dp
+    if (allocated(flux%rho_q)) flux%rho_q = 0.0_dp
+    if (allocated(flux%solid_volume_fraction)) flux%solid_volume_fraction = 0.0_dp
+    if (allocated(flux%gamma_x)) flux%gamma_x = 0.0_dp
+    if (allocated(flux%gamma_y)) flux%gamma_y = 0.0_dp
+    if (allocated(flux%gamma_z)) flux%gamma_z = 0.0_dp
+    if (allocated(flux%charge_gamma_x)) flux%charge_gamma_x = 0.0_dp
+    if (allocated(flux%charge_gamma_y)) flux%charge_gamma_y = 0.0_dp
+    if (allocated(flux%charge_gamma_z)) flux%charge_gamma_z = 0.0_dp
+    if (allocated(flux%volume_gamma_x)) flux%volume_gamma_x = 0.0_dp
+    if (allocated(flux%volume_gamma_y)) flux%volume_gamma_y = 0.0_dp
+    if (allocated(flux%volume_gamma_z)) flux%volume_gamma_z = 0.0_dp
+    if (allocated(flux%generated_count)) flux%generated_count = 0.0_dp
+    if (allocated(flux%generated_charge)) flux%generated_charge = 0.0_dp
+    if (allocated(flux%generated_volume)) flux%generated_volume = 0.0_dp
+    if (allocated(flux%impact_count)) flux%impact_count = 0.0_dp
+    if (allocated(flux%impact_charge)) flux%impact_charge = 0.0_dp
+    if (allocated(flux%impact_volume)) flux%impact_volume = 0.0_dp
+    if (allocated(flux%impact_speed)) flux%impact_speed = 0.0_dp
+  end subroutine clear_flux_values
 end module drift_ohhelp_regions

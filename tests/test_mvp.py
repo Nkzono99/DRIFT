@@ -1815,6 +1815,44 @@ plane_with_circle_origin = [200.0, 100.0, 300.0]
             set(range(1, len(SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES) + 1)),
         )
 
+    def test_import_plasma_toml_rejects_malformed_axis_boundary_types(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text(
+                """
+[tmgrid]
+nx = 20
+ny = 20
+nz = 20
+
+[ptcond]
+
+[[ptcond.boundaries]]
+type = "cylinder-extra-z"
+cylinder_origin = [8.0, 8.0, 4.0]
+cylinder_radius = 2.0
+cylinder_height = 6.0
+
+[[ptcond.boundaries]]
+type = "plane-with-circle-extra-z"
+plane_with_circle_origin = [10.0, 10.0, 10.0]
+plane_with_circle_radius = 2.0
+""",
+                encoding="utf-8",
+            )
+
+            imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=(21, 21, 21))
+            primitives = import_plasma_toml_finbound_primitives(
+                plasma_toml,
+                domain_shape=(21, 21, 21),
+            )
+
+        self.assertEqual(imported.boundary_types, ("cylinder-extra-z", "plane-with-circle-extra-z"))
+        self.assertEqual(imported.unsupported, ("cylinder-extra-z", "plane-with-circle-extra-z"))
+        self.assertEqual(imported.surface.nfaces, 0)
+        self.assertEqual(primitives, ())
+
     def test_import_plasma_toml_finbound_surface_holes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

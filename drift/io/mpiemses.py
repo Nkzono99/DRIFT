@@ -44,13 +44,16 @@ _AXES = ("x", "y", "z")
 _DIRECT_ILLUMINATION_FACE_LIMIT = 5000
 _MAX_CIRCULAR_SEGMENTS = 2048
 _MAX_LINEAR_SEGMENTS = 2048
-_SINGLE_BOUNDARY_TYPES = (
-    "flat-surface",
+_HOLE_BOUNDARY_TYPES = (
     "rectangle-hole",
     "dent-rectangle-hole",
     "cylinder-hole",
     "hyperboloid-hole",
     "ellipsoid-hole",
+)
+_SINGLE_BOUNDARY_TYPES = (
+    "flat-surface",
+    *_HOLE_BOUNDARY_TYPES,
     "plane-with-circle-hole",
 )
 _COMPLEX_BOUNDARY_TYPES = (
@@ -67,6 +70,37 @@ _COMPLEX_BOUNDARY_TYPES = (
 SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES = tuple(
     sorted(_SINGLE_BOUNDARY_TYPES + _COMPLEX_BOUNDARY_TYPES)
 )
+
+
+@dataclass(frozen=True)
+class _SphereParams:
+    center: object
+    radius: float
+
+
+@dataclass(frozen=True)
+class _CylinderParams:
+    origin: object
+    radius: float
+    height: float
+    axis: str
+    open_side: bool = False
+
+
+@dataclass(frozen=True)
+class _DiskParams:
+    origin: object
+    height: float
+    radius: float
+    inner_radius: float
+    axis: str
+
+
+@dataclass(frozen=True)
+class _CircleParams:
+    center: object
+    radius: float
+    axis: str
 
 
 def load_mpiemses_field_snapshot(
@@ -447,21 +481,15 @@ def _boundary_entries(ptcond: dict) -> tuple[list[dict], str]:
 
 def _normalize_boundary_type(raw: object) -> str:
     btype = str(raw).strip().lower().replace("_", "-")
-    if btype.startswith("open-cylinder-") and btype[-1:] in _AXES:
-        return f"open-cylinder{btype[-1]}"
-    if btype.startswith("plane-with-circle-") and btype[-1:] in _AXES:
-        return f"plane-with-circle{btype[-1]}"
-    if btype.startswith("circle-") and btype[-1:] in _AXES:
-        return f"circle{btype[-1]}"
-    if btype.startswith("cylinder-") and btype[-1:] in _AXES:
-        return f"cylinder{btype[-1]}"
-    if btype.startswith("disk-") and btype[-1:] in _AXES:
-        return f"disk{btype[-1]}"
+    for prefix in ("open-cylinder", "plane-with-circle", "circle", "cylinder", "disk"):
+        for axis in _AXES:
+            if btype == f"{prefix}-{axis}":
+                return f"{prefix}{axis}"
     return btype
 
 
 def _is_axis_boundary_type(btype: str, prefix: str) -> bool:
-    return btype.startswith(prefix) and btype[-1] in _AXES
+    return btype in {f"{prefix}{axis}" for axis in _AXES}
 
 
 def _object_entries(ptcond: dict) -> list[dict]:
@@ -521,7 +549,10 @@ def _mesh_for_object(entry: dict, resolution: float | None) -> Optional[SurfaceM
         coord = entry.get("bdycoord")
         if radius is None or edge is None or coord is None:
             return None
-        return _object_cylinder_mesh(align, float(radius), edge, coord, resolution)
+        params = _object_cylinder_params(align, float(radius), edge, coord)
+        if params is None:
+            return None
+        return _cylinder_mesh(params.origin, params.radius, params.height, params.axis, target_length=resolution)
     if geotype == 3:
         center = entry.get("bdycoord")
         radius = entry.get("bdyradius")
@@ -542,13 +573,7 @@ def _mesh_for_boundary(
     if btype == "flat-surface":
         z = float(_entry_value(entry, ptcond, "zssurf", index, 0.0))
         return _rectangle_plane([0.0, domain[0], 0.0, domain[1], z, z], target_length=resolution)
-    if btype in {
-        "rectangle-hole",
-        "dent-rectangle-hole",
-        "cylinder-hole",
-        "hyperboloid-hole",
-        "ellipsoid-hole",
-    }:
+    if btype in _HOLE_BOUNDARY_TYPES:
         return _hole_surface_mesh(btype, entry, ptcond, domain, resolution)
     if btype == "plane-with-circle-hole":
         return _plane_with_circle_hole_surface_mesh(entry, ptcond, index, domain, resolution)
@@ -568,52 +593,44 @@ def _mesh_for_boundary(
             return None
         return _box_mesh(shape, target_length=resolution)
     if btype == "sphere":
-        center = _entry_value(entry, ptcond, "sphere_origin", index, None)
-        radius = _entry_value(entry, ptcond, "sphere_radius", index, None)
-        if center is None or radius is None:
+        params = _boundary_sphere_params(entry, ptcond, index)
+        if params is None:
             return None
-        return _sphere_mesh(center, float(radius), target_length=resolution)
+        return _sphere_mesh(params.center, params.radius, target_length=resolution)
     if _is_axis_boundary_type(btype, "cylinder") or _is_axis_boundary_type(btype, "open-cylinder"):
-        origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
-        radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
-        height = _entry_value(entry, ptcond, "cylinder_height", index, None)
-        if origin is None or radius is None or height is None:
+        params = _boundary_cylinder_params(btype, entry, ptcond, index)
+        if params is None:
             return None
         return _cylinder_mesh(
-            origin,
-            float(radius),
-            float(height),
-            btype[-1],
-            open_side=btype.startswith("open-"),
+            params.origin,
+            params.radius,
+            params.height,
+            params.axis,
+            open_side=params.open_side,
             target_length=resolution,
         )
     if _is_axis_boundary_type(btype, "disk"):
-        origin = _entry_value(entry, ptcond, "disk_origin", index, None)
-        height = _entry_value(entry, ptcond, "disk_height", index, None)
-        radius = _entry_value(entry, ptcond, "disk_radius", index, None)
-        inner_radius = _entry_value(entry, ptcond, "disk_inner_radius", index, 0.0)
-        if origin is None or height is None or radius is None or inner_radius is None:
+        params = _boundary_disk_params(btype, entry, ptcond, index)
+        if params is None:
             return None
         return _annular_disk_mesh(
-            origin,
-            float(height),
-            float(radius),
-            float(inner_radius),
-            btype[-1],
+            params.origin,
+            params.height,
+            params.radius,
+            params.inner_radius,
+            params.axis,
             target_length=resolution,
         )
     if _is_axis_boundary_type(btype, "circle"):
-        center = _entry_value(entry, ptcond, "circle_origin", index, None)
-        radius = _entry_value(entry, ptcond, "circle_radius", index, None)
-        if center is None or radius is None:
+        params = _boundary_circle_params(btype, entry, ptcond, index)
+        if params is None:
             return None
-        return _disk_mesh(center, float(radius), btype[-1], target_length=resolution)
+        return _disk_mesh(params.center, params.radius, params.axis, target_length=resolution)
     if _is_axis_boundary_type(btype, "plane-with-circle"):
-        origin = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
-        radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
-        if origin is None or radius is None:
+        params = _boundary_plane_circle_params(btype, entry, ptcond, index)
+        if params is None:
             return None
-        return _plane_with_circle_mesh(origin, float(radius), btype[-1], domain, target_length=resolution)
+        return _plane_with_circle_mesh(params.center, params.radius, params.axis, domain, target_length=resolution)
     return None
 
 
@@ -642,23 +659,17 @@ def _finbound_primitives_for_object(entry: dict) -> list[FinboundPrimitive]:
         coord = entry.get("bdycoord")
         if radius is None or edge is None or coord is None:
             return []
-        edge_values = [float(value) for value in edge]
-        coord_values = [float(value) for value in coord]
-        if len(edge_values) < 2 or len(coord_values) < 2:
+        params = _object_cylinder_params(align, float(radius), edge, coord)
+        if params is None:
             return []
-        lower = min(edge_values[0], edge_values[1])
-        upper = max(edge_values[0], edge_values[1])
-        height = upper - lower
-        if align == 1:
-            origin = [lower, coord_values[0], coord_values[1]]
-            axis = "x"
-        elif align == 2:
-            origin = [coord_values[0], lower, coord_values[1]]
-            axis = "y"
-        else:
-            origin = [coord_values[0], coord_values[1], lower]
-            axis = "z"
-        return _cylinder_primitives(origin, float(radius), height, axis, tag, open_side=False)
+        return _cylinder_primitives(
+            params.origin,
+            params.radius,
+            params.height,
+            params.axis,
+            tag,
+            open_side=params.open_side,
+        )
     if geotype == 3:
         center = entry.get("bdycoord")
         radius = entry.get("bdyradius")
@@ -679,13 +690,7 @@ def _finbound_primitives_for_boundary(
     if btype == "flat-surface":
         z = float(_entry_value(entry, ptcond, "zssurf", index, 0.0))
         return [_axis_rectangle_primitive("z", [0.0, 0.0, z], domain[0], domain[1], tag)]
-    if btype in {
-        "rectangle-hole",
-        "dent-rectangle-hole",
-        "cylinder-hole",
-        "hyperboloid-hole",
-        "ellipsoid-hole",
-    }:
+    if btype in _HOLE_BOUNDARY_TYPES:
         return _hole_primitives(btype, entry, ptcond, domain, tag)
     if btype == "plane-with-circle-hole":
         return _plane_with_circle_hole_primitives(entry, ptcond, index, domain, tag)
@@ -699,56 +704,53 @@ def _finbound_primitives_for_boundary(
         shape = _entry_value(entry, ptcond, "cuboid_shape", index, None)
         return [] if shape is None else _box_primitives(shape, tag)
     if btype == "sphere":
-        center = _entry_value(entry, ptcond, "sphere_origin", index, None)
-        radius = _entry_value(entry, ptcond, "sphere_radius", index, None)
-        if center is None or radius is None:
+        params = _boundary_sphere_params(entry, ptcond, index)
+        if params is None:
             return []
-        return [_primitive("sphere", tag, [*_vector3(center), float(radius)])]
+        return [_primitive("sphere", tag, [*_vector3(params.center), params.radius])]
     if _is_axis_boundary_type(btype, "cylinder") or _is_axis_boundary_type(btype, "open-cylinder"):
-        origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
-        radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
-        height = _entry_value(entry, ptcond, "cylinder_height", index, None)
-        if origin is None or radius is None or height is None:
+        params = _boundary_cylinder_params(btype, entry, ptcond, index)
+        if params is None:
             return []
-        axis = _axis_suffix(btype)
         return _cylinder_primitives(
-            origin,
-            float(radius),
-            float(height),
-            axis,
+            params.origin,
+            params.radius,
+            params.height,
+            params.axis,
             tag,
-            open_side=btype.startswith("open-"),
+            open_side=params.open_side,
         )
     if _is_axis_boundary_type(btype, "disk"):
-        origin = _entry_value(entry, ptcond, "disk_origin", index, None)
-        height = _entry_value(entry, ptcond, "disk_height", index, None)
-        radius = _entry_value(entry, ptcond, "disk_radius", index, None)
-        inner_radius = _entry_value(entry, ptcond, "disk_inner_radius", index, 0.0)
-        if origin is None or height is None or radius is None or inner_radius is None:
+        params = _boundary_disk_params(btype, entry, ptcond, index)
+        if params is None:
             return []
-        return _annular_disk_primitives(origin, float(height), float(radius), float(inner_radius), btype[-1], tag)
+        return _annular_disk_primitives(
+            params.origin,
+            params.height,
+            params.radius,
+            params.inner_radius,
+            params.axis,
+            tag,
+        )
     if _is_axis_boundary_type(btype, "circle"):
-        center = _entry_value(entry, ptcond, "circle_origin", index, None)
-        radius = _entry_value(entry, ptcond, "circle_radius", index, None)
-        if center is None or radius is None:
+        params = _boundary_circle_params(btype, entry, ptcond, index)
+        if params is None:
             return []
-        return [_primitive(f"circle_{btype[-1]}", tag, [*_vector3(center), float(radius)])]
+        return [_primitive(f"circle_{params.axis}", tag, [*_vector3(params.center), params.radius])]
     if _is_axis_boundary_type(btype, "plane-with-circle"):
-        origin = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
-        radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
-        if origin is None or radius is None:
+        params = _boundary_plane_circle_params(btype, entry, ptcond, index)
+        if params is None:
             return []
-        return [_primitive(f"plane_circle_hole_{btype[-1]}", tag, [*_vector3(origin), float(radius)])]
+        return [_primitive(f"plane_circle_hole_{params.axis}", tag, [*_vector3(params.center), params.radius])]
     return []
 
 
-def _object_cylinder_mesh(
+def _object_cylinder_params(
     align: int,
     radius: float,
     edge: object,
     coord: object,
-    resolution: float | None,
-) -> Optional[SurfaceMesh]:
+) -> Optional[_CylinderParams]:
     edge_values = [float(value) for value in edge]
     coord_values = [float(value) for value in coord]
     if len(edge_values) < 2 or len(coord_values) < 2:
@@ -765,7 +767,70 @@ def _object_cylinder_mesh(
     else:
         origin = [coord_values[0], coord_values[1], lower]
         axis = "z"
-    return _cylinder_mesh(origin, radius, height, axis, target_length=resolution)
+    return _CylinderParams(origin, radius, height, axis)
+
+
+def _boundary_sphere_params(entry: dict, ptcond: dict, index: int) -> Optional[_SphereParams]:
+    center = _entry_value(entry, ptcond, "sphere_origin", index, None)
+    radius = _entry_value(entry, ptcond, "sphere_radius", index, None)
+    if center is None or radius is None:
+        return None
+    return _SphereParams(center, float(radius))
+
+
+def _boundary_cylinder_params(
+    btype: str,
+    entry: dict,
+    ptcond: dict,
+    index: int,
+) -> Optional[_CylinderParams]:
+    origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
+    radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
+    height = _entry_value(entry, ptcond, "cylinder_height", index, None)
+    if origin is None or radius is None or height is None:
+        return None
+    return _CylinderParams(origin, float(radius), float(height), _axis_suffix(btype), btype.startswith("open-"))
+
+
+def _boundary_disk_params(
+    btype: str,
+    entry: dict,
+    ptcond: dict,
+    index: int,
+) -> Optional[_DiskParams]:
+    origin = _entry_value(entry, ptcond, "disk_origin", index, None)
+    height = _entry_value(entry, ptcond, "disk_height", index, None)
+    radius = _entry_value(entry, ptcond, "disk_radius", index, None)
+    inner_radius = _entry_value(entry, ptcond, "disk_inner_radius", index, 0.0)
+    if origin is None or height is None or radius is None or inner_radius is None:
+        return None
+    return _DiskParams(origin, float(height), float(radius), float(inner_radius), _axis_suffix(btype))
+
+
+def _boundary_circle_params(
+    btype: str,
+    entry: dict,
+    ptcond: dict,
+    index: int,
+) -> Optional[_CircleParams]:
+    center = _entry_value(entry, ptcond, "circle_origin", index, None)
+    radius = _entry_value(entry, ptcond, "circle_radius", index, None)
+    if center is None or radius is None:
+        return None
+    return _CircleParams(center, float(radius), _axis_suffix(btype))
+
+
+def _boundary_plane_circle_params(
+    btype: str,
+    entry: dict,
+    ptcond: dict,
+    index: int,
+) -> Optional[_CircleParams]:
+    center = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
+    radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
+    if center is None or radius is None:
+        return None
+    return _CircleParams(center, float(radius), _axis_suffix(btype))
 
 
 def _entry_value(entry: dict, ptcond: dict, key: str, index: int, default: object = None) -> object:
@@ -1876,7 +1941,9 @@ def _plane_axes(axis: str) -> tuple[int, int]:
         return (1, 2)
     if axis == "y":
         return (0, 2)
-    return (0, 1)
+    if axis == "z":
+        return (0, 1)
+    raise ValueError(f"unsupported axis {axis!r}")
 
 
 def _rectangle_radial_extent(
@@ -1906,7 +1973,9 @@ def _axis_point(origin: np.ndarray, a: float, b: float, t: float, axis: str) -> 
         return [origin[0] + t, origin[1] + a, origin[2] + b]
     if axis == "y":
         return [origin[0] + a, origin[1] + t, origin[2] + b]
-    return [origin[0] + a, origin[1] + b, origin[2] + t]
+    if axis == "z":
+        return [origin[0] + a, origin[1] + b, origin[2] + t]
+    raise ValueError(f"unsupported axis {axis!r}")
 
 
 def _combine_meshes(meshes: list[SurfaceMesh]) -> SurfaceMesh:

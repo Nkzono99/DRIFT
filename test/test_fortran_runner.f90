@@ -17,6 +17,8 @@ program test_fortran_runner
   logical :: found_impact_rate
   logical :: found_electrostatic_disabled
   logical :: found_ion_drag_velocity
+  real(dp) :: source_position(3)
+  real(dp) :: source_normal(3)
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
@@ -30,7 +32,9 @@ program test_fortran_runner
   character(len=*), parameter :: photo_release_path = "build/test_fortran_runner_photo_release.h5"
 
   call ensure_directory("build")
-  call write_minimal_release_kernel(release_path, [0.0_dp, 0.0_dp, 0.0_dp], [1.0_dp, 0.0_dp, 0.0_dp], 1.0_dp, 0.0_dp)
+  source_position = [0.0_dp, 0.0_dp, 0.0_dp]
+  source_normal = [1.0_dp, 0.0_dp, 0.0_dp]
+  call write_minimal_release_kernel(release_path, source_position, source_normal, 1.0_dp, 0.0_dp)
   open (newunit=unit, file=path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 0.5"
@@ -93,9 +97,9 @@ program test_fortran_runner
   call assert_true("mean flight time diagnostic", found_mean_flight_time)
   call assert_true("mean velocity diagnostic", found_mean_velocity)
 
-  call write_minimal_release_kernel( &
-    impact_release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, -1.0_dp], 3.0_dp, 2.0_dp &
-  )
+  source_position = [0.0_dp, 0.0_dp, 0.0_dp]
+  source_normal = [0.0_dp, 0.0_dp, -1.0_dp]
+  call write_minimal_release_kernel(impact_release_path, source_position, source_normal, 3.0_dp, 2.0_dp)
   open (newunit=unit, file=impact_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 0.5"
@@ -136,9 +140,9 @@ program test_fortran_runner
   close (unit)
   call assert_true("impact rate diagnostic", found_impact_rate)
 
-  call write_minimal_release_kernel( &
-    electrostatic_release_path, [0.25_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 1.0_dp &
-  )
+  source_position = [0.25_dp, 0.0_dp, 0.0_dp]
+  source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
+  call write_minimal_release_kernel(electrostatic_release_path, source_position, source_normal, 0.0_dp, 1.0_dp)
   open (newunit=unit, file=electrostatic_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 1.0"
@@ -175,9 +179,9 @@ program test_fortran_runner
   close (unit)
   call assert_true("electrostatic false keeps velocity zero", found_electrostatic_disabled)
 
-  call write_minimal_release_kernel( &
-    ion_drag_release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp, radius=1.0_dp &
-  )
+  source_position = [0.0_dp, 0.0_dp, 0.0_dp]
+  source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
+  call write_minimal_release_kernel(ion_drag_release_path, source_position, source_normal, 0.0_dp, 0.0_dp, radius=1.0_dp)
   open (newunit=unit, file=ion_drag_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 1.0"
@@ -221,9 +225,9 @@ program test_fortran_runner
   close (unit)
   call assert_true("ion drag accelerates Fortran particle", found_ion_drag_velocity)
 
-  call write_minimal_release_kernel( &
-    photo_release_path, [0.0_dp, 0.0_dp, 1.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp, radius=1.0_dp &
-  )
+  source_position = [0.0_dp, 0.0_dp, 1.0_dp]
+  source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
+  call write_minimal_release_kernel(photo_release_path, source_position, source_normal, 0.0_dp, 0.0_dp, radius=1.0_dp)
   open (newunit=unit, file=photo_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 1.0"

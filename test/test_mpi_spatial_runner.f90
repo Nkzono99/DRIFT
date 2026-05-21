@@ -17,6 +17,8 @@ program test_mpi_spatial_runner
   integer :: total_failures
   logical :: mpi_active
   logical :: exists
+  real(dp) :: source_position(3)
+  real(dp) :: source_normal(3)
 
   rank = 0
   world_size = 1
@@ -32,10 +34,9 @@ program test_mpi_spatial_runner
     call execute_command_line("rm -rf build/test-mpi-spatial-runner")
     call execute_command_line("mkdir -p build/test-mpi-spatial-runner")
     call write_field_snapshot("build/test-mpi-spatial-runner/field_snapshot.h5")
-    call write_minimal_release_kernel( &
-      "build/test-mpi-spatial-runner/release_kernels.h5", &
-      [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp &
-    )
+    source_position = [0.0_dp, 0.0_dp, 0.0_dp]
+    source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
+    call write_minimal_release_kernel("build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 0.0_dp, 0.0_dp)
     call write_config("build/test-mpi-spatial-runner/drift.toml")
   end if
   call MPI_Barrier(MPI_COMM_WORLD, ierr)

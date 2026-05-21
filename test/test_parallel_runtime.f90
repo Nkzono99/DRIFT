@@ -3,7 +3,7 @@ program test_parallel_runtime
   use drift_kinds, only: dp
   use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
   use drift_particle, only: t_DustParticle
-  use drift_simulation_source, only: inject_particles
+  use drift_simulation_source, only: fill_particle_from_launch_table, inject_particles
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
   implicit none
@@ -11,6 +11,7 @@ program test_parallel_runtime
   call test_spatial_launch_table_filtering()
   call test_spatial_launch_table_empty_rank_keeps_table_configured()
   call test_empty_launch_table_does_not_emit_scalar_source()
+  call test_release_particle_mass_uses_release_radius()
   call test_rank_local_output_directory()
   call test_serial_parallel_runtime_resolution()
 
@@ -90,6 +91,28 @@ contains
     call assert_equal_int("empty launch table particle count", particle_count, 0)
     call assert_equal_int("empty launch table generated count", generated_count, 0)
   end subroutine test_empty_launch_table_does_not_emit_scalar_source
+
+  subroutine test_release_particle_mass_uses_release_radius()
+    type(t_DriftConfig) :: config
+    type(t_LaunchTable) :: table
+    type(t_DustParticle) :: particle
+    real(dp) :: particle_weight
+    real(dp) :: expected_mass
+
+    call initialize_launch_table(table)
+    config%dt = 1.0_dp
+    config%dust_radius = 9.0e-6_dp
+    config%dust_density = 3000.0_dp
+    table%radius(1) = 2.0e-6_dp
+    table%face_size_rate(1) = 1.0_dp
+    table%face_size_cdf(1) = 1.0_dp
+    table%total_rate = 1.0_dp
+
+    call fill_particle_from_launch_table(config, table, particle, particle_weight, emit_count=1)
+    expected_mass = config%dust_density * (4.0_dp / 3.0_dp) * acos(-1.0_dp) * table%radius(1)**3
+
+    call assert_close("release particle mass uses release radius", particle%mass, expected_mass)
+  end subroutine test_release_particle_mass_uses_release_radius
 
   subroutine test_rank_local_output_directory()
     character(len=128) :: output_directory

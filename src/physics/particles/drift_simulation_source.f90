@@ -168,8 +168,10 @@ contains
 
     if (config%dust_density > 0.0_dp) then
       mass = config%dust_density * particle_solid_volume(radius)
-    else
+    else if (config%dust_mass_configured) then
       mass = config%dust_mass
+    else
+      error stop "dust.density or explicit dust.mass is required for release-kernel runtime mass"
     end if
   end function particle_mass_for_radius
 end module drift_simulation_source

@@ -34,6 +34,8 @@ contains
     integer(HSIZE_T) :: maxdims(2)
     integer :: hdferr
     integer :: rank
+    real(dp) :: escape_boundary_count(6)
+    real(dp) :: escape_boundary_charge(6)
 
     particles(1)%id = 42
     particles(1)%position = [1.0_dp, 2.0_dp, 3.0_dp]
@@ -45,12 +47,13 @@ contains
     particles(1)%status = 0
     call initialize_trajectory_history(history, 1, 1)
     call append_trajectory_snapshot(history, particles, 1, 0.0_dp, flux)
+    escape_boundary_count = 0.0_dp
+    escape_boundary_charge = 0.0_dp
     call write_dust_output_hdf5( &
       path, particles, 1, history, flux, &
       2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, &
       0.0_dp, 0.0_dp, 0.0_dp, 0.5_dp, &
-      [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp], &
-      [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp] &
+      escape_boundary_count, escape_boundary_charge &
     )
 
     call h5open_f(hdferr)
@@ -88,6 +91,8 @@ contains
     integer(HSIZE_T) :: maxdims(2)
     integer :: hdferr
     logical :: exists
+    real(dp) :: escape_boundary_count(6)
+    real(dp) :: escape_boundary_charge(6)
 
     particles(1)%id = 42
     particles(1)%position = [1.0_dp, 2.0_dp, 3.0_dp]
@@ -100,12 +105,13 @@ contains
     particles(1)%source_time = 0.25_dp
     particles(1)%flight_time = 0.75_dp
     particles(1)%status = 0
+    escape_boundary_count = 0.0_dp
+    escape_boundary_charge = 0.0_dp
     call write_dust_output_hdf5( &
       path, particles, 1, history, flux, &
       2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, &
       1.0_dp, 0.0_dp, 0.0_dp, 0.5_dp, &
-      [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp], &
-      [0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp] &
+      escape_boundary_count, escape_boundary_charge &
     )
 
     call h5open_f(hdferr)
@@ -143,9 +149,13 @@ contains
     integer(HID_T) :: file_id
     integer(HID_T) :: dataset_id
     logical :: exists
+    real(dp) :: source_position(3)
+    real(dp) :: source_normal(3)
 
     call execute_command_line("rm -rf build/test-hdf5-default-output")
-    call write_minimal_release_kernel(release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp)
+    source_position = [0.0_dp, 0.0_dp, 0.0_dp]
+    source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
+    call write_minimal_release_kernel(release_path, source_position, source_normal, 0.0_dp, 0.0_dp)
     open (newunit=unit, file=config_path, status="replace", action="write")
     write (unit, "(A)") "[time]"
     write (unit, "(A)") "dt = 0.1"
@@ -342,10 +352,12 @@ contains
     type(t_DriftConfig) :: config
     integer :: unit
     integer :: exitstat
+    real(dp) :: source_position(3)
+    real(dp) :: source_normal(3)
 
-    call write_minimal_release_kernel( &
-      release_path, [0.0_dp, 10.0_dp, -1.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 1.0_dp &
-    )
+    source_position = [0.0_dp, 10.0_dp, -1.0_dp]
+    source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
+    call write_minimal_release_kernel(release_path, source_position, source_normal, 0.0_dp, 1.0_dp)
     open (newunit=unit, file=config_path, status="replace", action="write")
     write (unit, "(A)") "[time]"
     write (unit, "(A)") "dt = 1.0"

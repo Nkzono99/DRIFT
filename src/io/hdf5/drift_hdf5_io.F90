@@ -596,11 +596,7 @@ contains
     integer(HID_T) :: file_id
     integer(HID_T) :: group_id
     integer :: hdferr
-    integer :: output_particle_count
     logical :: exists
-
-    output_particle_count = 0
-    if (allocated(history%record_count)) output_particle_count = particle_count
 
     call h5open_f(hdferr)
     call require_ok(hdferr, "h5open_f")
@@ -624,13 +620,13 @@ contains
 
     call h5gcreate_f(file_id, "/particles", group_id, hdferr)
     call require_ok(hdferr, "h5gcreate_f(/particles)")
-    call write_particles_group(group_id, particles, output_particle_count)
+    call write_particles_group(group_id, particles, particle_count)
     call h5gclose_f(group_id, hdferr)
     call require_ok(hdferr, "h5gclose_f(/particles)")
 
     call h5gcreate_f(file_id, "/trajectory", group_id, hdferr)
     call require_ok(hdferr, "h5gcreate_f(/trajectory)")
-    call write_trajectory_group(group_id, particles, output_particle_count, history, flux)
+    call write_trajectory_group(group_id, particles, particle_count, history, flux)
     call h5gclose_f(group_id, hdferr)
     call require_ok(hdferr, "h5gclose_f(/trajectory)")
 

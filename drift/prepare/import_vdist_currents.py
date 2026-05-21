@@ -231,6 +231,8 @@ def main(args: Any) -> int:
         output_path=args.output,
         input_unit_system=getattr(args, "input_units", "si"),
         plasma_toml=getattr(args, "plasma_toml", None),
+        field_path=getattr(args, "field", None),
+        interpolation_neighbors=getattr(args, "interpolation_neighbors", 4),
     )
     print(f"wrote {args.output}")
     return 0

@@ -164,7 +164,7 @@ contains
     end if
     max_output_records = configured_output_record_count(config)
     call initialize_flux_records(flux, max_output_records)
-    max_particles = configured_max_particles(config, launch_table, local_macro_particles_per_step)
+    max_particles = configured_max_particles(config, local_macro_particles_per_step)
     particle_records_enabled = config%output_particle_records > 0
     max_records = configured_particle_max_records(config)
     particle_record_interval = configured_particle_record_interval(config, max_records)
@@ -585,9 +585,8 @@ contains
     end if
   end function resolved_hdf5_output_path
 
-  integer function configured_max_particles(config, launch_table, local_macro_particles_per_step) result(max_particles)
+  integer function configured_max_particles(config, local_macro_particles_per_step) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
-    type(t_LaunchTable), intent(in) :: launch_table
     integer, intent(in) :: local_macro_particles_per_step
     integer :: end_step
     integer :: source_steps

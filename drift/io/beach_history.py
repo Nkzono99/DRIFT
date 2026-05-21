@@ -41,6 +41,7 @@ class BeachChargeHistory:
     object_id: np.ndarray
     q_mesh: np.ndarray
     phi_mesh: np.ndarray
+    object_metadata_id: Optional[np.ndarray] = None
     object_name: Optional[np.ndarray] = None
     object_type: Optional[np.ndarray] = None
     target_flag: Optional[np.ndarray] = None
@@ -57,6 +58,7 @@ class BeachChargeHistory:
         object_id: object,
         q_mesh: object,
         phi_mesh: object,
+        object_metadata_id: Optional[object] = None,
         object_name: Optional[object] = None,
         object_type: Optional[object] = None,
         target_flag: Optional[object] = None,
@@ -81,6 +83,9 @@ class BeachChargeHistory:
             object_id=np.ascontiguousarray(object_array),
             q_mesh=np.ascontiguousarray(q_array),
             phi_mesh=np.ascontiguousarray(phi_array),
+            object_metadata_id=(
+                None if object_metadata_id is None else np.asarray(object_metadata_id, dtype=np.int64)
+            ),
             object_name=None if object_name is None else np.asarray(object_name),
             object_type=None if object_type is None else np.asarray(object_type),
             target_flag=None if target_flag is None else np.asarray(target_flag, dtype=np.int8),
@@ -106,6 +111,7 @@ class BeachChargeHistory:
                 object_id=np.asarray(mesh["object_id"]),
                 q_mesh=np.asarray(charge["q_mesh"]),
                 phi_mesh=np.asarray(charge["phi_mesh"]),
+                object_metadata_id=_optional(object_group, "object_id"),
                 object_name=_optional(object_group, "object_name"),
                 object_type=_optional(object_group, "object_type"),
                 target_flag=_optional(object_group, "target_flag"),
@@ -130,8 +136,15 @@ class BeachChargeHistory:
             charge = handle.create_group("charge_history")
             charge.create_dataset("q_mesh", data=self.q_mesh)
             charge.create_dataset("phi_mesh", data=self.phi_mesh)
-            if self.object_name is not None or self.object_type is not None or self.target_flag is not None:
+            if (
+                self.object_metadata_id is not None
+                or self.object_name is not None
+                or self.object_type is not None
+                or self.target_flag is not None
+            ):
                 object_group = handle.create_group("object")
+                if self.object_metadata_id is not None:
+                    object_group.create_dataset("object_id", data=self.object_metadata_id)
                 if self.object_name is not None:
                     object_group.create_dataset("object_name", data=self.object_name)
                 if self.object_type is not None:
@@ -156,7 +169,7 @@ class BeachChargeHistory:
             elif object_name is not None:
                 target_mask = self._target_mask_from_name(str(object_name))
             elif self.target_flag is not None:
-                target_mask = np.asarray(self.target_flag, dtype=bool)
+                target_mask = self._target_mask_from_flag()
             else:
                 raise ValueError("object_id, object_name, or target_flag is required")
         mask = np.asarray(target_mask, dtype=bool)
@@ -189,7 +202,25 @@ class BeachChargeHistory:
         object_ids = np.where(names == object_name)[0]
         if object_ids.size == 0:
             raise ValueError(f"target object name {object_name!r} was not found")
+        if self.object_metadata_id is not None:
+            metadata_ids = np.asarray(self.object_metadata_id, dtype=np.int64)
+            if metadata_ids.shape != names.shape:
+                raise ValueError("object_id metadata must match object_name metadata")
+            object_ids = metadata_ids[object_ids]
         return np.isin(self.object_id, object_ids)
+
+    def _target_mask_from_flag(self) -> np.ndarray:
+        flags = np.asarray(self.target_flag, dtype=bool)
+        if flags.shape == self.object_id.shape:
+            return flags
+        if flags.ndim != 1:
+            raise ValueError("target_flag metadata must be one-dimensional or per element")
+        if self.object_metadata_id is None:
+            raise ValueError("object_id metadata is required when target_flag is per object")
+        metadata_ids = np.asarray(self.object_metadata_id, dtype=np.int64)
+        if metadata_ids.shape != flags.shape:
+            raise ValueError("object_id metadata must match target_flag metadata")
+        return np.isin(self.object_id, metadata_ids[flags])
 
 
 def read_beach_output_directory(path: Union[str, Path]) -> BeachChargeHistory:

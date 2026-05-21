@@ -134,6 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
     import_vdist.add_argument("--output", required=True)
     import_vdist.add_argument("--input-units", choices=["si", "emses"], default="si")
     import_vdist.add_argument("--plasma-toml", required=False)
+    import_vdist.add_argument("--field", required=False)
+    import_vdist.add_argument("--interpolation-neighbors", type=int, default=4)
 
     inspect_charging = subparsers.add_parser("inspect-charging-lut")
     inspect_charging.add_argument("--input", required=True)

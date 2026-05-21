@@ -33,9 +33,6 @@ dev = [
   "build",
   "twine",
 ]
-hdf5 = [
-  "h5py",
-]
 
 [project.scripts]
 drift = "drift.cli:main"

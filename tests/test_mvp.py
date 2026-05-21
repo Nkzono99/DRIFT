@@ -230,6 +230,20 @@ class CliParserTests(unittest.TestCase):
             (["build-charging-kernels"], "build-charging-kernels"),
             (["build-release-kernels", "--beach", "beach_charge_history.h5"], "build-release-kernels"),
             (["import-mpiemses", "MPIEMSES3D_RUN"], "import-mpiemses"),
+            (
+                [
+                    "import-vdist-currents",
+                    "--input",
+                    "currents.csv",
+                    "--output",
+                    "charging_lut.h5",
+                    "--field",
+                    "field_snapshot.h5",
+                    "--interpolation-neighbors",
+                    "2",
+                ],
+                "import-vdist-currents",
+            ),
             (["inspect-field"], "inspect-field"),
             (
                 ["inspect-release-kernels", "--input", "release_kernels.h5", "--field", "field_snapshot.h5"],
@@ -295,6 +309,10 @@ class FieldSnapshotTests(unittest.TestCase):
             field.write(path)
             validate_field_snapshot_schema(path)
             loaded = FieldSnapshot.read(path)
+            with h5py.File(path, "a") as handle:
+                del handle["surface/face_center"]
+            with self.assertRaises(KeyError):
+                FieldSnapshot.read(path)
 
         np.testing.assert_allclose(loaded.electric_field_at([0.25, -0.25, 0.5]), [1.0, 2.0, 3.0])
         np.testing.assert_allclose(loaded.magnetic_field_at([0.25, -0.25, 0.5]), [4.0, 5.0, 6.0])
@@ -2234,6 +2252,30 @@ class BeachHistoryTests(unittest.TestCase):
         self.assertEqual(summary["snapshots"], 2)
         self.assertEqual(summary["target"]["charge_last"], 4.0)
         self.assertTrue(summary_written)
+
+    def test_object_metadata_ids_drive_name_and_flag_selection(self) -> None:
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.zeros((3, 3), dtype=np.float64),
+            element_connectivity=np.array([[0, 1, 2], [0, 2, 1], [1, 2, 0]], dtype=np.int64),
+            element_area=[1.0, 2.0, 3.0],
+            object_id=[10, 20, 30],
+            q_mesh=np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 3), dtype=np.float64),
+            object_metadata_id=np.asarray([10, 20, 30], dtype=np.int64),
+            object_name=np.asarray([b"bed", b"target", b"wall"]),
+            target_flag=np.asarray([0, 1, 0], dtype=np.int8),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "beach_charge_history.h5"
+            history.write(path)
+            validate_beach_charge_history_schema(path)
+            loaded = BeachChargeHistory.read(path)
+            with h5py.File(path, "r") as handle:
+                np.testing.assert_array_equal(handle["object/object_id"], [10, 20, 30])
+
+        np.testing.assert_allclose(loaded.target_charge(object_name="target"), [2.0, 5.0])
+        np.testing.assert_allclose(loaded.target_charge(), [2.0, 5.0])
 
     def test_reads_beach_output_directory_with_beach_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

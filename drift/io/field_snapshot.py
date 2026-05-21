@@ -325,20 +325,18 @@ class FieldSnapshot:
         h5py = _require_h5py()
         with h5py.File(path, "r") as handle:
             grid = handle["grid"]
-            surface_group = handle["surface"] if "surface" in handle else None
-            surface = SurfaceMesh.empty()
-            if surface_group is not None and "vertices" in surface_group and "faces" in surface_group:
-                surface = SurfaceMesh.from_arrays(
-                    vertices=_dataset(surface_group, "vertices"),
-                    faces=_dataset(surface_group, "faces"),
-                    face_center=_optional_dataset(surface_group, "face_center"),
-                    face_area=_optional_dataset(surface_group, "face_area"),
-                    face_normal=_optional_dataset(surface_group, "face_normal"),
-                    surface_phi=_optional_dataset(surface_group, "surface_phi"),
-                    surface_charge_density=_optional_dataset(surface_group, "surface_charge_density"),
-                    illumination_flag=_optional_dataset(surface_group, "illumination_flag"),
-                    solar_incidence_angle=_optional_dataset(surface_group, "solar_incidence_angle"),
-                )
+            surface_group = handle["surface"]
+            surface = SurfaceMesh.from_arrays(
+                vertices=_dataset(surface_group, "vertices"),
+                faces=_dataset(surface_group, "faces"),
+                face_center=_dataset(surface_group, "face_center"),
+                face_area=_dataset(surface_group, "face_area"),
+                face_normal=_dataset(surface_group, "face_normal"),
+                surface_phi=_dataset(surface_group, "surface_phi"),
+                surface_charge_density=_dataset(surface_group, "surface_charge_density"),
+                illumination_flag=_dataset(surface_group, "illumination_flag"),
+                solar_incidence_angle=_dataset(surface_group, "solar_incidence_angle"),
+            )
             finbound_primitives = _read_finbound_primitives(handle)
             return cls.from_arrays(
                 x=_dataset(grid, "x"),

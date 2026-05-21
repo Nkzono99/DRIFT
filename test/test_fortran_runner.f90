@@ -17,6 +17,7 @@ program test_fortran_runner
   logical :: found_impact_rate
   logical :: found_electrostatic_disabled
   logical :: found_ion_drag_velocity
+  logical :: found_particle_count
   real(dp) :: source_position(3)
   real(dp) :: source_normal(3)
   character(len=512) :: line
@@ -71,9 +72,13 @@ program test_fortran_runner
   found_escape_boundary = .false.
   found_mean_flight_time = .false.
   found_mean_velocity = .false.
+  found_particle_count = .false.
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
+    if (index(line, "particle_count=") == 1 .and. index(line, "6") > 0) then
+      found_particle_count = .true.
+    end if
     if (index(line, "total_escape_rate=") == 1 .and. index(line, "2.0000000000000000E+00") > 0) then
       found_escape_rate = .true.
     end if
@@ -94,6 +99,7 @@ program test_fortran_runner
   call assert_true("escape rate diagnostic", found_escape_rate)
   call assert_true("active rate diagnostic", found_active_rate)
   call assert_true("escape boundary diagnostic", found_escape_boundary)
+  call assert_true("dynamic particle capacity preserves all emissions", found_particle_count)
   call assert_true("mean flight time diagnostic", found_mean_flight_time)
   call assert_true("mean velocity diagnostic", found_mean_velocity)
 

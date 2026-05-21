@@ -43,7 +43,10 @@ contains
     if (end_step < 0) end_step = config%max_steps
     if (step > end_step) return
 
-    emit_count = min(local_macro_particles_per_step, size(particles) - particle_count)
+    if (particle_count + local_macro_particles_per_step > size(particles)) then
+      error stop "particle storage is too small for requested source injection"
+    end if
+    emit_count = local_macro_particles_per_step
     if (emit_count <= 0) return
     do i = 1, emit_count
       particle_count = particle_count + 1

@@ -54,6 +54,23 @@ contains
     history%cell_id = -1
   end subroutine initialize_trajectory_history
 
+  subroutine ensure_trajectory_particle_capacity(history, required_particles)
+    type(t_TrajectoryHistory), intent(inout) :: history
+    integer, intent(in) :: required_particles
+    integer :: old_capacity
+    integer :: new_capacity
+
+    if (history%max_records <= 0) return
+    if (required_particles <= history%max_particles) return
+    old_capacity = history%max_particles
+    new_capacity = max(required_particles, max(1, 2 * old_capacity))
+    if (.not. allocated(history%record_count)) then
+      call initialize_trajectory_history(history, new_capacity, history%max_records)
+      return
+    end if
+    call grow_history_arrays(history, old_capacity, new_capacity)
+  end subroutine ensure_trajectory_particle_capacity
+
   subroutine append_trajectory_snapshot(history, particles, particle_count, time, flux)
     type(t_TrajectoryHistory), intent(inout) :: history
     type(t_DustParticle), intent(in) :: particles(:)
@@ -64,6 +81,7 @@ contains
     integer :: record
 
     if (.not. allocated(history%record_count)) return
+    call ensure_trajectory_particle_capacity(history, particle_count)
     do iparticle = 1, min(particle_count, history%max_particles)
       record = history%record_count(iparticle) + 1
       if (record > history%max_records) cycle
@@ -80,6 +98,48 @@ contains
       history%cell_id(iparticle, record) = trajectory_cell_id(flux, particles(iparticle)%position)
     end do
   end subroutine append_trajectory_snapshot
+
+  subroutine grow_history_arrays(history, old_capacity, new_capacity)
+    type(t_TrajectoryHistory), intent(inout) :: history
+    integer, intent(in) :: old_capacity
+    integer, intent(in) :: new_capacity
+    integer, allocatable :: old_record_count(:)
+    integer, allocatable :: old_cell_id(:, :)
+    real(dp), allocatable :: old_t(:, :)
+    real(dp), allocatable :: old_x(:, :)
+    real(dp), allocatable :: old_y(:, :)
+    real(dp), allocatable :: old_z(:, :)
+    real(dp), allocatable :: old_vx(:, :)
+    real(dp), allocatable :: old_vy(:, :)
+    real(dp), allocatable :: old_vz(:, :)
+    real(dp), allocatable :: old_q(:, :)
+    real(dp), allocatable :: old_psi(:, :)
+
+    call move_alloc(history%record_count, old_record_count)
+    call move_alloc(history%t, old_t)
+    call move_alloc(history%x, old_x)
+    call move_alloc(history%y, old_y)
+    call move_alloc(history%z, old_z)
+    call move_alloc(history%vx, old_vx)
+    call move_alloc(history%vy, old_vy)
+    call move_alloc(history%vz, old_vz)
+    call move_alloc(history%q, old_q)
+    call move_alloc(history%psi, old_psi)
+    call move_alloc(history%cell_id, old_cell_id)
+    call initialize_trajectory_history(history, new_capacity, history%max_records)
+    if (old_capacity <= 0) return
+    history%record_count(1:old_capacity) = old_record_count(1:old_capacity)
+    history%t(1:old_capacity, :) = old_t(1:old_capacity, :)
+    history%x(1:old_capacity, :) = old_x(1:old_capacity, :)
+    history%y(1:old_capacity, :) = old_y(1:old_capacity, :)
+    history%z(1:old_capacity, :) = old_z(1:old_capacity, :)
+    history%vx(1:old_capacity, :) = old_vx(1:old_capacity, :)
+    history%vy(1:old_capacity, :) = old_vy(1:old_capacity, :)
+    history%vz(1:old_capacity, :) = old_vz(1:old_capacity, :)
+    history%q(1:old_capacity, :) = old_q(1:old_capacity, :)
+    history%psi(1:old_capacity, :) = old_psi(1:old_capacity, :)
+    history%cell_id(1:old_capacity, :) = old_cell_id(1:old_capacity, :)
+  end subroutine grow_history_arrays
 
   integer function trajectory_cell_id(flux, position) result(cell_id)
     type(t_FluxAccumulator), intent(in) :: flux

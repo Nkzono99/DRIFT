@@ -66,6 +66,7 @@ contains
     integer :: diagnostics_unit
     integer :: generated_this_step
     integer :: old_particle_count
+    integer :: required_particle_capacity
     integer :: iparticle
     real(dp) :: particle_weight
     real(dp) :: total_generated_weight
@@ -163,7 +164,7 @@ contains
     end if
     max_output_records = configured_output_record_count(config)
     call initialize_flux_records(flux, max_output_records)
-    max_particles = configured_max_particles(config, local_macro_particles_per_step)
+    max_particles = configured_initial_particle_capacity(config, local_macro_particles_per_step, ohhelp_enabled)
     particle_records_enabled = config%output_particle_records > 0
     max_records = configured_particle_max_records(config)
     particle_record_interval = configured_particle_record_interval(config, max_records)
@@ -199,6 +200,8 @@ contains
 
     do step = 0, config%max_steps
       old_particle_count = particle_count
+      required_particle_capacity = particle_count + max(0, local_macro_particles_per_step)
+      if (.not. ohhelp_enabled) call ensure_particle_capacity(particles, required_particle_capacity)
       call inject_particles( &
         config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
         local_macro_particles_per_step, particle_weight, step_generated_weight, step_generated_charge, step_generated_volume &
@@ -581,17 +584,46 @@ contains
     end if
   end function resolved_hdf5_output_path
 
-  integer function configured_max_particles(config, local_macro_particles_per_step) result(max_particles)
+  integer function configured_initial_particle_capacity(config, local_macro_particles_per_step, ohhelp_enabled) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
     integer, intent(in) :: local_macro_particles_per_step
+    logical, intent(in) :: ohhelp_enabled
     integer :: end_step
     integer :: source_steps
 
+    if (.not. ohhelp_enabled) then
+      max_particles = max(1, local_macro_particles_per_step)
+      return
+    end if
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
     source_steps = max(0, end_step - config%source_start_step + 1)
     max_particles = max(1, local_macro_particles_per_step * source_steps)
-  end function configured_max_particles
+  end function configured_initial_particle_capacity
+
+  subroutine ensure_particle_capacity(particles, required_capacity)
+    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
+    integer, intent(in) :: required_capacity
+    type(t_DustParticle), allocatable :: old_particles(:)
+    integer :: old_capacity
+    integer :: new_capacity
+
+    if (required_capacity <= 0) return
+    if (allocated(particles)) then
+      old_capacity = size(particles)
+    else
+      old_capacity = 0
+    end if
+    if (required_capacity <= old_capacity) return
+    new_capacity = max(required_capacity, max(1, 2 * old_capacity))
+    if (allocated(particles)) then
+      call move_alloc(particles, old_particles)
+      allocate (particles(new_capacity))
+      if (old_capacity > 0) particles(1:old_capacity) = old_particles(1:old_capacity)
+    else
+      allocate (particles(new_capacity))
+    end if
+  end subroutine ensure_particle_capacity
 
   integer function configured_particle_id_stride(config, local_macro_particles_per_step) result(stride)
     type(t_DriftConfig), intent(in) :: config

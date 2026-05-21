@@ -47,7 +47,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
-| OhHelp spatial domain decomposition | 設計中 | `docs/parallelization.md`。MPIEMSES3D と同じ `ohhelp-for-fpm` を使い、field/charging/accumulation grid を rank-local slab + ghost に移す。 |
+| OhHelp spatial domain decomposition | 部分実装 | `docs/parallelization.md`。`ohhelp-for-fpm` dependency、rank-local field/charging/accumulation slab + ghost、release source compact、step 後の particle migration、rank-local output fallback は接続済み。OhHelp native `oh3_transbound` buffer と shared spatial `/records` hyperslab は未実装。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
 | shared MPI `/records` aggregation | 未実装 | 現状の shared MPI-HDF5 は粒子 hyperslab と final aggregate が対象。grid/surface time records は serial または rank-local fallback で確認する。 |
@@ -62,6 +62,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_simulation_types` | runner 内部型 |
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
 | `drift_ohhelp` | OhHelp level-3 interface の DRIFT-local wrapper |
+| `drift_ohhelp_spatial` | DRIFT 粒子を OhHelp grid coordinate / `oh_particle%nid` へ写像する spatial owner adapter |
 | `drift_domain_decomposition` | 静的 Cartesian process grid の local/ghost cell range と owner rank |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き |
 | `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |

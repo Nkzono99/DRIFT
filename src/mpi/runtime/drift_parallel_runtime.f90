@@ -1,8 +1,8 @@
 module drift_parallel_runtime
   use drift_config, only: t_DriftConfig
-  use drift_domain_decomposition, only: owner_rank_from_cell
   use drift_kinds, only: dp
   use drift_mpi_runtime, only: mpi_runtime_is_active, mpi_runtime_is_enabled, start_mpi_runtime
+  use drift_ohhelp_spatial, only: ohhelp_owner_rank_for_position
   use drift_particle, only: t_DustParticle
   use drift_particle_migration, only: append_migrated_particles, build_particle_send_plan, &
     exchange_particle_payload_mpi, unpack_particle_payload
@@ -165,8 +165,7 @@ contains
 
     write_slot = 0
     do read_slot = 1, table%count
-      cell = grid_cell_for_position(field_grid, table%position(:, read_slot))
-      owner = owner_rank_from_cell(cell, field_grid%shape, nodes)
+      owner = ohhelp_owner_rank_for_position(field_grid, table%position(:, read_slot), nodes)
       if (owner /= rank) cycle
       write_slot = write_slot + 1
       if (write_slot /= read_slot) call copy_launch_row(table, read_slot, write_slot)
@@ -182,14 +181,12 @@ contains
     type(t_DustParticle), intent(in) :: particle
     type(t_FieldGrid), intent(in) :: field_grid
     integer, intent(in) :: nodes(3)
-    integer :: cell(3)
 
     owner = 0
     if (.not. field_grid%enabled) return
     if (any(field_grid%shape <= 0) .or. any(field_grid%spacing <= 0.0_dp)) return
     if (any(nodes <= 0)) error stop "parallel.nodes entries must be positive for particle ownership"
-    cell = grid_cell_for_position(field_grid, particle%position)
-    owner = owner_rank_from_cell(cell, field_grid%shape, nodes)
+    owner = ohhelp_owner_rank_for_position(field_grid, particle%position, nodes)
   end function particle_owner_rank_spatial
 
   subroutine partition_particles_spatial(particles, particle_count, field_grid, rank, nodes, outbound, outbound_owner)
@@ -265,24 +262,6 @@ contains
     call unpack_particle_payload(real_recv, int_recv, incoming)
     call append_migrated_particles(particles, particle_count, incoming)
   end subroutine migrate_particles_spatial
-
-  pure function grid_cell_for_position(field_grid, position) result(cell)
-    type(t_FieldGrid), intent(in) :: field_grid
-    real(dp), intent(in) :: position(3)
-    integer :: cell(3)
-    integer :: axis
-    real(dp) :: coord
-
-    do axis = 1, 3
-      if (field_grid%shape(axis) <= 1 .or. field_grid%spacing(axis) <= 0.0_dp) then
-        cell(axis) = 1
-      else
-        coord = (position(axis) - field_grid%lower(axis)) / field_grid%spacing(axis)
-        cell(axis) = int(floor(coord)) + 1
-        cell(axis) = max(1, min(field_grid%shape(axis), cell(axis)))
-      end if
-    end do
-  end function grid_cell_for_position
 
   subroutine copy_launch_row(table, source, target)
     type(t_LaunchTable), intent(inout) :: table

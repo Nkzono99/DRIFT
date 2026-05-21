@@ -15,9 +15,12 @@ rank-local に抑えるため、MPIEMSES3D と同じく OhHelp を使った領�
 - MPI:
   - `drift_parallel_runtime` が MPI runtime startup、rank/world size 検出、rank 別 output directory を扱う。
   - `mpi_particle_split = true` では launch table と macro-particle count を rank で分割する。
-  - field grid、charging LUT、finbound geometry、accumulation grid は各 rank が full copy を持つ。
+  - `parallel.decomposition = "spatial_ohhelp"` では launch table を spatial owner rank へ compact し、
+    field grid、charging LUT、flux accumulator を rank-local slab + ghost へ slice する。
+  - step 後の active 粒子は OhHelp 互換の grid 座標/owner 判定を通し、DRIFT full payload を
+    `MPI_Alltoallv` で交換する。OhHelp `oh3_transbound` の native particle buffer への置換は次段階。
   - shared MPI-HDF5 は粒子 trajectory hyperslab と final aggregate には対応しているが、
-    `/records` の rank-local spatial write は未実装。
+    spatial mode の `/records` は rank-local HDF5 へ fallback する。
 
 この暫定方式は実装が単純ですが、grid product の memory が rank 数に比例して増えます。
 2000 core 規模では粒子計算より、full grid の複製と allreduce/final gather が先に律速します。
@@ -60,7 +63,7 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
    - output は local hyperslab write + flush を本線にする。
 4. 粒子 ownership と migration を入れる。
    - release source は `oh3_map_particle_to_subdomain` で owner rank を決め、owner だけが粒子を生成する。
-   - step 後に subdomain 外へ出た粒子を migration buffer へ移し、OhHelp transfer を呼ぶ。
+   - step 後に subdomain 外へ出た粒子を migration buffer へ移し、OhHelp-compatible owner へ送る。
    - OpenMP は rank 内の active particle loop に限定する。
 5. Dynamic load balancing を有効化する。
    - 粒子数 histogram と local work estimate を OhHelp に渡す。
@@ -81,14 +84,18 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 
 - `fpm.toml` は `ohhelp-for-fpm` を直接依存に持つ。
 - `src/mpi/ohhelp/drift_ohhelp.F90` は MPIEMSES3D と同じく `ohhelp3` を re-export する。
+- `src/mpi/ohhelp/drift_ohhelp_spatial.f90` は DRIFT 粒子を OhHelp の grid coordinate と
+  `oh_particle%nid` へ写像し、spatial owner 判定の実経路から使う。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
   rank-local cell range、ghost range、cell owner rank を計算する。
 - `parallel.decomposition = "particle_split"` が現行本線で、
   `"spatial_ohhelp"` は設定として読み込む。`parallel.nodes` の product は spatial mode で
   MPI world size と一致している必要がある。
 
-未接続の部分は粒子 migration、rank-local field/charging/accumulation allocation、
-OhHelp `oh3_transbound`、rank-local HDF5 hyperslab output です。
+接続済みの部分は release source の spatial compact、rank-local field/charging/accumulation
+allocation、step 後の particle migration、rank-local HDF5 output fallback です。未接続の
+大きな部分は OhHelp `oh3_init`/`oh3_transbound` の native particle buffer への移行と、
+shared MPI-HDF5 での spatial `/records` hyperslab 集約です。
 
 ## 近い上限見積もり
 

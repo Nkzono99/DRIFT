@@ -1,12 +1,10 @@
 module drift_simulation_geometry
-  use drift_integrator, only: cross_product
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_SurfaceMesh
   implicit none
   private
-  public :: surface_index_for_source, first_surface_intersection, &
-    segment_triangle_intersection, nearest_surface_point, closest_point_on_triangle, point_inside_domain, &
+  public :: surface_index_for_source, nearest_surface_point, closest_point_on_triangle, point_inside_domain, &
     wrap_periodic_point, minimum_image_displacement, apply_domain_boundary, is_sticking_boundary, &
     escape_boundary_index, vector_norm
 
@@ -25,73 +23,6 @@ contains
       end if
     end do
   end function surface_index_for_source
-
-  subroutine first_surface_intersection(surface, start, finish, hit_face, hit_position, hit_fraction)
-    type(t_SurfaceMesh), intent(in) :: surface
-    real(dp), intent(in) :: start(3)
-    real(dp), intent(in) :: finish(3)
-    integer, intent(out) :: hit_face
-    real(dp), intent(out) :: hit_position(3)
-    real(dp), intent(out) :: hit_fraction
-    integer :: face
-    real(dp) :: fraction
-    real(dp) :: best_fraction
-
-    hit_face = 0
-    hit_position = finish
-    hit_fraction = 1.0_dp
-    best_fraction = huge(1.0_dp)
-    do face = 1, surface%nfaces
-      if (segment_triangle_intersection(start, finish, surface%triangle(:, :, face), fraction)) then
-        if (fraction > 1.0e-10_dp .and. fraction < best_fraction) then
-          best_fraction = fraction
-          hit_face = face
-        end if
-      end if
-    end do
-    if (hit_face > 0) then
-      hit_fraction = best_fraction
-      hit_position = start + best_fraction * (finish - start)
-    end if
-  end subroutine first_surface_intersection
-
-  logical function segment_triangle_intersection(start, finish, triangle, fraction) result(hit)
-    real(dp), intent(in) :: start(3)
-    real(dp), intent(in) :: finish(3)
-    real(dp), intent(in) :: triangle(3, 3)
-    real(dp), intent(out) :: fraction
-    real(dp), parameter :: tolerance = 1.0e-12_dp
-    real(dp) :: direction(3)
-    real(dp) :: edge1(3)
-    real(dp) :: edge2(3)
-    real(dp) :: h(3)
-    real(dp) :: s(3)
-    real(dp) :: q(3)
-    real(dp) :: determinant
-    real(dp) :: inv_det
-    real(dp) :: u
-    real(dp) :: v
-
-    hit = .false.
-    fraction = 0.0_dp
-    direction = finish - start
-    edge1 = triangle(:, 2) - triangle(:, 1)
-    edge2 = triangle(:, 3) - triangle(:, 1)
-    h = cross_product(direction, edge2)
-    determinant = dot_product(edge1, h)
-    if (abs(determinant) < tolerance) return
-    inv_det = 1.0_dp / determinant
-    s = start - triangle(:, 1)
-    u = inv_det * dot_product(s, h)
-    if (u < -tolerance .or. u > 1.0_dp + tolerance) return
-    q = cross_product(s, edge1)
-    v = inv_det * dot_product(direction, q)
-    if (v < -tolerance .or. u + v > 1.0_dp + tolerance) return
-    fraction = inv_det * dot_product(edge2, q)
-    if (fraction < -tolerance .or. fraction > 1.0_dp + tolerance) return
-    fraction = max(0.0_dp, min(1.0_dp, fraction))
-    hit = .true.
-  end function segment_triangle_intersection
 
   subroutine nearest_surface_point(surface, position, closest, vector, distance, normal, face_index, found)
     type(t_SurfaceMesh), intent(in) :: surface

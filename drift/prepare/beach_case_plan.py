@@ -9,6 +9,7 @@ import h5py
 import numpy as np
 
 from drift.io.field_snapshot import FieldSnapshot
+from drift.prepare.csv_table import read_csv_rows
 from drift.prepare.representatives import select_priority_farthest
 
 
@@ -47,6 +48,23 @@ ASSIGNMENT_HEADER = [
     "distance",
     "weight",
 ]
+
+CURRENT_SUMMARY_REQUIRED_COLUMNS = ("target_kind", "target_id")
+CURRENT_SUMMARY_ALLOWED_COLUMNS = (
+    "node",
+    "target_kind",
+    "target_id",
+    "psi",
+    "j_e",
+    "j_i",
+    "j_photo",
+    "j_total",
+    "tau_Q",
+    "psi_eq",
+    "equilibrium_status",
+    "statistical_error",
+    "job_id",
+)
 
 
 @dataclass(frozen=True)
@@ -251,34 +269,37 @@ def _read_current_summary(path: str | None) -> dict[int, dict[str, float]]:
     if not current_path.exists():
         return {}
     groups: dict[int, dict[str, list[float]]] = {}
-    with current_path.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None:
-            return {}
-        for row in reader:
-            if row.get("target_kind", "surface") not in {"", "surface"}:
-                continue
-            face_text = row.get("target_id")
-            if face_text is None or str(face_text).strip() == "":
-                continue
-            try:
-                face = int(float(face_text))
-            except ValueError:
-                continue
-            bucket = groups.setdefault(
-                face,
-                {
-                    "j_e": [],
-                    "j_i": [],
-                    "psi_eq": [],
-                    "tau_Q": [],
-                    "statistical_error": [],
-                },
-            )
-            for key in bucket:
-                value = _optional_float(row.get(key))
-                if value is not None and np.isfinite(value):
-                    bucket[key].append(float(value))
+    rows = read_csv_rows(
+        current_path,
+        label="surface current summary",
+        required=CURRENT_SUMMARY_REQUIRED_COLUMNS,
+        allowed=CURRENT_SUMMARY_ALLOWED_COLUMNS,
+        require_rows=False,
+    )
+    for row in rows:
+        if row.get("target_kind", "surface") not in {"", "surface"}:
+            continue
+        face_text = row.get("target_id")
+        if face_text is None or str(face_text).strip() == "":
+            continue
+        try:
+            face = int(float(face_text))
+        except ValueError:
+            continue
+        bucket = groups.setdefault(
+            face,
+            {
+                "j_e": [],
+                "j_i": [],
+                "psi_eq": [],
+                "tau_Q": [],
+                "statistical_error": [],
+            },
+        )
+        for key in bucket:
+            value = _optional_float(row.get(key))
+            if value is not None and np.isfinite(value):
+                bucket[key].append(float(value))
 
     summary: dict[int, dict[str, float]] = {}
     for face, values in groups.items():

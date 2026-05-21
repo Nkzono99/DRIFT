@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 from typing import Any, Optional
 
@@ -18,6 +17,7 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
+from drift.prepare.csv_table import read_csv_rows
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
 from drift.release.stochastic import weighted_histogram_distribution
@@ -172,6 +172,9 @@ def build_simple_release_kernel(
     kernel.write(output_path)
 
 
+ASSIGNMENT_COLUMNS = ("face_id", "case_id", "representative_face", "rank", "distance", "weight")
+
+
 def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dict[str, np.ndarray]:
     if assignment_path is None:
         return {
@@ -185,11 +188,12 @@ def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dic
         }
     if not Path(assignment_path).exists():
         raise FileNotFoundError(f"release kernel assignment CSV not found: {assignment_path}")
-    rows: list[dict[str, str]] = []
-    with Path(assignment_path).open("r", encoding="utf-8", newline="") as stream:
-        rows.extend(csv.DictReader(stream))
-    if not rows:
-        raise ValueError("release kernel assignment CSV has no rows")
+    rows = read_csv_rows(
+        assignment_path,
+        label="release kernel assignment CSV",
+        required=ASSIGNMENT_COLUMNS,
+        allowed=ASSIGNMENT_COLUMNS,
+    )
     all_rows = list(rows)
     selected_faces = {int(face) for face in face_id}
     rows = [

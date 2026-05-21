@@ -41,6 +41,7 @@ contains
     generated_volume = 0.0_dp
     if (config%macro_particles_per_step <= 0 .or. local_macro_particles_per_step <= 0) return
     if (config%source_flux <= 0.0_dp .and. .not. launch_table%enabled) return
+    if (launch_table%enabled .and. launch_table%count <= 0) return
     if (step < config%source_start_step) return
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
@@ -93,6 +94,7 @@ contains
 
     particle_weight = -1.0_dp
     if (.not. table%enabled) return
+    if (table%count <= 0) return
     if (table%cursor > table%count) then
       do while (table%cursor > table%count)
         table%cursor = table%cursor - table%count

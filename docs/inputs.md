@@ -62,16 +62,14 @@
 | `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
 | `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
 | `[time] output_interval` | integer | `1` | Fortran | step | dust grid density / flux / accumulation の HDF5 `/records` 出力間隔。粒子軌道は `[output] particle_records` 指定時だけ間引いて出す。 |
-| `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。 |
 
 ## 場・MPIEMSES3D 連携
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[fields] mode` | string | `"uniform"` | pipeline / Fortran | - | `"uniform"` または外部 field product 由来の運用 mode。 |
 | `[fields] electric` | real[3] | `[0,0,0]` | pipeline / Fortran | V/m | 一様電場。field snapshot がある場合も加算できる。 |
 | `[fields] magnetic` | real[3] | `[0,0,0]` | pipeline / Fortran | T | 一様磁場。 |
-| `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / Fortran | - | canonical `field_snapshot.h5`。未指定時は DRIFT root の `inputs/` と `prepare/` を探す。Fortran は `/grid/x,y,z,Ex,Ey,Ez`、surface mesh、finbound primitives を読む。 |
+| `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / Fortran | - | canonical `field_snapshot.h5`。Fortran はこの明示パスが存在する場合に `/grid/x,y,z,Ex,Ey,Ez`、surface mesh、finbound primitives を読む。 |
 | `[fields] plasma_toml` | path | `"inputs/plasma.toml"` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
 | `[fields] emses_output_directory` | path | `""` | prepare | - | MPIEMSES3D 出力 directory。CLI 指定が最優先。 |
 
@@ -94,7 +92,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
 | `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source の初期 `v_{n+1/2}`。 |
-| `[source] release_kernels` | path | - | prepare/pipeline / Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。Fortran runner が直接 sample する。 |
+| `[source] release_kernels` | path | - | prepare/pipeline / Fortran | - | `release_kernels.h5`。Fortran runner はこの明示パスが存在する場合に直接 sample する。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
 | `[domain] periodic_axes` | logical[3] | `[false,false,false]` | prepare/pipeline / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
 
@@ -102,11 +100,10 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
-| `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。Fortran runner は `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
-| `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/surface_charging_lut.h5` と `prepare/vdist/surface/surface_charging_lut.h5` を探す。 |
+| `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。Fortran の equilibrium/relaxation は loadable な `charging_lut`, `release_kernels`, `field_snapshot` が必須。 |
+| `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。Fortran runner はこの明示パスが存在する場合に `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
+| `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。prepare/release builder で明示指定する。 |
 | `[photoemission] current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
-| `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
 | `[photoemission] explicit_charging` | logical | `false` | prepare/pipeline / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
 | `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
 | `[photoemission] species_index` | integer | - | prepare | - | MPIEMSES3D の `nflag_emit = 2` species index。`import-mpiemses` が記録する。 |

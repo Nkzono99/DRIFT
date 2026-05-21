@@ -25,7 +25,7 @@
     "time": {
       "type": "object",
       "description": "Time integration and output cadence.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "dt": {
           "type": "number",
@@ -46,24 +46,14 @@
           "type": "integer",
           "minimum": 1,
           "description": "Write summary output every this many steps."
-        },
-        "surface_detection_substep": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Optional maximum internal step width for surface collision detection."
         }
       }
     },
     "fields": {
       "type": "object",
       "description": "Electric and magnetic field input selection.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
-        "mode": {
-          "type": "string",
-          "enum": ["uniform", "grid"],
-          "description": "Field source. uniform uses constant vectors; grid reads field_snapshot.h5."
-        },
         "field_snapshot": {
           "type": "string",
           "description": "Path to canonical field_snapshot.h5 used directly by drift-sim."
@@ -90,7 +80,7 @@
     "dust": {
       "type": "object",
       "description": "Dust radius distribution and material density.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "radius": {
           "type": "number",
@@ -153,22 +143,12 @@
     "photoemission": {
       "type": "object",
       "description": "Photoelectron charging and MPIEMSES3D raycast illumination settings.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "current_density": {
           "type": "number",
           "minimum": 0,
           "description": "Raycast explicit charging current density in A/m2."
-        },
-        "Eph": {
-          "type": "number",
-          "minimum": 0,
-          "description": "Positive-potential escape scale for the exponential photoemission model."
-        },
-        "model": {
-          "type": "string",
-          "enum": ["exponential_escape"],
-          "description": "Photoemission current model."
         },
         "explicit_charging": {
           "type": "boolean",
@@ -209,7 +189,7 @@
     "forces": {
       "type": "object",
       "description": "Force terms enabled in the Fortran runner.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "electrostatic": {
           "type": "boolean",
@@ -258,7 +238,7 @@
     "ion_drag": {
       "type": "object",
       "description": "Uniform ion-flow drag parameters.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "ion_density": {
           "type": "number",
@@ -293,7 +273,7 @@
     "near_surface": {
       "type": "object",
       "description": "Near-surface electric force correction parameters.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "debye_length": {
           "type": "number",
@@ -318,7 +298,7 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["stick", "pass"],
+          "enum": ["stick"],
           "description": "Collision handling mode."
         }
       }
@@ -326,7 +306,7 @@
     "domain": {
       "type": "object",
       "description": "Simulation bounds and periodic wrapping.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "lower": {
           "$ref": "#/definitions/vector3",
@@ -383,7 +363,7 @@
     "vdist": {
       "type": "object",
       "description": "Velocity-distribution and current-table prepare workflow settings.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "psi_grid": {
           "$ref": "#/definitions/numberArray",
@@ -425,7 +405,7 @@
     "vdist_velocity_range": {
       "type": "object",
       "description": "Optional automatic velocity-range hints for vdist jobs.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -476,7 +456,7 @@
     "beach_cases": {
       "type": "object",
       "description": "Representative BEACH case selection for release-kernel construction.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "representative_count": {
           "type": "integer",
@@ -558,7 +538,7 @@
     "parallel": {
       "type": "object",
       "description": "Shared-memory and MPI decomposition controls.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "particle_parallel": {
           "type": "boolean",

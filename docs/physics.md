@@ -53,8 +53,6 @@ x_{n+1} = x_n + v_{n+1/2} dt
 v_{n+3/2} = Boris(v_{n+1/2}, E_{n+1}, B_{n+1}, a_extra,n+1, dt)
 ```
 
-Fortran では step 内の軌道が線分なので
-`surface_detection_substep` は同じ線分を分割して最初の hit を返す検出用パラメータです。
 Fortran runner の出力間隔は `output_interval` で、dust density/flux と surface
 accumulation の累積 record を HDF5 の `/records` に保存します。粒子軌道は重いので
 既定では出さず、`[output] particle_records = N` を指定した場合だけ最大 `N` record に
@@ -68,7 +66,6 @@ accumulation の累積 record を HDF5 の `/records` に保存します。粒�
 | `[time] dt` | 必須 | 積分 step 幅。 |
 | `[time] max_steps` | `0` | 最大 step 数。`max_time` と `dt` がある場合は `ceil(max_time/dt)` に補完。 |
 | `[time] output_interval` | `1` | dust grid density / flux / accumulation record の出力間隔。 |
-| `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Fortran は step 線分を分割する。 |
 | `[domain] lower`, `upper` | 未設定 | 設定時は非周期軸から出た粒子を escape とする。 |
 | `[domain] periodic_axes` | `[false,false,false]` | true の軸は domain 内へ wrap する。 |
 | `[collision] mode` | `"stick"` | 実装済みは stick のみ。 |
@@ -164,10 +161,12 @@ size bin 内で半径をサンプリングする場合も代表半径の `Q_eq` 
 ```text
 I_photo = e current_density pi a^2 max(cos(theta),0) P_escape(psi)
 P_escape = 1                 (psi <= 0)
-P_escape = exp(-psi/Eph)     (psi > 0)
+P_escape = exp(-psi/E_escape) (psi > 0)
 ```
 
-です。raycast explicit charging では surface mesh に対して太陽方向へ ray を飛ばし、
+です。`E_escape` は Python の current-balance helper 内のモデル定数で、
+`drift.toml` の設定キーではありません。raycast explicit charging では surface
+mesh に対して太陽方向へ ray を飛ばし、
 遮蔽されない場合だけ
 
 ```text
@@ -183,7 +182,6 @@ dQ = dt * current_density * pi a^2 * cos(theta)
 | `[charging] mode` | `"fixed"` Fortran, `"equilibrium"` Python config 経路 | 帯電更新モード。 |
 | `[charging] charging_lut` | 未設定 | `charging_lut.h5`。 |
 | `[photoemission] current_density` | `0` | 光電子 current density。 |
-| `[photoemission] Eph` | `2.0` | positive potential での escape scale。 |
 | `[photoemission] explicit_charging` | `false` | raycast による explicit `dQ` を有効化。 |
 | `[photoemission] species_index` | 未設定 | MPIEMSES3D の `nflag_emit = 2` species index。 |
 | `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | raycast の太陽方向。 |

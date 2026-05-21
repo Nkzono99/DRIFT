@@ -7,8 +7,7 @@ module drift_simulation_particles
     destroy_flux_accumulator, initialize_flux_accumulator_like, merge_flux_accumulator, &
     particle_solid_volume
   use drift_simulation_forces, only: advance_particle_with_runtime_field, update_particle_charge
-  use drift_simulation_geometry, only: apply_domain_boundary, first_surface_intersection, is_sticking_boundary, &
-    vector_norm
+  use drift_simulation_geometry, only: apply_domain_boundary, is_sticking_boundary, vector_norm
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   implicit none
   private
@@ -18,7 +17,7 @@ module drift_simulation_particles
 contains
 
   subroutine advance_active_particles( &
-    particles, particle_count, field, gravity, dt, surface_detection_substep, particle_parallel, &
+    particles, particle_count, field, gravity, dt, particle_parallel, &
     field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
     explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
     polarization_enabled, polarization_factor, polarization_step, &
@@ -36,7 +35,6 @@ contains
     type(t_UniformField), intent(in) :: field
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
-    real(dp), intent(in) :: surface_detection_substep
     logical, intent(in) :: particle_parallel
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_ChargingTable), intent(in) :: charging_table
@@ -98,7 +96,7 @@ contains
 
     if (particle_parallel) then
       !$omp parallel default(none) &
-      !$omp& shared(particles, particle_count, field, gravity, dt, surface_detection_substep, &
+      !$omp& shared(particles, particle_count, field, gravity, dt, &
       !$omp& field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
       !$omp& explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
       !$omp& polarization_enabled, polarization_factor, polarization_step, image_enabled, image_factor, image_min_distance, &
@@ -169,7 +167,6 @@ contains
       real(dp), intent(inout) :: local_impact_weight
       logical, intent(in) :: atomic_updates
       integer :: boundary
-      integer :: hit_face
       integer :: finbound_tag
       real(dp) :: old_position(3)
       real(dp) :: hit_position(3)
@@ -198,18 +195,6 @@ contains
         if (finbound_tag > 0) then
           call record_surface_impact( &
             particles(iparticle), accum_flux, old_position, hit_position, hit_fraction, dt, periodic_axes, &
-            local_impact_weight, atomic_updates &
-          )
-          return
-        end if
-      else if (surface_mesh%enabled) then
-        call first_surface_intersection_with_substeps( &
-          surface_mesh, old_position, particles(iparticle)%position, dt, surface_detection_substep, &
-          hit_face, hit_position, segment_dt &
-        )
-        if (hit_face > 0) then
-          call record_surface_impact( &
-            particles(iparticle), accum_flux, old_position, hit_position, segment_dt, dt, periodic_axes, &
             local_impact_weight, atomic_updates &
           )
           return
@@ -355,7 +340,7 @@ contains
   end subroutine advance_active_particles
 
   subroutine advance_active_particles_for_regions( &
-    particles, particle_count, region_active, region_first, region_last, field, gravity, dt, surface_detection_substep, &
+    particles, particle_count, region_active, region_first, region_last, field, gravity, dt, &
     particle_parallel, field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
     explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
     polarization_enabled, polarization_factor, polarization_step, &
@@ -376,7 +361,6 @@ contains
     type(t_UniformField), intent(in) :: field
     real(dp), intent(in) :: gravity(3)
     real(dp), intent(in) :: dt
-    real(dp), intent(in) :: surface_detection_substep
     logical, intent(in) :: particle_parallel
     type(t_FieldGrid), intent(in) :: field_grid(:)
     type(t_ChargingTable), intent(in) :: charging_table(:)
@@ -438,7 +422,7 @@ contains
       if (.not. region_active(region)) cycle
       if (region_last(region) < region_first(region)) cycle
       call advance_active_particles( &
-        particles, particle_count, field, gravity, dt, surface_detection_substep, particle_parallel, &
+        particles, particle_count, field, gravity, dt, particle_parallel, &
         field_grid(region), charging_table(region), charging_mode, surface_mesh, finbound_geometry(region), &
         explicit_photoemission, photoemission_current_density, photoemission_decrease_current, electrostatic_enabled, &
         polarization_enabled, polarization_factor, polarization_step, &
@@ -453,52 +437,4 @@ contains
       )
     end do
   end subroutine advance_active_particles_for_regions
-
-  subroutine first_surface_intersection_with_substeps( &
-    surface, start, finish, dt, max_substep, hit_face, hit_position, hit_fraction &
-  )
-    type(t_SurfaceMesh), intent(in) :: surface
-    real(dp), intent(in) :: start(3)
-    real(dp), intent(in) :: finish(3)
-    real(dp), intent(in) :: dt
-    real(dp), intent(in) :: max_substep
-    integer, intent(out) :: hit_face
-    real(dp), intent(out) :: hit_position(3)
-    real(dp), intent(out) :: hit_fraction
-    integer :: isegment
-    integer :: nsegment
-    integer :: candidate_face
-    real(dp) :: start_fraction
-    real(dp) :: finish_fraction
-    real(dp) :: local_fraction
-    real(dp) :: segment_start(3)
-    real(dp) :: segment_finish(3)
-    real(dp) :: candidate_position(3)
-
-    if (dt <= 0.0_dp .or. max_substep <= 0.0_dp .or. max_substep >= dt) then
-      call first_surface_intersection(surface, start, finish, hit_face, hit_position, hit_fraction)
-      return
-    end if
-
-    hit_face = 0
-    hit_position = finish
-    hit_fraction = 1.0_dp
-    nsegment = max(1, ceiling(dt / max_substep))
-    do isegment = 1, nsegment
-      start_fraction = real(isegment - 1, dp) / real(nsegment, dp)
-      finish_fraction = real(isegment, dp) / real(nsegment, dp)
-      segment_start = start + start_fraction * (finish - start)
-      segment_finish = start + finish_fraction * (finish - start)
-      call first_surface_intersection( &
-        surface, segment_start, segment_finish, candidate_face, candidate_position, local_fraction &
-      )
-      if (candidate_face > 0) then
-        hit_face = candidate_face
-        hit_position = candidate_position
-        hit_fraction = start_fraction + max(0.0_dp, min(1.0_dp, local_fraction)) * &
-          (finish_fraction - start_fraction)
-        return
-      end if
-    end do
-  end subroutine first_surface_intersection_with_substeps
 end module drift_simulation_particles

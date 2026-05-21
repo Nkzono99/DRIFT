@@ -16,12 +16,10 @@ module drift_config
     real(dp) :: max_time = -1.0_dp
     integer :: max_steps = 0
     integer :: output_interval = 1
-    real(dp) :: surface_detection_substep = 0.0_dp
     character(len=256) :: output_directory = "drift_output"
     character(len=256) :: output_hdf5 = ""
     logical :: output_raw_csv = .false.
     integer :: output_particle_records = 0
-    character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
     real(dp) :: electric_field(3) = 0.0_dp
     real(dp) :: magnetic_field(3) = 0.0_dp
@@ -137,8 +135,6 @@ contains
       call parse_integer(value, config%max_steps)
     case ("time.output_interval")
       call parse_integer(value, config%output_interval)
-    case ("time.surface_detection_substep")
-      call parse_real(value, config%surface_detection_substep)
     case ("output.directory")
       call parse_string(value, config%output_directory)
     case ("output.hdf5")
@@ -150,8 +146,6 @@ contains
     case ("output.grid_shape")
       call parse_integer_vector3(value, config%flux_grid_shape)
       config%flux_grid_shape_configured = .true.
-    case ("fields.mode")
-      call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")
       call parse_string(value, config%field_snapshot)
     case ("fields.electric")
@@ -272,6 +266,15 @@ contains
       config%dust_mass = (4.0_dp / 3.0_dp) * pi * config%dust_radius**3 * config%dust_density
     end if
     if (.not. config%gravity_enabled) config%gravity = 0.0_dp
+    select case (trim(config%charging_mode))
+    case ("fixed", "equilibrium", "relaxation", "explicit")
+      continue
+    case default
+      error stop "charging.mode must be fixed, equilibrium, relaxation, or explicit"
+    end select
+    if (trim(config%collision_mode) /= "stick") then
+      error stop "collision.mode must be 'stick'"
+    end if
     if (config%force_ion_drag .and. config%ion_drag_density <= 0.0_dp) then
       error stop "ion_drag.ion_density must be positive when forces.ion_drag=true"
     end if

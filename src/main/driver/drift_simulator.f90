@@ -143,13 +143,19 @@ contains
       call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
       call copy_field_grid_geometry(field_grid, ownership_field_grid)
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
-      if (mpi_world_size > 1 .and. .not. launch_table%enabled) then
+      if (mpi_world_size > 1 .and. launch_table%enabled) then
+        if (launch_table%count <= 0) local_macro_particles_per_step = 0
+      else if (mpi_world_size > 1) then
         if (.not. is_spatial_source_owner(config%source_position, field_grid, mpi_rank, config%parallel_nodes)) then
           local_macro_particles_per_step = 0
         end if
       end if
     end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
+    if ((trim(config%charging_mode) == "equilibrium" .or. trim(config%charging_mode) == "relaxation") &
+        .and. .not. charging_table%enabled) then
+      error stop "charging.mode equilibrium/relaxation requires charging_lut, release_kernels, and field_snapshot"
+    end if
     if (charging_table%enabled) global_charging_table = charging_table
     size_bin_count = configured_size_bin_count(config, launch_table)
     if (config%force_image .or. config%force_near_surface .or. config%photoemission_explicit_charging) then
@@ -266,7 +272,7 @@ contains
         )
         call advance_active_particles_for_regions( &
           particles, particle_count, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, &
-          field, config%gravity, config%dt, config%surface_detection_substep, config%particle_parallel, &
+          field, config%gravity, config%dt, config%particle_parallel, &
           ohhelp_regions%field_grid, ohhelp_regions%charging_table, trim(config%charging_mode), &
           surface_mesh, ohhelp_regions%finbound_geometry, &
           config%photoemission_explicit_charging, config%photoemission_current_density, &
@@ -286,8 +292,7 @@ contains
         )
       else
         call advance_active_particles( &
-          particles, particle_count, field, config%gravity, config%dt, config%surface_detection_substep, &
-          config%particle_parallel, &
+          particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
           field_grid, charging_table, trim(config%charging_mode), surface_mesh, finbound_geometry, &
           config%photoemission_explicit_charging, config%photoemission_current_density, &
           config%photoemission_decrease_current, config%force_electrostatic, &

@@ -391,8 +391,8 @@ contains
 
     call advance_active_particles_for_regions( &
       particles, particle_count=2, region_active=active, region_first=first, region_last=last, &
-      field=field, gravity=zero_vector, dt=1.0_dp, surface_detection_substep=0.0_dp, &
-      particle_parallel=.false., field_grid=regions%field_grid, charging_table=charging_disabled, &
+      field=field, gravity=zero_vector, dt=1.0_dp, particle_parallel=.false., &
+      field_grid=regions%field_grid, charging_table=charging_disabled, &
       charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
       explicit_photoemission=.false., photoemission_current_density=0.0_dp, &
       photoemission_decrease_current=.true., electrostatic_enabled=.true., &
@@ -459,8 +459,8 @@ contains
 
     call advance_active_particles_for_regions( &
       particles, particle_count=1, region_active=active, region_first=first, region_last=last, &
-      field=field, gravity=zero_vector, dt=1.0_dp, surface_detection_substep=0.0_dp, &
-      particle_parallel=.false., field_grid=regions%field_grid, charging_table=charging_disabled, &
+      field=field, gravity=zero_vector, dt=1.0_dp, particle_parallel=.false., &
+      field_grid=regions%field_grid, charging_table=charging_disabled, &
       charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
       explicit_photoemission=.false., photoemission_current_density=0.0_dp, &
       photoemission_decrease_current=.true., electrostatic_enabled=.false., &

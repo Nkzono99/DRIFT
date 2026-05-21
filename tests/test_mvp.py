@@ -1684,7 +1684,6 @@ max_periodic_shift = 12.0
                 "\n".join(
                     [
                         "[fields]",
-                        'mode = "uniform"',
                         'field_snapshot = "old_field.h5"',
                         'plasma_toml = "old_plasma.toml"',
                         'emses_output_directory = "old_output"',
@@ -1704,7 +1703,6 @@ max_periodic_shift = 12.0
                 self.assertEqual(summary["grid_shape"], [3, 3, 3])
                 self.assertTrue((drift_root / "prepare" / "field_summary.json").exists())
                 updated_config = (drift_root / "drift.toml").read_text(encoding="utf-8")
-                self.assertIn('mode = "grid"', updated_config)
                 self.assertIn('field_snapshot = "inputs/field_snapshot.h5"', updated_config)
                 self.assertIn('plasma_toml = "inputs/plasma.toml"', updated_config)
                 self.assertIn(f'emses_output_directory = "{emses_output.resolve()}"', updated_config)
@@ -1755,10 +1753,9 @@ max_periodic_shift = 12.0
         self.assertIn("description", schema["properties"]["fields"])
         self.assertIn("description", schema["properties"]["photoemission"]["properties"]["ray_zenith_angle_deg"])
         self.assertIs(schema["properties"]["mpiemses"], False)
-        self.assertFalse(schema["properties"]["charging"]["additionalProperties"])
-        self.assertFalse(schema["properties"]["source"]["additionalProperties"])
-        self.assertFalse(schema["properties"]["collision"]["additionalProperties"])
-        self.assertFalse(schema["properties"]["output"]["additionalProperties"])
+        for section, definition in schema["properties"].items():
+            if isinstance(definition, dict) and definition.get("type") == "object":
+                self.assertFalse(definition["additionalProperties"], section)
         self.assertNotIn("shape", schema["properties"]["output"]["properties"])
         species_schema = schema["properties"]["vdist_velocity_range"]["properties"]["species"]["items"]
         self.assertFalse(species_schema["additionalProperties"])
@@ -1767,6 +1764,22 @@ max_periodic_shift = 12.0
         self.assertIn("margin_fraction", species_schema["properties"])
         self.assertIn("margin_speed", species_schema["properties"])
         self.assertIn("speed_min", species_schema["properties"])
+
+    def test_example_drift_config_uses_only_schema_section_keys(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads((root / "schemas" / "drift_config.schema.json").read_text(encoding="utf-8"))
+        config_text = "\n".join(
+            line for line in (root / "configs" / "example_drift.toml").read_text(encoding="utf-8").splitlines()
+            if not line.startswith("#:schema")
+        )
+        config = tomllib.loads(config_text)
+        for section, values in config.items():
+            definition = schema["properties"].get(section)
+            if not isinstance(definition, dict) or definition.get("type") != "object":
+                continue
+            allowed = set(definition["properties"])
+            extra = set(values) - allowed
+            self.assertEqual(extra, set(), section)
 
     def test_import_plasma_toml_v2_boundary_groups_with_plane_circle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

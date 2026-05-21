@@ -3,12 +3,15 @@ program test_parallel_runtime
   use drift_kinds, only: dp
   use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, &
     is_spatial_source_owner, resolve_parallel_runtime
+  use drift_particle, only: t_DustParticle
+  use drift_simulation_source, only: inject_particles
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   use test_helpers, only: assert_close_vec, assert_equal_int, assert_true
   implicit none
 
   call test_spatial_launch_table_filtering()
-  call test_spatial_launch_table_empty_rank_disables_table()
+  call test_spatial_launch_table_empty_rank_keeps_table_configured()
+  call test_empty_launch_table_does_not_emit_scalar_source()
   call test_spatial_scalar_source_owner()
   call test_rank_local_output_directory()
   call test_serial_parallel_runtime_resolution()
@@ -41,7 +44,7 @@ contains
     call assert_equal_int("spatial selected size", table%size_bin(1), 1)
   end subroutine test_spatial_launch_table_filtering
 
-  subroutine test_spatial_launch_table_empty_rank_disables_table()
+  subroutine test_spatial_launch_table_empty_rank_keeps_table_configured()
     type(t_FieldGrid) :: field_grid
     type(t_LaunchTable) :: table
     integer :: nodes(3)
@@ -56,9 +59,40 @@ contains
 
     call configure_launch_table_spatial(table, field_grid, rank=3, nodes=nodes)
 
-    call assert_true("empty spatial table disabled", .not. table%enabled)
+    call assert_true("empty spatial table remains configured", table%enabled)
     call assert_equal_int("empty spatial table count", table%count, 0)
-  end subroutine test_spatial_launch_table_empty_rank_disables_table
+  end subroutine test_spatial_launch_table_empty_rank_keeps_table_configured
+
+  subroutine test_empty_launch_table_does_not_emit_scalar_source()
+    type(t_DriftConfig) :: config
+    type(t_LaunchTable) :: table
+    type(t_DustParticle) :: particles(4)
+    integer :: particle_count
+    integer :: next_particle_id
+    integer :: generated_count
+    real(dp) :: particle_weight
+    real(dp) :: generated_weight
+    real(dp) :: generated_charge
+    real(dp) :: generated_volume
+
+    config%macro_particles_per_step = 2
+    config%source_flux = 10.0_dp
+    config%dt = 1.0_dp
+    config%max_steps = 1
+    table%enabled = .true.
+    table%count = 0
+    particle_count = 0
+    next_particle_id = 1
+
+    call inject_particles( &
+      config, table, particles, particle_count, next_particle_id, step=1, generated_count=generated_count, &
+      local_macro_particles_per_step=2, particle_weight=particle_weight, generated_weight=generated_weight, &
+      generated_charge=generated_charge, generated_volume=generated_volume &
+    )
+
+    call assert_equal_int("empty launch table particle count", particle_count, 0)
+    call assert_equal_int("empty launch table generated count", generated_count, 0)
+  end subroutine test_empty_launch_table_does_not_emit_scalar_source
 
   subroutine test_spatial_scalar_source_owner()
     type(t_FieldGrid) :: field_grid

@@ -99,7 +99,6 @@ def _drift_config_sections(
 ) -> dict[str, dict[str, Any]]:
     sections: dict[str, dict[str, Any]] = {
         "fields": {
-            "mode": "grid",
             "field_snapshot": _path_for_config(field_output),
             "plasma_toml": _path_for_config(plasma_output),
             "emses_output_directory": _path_for_config(emses_output_directory),

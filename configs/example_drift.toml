@@ -9,13 +9,10 @@ dt = 1.0e-4
 max_time = 0.1
 max_steps = 1000
 output_interval = 100
-# Optional step-internal surface collision check width.
-# surface_detection_substep = 1.0e-5
 
 [fields]
 # Python import tools can prepare inputs/field_snapshot.h5 from MPIEMSES3D
-# output. drift-sim reads this product directly.
-mode = "uniform"
+# output. drift-sim reads this product directly when this path exists.
 field_snapshot = "inputs/field_snapshot.h5"
 plasma_toml = "inputs/plasma.toml"
 emses_output_directory = "MPIEMSES3D_OUTPUT"
@@ -36,14 +33,14 @@ density = 3000.0
 # dQ/dt=(Q_eq-Q)/tau_Q when charging_lut.h5 provides tau_Q.
 # "explicit" keeps Q and applies explicit source terms such as raycast
 # photoelectron charging.
-mode = "equilibrium"
+# Use "equilibrium" or "relaxation" only when charging_lut, release_kernels,
+# and field_snapshot are available.
+mode = "fixed"
 # charging_lut = "inputs/charging_lut.h5"
 # surface_charging_lut = "inputs/surface_charging_lut.h5"
 
 [photoemission]
 current_density = 1.0e-5
-Eph = 2.0
-model = "exponential_escape"
 # Optional MPIEMSES3D-style raycast photoelectron charging.
 # Set explicit_charging = true with [charging].mode = "explicit" or "relaxation"
 # to apply dQ = dt * current_density * projected_area when the particle is sunlit.

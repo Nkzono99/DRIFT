@@ -121,7 +121,6 @@ contains
     end do
     table%count = write_slot
     if (table%count <= 0) then
-      table%enabled = .false.
       table%cursor = 1
     end if
   end subroutine configure_launch_table_spatial

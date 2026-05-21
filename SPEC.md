@@ -1147,7 +1147,6 @@ optional:
 dt_dust
 max_steps
 max_time
-surface_detection_substep
 ```
 
 で制御する。
@@ -1322,12 +1321,10 @@ size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
 density = 3000.0
 
 [charging]
-mode = "equilibrium"
+mode = "fixed"
 
 [photoemission]
 current_density = 1.0e-5
-Eph = 2.0
-model = "exponential_escape"
 
 [forces]
 electrostatic = true

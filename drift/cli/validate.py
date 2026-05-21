@@ -541,6 +541,7 @@ def _write_synthetic_particles_and_trajectory(handle: Any) -> None:
     particles.create_dataset("size", data=np.asarray([1.0e-6], dtype=np.float64))
     particles.create_dataset("mass", data=np.asarray([1.0], dtype=np.float64))
     particles.create_dataset("source_face", data=np.asarray([0], dtype=np.int64))
+    particles.create_dataset("source_area", data=np.asarray([1.0], dtype=np.float64))
     particles.create_dataset("source_time", data=np.asarray([0.0], dtype=np.float64))
     particles.create_dataset("status", data=np.asarray([b"stuck"]))
 

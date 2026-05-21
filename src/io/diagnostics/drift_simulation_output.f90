@@ -62,13 +62,13 @@ contains
     real(dp) :: area
 
     open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "source_face,size_bin,generated_count,generated_flux,generated_charge,"// &
+    write (unit, "(A)") "source_face,size_bin,source_area,generated_count,generated_flux,generated_charge,"// &
       "generated_charge_flux,generated_volume,generated_volume_flux"
     do entry = 1, generation%count
       area = max(generation%source_area(entry), tiny(1.0_dp))
-      write (unit, "(I0,',',I0,6(',',ES24.16))") &
+      write (unit, "(I0,',',I0,7(',',ES24.16))") &
         generation%source_face(entry), generation%size_bin(entry), &
-        generation%generated_count(entry), generation%generated_count(entry) / area, &
+        area, generation%generated_count(entry), generation%generated_count(entry) / area, &
         generation%generated_charge(entry), generation%generated_charge(entry) / area, &
         generation%generated_volume(entry), generation%generated_volume(entry) / area
     end do

@@ -24,6 +24,7 @@ groups:
     - size
     - mass
     - source_face
+    - source_area
     - source_time
     - status
   /trajectory:

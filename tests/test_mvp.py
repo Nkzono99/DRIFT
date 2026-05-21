@@ -3184,6 +3184,11 @@ direction_pdf = [[1.0]]
                 handle["representatives/direction"].attrs["theta_rms"] = -0.1
             with self.assertRaisesRegex(ValueError, "theta_rms"):
                 validate_release_kernels_schema(path)
+            kernel.write(path)
+            with h5py.File(path, "a") as handle:
+                handle["release/source_area"][...] = [-1.0]
+            with self.assertRaisesRegex(ValueError, "source_area"):
+                validate_release_kernels_schema(path)
             kernel = ReleaseKernels.from_arrays(
                 face_id=[0],
                 size_bin=[0],

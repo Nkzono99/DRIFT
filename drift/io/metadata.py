@@ -103,6 +103,7 @@ DUST_TRAJECTORY_UNITS = {
     "/particles/size": "m",
     "/particles/mass": "kg",
     "/particles/source_face": "1",
+    "/particles/source_area": "m^2",
     "/particles/source_time": "s",
     "/particles/status": "1",
     "/trajectory/record_count": "1",

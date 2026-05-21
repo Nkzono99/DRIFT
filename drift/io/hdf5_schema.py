@@ -156,6 +156,9 @@ def validate_release_kernels_schema(path: Union[str, Path]) -> None:
             raise ValueError(f"/release/source_normal must have shape ({nface}, 3); got {source_normal.shape}")
         if source_area.shape != (nface,):
             raise ValueError(f"/release/source_area must have shape ({nface},); got {source_area.shape}")
+        source_area_values = np.asarray(source_area, dtype=np.float64)
+        if np.any(~np.isfinite(source_area_values)) or np.any(source_area_values < 0.0):
+            raise ValueError("/release/source_area must be finite and non-negative")
         if radius.shape != (nsize,):
             raise ValueError(f"/release/radius must have shape ({nsize},); got {radius.shape}")
         for name in ["J_emit", "source_weight", "launch_height"]:
@@ -311,7 +314,7 @@ def _validate_particles_and_trajectory(handle: object) -> None:
     _require_group(handle, "trajectory")
     particles = handle["particles"]
     trajectory = handle["trajectory"]
-    particle_fields = ["particle_id", "weight", "size", "mass", "source_face", "source_time", "status"]
+    particle_fields = ["particle_id", "weight", "size", "mass", "source_face", "source_area", "source_time", "status"]
     for name in particle_fields:
         _require_dataset(particles, name)
     nparticle = particles["particle_id"].shape[0]

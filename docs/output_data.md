@@ -36,7 +36,8 @@ cell center 座標を保存します。`[output] grid_shape` で field grid よ�
 | `weight` | `(particle)` | 1/s | superparticle source weight。 |
 | `size` | `(particle)` | m | dust radius。 |
 | `mass` | `(particle)` | kg | dust mass。 |
-| `source_face` | `(particle)` | 1 | release source face。無い場合は fallback face。 |
+| `source_face` | `(particle)` | 1 | release source id。 |
+| `source_area` | `(particle)` | m^2 | release source が代表する面積。 |
 | `source_time` | `(particle)` | s | 注入時刻。 |
 | `status` | `(particle)` | 1 | `active`, `escaped`, `stuck`, `failed` など。 |
 
@@ -142,7 +143,7 @@ run 全体の summary です。
 |---|---|
 | `dust_trajectories.csv` | particle snapshot。debug 用。 |
 | `dust_flux.csv` | final grid density/flux。 |
-| `generated_dust.csv` | source face/size bin ごとの生成量。 |
+| `generated_dust.csv` | source face/size bin ごとの生成量。`source_area` を denominator とする flux も含む。 |
 | `accumulation_map.csv` | surface または domain boundary ごとの蓄積量。 |
 | `drift_diagnostics.txt` | human-readable diagnostics。 |
 

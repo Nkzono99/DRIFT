@@ -76,6 +76,10 @@ supported_radius_sampling:
   - bin_center
   - uniform
   - log_uniform
+numeric_constraints:
+  /release/source_area:
+    finite: true
+    min: 0.0
 supported_representative_distributions:
   velocity:
     - constant_by_representative_size

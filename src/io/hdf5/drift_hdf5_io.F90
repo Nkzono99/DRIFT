@@ -834,9 +834,15 @@ contains
     call write_real64_1d_output_dataset(group_id, "mass", reals)
     do iparticle = 1, particle_count
       ints(iparticle) = particles(iparticle)%source_face
-      reals(iparticle) = particles(iparticle)%source_time
     end do
     call write_int32_1d_dataset(group_id, "source_face", ints)
+    do iparticle = 1, particle_count
+      reals(iparticle) = particles(iparticle)%source_area
+    end do
+    call write_real64_1d_output_dataset(group_id, "source_area", reals)
+    do iparticle = 1, particle_count
+      reals(iparticle) = particles(iparticle)%source_time
+    end do
     call write_real64_1d_output_dataset(group_id, "source_time", reals)
     call write_string_1d_dataset(group_id, "status", statuses)
   end subroutine write_particles_group

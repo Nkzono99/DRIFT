@@ -40,6 +40,7 @@ contains
     particles(1)%radius = 1.0e-6_dp
     particles(1)%mass = 1.0_dp
     particles(1)%weight = 2.0_dp
+    particles(1)%source_area = 0.25_dp
     particles(1)%status = 0
     call initialize_trajectory_history(history, 1, 1)
     call append_trajectory_snapshot(history, particles, 1, 0.0_dp, flux)
@@ -67,6 +68,9 @@ contains
     call assert_equal_int("dust_output trajectory nrecord", int(dims(1)), 1)
     call h5sclose_f(space_id, hdferr)
     call h5dclose_f(dataset_id, hdferr)
+    call h5dopen_f(file_id, "/particles/source_area", dataset_id, hdferr)
+    call assert_equal_int("dust_output particles source_area", hdferr, 0)
+    call h5dclose_f(dataset_id, hdferr)
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)
   end subroutine test_dust_output_write
@@ -90,6 +94,7 @@ contains
     particles(1)%mass = 1.0_dp
     particles(1)%weight = 2.0_dp
     particles(1)%source_face = 3
+    particles(1)%source_area = 0.125_dp
     particles(1)%source_time = 0.25_dp
     particles(1)%flight_time = 0.75_dp
     particles(1)%status = 0
@@ -113,6 +118,10 @@ contains
     call assert_true("dust_output no-record particles dims status", hdferr >= 0)
     call assert_equal_int("dust_output no-record particle count", int(dims(1)), 1)
     call h5sclose_f(space_id, hdferr)
+    call h5dclose_f(dataset_id, hdferr)
+
+    call h5dopen_f(file_id, "/particles/source_area", dataset_id, hdferr)
+    call assert_equal_int("dust_output no-record source_area", hdferr, 0)
     call h5dclose_f(dataset_id, hdferr)
 
     call h5dopen_f(file_id, "/trajectory/x", dataset_id, hdferr)
@@ -422,6 +431,7 @@ contains
     character(len=*), parameter :: config_path = "build/test_hdf5_io_direct_products.toml"
     character(len=*), parameter :: output_hdf5 = "build/test-hdf5-direct-products/output/dust_output.h5"
     character(len=*), parameter :: output_csv = "build/test-hdf5-direct-products/raw/dust_trajectories.csv"
+    character(len=*), parameter :: generated_csv = "build/test-hdf5-direct-products/raw/generated_dust.csv"
     type(t_DriftConfig) :: config
     integer :: unit
     integer :: ios
@@ -445,6 +455,9 @@ contains
     real(dp) :: row_radius
     real(dp) :: row_mass
     real(dp) :: row_source_time
+    real(dp) :: row_source_area
+    real(dp) :: row_generated_count
+    real(dp) :: row_generated_flux
     character(len=1024) :: line
     logical :: found_step
     logical :: exists
@@ -561,6 +574,16 @@ contains
 
     inquire (file=output_hdf5, exist=exists)
     call assert_true("direct HDF5 runner writes dust_output", exists)
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import h5py"
+    write (unit, "(A)") "import numpy as np"
+    write (unit, "(A)") "with h5py.File('"//output_hdf5//"', 'r') as f:"
+    write (unit, "(A)") "    area = f['particles/source_area'][...]"
+    write (unit, "(A)") "    assert area.shape == (2,), area.shape"
+    write (unit, "(A)") "    assert np.allclose(area, 0.02), area"
+    close (unit)
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("direct HDF5 source_area dataset", exitstat, 0)
 
     found_step = .false.
     open (newunit=unit, file=output_csv, status="old", action="read")
@@ -581,6 +604,22 @@ contains
     end do
     close (unit)
     call assert_true("direct HDF5 runner wrote step", found_step)
+
+    found_step = .false.
+    open (newunit=unit, file=generated_csv, status="old", action="read")
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (index(line, "source_face") > 0) cycle
+      read (line, *, iostat=ios) row_source_face, row_size_bin, row_source_area, row_generated_count, row_generated_flux
+      if (ios == 0) then
+        found_step = .true.
+        call assert_close("direct HDF5 generated source_area", row_source_area, 0.02_dp)
+        call assert_close("direct HDF5 generated flux denominator", row_generated_flux, row_generated_count / row_source_area)
+      end if
+    end do
+    close (unit)
+    call assert_true("direct HDF5 generated source_area row", found_step)
   end subroutine test_runner_direct_hdf5_products
 
   subroutine write_field_snapshot_file(path, x, y, z, ex, ey, ez)

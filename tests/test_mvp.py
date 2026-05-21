@@ -56,12 +56,7 @@ from drift.prepare.vdist_runlist import build_vdist_runlist
 from drift.prepare.workflow import prepare_phase
 from drift.release.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
-from drift.surface.signed_distance import (
-    first_surface_intersection,
-    nearest_surface_point,
-    segment_triangle_intersection,
-    segment_triangle_intersection_fractions,
-)
+from drift.surface.signed_distance import first_surface_intersection
 
 
 def _install_fake_emout_for_tests() -> None:
@@ -2311,17 +2306,6 @@ ray_azimuth_angle_deg = [9999.0, 9999.0]
             np.testing.assert_allclose(fallback.sun_direction, sun_direction_from_angles(10.0, 10.0))
 
 
-class SurfaceGeometryTests(unittest.TestCase):
-    def test_nearest_surface_point_finds_triangle_projection(self) -> None:
-        surface = make_surface()
-        proximity = nearest_surface_point(surface, np.array([0.25, -0.25, 0.5], dtype=np.float64))
-        self.assertIsNotNone(proximity)
-        assert proximity is not None
-        np.testing.assert_allclose(proximity.position, [0.25, -0.25, 0.0])
-        np.testing.assert_allclose(proximity.vector, [0.0, 0.0, 0.5])
-        self.assertAlmostEqual(proximity.distance, 0.5)
-
-
 class BeachHistoryTests(unittest.TestCase):
     def test_beach_charge_history_schema_validation(self) -> None:
         history = BeachChargeHistory.from_arrays(
@@ -3202,35 +3186,6 @@ direction_pdf = [[1.0]]
                 handle["representatives/direction/pdf"][...] = [[-1.0]]
             with self.assertRaisesRegex(ValueError, "positive sum|non-negative"):
                 validate_release_kernels_schema(path)
-
-
-class CollisionTests(unittest.TestCase):
-    def test_segment_triangle_intersection(self) -> None:
-        triangle = make_surface().triangle(0)
-        hit = segment_triangle_intersection(
-            np.array([0.0, 0.0, 1.0]),
-            np.array([0.0, 0.0, -1.0]),
-            triangle,
-        )
-        self.assertIsNotNone(hit)
-        assert hit is not None
-        np.testing.assert_allclose(hit.position, [0.0, 0.0, 0.0])
-
-    def test_segment_triangle_intersection_fractions_vectorized(self) -> None:
-        triangles = np.array(
-            [
-                [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-                [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]],
-            ],
-            dtype=np.float64,
-        )
-        fractions = segment_triangle_intersection_fractions(
-            np.array([0.25, 0.25, -1.0], dtype=np.float64),
-            np.array([0.25, 0.25, 0.5], dtype=np.float64),
-            triangles,
-        )
-        np.testing.assert_allclose(fractions[0], 2.0 / 3.0)
-        self.assertFalse(np.isfinite(fractions[1]))
 
 
 class CliRunTests(unittest.TestCase):

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +11,17 @@ from scipy.spatial import cKDTree
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot, FinboundPrimitive
+from drift.io.mpiemses_boundary_config import AXES as _AXES
+from drift.io.mpiemses_boundary_config import HOLE_BOUNDARY_TYPES as _HOLE_BOUNDARY_TYPES
+from drift.io.mpiemses_boundary_config import MpiemsesBoundaryImport
+from drift.io.mpiemses_boundary_config import SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES
+from drift.io.mpiemses_boundary_config import boundary_entries as _boundary_entries
+from drift.io.mpiemses_boundary_config import boundary_modes as _boundary_modes
+from drift.io.mpiemses_boundary_config import is_axis_boundary_type as _is_axis_boundary_type
+from drift.io.mpiemses_boundary_config import load_boundary_config as _load_boundary_config
+from drift.io.mpiemses_boundary_config import normalize_boundary_type as _normalize_boundary_type
+from drift.io.mpiemses_boundary_config import object_entries as _object_entries
+from drift.io.mpiemses_boundary_config import object_type_name as _object_type_name
 from drift.io.mpiemses_grid import (
     discover_mpiemses_output_directory,
     discover_mpiemses_plasma_inp,
@@ -23,52 +33,9 @@ from drift.io.mpiemses_grid import (
 from drift.surface.geometry import SurfaceMesh
 
 
-def _load_toml(path: Union[str, Path]) -> dict:
-    with open(path, "rb") as handle:
-        return tomllib.load(handle)
-
-
-@dataclass(frozen=True)
-class MpiemsesBoundaryImport:
-    surface: SurfaceMesh
-    boundary_types: tuple[str, ...]
-    field_boundary_mode: Optional[np.ndarray] = None
-    particle_boundary_mode: Optional[np.ndarray] = None
-    potential_boundary_mode: Optional[np.ndarray] = None
-    periodic_axes: tuple[bool, bool, bool] = (False, False, False)
-    unsupported: tuple[str, ...] = ()
-
-
-_AXES = ("x", "y", "z")
 _DIRECT_ILLUMINATION_FACE_LIMIT = 5000
 _MAX_CIRCULAR_SEGMENTS = 2048
 _MAX_LINEAR_SEGMENTS = 2048
-_HOLE_BOUNDARY_TYPES = (
-    "rectangle-hole",
-    "dent-rectangle-hole",
-    "cylinder-hole",
-    "hyperboloid-hole",
-    "ellipsoid-hole",
-)
-_SINGLE_BOUNDARY_TYPES = (
-    "flat-surface",
-    *_HOLE_BOUNDARY_TYPES,
-    "plane-with-circle-hole",
-)
-_COMPLEX_BOUNDARY_TYPES = (
-    "rectangle",
-    "rectangle-corners",
-    "cuboid",
-    "sphere",
-    *tuple(f"circle{axis}" for axis in _AXES),
-    *tuple(f"cylinder{axis}" for axis in _AXES),
-    *tuple(f"open-cylinder{axis}" for axis in _AXES),
-    *tuple(f"disk{axis}" for axis in _AXES),
-    *tuple(f"plane-with-circle{axis}" for axis in _AXES),
-)
-SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES = tuple(
-    sorted(_SINGLE_BOUNDARY_TYPES + _COMPLEX_BOUNDARY_TYPES)
-)
 
 
 @dataclass(frozen=True)
@@ -100,13 +67,6 @@ class _CircleParams:
     center: object
     radius: float
     axis: str
-
-
-@dataclass(frozen=True)
-class _PlasmaBoundaryConfig:
-    data: dict
-    ptcond: dict
-    domain: tuple[float, float, float]
 
 
 def load_mpiemses_field_snapshot(
@@ -383,23 +343,6 @@ def import_plasma_toml_finbound_primitives(
     return tuple(primitives)
 
 
-def _load_boundary_config(
-    path: Union[str, Path],
-    *,
-    domain_shape: Optional[tuple[int, int, int]] = None,
-) -> _PlasmaBoundaryConfig:
-    data = _load_toml(path)
-    ptcond = data.get("ptcond", {})
-    if not isinstance(ptcond, dict):
-        ptcond = {}
-    tmgrid = data.get("tmgrid", {}) if isinstance(data.get("tmgrid", {}), dict) else {}
-    nx = int(tmgrid.get("nx", domain_shape[0] - 1 if domain_shape else 1))
-    ny = int(tmgrid.get("ny", domain_shape[1] - 1 if domain_shape else 1))
-    nz = int(tmgrid.get("nz", domain_shape[2] - 1 if domain_shape else 1))
-    domain = (float(nx), float(ny), float(nz))
-    return _PlasmaBoundaryConfig(data=data, ptcond=ptcond, domain=domain)
-
-
 def _scale_surface(surface: SurfaceMesh, units: EmsesUnitSystem) -> SurfaceMesh:
     if surface.nfaces == 0:
         return surface
@@ -419,101 +362,6 @@ def _scale_finbound_primitive(primitive: FinboundPrimitive, units: EmsesUnitSyst
         tag=primitive.tag,
         params=tuple(value * units.length for value in primitive.params),
     )
-
-
-def _boundary_modes(data: dict) -> tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray], np.ndarray]:
-    system = data.get("system", {}) if isinstance(data.get("system", {}), dict) else {}
-    field_mode = _mode_vector(system, "field_boundary_mode", "nfbnd")
-    particle_mode = _mode_vector(system, "particle_boundary_mode", "npbnd")
-    potential_mode = _mode_vector(system, "potential_boundary_mode", "mtd_vbnd")
-    if particle_mode is not None and field_mode is not None:
-        particle_mode = np.where(particle_mode == -1, field_mode, particle_mode)
-    periodic_basis = field_mode
-    if periodic_basis is None:
-        periodic_basis = potential_mode
-    if periodic_basis is None:
-        periodic_axes = np.zeros(3, dtype=np.int8)
-    else:
-        periodic_axes = np.asarray(periodic_basis == 0, dtype=np.int8)
-    return field_mode, particle_mode, potential_mode, periodic_axes
-
-
-def _mode_vector(section: dict, *keys: str) -> Optional[np.ndarray]:
-    for key in keys:
-        if key in section:
-            return _first_three_ints(section[key])
-    return None
-
-
-def _first_three_ints(value: object) -> Optional[np.ndarray]:
-    array = np.asarray(value, dtype=np.int64).reshape(-1)
-    if array.size < 3:
-        return None
-    return np.ascontiguousarray(array[:3])
-
-
-def _boundary_entries(ptcond: dict) -> list[dict]:
-    if isinstance(ptcond.get("boundaries"), list):
-        groups = ptcond.get("boundary_groups", {})
-        entries = []
-        for raw in ptcond["boundaries"]:
-            if not isinstance(raw, dict):
-                continue
-            merged = {}
-            group_id = raw.get("group_id")
-            if isinstance(groups, dict) and isinstance(group_id, str) and isinstance(groups.get(group_id), dict):
-                merged.update(groups[group_id])
-            merged.update(raw)
-            merged.pop("group_id", None)
-            entries.append(merged)
-        return entries
-    return []
-
-
-def _normalize_boundary_type(raw: object) -> str:
-    btype = str(raw).strip().lower().replace("_", "-")
-    for prefix in ("open-cylinder", "plane-with-circle", "circle", "cylinder", "disk"):
-        for axis in _AXES:
-            if btype == f"{prefix}-{axis}":
-                return f"{prefix}{axis}"
-    return btype
-
-
-def _is_axis_boundary_type(btype: str, prefix: str) -> bool:
-    return btype in {f"{prefix}{axis}" for axis in _AXES}
-
-
-def _object_entries(ptcond: dict) -> list[dict]:
-    objects = ptcond.get("objects", [])
-    if not isinstance(objects, list):
-        return []
-    groups = ptcond.get("object_groups", {})
-    entries = []
-    for raw in objects:
-        if not isinstance(raw, dict):
-            continue
-        merged = {}
-        group_id = raw.get("group_id")
-        if isinstance(groups, dict) and isinstance(group_id, str) and isinstance(groups.get(group_id), dict):
-            merged.update(groups[group_id])
-        merged.update(raw)
-        merged.pop("group_id", None)
-        entries.append(merged)
-    return entries
-
-
-def _object_type_name(entry: dict) -> str:
-    try:
-        geotype = int(entry.get("geotype", -1))
-    except (TypeError, ValueError):
-        geotype = -1
-    if geotype in {0, 1}:
-        return "object:box"
-    if geotype == 2:
-        return "object:cylinder"
-    if geotype == 3:
-        return "object:sphere"
-    return f"object:geotype-{geotype}"
 
 
 def _mesh_for_object(entry: dict, resolution: float | None) -> Optional[SurfaceMesh]:

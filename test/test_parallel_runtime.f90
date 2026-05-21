@@ -1,6 +1,6 @@
 program test_parallel_runtime
   use drift_kinds, only: dp
-  use drift_parallel_runtime, only: configure_launch_table_spatial, particle_owner_rank_spatial, &
+  use drift_parallel_runtime, only: configure_launch_table_spatial, migrate_particles_spatial, particle_owner_rank_spatial, &
                                     partition_particles_spatial
   use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
@@ -11,6 +11,7 @@ program test_parallel_runtime
   call test_spatial_launch_table_empty_rank_disables_table()
   call test_particle_owner_rank_spatial()
   call test_partition_particles_spatial()
+  call test_migrate_particles_spatial_single_rank_noop()
 
   print *, "test_parallel_runtime: all tests passed."
 
@@ -97,6 +98,26 @@ contains
     call assert_equal_int("spatial partition second outbound id", outbound(2)%id, 33)
     call assert_equal_int("spatial partition second outbound owner", outbound_owner(2), 2)
   end subroutine test_partition_particles_spatial
+
+  subroutine test_migrate_particles_spatial_single_rank_noop()
+    type(t_FieldGrid) :: field_grid
+    type(t_DustParticle), allocatable :: particles(:)
+    integer :: particle_count
+
+    call initialize_field_grid(field_grid)
+    allocate (particles(2))
+    particle_count = 2
+    particles(1)%id = 11
+    particles(1)%position = [0.25_dp, 0.25_dp, 0.25_dp]
+    particles(2)%id = 22
+    particles(2)%position = [1.25_dp, 0.25_dp, 0.25_dp]
+
+    call migrate_particles_spatial(particles, particle_count, field_grid, rank=0, world_size=1, nodes=[1, 1, 1])
+
+    call assert_equal_int("single rank migrate count", particle_count, 2)
+    call assert_equal_int("single rank migrate first id", particles(1)%id, 11)
+    call assert_equal_int("single rank migrate second id", particles(2)%id, 22)
+  end subroutine test_migrate_particles_spatial_single_rank_noop
 
   subroutine initialize_field_grid(field_grid)
     type(t_FieldGrid), intent(inout) :: field_grid

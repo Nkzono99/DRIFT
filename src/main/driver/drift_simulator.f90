@@ -10,7 +10,7 @@ module drift_simulator
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_parallel, configure_launch_table_spatial, &
-    effective_output_directory, local_macro_count, resolve_parallel_runtime
+    effective_output_directory, local_macro_count, migrate_particles_spatial, resolve_parallel_runtime
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
@@ -218,6 +218,9 @@ contains
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
         trim(config%collision_mode), flux &
       )
+      if (spatial_enabled) then
+        call migrate_particles_spatial(particles, particle_count, field_grid, mpi_rank, mpi_world_size, config%parallel_nodes)
+      end if
       if (config%max_active_particles > 0 .and. .not. particle_records_enabled) then
         call compact_inactive_particles(particles, particle_count)
       end if

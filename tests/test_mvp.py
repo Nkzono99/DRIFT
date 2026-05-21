@@ -2693,6 +2693,23 @@ direction_theta_rms_deg = 5.0
         self.assertTrue(np.all(cos_theta > np.cos(0.05)))
         self.assertGreater(float(np.max(np.linalg.norm(direction - normals, axis=1))), 0.0)
 
+    def test_release_kernel_schema_validates_direction_distribution(self) -> None:
+        kernel = ReleaseKernels.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            radius=[1.0e-6],
+            direction=DistributionSpec(representation="cone", values={}, attrs={"theta_rms": 0.1}),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "release_kernels.h5"
+            kernel.write(path)
+            validate_release_kernels_schema(path)
+            with h5py.File(path, "a") as handle:
+                handle["representatives/direction"].attrs["theta_rms"] = -0.1
+            with self.assertRaisesRegex(ValueError, "theta_rms"):
+                validate_release_kernels_schema(path)
+
 
 class CollisionTests(unittest.TestCase):
     def test_segment_triangle_intersection(self) -> None:

@@ -193,6 +193,11 @@ def validate_release_kernels_schema(path: Union[str, Path]) -> None:
             if group["value"].shape != (nrep, nsize):
                 raise ValueError(f"/representatives/{group_name}/value must have shape ({nrep}, {nsize})")
         _require_group(representatives, "direction")
+        _validate_distribution(
+            representatives["direction"],
+            "/representatives/direction",
+            {"surface_normal", "cone", "histogram"},
+        )
 
         _require_group(handle, "assignment")
         assignment = handle["assignment"]
@@ -546,6 +551,8 @@ def _validate_distribution(group: object, path: str, allowed: set[str]) -> None:
     elif representation == "cone":
         if "theta_rms" not in group.attrs:
             raise ValueError(f"{path} cone distribution requires theta_rms attr")
+        if float(group.attrs["theta_rms"]) < 0.0:
+            raise ValueError(f"{path} cone theta_rms must be non-negative")
     elif representation in {"lognormal", "normal"}:
         return
 

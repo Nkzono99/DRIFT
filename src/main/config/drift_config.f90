@@ -74,8 +74,6 @@ module drift_config
     character(len=256) :: collision_mode = "stick"
     logical :: particle_parallel = .true.
     integer :: parallel_nodes(3) = [1, 1, 1]
-    integer :: parallel_rank = -1
-    integer :: parallel_world_size = -1
     logical :: dust_mass_configured = .false.
   end type t_DriftConfig
 
@@ -272,10 +270,6 @@ contains
       call parse_logical(value, config%particle_parallel)
     case ("parallel.nodes")
       call parse_integer_vector3(value, config%parallel_nodes)
-    case ("parallel.rank")
-      call parse_integer(value, config%parallel_rank)
-    case ("parallel.world_size")
-      call parse_integer(value, config%parallel_world_size)
     end select
   end subroutine apply_key_value
 

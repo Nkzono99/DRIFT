@@ -21,7 +21,7 @@ Python 側にはシミュレーション backend を置きません。
   - `src/physics/collision/`: finbound、surface geometry、衝突判定 helper。
   - `src/io/hdf5/`: canonical HDF5 product の読み書き。
   - `src/io/diagnostics/`: text/CSV fallback diagnostics。
-  - `src/mpi/runtime/`: MPI startup、rank split、output policy。
+  - `src/mpi/runtime/`: MPI startup、spatial ownership、output policy。
   - `src/mpi/ohhelp/`: OhHelp 領域分割 wrapper。
   - `src/mpi/domain/`: 静的 Cartesian 空間分割 helper。設計方針は
     [parallelization.md](parallelization.md) に置きます。

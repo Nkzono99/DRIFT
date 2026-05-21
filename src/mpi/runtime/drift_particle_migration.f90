@@ -119,7 +119,6 @@ contains
     integer, allocatable :: flat_int_recv(:)
     integer :: ierr
     integer :: world_size
-    integer :: total_send
     integer :: total_recv
 
     call validate_send_plan(real_send, int_send, send_counts, send_displs)
@@ -133,7 +132,6 @@ contains
     call MPI_Alltoall(send_counts, 1, MPI_INTEGER, recv_counts, 1, MPI_INTEGER, MPI_COMM_WORLD, ierr)
     call require_mpi_ok(ierr, "MPI_Alltoall(particle migration counts)")
     call displacements_from_counts(recv_counts, recv_displs)
-    total_send = size(real_send, 2)
     total_recv = sum(recv_counts)
 
     call scale_counts(send_counts, send_displs, dust_particle_real_width, real_send_counts, real_send_displs)

@@ -20,8 +20,7 @@ MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / seco
   - active particle loop は `pbase(2)` までを primary、`pbase(2)+1:pbase(3)` を
     secondary として、それぞれの region-local field / charging / collision / flux を使う。
   - secondary の flux / accumulation は output 前に primary owner へ reduce する。
-  - shared MPI-HDF5 は粒子 trajectory hyperslab と final aggregate に対応している。
-    spatial mode の streaming `/records` も rank-local slab を shared file の global
+  - shared MPI-HDF5 は spatial mode の streaming `/records` を rank-local slab から shared file の global
     grid hyperslab へ集約して逐次 flush する。spatial mode の final aggregate はまだ
     rank-local HDF5 へ fallback する。
 

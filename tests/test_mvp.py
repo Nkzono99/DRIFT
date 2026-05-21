@@ -907,13 +907,13 @@ speed_quantile = 2.0
                 )
             )
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
-            self.assertEqual(steps["build_vdist_jobs"], "done")
-            self.assertEqual(steps["build_vdist_runlist"], "done")
+            self.assertEqual(steps["build_surface_vdist_jobs"], "done")
+            self.assertEqual(steps["build_surface_vdist_runlist"], "done")
             self.assertEqual(manifest["outputs"]["vdist_runner"], str(output_path / "vdist" / "job.sh"))
-            self.assertEqual(steps["build_charging_lut_with_vdist_solver"], "pending_external")
+            self.assertEqual(steps["build_surface_charging_lut_with_vdist_solver"], "pending_external")
             self.assertEqual(first_payload["target"]["velocity_range"]["species"][0]["name"], "test")
             summary = inspect_prepare(input_path=str(output_path / "prepare_manifest.json"))
-            self.assertIn("build_charging_lut_with_vdist_solver", summary["pending_steps"])
+            self.assertIn("build_surface_charging_lut_with_vdist_solver", summary["pending_steps"])
             self.assertGreater(summary["external_job_counts"]["vdist_surface_runlist"], 0)
             self.assertTrue(any("vdist runner" in action for action in summary["next_actions"]))
 
@@ -952,12 +952,12 @@ speed_quantile = 2.0
             self.assertTrue((output_path / "vdist" / "surface" / "execution.csv").exists())
             self.assertTrue((output_path / "vdist" / "surface" / "currents.csv").exists())
             self.assertEqual(lut.node_count, field.surface.nfaces)
-            self.assertEqual(steps["run_vdist_runlist"], "done")
-            self.assertEqual(steps["collect_vdist_currents"], "done")
-            self.assertEqual(steps["import_vdist_currents"], "done")
-            self.assertNotIn("build_charging_lut_with_vdist_solver", steps)
+            self.assertEqual(steps["run_surface_vdist_runlist"], "done")
+            self.assertEqual(steps["collect_surface_vdist_currents"], "done")
+            self.assertEqual(steps["import_surface_vdist_currents"], "done")
+            self.assertNotIn("build_surface_charging_lut_with_vdist_solver", steps)
             self.assertEqual(
-                manifest["inputs"]["charging_lut"],
+                manifest["inputs"]["surface_charging_lut"],
                 str(output_path / "vdist" / "surface" / "surface_charging_lut.h5"),
             )
 

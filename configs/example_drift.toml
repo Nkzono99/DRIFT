@@ -183,9 +183,6 @@ representative_count = 16
 # workdir is normally omitted; scaffold uses prepare/release_kernels/work.
 
 [output]
-# "combined" writes one dust_output.h5. "split" writes SPEC-named HDF5 products
-# under the output directory.
-layout = "combined"
 directory = "run"
 # raw_csv is for debugging. HDF5-enabled drift-sim writes
 # directory/dust_output.h5 by default.
@@ -203,5 +200,3 @@ particle_parallel = true
 # MPI always uses spatial OhHelp primary/secondary subdomains. Product must
 # match MPI world size when running with multiple ranks.
 nodes = [1, 1, 1]
-# rank = 0
-# world_size = 1

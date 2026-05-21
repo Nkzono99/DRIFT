@@ -49,7 +49,7 @@
 | `[source]`, `[release]` | prepare/pipeline / Fortran | 連続注入、release kernel。 |
 | `[vdist]`, `[vdist_velocity_range]` | prepare | vdist job/runlist、current-phi LUT、速度範囲 hint。 |
 | `[beach_cases]` | prepare | BEACH 代表 surface case と全 face への割当。 |
-| `[output]`, `[parallel]` | pipeline / Fortran | 出力 layout、出力先、OpenMP/MPI rank 分割。 |
+| `[output]`, `[parallel]` | pipeline / Fortran | 出力先、HDF5/診断出力、OpenMP/MPI 空間分割。 |
 | `[beach_postprocess]`, `[launch]`, `[adhesion]`, `[peeling]`, `[energy_partition]`, `[overcharge]`, `[monte_carlo]` | release kernel builder | BEACH 由来 release kernel の後処理モデル。 |
 
 ## `drift.toml` 基本設定
@@ -97,7 +97,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
 | `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source の初期半ステップ速度。 |
-| `[source] release_kernels` / `[release] kernels` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。Fortran runner が直接 sample する。 |
+| `[source] release_kernels` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。Fortran runner が直接 sample する。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
 | `[domain] periodic_axes` | logical[3] | `[false,false,false]` | prepare/pipeline / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
 | `[domain] grid_shape` | integer[3] | `[1,1,1]` | Fortran | cell | field snapshot が無い場合の dust grid 蓄積格子。field snapshot がある場合はその grid を使う。 |
@@ -107,7 +107,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。 |
-| `[charging] charging_lut` / `lut` | path | - | pipeline / HDF5 有効 Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。Fortran runner は `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
+| `[charging] charging_lut` | path | - | pipeline / HDF5 有効 Fortran | - | canonical `charging_lut.h5`。未指定時は `inputs/charging_lut.h5` と `prepare/vdist/grid/charging_lut.h5` を探す。Fortran runner は `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。未指定時は `inputs/surface_charging_lut.h5` と `prepare/vdist/surface/surface_charging_lut.h5` を探す。 |
 | `[photoemission] Jph0` / `current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
 | `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
@@ -155,14 +155,12 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 |---|---|---:|---|---|
 | `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
 | `[collision] record_impact_velocity` | logical | `true` | pipeline | impact velocity を出力へ保存。 |
-| `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
-| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時は shared `dust_output.h5`、無効時の rank split では `rank_000000` 形式を作る。 |
+| `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時の `/records` は shared `dust_output.h5`、final output は rank-local fallback では `rank_000000` 形式を作る。 |
 | `[output] hdf5` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
 | `[output] raw_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も追加で出す。 |
 | `[output] particle_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] nodes` | integer[3] | `[1,1,1]` | Fortran | spatial OhHelp の Cartesian MPI process grid。MPI world size と一致させる。 |
-| `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |
 
 ## Prepare phase・vdist・BEACH 代表 case
 

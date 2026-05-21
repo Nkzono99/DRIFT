@@ -23,7 +23,7 @@ src/
     hdf5/                   canonical HDF5 input/output
     diagnostics/            text/CSV fallback diagnostics
   mpi/
-    runtime/                MPI startup, rank split, output policy
+    runtime/                MPI startup, spatial ownership, output policy
 ```
 
 Dependency direction should stay mostly top-down:

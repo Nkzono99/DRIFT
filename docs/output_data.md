@@ -4,7 +4,7 @@
 説明します。schema の機械可読メモは [SCHEMA.md](SCHEMA.md) と
 [schemas/dust_output.schema.yaml](../schemas/dust_output.schema.yaml) を参照してください。
 
-## 出力 layout
+## 出力ファイル
 
 標準は combined HDF5 です。
 
@@ -112,8 +112,8 @@ grid 上の release と impact/sticking の累積量です。`fields.field_snaps
 | `/records/record_######/dust_volume_flux/Vx` など | `(x, y, z, size_bin)` | volume flux の累積時系列。 |
 | `/records/record_######/grid_accumulation/impact_count` など | `(x, y, z, size_bin)` | grid release/impact 蓄積の累積時系列。 |
 
-MPI-HDF5 実行では rank ごとの grid accumulator を reduce して rank 0 が shared
-`dust_output.h5` の record を flush します。
+MPI-HDF5 実行では spatial rank-local slab を shared `dust_output.h5` の
+global grid hyperslab へ flush します。
 
 ## `/diagnostics`
 

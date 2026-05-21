@@ -14,10 +14,8 @@ module drift_hdf5_io
   public :: read_surface_mesh_hdf5
   public :: read_real64_vector_hdf5
   public :: flush_dust_record_hdf5
-  public :: flush_dust_record_hdf5_mpi
   public :: flush_dust_record_hdf5_spatial_mpi
   public :: write_dust_output_hdf5
-  public :: write_dust_output_hdf5_mpi
   public :: write_real64_vector_hdf5
 
 contains
@@ -670,7 +668,7 @@ contains
     if (exists) then
       call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr)
       call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
-      if (link_exists(file_id, "/particles")) then
+      if (has_final_output_groups(file_id)) then
         call h5fclose_f(file_id, hdferr)
         call require_ok(hdferr, "h5fclose_f")
         call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr)
@@ -863,152 +861,6 @@ contains
     call require_ok(hdferr, "h5close_f(spatial record)")
   end subroutine flush_dust_record_hdf5_spatial_mpi
 
-  subroutine write_dust_output_hdf5_mpi( &
-    path, particles, particle_count, history, flux, &
-    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-    escape_boundary_count, escape_boundary_charge &
-  )
-    use HDF5
-    use mpi
-    character(len=*), intent(in) :: path
-    type(t_DustParticle), intent(in) :: particles(:)
-    integer, intent(in) :: particle_count
-    type(t_TrajectoryHistory), intent(in) :: history
-    type(t_FluxAccumulator), intent(in) :: flux
-    real(dp), intent(in) :: total_generated_weight
-    real(dp), intent(in) :: total_impact_weight
-    real(dp), intent(in) :: total_escape_weight
-    real(dp), intent(in) :: total_active_weight
-    real(dp), intent(in) :: conservation_error
-    real(dp), intent(in) :: mean_flight_time
-    real(dp), intent(in) :: mean_flight_distance
-    real(dp), intent(in) :: mean_charge
-    real(dp), intent(in) :: mean_velocity
-    real(dp), intent(in) :: escape_boundary_count(6)
-    real(dp), intent(in) :: escape_boundary_charge(6)
-    integer(HID_T) :: file_id
-    integer(HID_T) :: group_id
-    integer(HID_T) :: fapl_id
-    integer :: hdferr
-    integer :: ierr
-    integer :: mpi_rank
-    integer :: mpi_world_size
-    integer, allocatable :: counts(:)
-    integer, allocatable :: offsets(:)
-    integer :: total_particles
-    integer :: local_offset
-    integer :: local_max_records
-    integer :: global_max_records
-    integer :: output_particle_count
-    real(dp) :: diagnostics(10)
-    real(dp) :: reduced_diagnostics(10)
-    real(dp) :: reduced_escape_count(6)
-    real(dp) :: reduced_escape_charge(6)
-    type(t_FluxAccumulator) :: reduced_flux
-    logical :: exists
-
-    call MPI_Comm_rank(MPI_COMM_WORLD, mpi_rank, ierr)
-    call require_mpi_ok(ierr, "MPI_Comm_rank")
-    call MPI_Comm_size(MPI_COMM_WORLD, mpi_world_size, ierr)
-    call require_mpi_ok(ierr, "MPI_Comm_size")
-    output_particle_count = 0
-    if (allocated(history%record_count)) output_particle_count = particle_count
-    call mpi_particle_layout(output_particle_count, mpi_world_size, counts, offsets, total_particles, local_offset)
-    local_max_records = local_history_max_records(history, output_particle_count)
-    call MPI_Allreduce(local_max_records, global_max_records, 1, MPI_INTEGER, MPI_MAX, MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Allreduce(max_records)")
-    global_max_records = max(1, global_max_records)
-
-    call h5open_f(hdferr)
-    call require_ok(hdferr, "h5open_f")
-    call h5pcreate_f(H5P_FILE_ACCESS_F, fapl_id, hdferr)
-    call require_ok(hdferr, "h5pcreate_f(file access)")
-    call h5pset_fapl_mpio_f(fapl_id, MPI_COMM_WORLD, MPI_INFO_NULL, hdferr)
-    call require_ok(hdferr, "h5pset_fapl_mpio_f")
-    inquire (file=trim(path), exist=exists)
-    if (exists) then
-      call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr, access_prp=fapl_id)
-      call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
-      if (link_exists(file_id, "/particles")) then
-        call h5fclose_f(file_id, hdferr)
-        call require_ok(hdferr, "h5fclose_f")
-        call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr, access_prp=fapl_id)
-        call require_ok(hdferr, "h5fcreate_f("//trim(path)//")")
-        call write_product_metadata(file_id)
-      end if
-    else
-      call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr, access_prp=fapl_id)
-      call require_ok(hdferr, "h5fcreate_f("//trim(path)//")")
-      call write_product_metadata(file_id)
-    end if
-    call h5pclose_f(fapl_id, hdferr)
-    call require_ok(hdferr, "h5pclose_f(file access)")
-
-    call h5gcreate_f(file_id, "/particles", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/particles)")
-    call write_particles_group_mpi(group_id, particles, output_particle_count, total_particles, local_offset)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/particles)")
-
-    call h5gcreate_f(file_id, "/trajectory", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/trajectory)")
-    call write_trajectory_group_mpi( &
-      group_id, particles, output_particle_count, history, flux, total_particles, local_offset, global_max_records &
-    )
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/trajectory)")
-
-    call h5fflush_f(file_id, H5F_SCOPE_LOCAL_F, hdferr)
-    call require_ok(hdferr, "h5fflush_f")
-    call h5fclose_f(file_id, hdferr)
-    call require_ok(hdferr, "h5fclose_f")
-    call h5close_f(hdferr)
-    call require_ok(hdferr, "h5close_f")
-
-    call reduce_flux_all(flux, reduced_flux)
-    diagnostics = [ &
-      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, conservation_error, &
-      mean_flight_time * total_generated_weight, mean_flight_distance * total_generated_weight, &
-      mean_charge * total_generated_weight, mean_velocity * total_generated_weight, total_generated_weight &
-    ]
-    call MPI_Reduce(diagnostics, reduced_diagnostics, size(diagnostics), MPI_DOUBLE_PRECISION, MPI_SUM, 0, MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Reduce(diagnostics)")
-    call MPI_Reduce(escape_boundary_count, reduced_escape_count, 6, MPI_DOUBLE_PRECISION, MPI_SUM, 0, MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Reduce(escape_boundary_count)")
-    call MPI_Reduce(escape_boundary_charge, reduced_escape_charge, 6, MPI_DOUBLE_PRECISION, MPI_SUM, 0, MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Reduce(escape_boundary_charge)")
-    call MPI_Barrier(MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Barrier(before serial append)")
-
-    if (mpi_rank == 0) then
-      call append_reduced_output_groups( &
-        trim(path), reduced_flux, reduced_diagnostics, reduced_escape_count, reduced_escape_charge &
-      )
-    end if
-    call MPI_Barrier(MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Barrier(after serial append)")
-  end subroutine write_dust_output_hdf5_mpi
-
-  subroutine flush_dust_record_hdf5_mpi(path, flux, step, record_index)
-    use mpi
-    character(len=*), intent(in) :: path
-    type(t_FluxAccumulator), intent(in) :: flux
-    integer, intent(in) :: step
-    integer, intent(in) :: record_index
-    type(t_FluxAccumulator) :: reduced_flux
-    integer :: ierr
-    integer :: mpi_rank
-
-    call reduce_flux_all(flux, reduced_flux)
-    call MPI_Comm_rank(MPI_COMM_WORLD, mpi_rank, ierr)
-    call require_mpi_ok(ierr, "MPI_Comm_rank")
-    call MPI_Barrier(MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Barrier(before record flush)")
-    if (mpi_rank == 0) call flush_dust_record_hdf5(trim(path), reduced_flux, step, record_index)
-    call MPI_Barrier(MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Barrier(after record flush)")
-  end subroutine flush_dust_record_hdf5_mpi
 #else
   subroutine flush_dust_record_hdf5_spatial_mpi(path, flux, global_shape, global_lower, global_spacing, step, record_index)
     character(len=*), intent(in) :: path
@@ -1022,45 +874,6 @@ contains
     error stop "DRIFT was built without MPI-HDF5 support"
   end subroutine flush_dust_record_hdf5_spatial_mpi
 
-  subroutine flush_dust_record_hdf5_mpi(path, flux, step, record_index)
-    character(len=*), intent(in) :: path
-    type(t_FluxAccumulator), intent(in) :: flux
-    integer, intent(in) :: step
-    integer, intent(in) :: record_index
-
-    error stop "DRIFT was built without MPI-HDF5 support"
-  end subroutine flush_dust_record_hdf5_mpi
-
-  subroutine write_dust_output_hdf5_mpi( &
-    path, particles, particle_count, history, flux, &
-    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-    escape_boundary_count, escape_boundary_charge &
-  )
-    character(len=*), intent(in) :: path
-    type(t_DustParticle), intent(in) :: particles(:)
-    integer, intent(in) :: particle_count
-    type(t_TrajectoryHistory), intent(in) :: history
-    type(t_FluxAccumulator), intent(in) :: flux
-    real(dp), intent(in) :: total_generated_weight
-    real(dp), intent(in) :: total_impact_weight
-    real(dp), intent(in) :: total_escape_weight
-    real(dp), intent(in) :: total_active_weight
-    real(dp), intent(in) :: conservation_error
-    real(dp), intent(in) :: mean_flight_time
-    real(dp), intent(in) :: mean_flight_distance
-    real(dp), intent(in) :: mean_charge
-    real(dp), intent(in) :: mean_velocity
-    real(dp), intent(in) :: escape_boundary_count(6)
-    real(dp), intent(in) :: escape_boundary_charge(6)
-
-    call write_dust_output_hdf5( &
-      path, particles, particle_count, history, flux, &
-      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-      escape_boundary_count, escape_boundary_charge &
-    )
-  end subroutine write_dust_output_hdf5_mpi
 #endif
 
   subroutine write_product_metadata(file_id)
@@ -1280,161 +1093,6 @@ contains
   end subroutine fill_trajectory_cell_matrix
 
 #ifdef DRIFT_ENABLE_MPI_HDF5
-  subroutine mpi_particle_layout(local_count, world_size, counts, offsets, total_count, local_offset)
-    use mpi
-    integer, intent(in) :: local_count
-    integer, intent(in) :: world_size
-    integer, allocatable, intent(out) :: counts(:)
-    integer, allocatable, intent(out) :: offsets(:)
-    integer, intent(out) :: total_count
-    integer, intent(out) :: local_offset
-    integer :: ierr
-    integer :: rank
-    integer :: item
-
-    allocate (counts(world_size), offsets(world_size))
-    call MPI_Comm_rank(MPI_COMM_WORLD, rank, ierr)
-    call require_mpi_ok(ierr, "MPI_Comm_rank(layout)")
-    call MPI_Allgather(local_count, 1, MPI_INTEGER, counts, 1, MPI_INTEGER, MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Allgather(particle_count)")
-    offsets(1) = 0
-    do item = 2, world_size
-      offsets(item) = offsets(item - 1) + counts(item - 1)
-    end do
-    total_count = sum(counts)
-    local_offset = offsets(rank + 1)
-  end subroutine mpi_particle_layout
-
-  integer function local_history_max_records(history, particle_count) result(max_records)
-    type(t_TrajectoryHistory), intent(in) :: history
-    integer, intent(in) :: particle_count
-
-    max_records = 1
-    if (allocated(history%record_count) .and. particle_count > 0) then
-      max_records = max(1, maxval(history%record_count(1:particle_count)))
-    end if
-  end function local_history_max_records
-
-  subroutine write_particles_group_mpi(group_id, particles, particle_count, total_particles, local_offset)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    type(t_DustParticle), intent(in) :: particles(:)
-    integer, intent(in) :: particle_count
-    integer, intent(in) :: total_particles
-    integer, intent(in) :: local_offset
-    integer, allocatable :: ints(:)
-    real(dp), allocatable :: reals(:)
-    character(len=16), allocatable :: statuses(:)
-    integer :: iparticle
-
-    allocate (ints(particle_count), reals(particle_count), statuses(particle_count))
-    do iparticle = 1, particle_count
-      ints(iparticle) = particles(iparticle)%id
-      reals(iparticle) = particles(iparticle)%weight
-      statuses(iparticle) = status_name(particles(iparticle)%status)
-    end do
-    call write_int32_1d_dataset_mpi(group_id, "particle_id", ints, total_particles, local_offset)
-    call write_real64_1d_dataset_mpi(group_id, "weight", reals, total_particles, local_offset)
-    do iparticle = 1, particle_count
-      reals(iparticle) = particles(iparticle)%radius
-    end do
-    call write_real64_1d_dataset_mpi(group_id, "size", reals, total_particles, local_offset)
-    do iparticle = 1, particle_count
-      reals(iparticle) = particles(iparticle)%mass
-    end do
-    call write_real64_1d_dataset_mpi(group_id, "mass", reals, total_particles, local_offset)
-    do iparticle = 1, particle_count
-      ints(iparticle) = particles(iparticle)%source_face
-      reals(iparticle) = particles(iparticle)%source_time
-    end do
-    call write_int32_1d_dataset_mpi(group_id, "source_face", ints, total_particles, local_offset)
-    call write_real64_1d_dataset_mpi(group_id, "source_time", reals, total_particles, local_offset)
-    call write_string_1d_dataset_mpi(group_id, "status", statuses, total_particles, local_offset)
-  end subroutine write_particles_group_mpi
-
-  subroutine write_trajectory_group_mpi(group_id, particles, particle_count, history, flux, total_particles, local_offset, max_records)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    type(t_DustParticle), intent(in) :: particles(:)
-    integer, intent(in) :: particle_count
-    type(t_TrajectoryHistory), intent(in) :: history
-    type(t_FluxAccumulator), intent(in) :: flux
-    integer, intent(in) :: total_particles
-    integer, intent(in) :: local_offset
-    integer, intent(in) :: max_records
-    integer, allocatable :: record_count(:)
-    integer, allocatable :: int_matrix(:, :)
-    real(dp), allocatable :: matrix(:, :)
-
-    allocate (record_count(particle_count), matrix(particle_count, max_records), int_matrix(particle_count, max_records))
-    record_count = 0
-    if (allocated(history%record_count) .and. particle_count > 0) then
-      record_count = history%record_count(1:particle_count)
-    end if
-    where (record_count <= 0) record_count = 1
-    call write_int32_1d_dataset_mpi(group_id, "record_count", record_count, total_particles, local_offset)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "t", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "t", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "x", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "x", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "y", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "y", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "z", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "z", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "vx", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "vx", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "vy", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "vy", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "vz", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "vz", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "Q", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "Q", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "psi", matrix)
-    call write_real64_2d_dataset_mpi(group_id, "psi", matrix, total_particles, local_offset, max_records)
-    call fill_trajectory_cell_matrix(history, particles, particle_count, max_records, flux, int_matrix)
-    call write_int32_2d_dataset_mpi(group_id, "cell_id", int_matrix, total_particles, local_offset, max_records)
-  end subroutine write_trajectory_group_mpi
-
-  subroutine write_real64_1d_dataset_mpi(group_id, name, data, total_count, local_offset)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    real(dp), intent(in) :: data(:)
-    integer, intent(in) :: total_count
-    integer, intent(in) :: local_offset
-    integer(HID_T) :: space_id
-    integer(HID_T) :: mem_space_id
-    integer(HID_T) :: dataset_id
-    integer(HID_T) :: dxpl_id
-    integer(HSIZE_T) :: file_dims(1)
-    integer(HSIZE_T) :: mem_dims(1)
-    integer(HSIZE_T) :: start(1)
-    integer(HSIZE_T) :: count(1)
-    integer :: hdferr
-
-    file_dims = [int(total_count, HSIZE_T)]
-    mem_dims = [int(max(1, size(data)), HSIZE_T)]
-    start = [int(local_offset, HSIZE_T)]
-    count = [int(size(data), HSIZE_T)]
-    call h5screate_simple_f(1, file_dims, space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
-    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
-    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
-    call h5sclose_f(space_id, hdferr)
-    call require_ok(hdferr, "h5sclose_f")
-    call h5dget_space_f(dataset_id, space_id, hdferr)
-    call require_ok(hdferr, "h5dget_space_f("//trim(name)//")")
-    call h5screate_simple_f(1, mem_dims, mem_space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
-    call select_or_none(space_id, mem_space_id, start, count, hdferr)
-    call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
-    call collective_xfer(dxpl_id)
-    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, data, mem_dims, hdferr, &
-      file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
-    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
-    call close_dataset_write_ids(dataset_id, space_id, mem_space_id, dxpl_id)
-  end subroutine write_real64_1d_dataset_mpi
-
   subroutine write_int32_1d_dataset_mpi(group_id, name, data, total_count, local_offset)
     use HDF5
     integer(HID_T), intent(in) :: group_id
@@ -1474,163 +1132,6 @@ contains
     call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
     call close_dataset_write_ids(dataset_id, space_id, mem_space_id, dxpl_id)
   end subroutine write_int32_1d_dataset_mpi
-
-  subroutine write_string_1d_dataset_mpi(group_id, name, data, total_count, local_offset)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    character(len=*), intent(in) :: data(:)
-    integer, intent(in) :: total_count
-    integer, intent(in) :: local_offset
-    integer(HID_T) :: type_id
-    integer(HID_T) :: space_id
-    integer(HID_T) :: mem_space_id
-    integer(HID_T) :: dataset_id
-    integer(HID_T) :: dxpl_id
-    integer(HSIZE_T) :: file_dims(1)
-    integer(HSIZE_T) :: mem_dims(1)
-    integer(HSIZE_T) :: start(1)
-    integer(HSIZE_T) :: count(1)
-    integer :: hdferr
-
-    file_dims = [int(total_count, HSIZE_T)]
-    mem_dims = [int(max(1, size(data)), HSIZE_T)]
-    start = [int(local_offset, HSIZE_T)]
-    count = [int(size(data), HSIZE_T)]
-    call h5tcopy_f(H5T_FORTRAN_S1, type_id, hdferr)
-    call require_ok(hdferr, "h5tcopy_f("//trim(name)//")")
-    call h5tset_size_f(type_id, int(len(data), SIZE_T), hdferr)
-    call require_ok(hdferr, "h5tset_size_f("//trim(name)//")")
-    call h5screate_simple_f(1, file_dims, space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
-    call h5dcreate_f(group_id, trim(name), type_id, space_id, dataset_id, hdferr)
-    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
-    call h5sclose_f(space_id, hdferr)
-    call require_ok(hdferr, "h5sclose_f")
-    call h5dget_space_f(dataset_id, space_id, hdferr)
-    call require_ok(hdferr, "h5dget_space_f("//trim(name)//")")
-    call h5screate_simple_f(1, mem_dims, mem_space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
-    call select_or_none(space_id, mem_space_id, start, count, hdferr)
-    call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
-    call collective_xfer(dxpl_id)
-    call h5dwrite_f(dataset_id, type_id, data, mem_dims, hdferr, &
-      file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
-    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
-    call close_dataset_write_ids(dataset_id, space_id, mem_space_id, dxpl_id)
-    call h5tclose_f(type_id, hdferr)
-    call require_ok(hdferr, "h5tclose_f")
-  end subroutine write_string_1d_dataset_mpi
-
-  subroutine write_real64_2d_dataset_mpi(group_id, name, data, total_particles, local_offset, max_records)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    real(dp), intent(in) :: data(:, :)
-    integer, intent(in) :: total_particles
-    integer, intent(in) :: local_offset
-    integer, intent(in) :: max_records
-    real(dp), allocatable :: raw(:, :)
-    integer(HID_T) :: space_id
-    integer(HID_T) :: mem_space_id
-    integer(HID_T) :: dataset_id
-    integer(HID_T) :: dxpl_id
-    integer(HSIZE_T) :: file_dims(2)
-    integer(HSIZE_T) :: mem_dims(2)
-    integer(HSIZE_T) :: start(2)
-    integer(HSIZE_T) :: count(2)
-    integer :: hdferr
-    integer :: i
-    integer :: j
-
-    allocate (raw(max_records, max(1, size(data, 1))))
-    raw = 0.0_dp
-    do j = 1, max_records
-      do i = 1, size(data, 1)
-        raw(j, i) = data(i, j)
-      end do
-    end do
-    file_dims = [int(max_records, HSIZE_T), int(total_particles, HSIZE_T)]
-    mem_dims = [int(max_records, HSIZE_T), int(max(1, size(data, 1)), HSIZE_T)]
-    start = [0_HSIZE_T, int(local_offset, HSIZE_T)]
-    count = [int(max_records, HSIZE_T), int(size(data, 1), HSIZE_T)]
-    call create_collective_2d_dataset(group_id, name, H5T_NATIVE_DOUBLE, file_dims, dataset_id)
-    call h5dget_space_f(dataset_id, space_id, hdferr)
-    call require_ok(hdferr, "h5dget_space_f("//trim(name)//")")
-    call h5screate_simple_f(2, mem_dims, mem_space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
-    call select_or_none(space_id, mem_space_id, start, count, hdferr)
-    call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
-    call collective_xfer(dxpl_id)
-    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, mem_dims, hdferr, &
-      file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
-    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
-    call close_dataset_write_ids(dataset_id, space_id, mem_space_id, dxpl_id)
-  end subroutine write_real64_2d_dataset_mpi
-
-  subroutine write_int32_2d_dataset_mpi(group_id, name, data, total_particles, local_offset, max_records)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    integer, intent(in) :: data(:, :)
-    integer, intent(in) :: total_particles
-    integer, intent(in) :: local_offset
-    integer, intent(in) :: max_records
-    integer, allocatable :: raw(:, :)
-    integer(HID_T) :: space_id
-    integer(HID_T) :: mem_space_id
-    integer(HID_T) :: dataset_id
-    integer(HID_T) :: dxpl_id
-    integer(HSIZE_T) :: file_dims(2)
-    integer(HSIZE_T) :: mem_dims(2)
-    integer(HSIZE_T) :: start(2)
-    integer(HSIZE_T) :: count(2)
-    integer :: hdferr
-    integer :: i
-    integer :: j
-
-    allocate (raw(max_records, max(1, size(data, 1))))
-    raw = -1
-    do j = 1, max_records
-      do i = 1, size(data, 1)
-        raw(j, i) = data(i, j)
-      end do
-    end do
-    file_dims = [int(max_records, HSIZE_T), int(total_particles, HSIZE_T)]
-    mem_dims = [int(max_records, HSIZE_T), int(max(1, size(data, 1)), HSIZE_T)]
-    start = [0_HSIZE_T, int(local_offset, HSIZE_T)]
-    count = [int(max_records, HSIZE_T), int(size(data, 1), HSIZE_T)]
-    call create_collective_2d_dataset(group_id, name, H5T_NATIVE_INTEGER, file_dims, dataset_id)
-    call h5dget_space_f(dataset_id, space_id, hdferr)
-    call require_ok(hdferr, "h5dget_space_f("//trim(name)//")")
-    call h5screate_simple_f(2, mem_dims, mem_space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
-    call select_or_none(space_id, mem_space_id, start, count, hdferr)
-    call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
-    call collective_xfer(dxpl_id)
-    call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, raw, mem_dims, hdferr, &
-      file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
-    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
-    call close_dataset_write_ids(dataset_id, space_id, mem_space_id, dxpl_id)
-  end subroutine write_int32_2d_dataset_mpi
-
-  subroutine create_collective_2d_dataset(group_id, name, type_id, dims, dataset_id)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    integer(HID_T), intent(in) :: type_id
-    integer(HSIZE_T), intent(in) :: dims(2)
-    integer(HID_T), intent(out) :: dataset_id
-    integer(HID_T) :: space_id
-    integer :: hdferr
-
-    call h5screate_simple_f(2, dims, space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
-    call h5dcreate_f(group_id, trim(name), type_id, space_id, dataset_id, hdferr)
-    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
-    call h5sclose_f(space_id, hdferr)
-    call require_ok(hdferr, "h5sclose_f")
-  end subroutine create_collective_2d_dataset
 
   subroutine create_collective_4d_dataset(group_id, name, type_id, dims, dataset_id)
     use HDF5
@@ -1701,108 +1202,6 @@ contains
     call require_ok(hdferr, "h5dclose_f")
   end subroutine close_dataset_write_ids
 
-  subroutine reduce_flux_all(source, target)
-    use mpi
-    type(t_FluxAccumulator), intent(in) :: source
-    type(t_FluxAccumulator), intent(out) :: target
-
-    target = source
-    if (.not. target%enabled) return
-    if (allocated(target%n_d)) call allreduce_real_vector(target%n_d, "flux n_d")
-    if (allocated(target%rho_q)) call allreduce_real_vector(target%rho_q, "flux rho_q")
-    if (allocated(target%solid_volume_fraction)) call allreduce_real_vector(target%solid_volume_fraction, "flux volume fraction")
-    if (allocated(target%gamma_x)) call allreduce_real_vector(target%gamma_x, "flux gamma_x")
-    if (allocated(target%gamma_y)) call allreduce_real_vector(target%gamma_y, "flux gamma_y")
-    if (allocated(target%gamma_z)) call allreduce_real_vector(target%gamma_z, "flux gamma_z")
-    if (allocated(target%charge_gamma_x)) call allreduce_real_vector(target%charge_gamma_x, "flux charge_gamma_x")
-    if (allocated(target%charge_gamma_y)) call allreduce_real_vector(target%charge_gamma_y, "flux charge_gamma_y")
-    if (allocated(target%charge_gamma_z)) call allreduce_real_vector(target%charge_gamma_z, "flux charge_gamma_z")
-    if (allocated(target%volume_gamma_x)) call allreduce_real_vector(target%volume_gamma_x, "flux volume_gamma_x")
-    if (allocated(target%volume_gamma_y)) call allreduce_real_vector(target%volume_gamma_y, "flux volume_gamma_y")
-    if (allocated(target%volume_gamma_z)) call allreduce_real_vector(target%volume_gamma_z, "flux volume_gamma_z")
-    if (allocated(target%generated_count)) call allreduce_real_vector(target%generated_count, "grid generated_count")
-    if (allocated(target%generated_charge)) call allreduce_real_vector(target%generated_charge, "grid generated_charge")
-    if (allocated(target%generated_volume)) call allreduce_real_vector(target%generated_volume, "grid generated_volume")
-    if (allocated(target%impact_count)) call allreduce_real_vector(target%impact_count, "grid impact_count")
-    if (allocated(target%impact_charge)) call allreduce_real_vector(target%impact_charge, "grid impact_charge")
-    if (allocated(target%impact_volume)) call allreduce_real_vector(target%impact_volume, "grid impact_volume")
-    if (allocated(target%impact_speed)) call allreduce_real_vector(target%impact_speed, "grid impact_speed")
-  end subroutine reduce_flux_all
-
-  subroutine allreduce_real_vector(values, context)
-    use mpi
-    real(dp), allocatable, intent(inout) :: values(:)
-    character(len=*), intent(in) :: context
-    real(dp), allocatable :: reduced(:)
-    integer :: ierr
-
-    allocate (reduced(size(values)))
-    call MPI_Allreduce(values, reduced, size(values), MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
-    call require_mpi_ok(ierr, "MPI_Allreduce("//trim(context)//")")
-    values = reduced
-  end subroutine allreduce_real_vector
-
-  subroutine append_reduced_output_groups(path, flux, diagnostics, escape_count, escape_charge)
-    use HDF5
-    character(len=*), intent(in) :: path
-    type(t_FluxAccumulator), intent(in) :: flux
-    real(dp), intent(in) :: diagnostics(10)
-    real(dp), intent(in) :: escape_count(6)
-    real(dp), intent(in) :: escape_charge(6)
-    integer(HID_T) :: file_id
-    integer(HID_T) :: group_id
-    integer :: hdferr
-    real(dp) :: denominator
-
-    call h5open_f(hdferr)
-    call require_ok(hdferr, "h5open_f")
-    call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr)
-    call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
-    call write_output_grid_group(file_id, flux)
-    call h5gcreate_f(file_id, "/dust_density", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_density)")
-    call write_flux_density_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_density)")
-    call h5gcreate_f(file_id, "/dust_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_flux)")
-    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_flux)")
-    call h5gcreate_f(file_id, "/dust_charge_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_charge_flux)")
-    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_charge_flux)")
-    call h5gcreate_f(file_id, "/dust_volume_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/dust_volume_flux)")
-    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/dust_volume_flux)")
-    call h5gcreate_f(file_id, "/grid_accumulation", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/grid_accumulation)")
-    call write_grid_accumulation_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/grid_accumulation)")
-    call h5gcreate_f(file_id, "/diagnostics", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f(/diagnostics)")
-    denominator = diagnostics(10)
-    call write_diagnostics_group( &
-      group_id, diagnostics(1), diagnostics(2), diagnostics(3), diagnostics(4), diagnostics(5), &
-      safe_divide(diagnostics(6), denominator), safe_divide(diagnostics(7), denominator), &
-      safe_divide(diagnostics(8), denominator), safe_divide(diagnostics(9), denominator), &
-      escape_count, escape_charge &
-    )
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f(/diagnostics)")
-    call h5fflush_f(file_id, H5F_SCOPE_LOCAL_F, hdferr)
-    call require_ok(hdferr, "h5fflush_f")
-    call h5fclose_f(file_id, hdferr)
-    call require_ok(hdferr, "h5fclose_f")
-    call h5close_f(hdferr)
-    call require_ok(hdferr, "h5close_f")
-  end subroutine append_reduced_output_groups
-
   subroutine require_mpi_ok(status, context)
     use mpi
     integer, intent(in) :: status
@@ -1842,10 +1241,12 @@ contains
       call write_flux_flat_dataset(group_id, name_x, flux, flux%charge_gamma_x)
       call write_flux_flat_dataset(group_id, name_y, flux, flux%charge_gamma_y)
       call write_flux_flat_dataset(group_id, name_z, flux, flux%charge_gamma_z)
-    case default
+    case ("Vx")
       call write_flux_flat_dataset(group_id, name_x, flux, flux%volume_gamma_x)
       call write_flux_flat_dataset(group_id, name_y, flux, flux%volume_gamma_y)
       call write_flux_flat_dataset(group_id, name_z, flux, flux%volume_gamma_z)
+    case default
+      error stop "unknown flux vector group"
     end select
   end subroutine write_flux_vector_group
 
@@ -2609,55 +2010,19 @@ contains
     if (hdferr /= 0) exists = .false.
   end function link_exists
 
-  real(dp) function read_optional_scalar(file_id, dataset, default_value) result(value)
+  logical function has_final_output_groups(file_id) result(has_groups)
     use HDF5
     integer(HID_T), intent(in) :: file_id
-    character(len=*), intent(in) :: dataset
-    real(dp), intent(in) :: default_value
 
-    value = default_value
-    if (.not. link_exists(file_id, dataset)) return
-    call read_real64_scalar_or_first_dataset(file_id, dataset, value)
-  end function read_optional_scalar
-
-  subroutine read_real64_scalar_or_first_dataset(file_id, dataset, value)
-    use HDF5
-    integer(HID_T), intent(in) :: file_id
-    character(len=*), intent(in) :: dataset
-    real(dp), intent(out) :: value
-    real(dp), allocatable :: values(:)
-    integer(HID_T) :: dataset_id
-    integer(HID_T) :: space_id
-    integer(HSIZE_T) :: dims(1)
-    integer(HSIZE_T) :: maxdims(1)
-    integer :: hdferr
-    integer :: rank
-
-    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
-    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
-    call h5dget_space_f(dataset_id, space_id, hdferr)
-    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
-    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
-    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
-    if (rank == 0) then
-      dims = [1_HSIZE_T]
-      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, value, dims, hdferr)
-      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
-    else if (rank == 1) then
-      call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
-      call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
-      allocate (values(int(dims(1))))
-      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, values, dims, hdferr)
-      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
-      if (size(values) > 0) value = values(1)
-    else
-      error stop "HDF5 dataset rank mismatch for scalar read"
-    end if
-    call h5sclose_f(space_id, hdferr)
-    call require_ok(hdferr, "h5sclose_f")
-    call h5dclose_f(dataset_id, hdferr)
-    call require_ok(hdferr, "h5dclose_f")
-  end subroutine read_real64_scalar_or_first_dataset
+    has_groups = link_exists(file_id, "/particles") .or. &
+      link_exists(file_id, "/trajectory") .or. &
+      link_exists(file_id, "/dust_density") .or. &
+      link_exists(file_id, "/dust_flux") .or. &
+      link_exists(file_id, "/dust_charge_flux") .or. &
+      link_exists(file_id, "/dust_volume_flux") .or. &
+      link_exists(file_id, "/grid_accumulation") .or. &
+      link_exists(file_id, "/diagnostics")
+  end function has_final_output_groups
 
   real(dp) function mass_for_radius(dust_density, fallback_mass, radius) result(mass)
     real(dp), intent(in) :: dust_density

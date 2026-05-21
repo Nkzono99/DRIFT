@@ -5,8 +5,7 @@ module drift_simulator
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
     hdf5_parallel_is_enabled, read_finbound_primitives_hdf5, read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, &
-    flush_dust_record_hdf5, flush_dust_record_hdf5_mpi, flush_dust_record_hdf5_spatial_mpi, &
-    write_dust_output_hdf5, write_dust_output_hdf5_mpi
+    flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_ohhelp_regions, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, configure_ohhelp_region_particle_ranges, &
@@ -113,8 +112,7 @@ contains
     character(len=512) :: generated_path
     character(len=512) :: accumulation_path
     character(len=512) :: output_directory
-    logical :: mpi_io_enabled
-    logical :: output_rank_split_enabled
+    logical :: rank_directory_enabled
     logical :: particle_records_enabled
     logical :: spatial_enabled
     logical :: ohhelp_enabled
@@ -127,7 +125,7 @@ contains
     integer :: ohhelp_region_last(OHHELP_REGION_COUNT)
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
-    call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_io_enabled)
+    call resolve_parallel_runtime(config, mpi_rank, mpi_world_size)
     local_macro_particles_per_step = config%macro_particles_per_step
     call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
     call read_release_kernel_if_available(config, launch_table)
@@ -138,8 +136,8 @@ contains
     end if
     spatial_enabled = field_grid%enabled
     ohhelp_enabled = spatial_enabled .and. mpi_world_size > 1
-    output_rank_split_enabled = mpi_world_size > 1 .and. .not. mpi_io_enabled
-    call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, output_rank_split_enabled, output_directory)
+    rank_directory_enabled = mpi_world_size > 1
+    call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, rank_directory_enabled, output_directory)
     if (spatial_enabled) then
       call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
       call copy_field_grid_geometry(field_grid, ownership_field_grid)
@@ -237,7 +235,7 @@ contains
       if (mod(step, max(1, config%output_interval)) == 0) then
         call append_flux_record(flux, step)
         call flush_hdf5_record_if_requested( &
-          config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, spatial_enabled, ownership_field_grid, flux, step &
+          config, trim(output_directory), rank_directory_enabled, spatial_enabled, ownership_field_grid, flux, step &
         )
         if (write_raw_csv) then
           call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
@@ -245,7 +243,7 @@ contains
       else if (step == config%max_steps) then
         call append_flux_record(flux, step)
         call flush_hdf5_record_if_requested( &
-          config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, spatial_enabled, ownership_field_grid, flux, step &
+          config, trim(output_directory), rank_directory_enabled, spatial_enabled, ownership_field_grid, flux, step &
         )
       end if
       if (step == config%max_steps) exit
@@ -347,7 +345,7 @@ contains
     write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
     close (diagnostics_unit)
     call write_hdf5_output_if_requested( &
-      config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, particles, particle_count, trajectory_history, &
+      config, trim(output_directory), rank_directory_enabled, particles, particle_count, trajectory_history, &
       flux, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &
@@ -506,42 +504,42 @@ contains
     call read_finbound_primitives_hdf5(trim(path), finbound_geometry)
   end subroutine read_finbound_primitives_if_available
 
-  subroutine flush_hdf5_record_if_requested(config, output_directory, rank_directory_enabled, mpi_io_enabled, spatial_enabled, global_field_grid, flux, step)
+  subroutine flush_hdf5_record_if_requested(config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, flux, step)
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: rank_directory_enabled
-    logical, intent(in) :: mpi_io_enabled
     logical, intent(in) :: spatial_enabled
     type(t_FieldGrid), intent(in) :: global_field_grid
     type(t_FluxAccumulator), intent(in) :: flux
     integer, intent(in) :: step
     character(len=512) :: output_path
     character(len=512) :: output_parent
+    logical :: shared_hdf5_records_enabled
 
     if (.not. flux%enabled) return
     if (flux%record_count <= 0) return
 
-    if (spatial_enabled .and. global_field_grid%enabled .and. hdf5_parallel_is_enabled()) then
-      output_path = resolved_hdf5_output_path(config, config%output_directory, .false., .true.)
+    shared_hdf5_records_enabled = rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled .and. &
+      hdf5_parallel_is_enabled()
+    if (shared_hdf5_records_enabled) then
+      output_path = resolved_hdf5_output_path(config, config%output_directory, .false.)
     else
-      output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled, mpi_io_enabled)
+      output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
     end if
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    if (spatial_enabled .and. global_field_grid%enabled .and. hdf5_parallel_is_enabled()) then
+    if (shared_hdf5_records_enabled) then
       call flush_dust_record_hdf5_spatial_mpi( &
         trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
         step, flux%record_count - 1 &
       )
-    else if (mpi_io_enabled .and. hdf5_parallel_is_enabled()) then
-      call flush_dust_record_hdf5_mpi(trim(output_path), flux, step, flux%record_count - 1)
     else
       call flush_dust_record_hdf5(trim(output_path), flux, step, flux%record_count - 1)
     end if
   end subroutine flush_hdf5_record_if_requested
 
   subroutine write_hdf5_output_if_requested( &
-    config, output_directory, rank_directory_enabled, mpi_io_enabled, particles, particle_count, history, flux, &
+    config, output_directory, rank_directory_enabled, particles, particle_count, history, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
     escape_boundary_count, escape_boundary_charge &
@@ -549,7 +547,6 @@ contains
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: rank_directory_enabled
-    logical, intent(in) :: mpi_io_enabled
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     type(t_TrajectoryHistory), intent(in) :: history
@@ -568,40 +565,26 @@ contains
     character(len=512) :: output_path
     character(len=512) :: output_parent
 
-    output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled, mpi_io_enabled)
+    output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    if (mpi_io_enabled .and. hdf5_parallel_is_enabled()) then
-      call write_dust_output_hdf5_mpi( &
-        trim(output_path), particles, particle_count, history, flux, &
-        total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-        conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-        escape_boundary_count, escape_boundary_charge &
-      )
-    else
-      call write_dust_output_hdf5( &
-        trim(output_path), particles, particle_count, history, flux, &
-        total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-        conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-        escape_boundary_count, escape_boundary_charge &
-      )
-    end if
+    call write_dust_output_hdf5( &
+      trim(output_path), particles, particle_count, history, flux, &
+      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      escape_boundary_count, escape_boundary_charge &
+    )
   end subroutine write_hdf5_output_if_requested
 
-  pure function resolved_hdf5_output_path(config, output_directory, rank_directory_enabled, mpi_io_enabled) result(output_path)
+  pure function resolved_hdf5_output_path(config, output_directory, rank_directory_enabled) result(output_path)
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: rank_directory_enabled
-    logical, intent(in) :: mpi_io_enabled
     character(len=512) :: output_path
 
     if (len_trim(config%output_hdf5) == 0) then
-      if (mpi_io_enabled) then
-        output_path = trim(config%output_directory)//"/dust_output.h5"
-      else
-        output_path = trim(output_directory)//"/dust_output.h5"
-      end if
-    else if (rank_directory_enabled .and. .not. mpi_io_enabled) then
+      output_path = trim(output_directory)//"/dust_output.h5"
+    else if (rank_directory_enabled) then
       output_path = trim(output_directory)//"/"//trim(basename(config%output_hdf5))
     else
       output_path = trim(config%output_hdf5)

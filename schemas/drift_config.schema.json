@@ -134,10 +134,6 @@
           "type": "string",
           "description": "Path to canonical charging_lut.h5 for grid charging."
         },
-        "lut": {
-          "type": "string",
-          "description": "Alias for charging_lut."
-        },
         "surface_charging_lut": {
           "type": "string",
           "description": "Path to surface charging LUT used for BEACH release gating."
@@ -542,17 +538,16 @@
     },
     "output": {
       "type": "object",
-      "description": "Simulation output layout and detail level.",
+      "description": "Simulation output destination, HDF5 path, and diagnostic detail level.",
       "additionalProperties": true,
       "properties": {
-        "layout": {
-          "type": "string",
-          "enum": ["combined", "split"],
-          "description": "Output HDF5 layout."
-        },
         "directory": {
           "type": "string",
           "description": "Output directory path."
+        },
+        "hdf5": {
+          "type": "string",
+          "description": "Direct path to combined dust_output.h5. When omitted, the runner writes dust_output.h5 under output.directory."
         },
         "raw_csv": {
           "type": "boolean",
@@ -585,16 +580,6 @@
         "nodes": {
           "$ref": "#/definitions/integerVector3",
           "description": "Cartesian MPI process grid for the spatial OhHelp mode. The product must match MPI world size."
-        },
-        "rank": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Manual rank override."
-        },
-        "world_size": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Manual world-size override."
         }
       }
     }

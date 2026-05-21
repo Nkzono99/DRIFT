@@ -1,7 +1,7 @@
 module drift_parallel_runtime
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
-  use drift_mpi_runtime, only: mpi_runtime_is_active, mpi_runtime_is_enabled, start_mpi_runtime
+  use drift_mpi_runtime, only: mpi_runtime_is_enabled, start_mpi_runtime
   use drift_ohhelp_spatial, only: ohhelp_owner_rank_for_position
   use drift_particle, only: t_DustParticle
   use drift_particle_migration, only: append_migrated_particles, build_particle_send_plan, &
@@ -10,39 +10,34 @@ module drift_parallel_runtime
   implicit none
   private
   public :: resolve_parallel_runtime, effective_output_directory, &
-    configure_launch_table_spatial, parallel_hdf5_is_active, &
+    configure_launch_table_spatial, &
     migrate_particles_spatial, particle_owner_rank_spatial, partition_particles_spatial
 
 contains
 
-  subroutine resolve_parallel_runtime(config, rank, world_size, mpi_io_enabled)
+  subroutine resolve_parallel_runtime(config, rank, world_size)
     type(t_DriftConfig), intent(in) :: config
     integer, intent(out) :: rank
     integer, intent(out) :: world_size
-    logical, intent(out), optional :: mpi_io_enabled
     logical :: mpi_active
     logical :: mpi_requested
     logical :: rank_from_env
     logical :: size_from_env
     integer :: node_product
 
-    rank = config%parallel_rank
+    rank = -1
     rank_from_env = .false.
-    if (rank < 0) then
-      call read_first_env_integer(rank, [ &
-        character(len=32) :: "OMPI_COMM_WORLD_RANK", "PMI_RANK", "SLURM_PROCID", "MV2_COMM_WORLD_RANK" &
-      ], rank_from_env)
-    end if
-    world_size = config%parallel_world_size
+    call read_first_env_integer(rank, [ &
+      character(len=32) :: "OMPI_COMM_WORLD_RANK", "PMI_RANK", "SLURM_PROCID", "MV2_COMM_WORLD_RANK" &
+    ], rank_from_env)
+    world_size = -1
     size_from_env = .false.
-    if (world_size <= 0) then
-      call read_first_env_integer(world_size, [ &
-        character(len=32) :: "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS", "MV2_COMM_WORLD_SIZE" &
-      ], size_from_env)
-    end if
+    call read_first_env_integer(world_size, [ &
+      character(len=32) :: "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS", "MV2_COMM_WORLD_SIZE" &
+    ], size_from_env)
     node_product = product(config%parallel_nodes)
     mpi_requested = mpi_runtime_is_enabled() .and. &
-      (rank_from_env .or. size_from_env .or. config%parallel_world_size > 1)
+      (rank_from_env .or. size_from_env .or. node_product > 1)
     call start_mpi_runtime(mpi_requested, rank, world_size, mpi_active)
     if (rank < 0) rank = 0
     if (world_size <= 0) world_size = 1
@@ -53,12 +48,7 @@ contains
     if (world_size > 1 .and. .not. mpi_active) then
       error stop "spatial_ohhelp with world_size > 1 requires MPI runtime support"
     end if
-    if (present(mpi_io_enabled)) mpi_io_enabled = .false.
   end subroutine resolve_parallel_runtime
-
-  logical function parallel_hdf5_is_active() result(active)
-    active = mpi_runtime_is_active()
-  end function parallel_hdf5_is_active
 
   subroutine read_first_env_integer(value, names, found_any)
     integer, intent(inout) :: value
@@ -120,7 +110,6 @@ contains
     integer :: read_slot
     integer :: write_slot
     integer :: owner
-    integer :: cell(3)
 
     if (.not. table%enabled) return
     table%cursor = 1

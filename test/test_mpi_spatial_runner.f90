@@ -189,6 +189,7 @@ contains
     integer(HSIZE_T) :: maxdims(4)
     integer :: hdferr
     integer :: rank
+    integer :: step_data(1)
     logical :: exists
 
     count = 0
@@ -227,6 +228,37 @@ contains
     call require_hdf5_ok(hdferr, "h5sclose_f(shared record)")
     call h5dclose_f(dataset_id, hdferr)
     call require_hdf5_ok(hdferr, "h5dclose_f(shared record)")
+    call h5dopen_f(file_id, "/records/record_000000/step", dataset_id, hdferr)
+    if (hdferr /= 0) then
+      count = count + 1
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dget_space_f(shared record step)")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_hdf5_ok(hdferr, "h5sget_simple_extent_ndims_f(shared record step)")
+    dims = 0_HSIZE_T
+    maxdims = 0_HSIZE_T
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    if (hdferr < 0) then
+      count = count + 1
+      call h5sclose_f(space_id, hdferr)
+      call h5dclose_f(dataset_id, hdferr)
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, step_data, dims(1:1), hdferr)
+    call require_hdf5_ok(hdferr, "h5dread_f(shared record step)")
+    if (rank /= 1) count = count + 1
+    if (dims(1) /= 1_HSIZE_T) count = count + 1
+    if (step_data(1) /= 0) count = count + 1
+    call h5sclose_f(space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5sclose_f(shared record step)")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dclose_f(shared record step)")
     call h5fclose_f(file_id, hdferr)
     call require_hdf5_ok(hdferr, "h5fclose_f(shared record)")
     call h5close_f(hdferr)

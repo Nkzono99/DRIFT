@@ -719,13 +719,13 @@ contains
     if (.not. record_exists) then
       call h5gcreate_f(records_id, trim(record_name), record_id, hdferr)
       call require_ok(hdferr, "h5gcreate_f(spatial record)")
+      allocate (step_data(1))
+      step_data = record_step
       if (mpi_rank == 0) then
-        allocate (step_data(1))
-        step_data = record_step
+        call write_int32_1d_dataset_mpi(record_id, "step", step_data, 1, 0, 1)
       else
-        allocate (step_data(0))
+        call write_int32_1d_dataset_mpi(record_id, "step", step_data, 1, 0, 0)
       end if
-      call write_int32_1d_dataset_mpi(record_id, "step", step_data, 1, 0)
       call write_flux_output_groups_spatial_mpi(record_id, flux, global_shape, global_lower, global_spacing, "spatial record")
 
       call h5gclose_f(record_id, hdferr)
@@ -973,13 +973,14 @@ contains
   end subroutine fill_trajectory_cell_matrix
 
 #ifdef DRIFT_ENABLE_MPI_HDF5
-  subroutine write_int32_1d_dataset_mpi(group_id, name, data, total_count, local_offset)
+  subroutine write_int32_1d_dataset_mpi(group_id, name, data, total_count, local_offset, local_count)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     character(len=*), intent(in) :: name
     integer, intent(in) :: data(:)
     integer, intent(in) :: total_count
     integer, intent(in) :: local_offset
+    integer, intent(in), optional :: local_count
     integer(HID_T) :: space_id
     integer(HID_T) :: mem_space_id
     integer(HID_T) :: dataset_id
@@ -994,6 +995,7 @@ contains
     mem_dims = [int(max(1, size(data)), HSIZE_T)]
     start = [int(local_offset, HSIZE_T)]
     count = [int(size(data), HSIZE_T)]
+    if (present(local_count)) count = [int(local_count, HSIZE_T)]
     call h5screate_simple_f(1, file_dims, space_id, hdferr)
     call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
     call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dataset_id, hdferr)

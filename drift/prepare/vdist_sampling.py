@@ -136,7 +136,7 @@ def surface_features_for_target_ids(field: FieldSnapshot, target_ids: np.ndarray
     e_normal = np.sum(electric * normals, axis=1)
     e_abs = np.sqrt(np.sum(electric * electric, axis=1))
     e_tangent = np.sqrt(np.maximum(e_abs * e_abs - e_normal * e_normal, 0.0))
-    phi = np.asarray([field.phi_at(center) for center in centers], dtype=np.float64)
+    phi = field.phi_at_many(centers)
     area = np.asarray(surface.face_area[ids], dtype=np.float64)
     return np.column_stack(
         [
@@ -248,8 +248,9 @@ def interpolate_surface_charging_lut(
         raise ValueError("target_id count must match sparse charging LUT node count")
     if np.any(ids < 0) or np.any(ids >= total):
         raise ValueError("surface vdist target_id is outside the field surface face range")
-    normalizer = FeatureNormalizer.from_features(surface_features_for_target_ids(field, ids))
-    representative = normalizer.transform(surface_features_for_target_ids(field, ids))
+    representative_features = surface_features_for_target_ids(field, ids)
+    normalizer = FeatureNormalizer.from_features(representative_features)
+    representative = normalizer.transform(representative_features)
     tree = cKDTree(representative)
     k = max(1, min(int(neighbors), ids.size))
     shape = (total, sparse_lut.psi_grid.size)

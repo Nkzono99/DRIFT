@@ -477,6 +477,10 @@ class FieldSnapshot:
         p = self.wrap_periodic(position)
         return _interp3(self.phi, self.x, self.y, self.z, p)
 
+    def phi_at_many(self, positions: object) -> np.ndarray:
+        p = self.wrap_periodic_points(positions)
+        return _interp3_many(self.phi, self.x, self.y, self.z, p)
+
     def electric_field_at(self, position: Iterable[float]) -> np.ndarray:
         p = self.wrap_periodic(position)
         return np.array(

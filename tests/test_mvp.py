@@ -330,7 +330,7 @@ class FieldSnapshotTests(unittest.TestCase):
             x=[0.0, 1.0],
             y=[0.0, 1.0],
             z=[0.0, 1.0],
-            phi=np.zeros((2, 2, 2), dtype=np.float64),
+            phi=base,
             electric_x=base,
             electric_y=10.0 * base,
             electric_z=100.0 * base,
@@ -344,6 +344,8 @@ class FieldSnapshotTests(unittest.TestCase):
             field.electric_field_at_many([[1.0, 0.6, 0.7], [1.0, 0.6, 0.7]]),
             [[3.5, 25.5, 215.0], [3.5, 25.5, 215.0]],
         )
+        self.assertAlmostEqual(field.phi_at([1.0, 0.6, 0.7]), 5.0)
+        np.testing.assert_allclose(field.phi_at_many([[1.0, 0.6, 0.7], [0.0, 0.5, 0.25]]), [5.0, 2.0])
 
     def test_grid_node_ids_use_x_fast_order(self) -> None:
         field = FieldSnapshot.from_arrays(

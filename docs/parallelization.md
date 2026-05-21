@@ -19,8 +19,10 @@ rank-local に抑えるため、MPIEMSES3D と同じく OhHelp を使った領�
     field grid、charging LUT、flux accumulator を rank-local slab + ghost へ slice する。
   - step 後の active 粒子は OhHelp 互換の grid 座標/owner 判定を通し、DRIFT full payload を
     `MPI_Alltoallv` で交換する。OhHelp `oh3_transbound` の native particle buffer への置換は次段階。
-  - shared MPI-HDF5 は粒子 trajectory hyperslab と final aggregate には対応しているが、
-    spatial mode の `/records` は rank-local HDF5 へ fallback する。
+  - shared MPI-HDF5 は粒子 trajectory hyperslab と final aggregate に対応している。
+    spatial mode の streaming `/records` も rank-local slab を shared file の global
+    grid hyperslab へ集約して逐次 flush する。spatial mode の final aggregate はまだ
+    rank-local HDF5 へ fallback する。
 
 この暫定方式は実装が単純ですが、grid product の memory が rank 数に比例して増えます。
 2000 core 規模では粒子計算より、full grid の複製と allreduce/final gather が先に律速します。
@@ -94,9 +96,9 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
   MPI world size と一致している必要がある。
 
 接続済みの部分は release source の spatial compact、rank-local field/charging/accumulation
-allocation、step 後の particle migration、rank-local HDF5 output fallback です。未接続の
-大きな部分は OhHelp `oh3_init`/`oh3_transbound` を runner step に接続することと、
-shared MPI-HDF5 での spatial `/records` hyperslab 集約です。
+allocation、step 後の particle migration、rank-local final HDF5 output fallback、shared
+MPI-HDF5 での spatial `/records` hyperslab 集約です。未接続の大きな部分は OhHelp
+`oh3_init`/`oh3_transbound` を runner step に接続することです。
 
 ## 近い上限見積もり
 

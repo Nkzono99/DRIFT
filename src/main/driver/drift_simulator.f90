@@ -5,7 +5,8 @@ module drift_simulator
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
     hdf5_parallel_is_enabled, read_finbound_primitives_hdf5, read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, &
-    flush_dust_record_hdf5, flush_dust_record_hdf5_mpi, write_dust_output_hdf5, write_dust_output_hdf5_mpi
+    flush_dust_record_hdf5, flush_dust_record_hdf5_mpi, flush_dust_record_hdf5_spatial_mpi, &
+    write_dust_output_hdf5, write_dust_output_hdf5_mpi
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
@@ -196,13 +197,17 @@ contains
       end if
       if (mod(step, max(1, config%output_interval)) == 0) then
         call append_flux_record(flux, step)
-        call flush_hdf5_record_if_requested(config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, flux, step)
+        call flush_hdf5_record_if_requested( &
+          config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, spatial_enabled, ownership_field_grid, flux, step &
+        )
         if (write_raw_csv) then
           call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
         end if
       else if (step == config%max_steps) then
         call append_flux_record(flux, step)
-        call flush_hdf5_record_if_requested(config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, flux, step)
+        call flush_hdf5_record_if_requested( &
+          config, trim(output_directory), output_rank_split_enabled, mpi_io_enabled, spatial_enabled, ownership_field_grid, flux, step &
+        )
       end if
       if (step == config%max_steps) exit
 
@@ -377,11 +382,13 @@ contains
     particle_count = write_slot
   end subroutine compact_inactive_particles
 
-  subroutine flush_hdf5_record_if_requested(config, output_directory, mpi_split_enabled, mpi_io_enabled, flux, step)
+  subroutine flush_hdf5_record_if_requested(config, output_directory, mpi_split_enabled, mpi_io_enabled, spatial_enabled, global_field_grid, flux, step)
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: mpi_split_enabled
     logical, intent(in) :: mpi_io_enabled
+    logical, intent(in) :: spatial_enabled
+    type(t_FieldGrid), intent(in) :: global_field_grid
     type(t_FluxAccumulator), intent(in) :: flux
     integer, intent(in) :: step
     character(len=512) :: output_path
@@ -390,10 +397,19 @@ contains
     if (.not. flux%enabled) return
     if (flux%record_count <= 0) return
 
-    output_path = resolved_hdf5_output_path(config, output_directory, mpi_split_enabled, mpi_io_enabled)
+    if (spatial_enabled .and. global_field_grid%enabled .and. hdf5_parallel_is_enabled()) then
+      output_path = resolved_hdf5_output_path(config, config%output_directory, .false., .true.)
+    else
+      output_path = resolved_hdf5_output_path(config, output_directory, mpi_split_enabled, mpi_io_enabled)
+    end if
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    if (mpi_io_enabled .and. hdf5_parallel_is_enabled()) then
+    if (spatial_enabled .and. global_field_grid%enabled .and. hdf5_parallel_is_enabled()) then
+      call flush_dust_record_hdf5_spatial_mpi( &
+        trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
+        step, flux%record_count - 1 &
+      )
+    else if (mpi_io_enabled .and. hdf5_parallel_is_enabled()) then
       call flush_dust_record_hdf5_mpi(trim(output_path), flux, step, flux%record_count - 1)
     else
       call flush_dust_record_hdf5(trim(output_path), flux, step, flux%record_count - 1)

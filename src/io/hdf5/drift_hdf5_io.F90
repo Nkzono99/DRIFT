@@ -15,6 +15,7 @@ module drift_hdf5_io
   public :: read_real64_vector_hdf5
   public :: flush_dust_record_hdf5
   public :: flush_dust_record_hdf5_mpi
+  public :: flush_dust_record_hdf5_spatial_mpi
   public :: write_dust_output_hdf5
   public :: write_dust_output_hdf5_mpi
   public :: write_real64_vector_hdf5
@@ -744,6 +745,124 @@ contains
   end subroutine write_dust_output_hdf5
 
 #ifdef DRIFT_ENABLE_MPI_HDF5
+  subroutine flush_dust_record_hdf5_spatial_mpi(path, flux, global_shape, global_lower, global_spacing, step, record_index)
+    use HDF5
+    use mpi
+    character(len=*), intent(in) :: path
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    integer, intent(in) :: step
+    integer, intent(in) :: record_index
+    type(t_FluxAccumulator) :: global_flux
+    integer(HID_T) :: file_id
+    integer(HID_T) :: fapl_id
+    integer(HID_T) :: records_id
+    integer(HID_T) :: record_id
+    integer(HID_T) :: group_id
+    integer :: hdferr
+    integer :: ierr
+    integer :: mpi_rank
+    integer, allocatable :: step_data(:)
+    logical :: exists
+    logical :: records_exists
+    logical :: record_exists
+    character(len=64) :: record_name
+
+    if (.not. flux%enabled) return
+    if (any(global_shape <= 0) .or. any(global_spacing <= 0.0_dp)) then
+      error stop "spatial MPI record flush requires positive global grid geometry"
+    end if
+
+    call MPI_Comm_rank(MPI_COMM_WORLD, mpi_rank, ierr)
+    call require_mpi_ok(ierr, "MPI_Comm_rank(spatial record flush)")
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5pcreate_f(H5P_FILE_ACCESS_F, fapl_id, hdferr)
+    call require_ok(hdferr, "h5pcreate_f(spatial record file access)")
+    call h5pset_fapl_mpio_f(fapl_id, MPI_COMM_WORLD, MPI_INFO_NULL, hdferr)
+    call require_ok(hdferr, "h5pset_fapl_mpio_f(spatial record)")
+
+    inquire (file=trim(path), exist=exists)
+    if (exists) then
+      call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr, access_prp=fapl_id)
+      call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
+    else
+      call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr, access_prp=fapl_id)
+      call require_ok(hdferr, "h5fcreate_f("//trim(path)//")")
+      call write_product_metadata(file_id)
+      call initialize_global_flux_metadata(global_flux, flux, global_shape, global_lower, global_spacing)
+      call write_output_grid_group(file_id, global_flux)
+    end if
+    call h5pclose_f(fapl_id, hdferr)
+    call require_ok(hdferr, "h5pclose_f(spatial record file access)")
+
+    records_exists = link_exists(file_id, "/records")
+    if (records_exists) then
+      call h5gopen_f(file_id, "/records", records_id, hdferr)
+      call require_ok(hdferr, "h5gopen_f(/records)")
+    else
+      call h5gcreate_f(file_id, "/records", records_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(/records)")
+    end if
+
+    write (record_name, '("record_", I6.6)') max(0, record_index)
+    record_exists = link_exists(records_id, trim(record_name))
+    if (.not. record_exists) then
+      call h5gcreate_f(records_id, trim(record_name), record_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(spatial record)")
+      if (mpi_rank == 0) then
+        allocate (step_data(1))
+        step_data = step
+      else
+        allocate (step_data(0))
+      end if
+      call write_int32_1d_dataset_mpi(record_id, "step", step_data, 1, 0)
+
+      call h5gcreate_f(record_id, "dust_density", group_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_density)")
+      call write_flux_density_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
+      call h5gclose_f(group_id, hdferr)
+      call require_ok(hdferr, "h5gclose_f(spatial record/dust_density)")
+
+      call h5gcreate_f(record_id, "dust_flux", group_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_flux)")
+      call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Gamma_x", "Gamma_y", "Gamma_z")
+      call h5gclose_f(group_id, hdferr)
+      call require_ok(hdferr, "h5gclose_f(spatial record/dust_flux)")
+
+      call h5gcreate_f(record_id, "dust_charge_flux", group_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_charge_flux)")
+      call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Jx", "Jy", "Jz")
+      call h5gclose_f(group_id, hdferr)
+      call require_ok(hdferr, "h5gclose_f(spatial record/dust_charge_flux)")
+
+      call h5gcreate_f(record_id, "dust_volume_flux", group_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(spatial record/dust_volume_flux)")
+      call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Vx", "Vy", "Vz")
+      call h5gclose_f(group_id, hdferr)
+      call require_ok(hdferr, "h5gclose_f(spatial record/dust_volume_flux)")
+
+      call h5gcreate_f(record_id, "grid_accumulation", group_id, hdferr)
+      call require_ok(hdferr, "h5gcreate_f(spatial record/grid_accumulation)")
+      call write_grid_accumulation_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
+      call h5gclose_f(group_id, hdferr)
+      call require_ok(hdferr, "h5gclose_f(spatial record/grid_accumulation)")
+
+      call h5gclose_f(record_id, hdferr)
+      call require_ok(hdferr, "h5gclose_f(spatial record)")
+    end if
+    call h5gclose_f(records_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/records)")
+    call h5fflush_f(file_id, H5F_SCOPE_GLOBAL_F, hdferr)
+    call require_ok(hdferr, "h5fflush_f(spatial record)")
+    call h5fclose_f(file_id, hdferr)
+    call require_ok(hdferr, "h5fclose_f(spatial record)")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f(spatial record)")
+  end subroutine flush_dust_record_hdf5_spatial_mpi
+
   subroutine write_dust_output_hdf5_mpi( &
     path, particles, particle_count, history, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
@@ -891,6 +1010,18 @@ contains
     call require_mpi_ok(ierr, "MPI_Barrier(after record flush)")
   end subroutine flush_dust_record_hdf5_mpi
 #else
+  subroutine flush_dust_record_hdf5_spatial_mpi(path, flux, global_shape, global_lower, global_spacing, step, record_index)
+    character(len=*), intent(in) :: path
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    integer, intent(in) :: step
+    integer, intent(in) :: record_index
+
+    error stop "DRIFT was built without MPI-HDF5 support"
+  end subroutine flush_dust_record_hdf5_spatial_mpi
+
   subroutine flush_dust_record_hdf5_mpi(path, flux, step, record_index)
     character(len=*), intent(in) :: path
     type(t_FluxAccumulator), intent(in) :: flux
@@ -1501,6 +1632,24 @@ contains
     call require_ok(hdferr, "h5sclose_f")
   end subroutine create_collective_2d_dataset
 
+  subroutine create_collective_4d_dataset(group_id, name, type_id, dims, dataset_id)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    integer(HID_T), intent(in) :: type_id
+    integer(HSIZE_T), intent(in) :: dims(4)
+    integer(HID_T), intent(out) :: dataset_id
+    integer(HID_T) :: space_id
+    integer :: hdferr
+
+    call h5screate_simple_f(4, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), type_id, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine create_collective_4d_dataset
+
   subroutine select_or_none(file_space_id, mem_space_id, start, count, hdferr)
     use HDF5
     integer(HID_T), intent(in) :: file_space_id
@@ -1713,6 +1862,85 @@ contains
     call write_flux_flat_dataset(group_id, "impact_volume", flux, flux%impact_volume)
     call write_flux_flat_dataset(group_id, "impact_speed_moment", flux, flux%impact_speed)
   end subroutine write_grid_accumulation_group
+
+#ifdef DRIFT_ENABLE_MPI_HDF5
+  subroutine initialize_global_flux_metadata(global_flux, local_flux, global_shape, global_lower, global_spacing)
+    type(t_FluxAccumulator), intent(out) :: global_flux
+    type(t_FluxAccumulator), intent(in) :: local_flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+
+    global_flux%enabled = local_flux%enabled
+    global_flux%grid_shape = global_shape
+    global_flux%nsize = local_flux%nsize
+    global_flux%lower = global_lower
+    global_flux%spacing = global_spacing
+    global_flux%upper = global_lower + global_spacing * real(global_shape, dp)
+    global_flux%cell_volume = max(product(global_spacing), tiny(1.0_dp))
+  end subroutine initialize_global_flux_metadata
+
+  subroutine write_flux_density_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+
+    call write_flux_flat_dataset_spatial_mpi(group_id, "n_d", flux, flux%n_d, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi(group_id, "rho_q", flux, flux%rho_q, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi( &
+      group_id, "solid_volume_fraction", flux, flux%solid_volume_fraction, global_shape, global_lower, global_spacing &
+    )
+  end subroutine write_flux_density_group_spatial_mpi
+
+  subroutine write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, x_name, y_name, z_name)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    character(len=*), intent(in) :: x_name
+    character(len=*), intent(in) :: y_name
+    character(len=*), intent(in) :: z_name
+
+    select case (trim(x_name))
+    case ("Gamma_x")
+      call write_flux_flat_dataset_spatial_mpi(group_id, x_name, flux, flux%gamma_x, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi(group_id, y_name, flux, flux%gamma_y, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi(group_id, z_name, flux, flux%gamma_z, global_shape, global_lower, global_spacing)
+    case ("Jx")
+      call write_flux_flat_dataset_spatial_mpi(group_id, x_name, flux, flux%charge_gamma_x, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi(group_id, y_name, flux, flux%charge_gamma_y, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi(group_id, z_name, flux, flux%charge_gamma_z, global_shape, global_lower, global_spacing)
+    case ("Vx")
+      call write_flux_flat_dataset_spatial_mpi(group_id, x_name, flux, flux%volume_gamma_x, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi(group_id, y_name, flux, flux%volume_gamma_y, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi(group_id, z_name, flux, flux%volume_gamma_z, global_shape, global_lower, global_spacing)
+    case default
+      error stop "unknown spatial flux vector group"
+    end select
+  end subroutine write_flux_vector_group_spatial_mpi
+
+  subroutine write_grid_accumulation_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+
+    call write_flux_flat_dataset_spatial_mpi(group_id, "generated_count", flux, flux%generated_count, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi(group_id, "generated_charge", flux, flux%generated_charge, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi(group_id, "generated_volume", flux, flux%generated_volume, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi(group_id, "impact_count", flux, flux%impact_count, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi(group_id, "impact_charge", flux, flux%impact_charge, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi(group_id, "impact_volume", flux, flux%impact_volume, global_shape, global_lower, global_spacing)
+    call write_flux_flat_dataset_spatial_mpi(group_id, "impact_speed_moment", flux, flux%impact_speed, global_shape, global_lower, global_spacing)
+  end subroutine write_grid_accumulation_group_spatial_mpi
+#endif
 
   subroutine write_diagnostics_group( &
     group_id, total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
@@ -1990,6 +2218,86 @@ contains
     call h5sclose_f(space_id, hdferr)
     call require_ok(hdferr, "h5sclose_f")
   end subroutine write_flux_flat_dataset
+
+#ifdef DRIFT_ENABLE_MPI_HDF5
+  subroutine write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, global_shape, global_lower, global_spacing)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), allocatable, intent(in) :: values(:)
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    real(dp), allocatable :: raw(:, :, :, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: mem_space_id
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: dxpl_id
+    integer(HSIZE_T) :: file_dims(4)
+    integer(HSIZE_T) :: mem_dims(4)
+    integer(HSIZE_T) :: start(4)
+    integer(HSIZE_T) :: count(4)
+    integer :: hdferr
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: size_slot
+    integer :: cell
+    integer :: slot
+    integer :: local_start(3)
+
+    if (.not. flux%enabled .or. .not. allocated(values)) error stop "spatial MPI flux dataset requires allocated values"
+    call spatial_flux_start(flux, global_lower, global_spacing, local_start)
+    allocate (raw(flux%nsize, flux%grid_shape(3), flux%grid_shape(2), flux%grid_shape(1)))
+    do i = 1, flux%grid_shape(1)
+      do j = 1, flux%grid_shape(2)
+        do k = 1, flux%grid_shape(3)
+          cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+          do size_slot = 1, flux%nsize
+            slot = cell + (size_slot - 1) * product(flux%grid_shape)
+            raw(size_slot, k, j, i) = values(slot)
+          end do
+        end do
+      end do
+    end do
+
+    file_dims = [int(flux%nsize, HSIZE_T), int(global_shape(3), HSIZE_T), &
+      int(global_shape(2), HSIZE_T), int(global_shape(1), HSIZE_T)]
+    mem_dims = [int(flux%nsize, HSIZE_T), int(flux%grid_shape(3), HSIZE_T), &
+      int(flux%grid_shape(2), HSIZE_T), int(flux%grid_shape(1), HSIZE_T)]
+    start = [0_HSIZE_T, int(local_start(3), HSIZE_T), int(local_start(2), HSIZE_T), int(local_start(1), HSIZE_T)]
+    count = [int(flux%nsize, HSIZE_T), int(flux%grid_shape(3), HSIZE_T), &
+      int(flux%grid_shape(2), HSIZE_T), int(flux%grid_shape(1), HSIZE_T)]
+
+    call create_collective_4d_dataset(group_id, name, H5T_NATIVE_DOUBLE, file_dims, dataset_id)
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(name)//")")
+    call h5screate_simple_f(4, mem_dims, mem_space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
+    call select_or_none(space_id, mem_space_id, start, count, hdferr)
+    call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
+    call collective_xfer(dxpl_id)
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, mem_dims, hdferr, &
+      file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call close_dataset_write_ids(dataset_id, space_id, mem_space_id, dxpl_id)
+  end subroutine write_flux_flat_dataset_spatial_mpi
+
+  subroutine spatial_flux_start(flux, global_lower, global_spacing, local_start)
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    integer, intent(out) :: local_start(3)
+    integer :: axis
+
+    do axis = 1, 3
+      if (global_spacing(axis) <= 0.0_dp) error stop "invalid spatial MPI output spacing"
+      local_start(axis) = nint((flux%lower(axis) - global_lower(axis)) / global_spacing(axis))
+      if (local_start(axis) < 0) error stop "spatial MPI output local slab starts before global grid"
+    end do
+  end subroutine spatial_flux_start
+#endif
 
   integer function trajectory_cell_id(flux, position) result(cell_id)
     type(t_FluxAccumulator), intent(in) :: flux

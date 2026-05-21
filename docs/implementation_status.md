@@ -42,15 +42,15 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid/surface は `/records` に出す。MPI-HDF5 では shared file への particle hyperslab と final aggregate に対応。shared `/records` 集約は未実装。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid/surface は `/records` に出す。MPI-HDF5 では shared file への particle hyperslab と final aggregate に対応。spatial mode の streaming `/records` は rank-local slab を shared file の global grid hyperslab へ逐次 flush する。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
-| OhHelp spatial domain decomposition | 部分実装 | `docs/parallelization.md`。`ohhelp-for-fpm` dependency、rank-local field/charging/accumulation slab + ghost、release source compact、step 後の particle migration、rank-local output fallback は接続済み。OhHelp coordinate/pbuf adapter と full-state sidecar も実装済み。runner step での native `oh3_transbound` と shared spatial `/records` hyperslab は未実装。 |
+| OhHelp spatial domain decomposition | 部分実装 | `docs/parallelization.md`。`ohhelp-for-fpm` dependency、rank-local field/charging/accumulation slab + ghost、release source compact、step 後の particle migration、shared spatial `/records` hyperslab、rank-local final output fallback は接続済み。OhHelp coordinate/pbuf adapter と full-state sidecar も実装済み。runner step での native `oh3_transbound` は未実装。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
-| shared MPI `/records` aggregation | 未実装 | 現状の shared MPI-HDF5 は粒子 hyperslab と final aggregate が対象。grid/surface time records は serial または rank-local fallback で確認する。 |
+| shared MPI `/records` aggregation | 部分実装 | spatial mode の streaming records は shared MPI-HDF5 file へ rank-local hyperslab で書く。spatial mode の final aggregate は rank-local fallback のまま。 |
 | restart/checkpoint | 未実装 | 出力 product は解析・後処理用。 |
 
 ## モジュール分割

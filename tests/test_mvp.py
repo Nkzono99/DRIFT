@@ -899,7 +899,7 @@ zssurf = 0.0
 """,
                 encoding="utf-8",
             )
-            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            config_path.write_text("[run]\nrandom_seed = 8\n", encoding="utf-8")
             manifest = prepare_phase(
                 config_path=str(config_path),
                 output_directory=str(output_path),
@@ -932,7 +932,7 @@ zssurf = 0.0
             config_path.write_text(
                 """
 [run]
-n_particles = 8
+random_seed = 8
 
 [vdist_velocity_range]
 enabled = true
@@ -993,7 +993,7 @@ speed_quantile = 2.0
             config_path.write_text(
                 """
 [run]
-n_particles = 4
+random_seed = 4
 
 [beach_postprocess]
 charge_history = "beach_charge_history.h5"
@@ -1016,7 +1016,7 @@ charge_history = "beach_charge_history.h5"
             field.write(field_path)
             stale_lut_path.parent.mkdir(parents=True)
             stale_lut.write(stale_lut_path)
-            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            config_path.write_text("[run]\nrandom_seed = 8\n", encoding="utf-8")
 
             manifest = prepare_phase(
                 config_path=str(config_path),
@@ -1043,7 +1043,7 @@ charge_history = "beach_charge_history.h5"
             field.write(field_path)
             lut_path.parent.mkdir(parents=True)
             existing_lut.write(lut_path)
-            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            config_path.write_text("[run]\nrandom_seed = 8\n", encoding="utf-8")
 
             manifest = prepare_phase(
                 config_path=str(config_path),
@@ -1078,7 +1078,7 @@ charge_history = "beach_charge_history.h5"
             output_path = tmp_path / "prepare"
             writer_path = tmp_path / "write_currents.py"
             field.write(field_path)
-            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+            config_path.write_text("[run]\nrandom_seed = 8\n", encoding="utf-8")
             writer_path.write_text(
                 "from pathlib import Path\n"
                 "import sys\n"
@@ -1124,7 +1124,7 @@ charge_history = "beach_charge_history.h5"
             config_path.write_text(
                 """
 [run]
-n_particles = 8
+random_seed = 8
 
 [beach_cases]
 representative_count = 1
@@ -1171,7 +1171,7 @@ assignment_neighbors = 1
             config_path.write_text(
                 """
 [run]
-n_particles = 8
+random_seed = 8
 
 [beach_cases]
 representative_count = 1
@@ -1337,7 +1337,7 @@ assignment_neighbors = 1
             writer_path = tmp_path / "write_currents.py"
             field.write(field_path)
             history.write(beach_path)
-            drift_config_path.write_text("[run]\nn_particles = 4\n", encoding="utf-8")
+            drift_config_path.write_text("[run]\nrandom_seed = 4\n", encoding="utf-8")
             release_config_path.write_text(
                 """
 [dust]
@@ -1437,7 +1437,7 @@ peel_factor = 0.25
             field.write(field_path)
             lut.write(lut_path)
             history.write(beach_path)
-            drift_config_path.write_text("[run]\nn_particles = 4\n", encoding="utf-8")
+            drift_config_path.write_text("[run]\nrandom_seed = 4\n", encoding="utf-8")
             release_config_path.write_text(
                 """
 [dust]

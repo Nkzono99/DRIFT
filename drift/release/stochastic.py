@@ -205,24 +205,6 @@ def _sample_unit_factor(
     raise ValueError(f"unsupported stochastic release factor model: {model}")
 
 
-def _first_crossing(
-    time: np.ndarray,
-    q_target: np.ndarray,
-    w_elec: np.ndarray,
-    barrier: float,
-) -> tuple[float, float] | None:
-    margin = w_elec - float(barrier)
-    crossing = np.where(margin >= 0.0)[0]
-    if crossing.size == 0:
-        return None
-    i = int(crossing[0])
-    if i == 0:
-        return float(time[0]), float(q_target[0])
-    t_cross = _linear_crossing(time[i - 1], time[i], margin[i - 1], margin[i])
-    q_cross = float(np.interp(t_cross, time, q_target))
-    return t_cross, q_cross
-
-
 def _propagate_crossings_by_size(
     time: np.ndarray,
     q_target: np.ndarray,
@@ -264,12 +246,6 @@ def _propagate_crossings_by_size(
         t_rel = np.clip(t_rel, time[0], time[-1])
         released = np.interp(t_rel, time, work) - barrier[sample_index, isize]
         w_release[sample_index, isize] = np.maximum(released, 0.0)
-
-
-def _linear_crossing(x0: float, x1: float, y0: float, y1: float) -> float:
-    if y1 == y0:
-        return float(x1)
-    return float(x0 - y0 * (x1 - x0) / (y1 - y0))
 
 
 def _minimum_positive_time(time: np.ndarray) -> float:

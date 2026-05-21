@@ -58,16 +58,6 @@ def _surface_field() -> FieldSnapshot:
     )
 
 
-def _zero_charge_lut(field: FieldSnapshot) -> ChargingLUT:
-    node_count = int(np.prod(field.shape))
-    psi = np.array([-1.0, 0.0, 1.0], dtype=np.float64)
-    return ChargingLUT.from_arrays(
-        psi_grid=psi,
-        j_e=np.tile(psi, (node_count, 1)),
-        j_i=np.zeros((node_count, psi.size), dtype=np.float64),
-    )
-
-
 def _script_command(path: Path, *args: str) -> str:
     parts = [sys.executable, str(path), *args]
     if os.name == "nt":
@@ -270,9 +260,6 @@ def validate_hdf5_schema() -> None:
 
         _write_synthetic_dust_output(dust_output_path)
         validate_dust_output_schema(dust_output_path)
-        split_output_path = tmp_path / "split_dust_output"
-        _write_synthetic_split_dust_output(split_output_path)
-        validate_dust_output_schema(split_output_path)
 
 
 def validate_beach_release_kernel() -> None:
@@ -444,7 +431,6 @@ peel_factor = 0.25
         run_config_path.write_text(
             """
 [run]
-n_particles = 3
 random_seed = 7
 
 [time]
@@ -509,37 +495,6 @@ def _write_synthetic_dust_output(path: Path) -> None:
         _write_synthetic_output_grid(handle, shape)
         _write_synthetic_flux_groups(handle, shape)
         _write_synthetic_grid_accumulation(handle, shape)
-        _write_synthetic_diagnostics(handle)
-
-
-def _write_synthetic_split_dust_output(path: Path) -> None:
-    import h5py
-
-    path.mkdir()
-    shape = (1, 1, 1, 1)
-
-    with h5py.File(path / "dust_trajectories.h5", "w") as handle:
-        write_product_metadata(handle, schema="drift.dust_output", product="dust_trajectories.h5")
-        _write_synthetic_particles_and_trajectory(handle)
-
-    with h5py.File(path / "dust_flux.h5", "w") as handle:
-        write_product_metadata(handle, schema="drift.dust_output", product="dust_flux.h5")
-        _write_synthetic_flux_groups(handle, shape)
-        records = handle.create_group("records")
-        record = records.create_group("record_000000")
-        record.create_dataset("step", data=np.asarray([0], dtype=np.int64))
-        _write_synthetic_flux_groups(record, shape)
-
-    with h5py.File(path / "accumulation_map.h5", "w") as handle:
-        write_product_metadata(handle, schema="drift.dust_output", product="accumulation_map.h5")
-        _write_synthetic_grid_accumulation(handle, shape)
-        records = handle.create_group("records")
-        record = records.create_group("record_000000")
-        record.create_dataset("step", data=np.asarray([0], dtype=np.int64))
-        _write_synthetic_grid_accumulation(record, shape)
-
-    with h5py.File(path / "drift_diagnostics.h5", "w") as handle:
-        write_product_metadata(handle, schema="drift.dust_output", product="drift_diagnostics.h5")
         _write_synthetic_diagnostics(handle)
 
 

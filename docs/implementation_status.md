@@ -73,7 +73,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_simulation_forces` | Lorentz、重力、polarization、image、ion drag、near-surface、photoemission |
 | `drift_simulation_geometry` | surface/domain 幾何、周期境界、交差判定 |
 | `drift_simulation_accumulators` | flux、生成量、衝突量、統計量 |
-| `drift_simulation_output` | CSV/text raw 出力 |
+| `drift_simulation_output` | human-readable text diagnostics |
 
 ## 検証済みコマンド
 
@@ -106,5 +106,5 @@ docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
 - prepare pipeline
 - canonical HDF5 schema
 
-軌道積分、force、collision、Fortran raw flux/accumulation/diagnostics は
+軌道積分、force、collision、Fortran HDF5 flux/accumulation と diagnostics は
 `fpm test` の Fortran 回帰で確認します。

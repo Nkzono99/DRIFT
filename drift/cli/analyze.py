@@ -17,7 +17,7 @@ def main(args: Any) -> int:
     summary_path = output / "summary.txt"
     input_path = Path(args.input)
     source_scales = _source_scales(getattr(args, "source_scale", None))
-    with h5py.File(_product_path(input_path, "drift_diagnostics.h5"), "r") as handle:
+    with h5py.File(_product_path(input_path), "r") as handle:
         diagnostics = handle["diagnostics"]
         lines = ["DRIFT diagnostics summary"]
         for name in sorted(diagnostics.keys()):
@@ -25,12 +25,12 @@ def main(args: Any) -> int:
         _write_escape_boundaries(output / "escape_boundaries.csv", diagnostics)
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    flux_path = _product_path(input_path, "dust_flux.h5", required=False)
+    flux_path = _product_path(input_path, required=False)
     if flux_path is not None:
         with h5py.File(flux_path, "r") as handle:
             _write_flux_totals(output / "flux_totals.csv", handle)
 
-    accumulation_path = _product_path(input_path, "accumulation_map.h5", required=False)
+    accumulation_path = _product_path(input_path, required=False)
     if accumulation_path is not None:
         with h5py.File(accumulation_path, "r") as handle:
             group = handle["grid_accumulation"]
@@ -59,18 +59,12 @@ def main(args: Any) -> int:
     return 0
 
 
-def _product_path(path: Path, split_name: str, *, required: bool = True) -> Path | None:
-    if path.is_dir():
-        product = path / split_name
-        if product.exists():
-            return product
-        if required:
-            raise FileNotFoundError(f"split output product not found: {product}")
-        return None
-    if path.exists():
-        return path
+def _product_path(path: Path, *, required: bool = True) -> Path | None:
+    product = path / "dust_output.h5" if path.is_dir() else path
+    if product.exists():
+        return product
     if required:
-        raise FileNotFoundError(f"input HDF5 product not found: {path}")
+        raise FileNotFoundError(f"input HDF5 product not found: {product}")
     return None
 
 

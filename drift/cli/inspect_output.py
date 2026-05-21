@@ -18,7 +18,7 @@ def inspect_output(
     result = Drift(input_path)
     summary: dict[str, object] = {
         "input": str(Path(input_path)),
-        "layout": "split" if Path(input_path).is_dir() else "combined",
+        "layout": "output_directory" if Path(input_path).is_dir() else "combined",
         "diagnostics": _json_value(result.diagnostics()),
         "particle_count": _particle_count(result),
         "flux_totals": result.flux_totals(),

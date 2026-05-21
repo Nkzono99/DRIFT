@@ -20,7 +20,7 @@ Python 側にはシミュレーション backend を置きません。
   - `src/physics/particles/`: 粒子注入、active 粒子 loop、history、flux/accumulation。
   - `src/physics/collision/`: finbound、surface geometry、衝突判定 helper。
   - `src/io/hdf5/`: canonical HDF5 product の読み書き。
-  - `src/io/diagnostics/`: text/CSV fallback diagnostics。
+  - `src/io/diagnostics/`: human-readable text diagnostics。
   - `src/mpi/runtime/`: MPI startup、spatial ownership、output policy。
   - `src/mpi/ohhelp/`: OhHelp 領域分割 wrapper。
   - `src/mpi/domain/`: 静的 Cartesian 空間分割 helper。設計方針は
@@ -48,7 +48,7 @@ Python 側にはシミュレーション backend を置きません。
 [SPEC.md](../SPEC.md) の「主要モジュール構成」は維持しますが、実行責務は
 Fortran 側に寄せます。`src/main/` が runner の設定と orchestration、
 `src/physics/` が粒子発生、場補間、帯電、衝突判定、時間発展、
-`src/io/` が HDF5/CSV/text の境界、`src/mpi/` が rank/runtime 方針を担当します。
+`src/io/` が HDF5/text の境界、`src/mpi/` が rank/runtime 方針を担当します。
 Python 側の `drift/io/` は canonical product、`drift/prepare/` は
 MPIEMSES3D/vdist/BEACH など外部連携の workflow として扱います。
 
@@ -83,10 +83,10 @@ Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade と�
 - `drift_simulation_forces` (`src/physics/forces/`): Lorentz、重力、polarization、image、ion drag、near-surface、photoemission。
 - `drift_simulation_geometry` (`src/physics/collision/`): surface/domain 幾何、周期境界、交差判定。
 - `drift_simulation_accumulators` (`src/physics/particles/`): flux、生成量、衝突量、統計量。
-- `drift_simulation_output` (`src/io/diagnostics/`): CSV/text raw 出力。
+- `drift_simulation_output` (`src/io/diagnostics/`): human-readable text diagnostics。
 
 Python 側では `FieldSnapshot`, `ChargingLUT`, `ReleaseKernels`,
-`BeachChargeHistory`、Fortran raw 出力の HDF5 変換、
+`BeachChargeHistory`、canonical HDF5 product の検証と
 解析 accessor を実装しています。BEACH の z-sweep と Monte Carlo release kernel
 生成も Python 後処理として実装済みです。時間発展、帯電更新、追加力、衝突判定は
 Fortran runner 側に一本化しています。

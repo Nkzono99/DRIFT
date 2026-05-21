@@ -2,16 +2,12 @@ schema: drift.dust_output
 version: 0.1.0-dev
 status: draft
 products:
-  - dust_trajectories.h5
-  - dust_flux.h5
-  - accumulation_map.h5
-  - drift_diagnostics.h5
-combined_output: dust_output.h5
+  - dust_output.h5
 root_attrs:
   schema: drift.dust_output
   schema_version: 0.1.0-dev
   schema_status: draft
-  product: one of dust_output.h5, dust_trajectories.h5, dust_flux.h5, accumulation_map.h5, drift_diagnostics.h5
+  product: dust_output.h5
   unit_system: SI
 groups:
   /grid:

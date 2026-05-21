@@ -19,7 +19,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - Python workflow layer:
   - `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` の読み書き
   - release kernel sampling
-  - `dust_output.h5` 優先の解析、可視化、debug 用 raw CSV/text diagnostics の補助
+  - `dust_output.h5` 優先の解析、可視化、text diagnostics の補助
   - `beach_charge_history.h5` の読み込みと target 総電荷計算
   - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` の
     finbound 境界から、SI 単位の `field_snapshot.h5` を作る

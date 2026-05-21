@@ -393,9 +393,12 @@ F_{\mathrm{elec},n}(z;t),dz
 
 ## 6. 出力ファイル
 
-### 6.1 `dust_trajectories.h5`
+主要な dust simulation output は combined HDF5 product `dust_output.h5` にまとめる。
+以下の節は同一ファイル内の group 構成を示す。
 
-各 superparticle の軌道を保存する。
+### 6.1 `/particles`, `/trajectory`
+
+各 superparticle の metadata と、必要に応じて軌道を保存する。
 
 ```text
 /particles
@@ -429,7 +432,7 @@ failed
 
 ---
 
-### 6.2 `dust_flux.h5`
+### 6.2 `/dust_density`, `/dust_flux`, `/dust_charge_flux`, `/dust_volume_flux`
 
 体積中のダスト滞在密度・フラックス場。個数フラックス、粒子電荷を掛けた
 電荷フラックス、粒子固体体積を掛けた体積フラックスを出す。
@@ -477,7 +480,7 @@ n_d
 
 ---
 
-### 6.3 `accumulation_map.h5`
+### 6.3 `/grid_accumulation`
 
 grid への release・再衝突・蓄積分布。衝突判定は finbound primitive で行い、
 蓄積は dust output grid へ 1 次 CIC で入れる。flight 中の density/flux も
@@ -500,7 +503,7 @@ step 線分を grid spacing に応じて分割し、各 subsegment midpoint か�
 
 ---
 
-### 6.4 `drift_diagnostics.h5`
+### 6.4 `/diagnostics`
 
 実行診断用。
 
@@ -1639,10 +1642,7 @@ release_kernels.h5
 DRIFT の最重要出力は、
 
 ```text
-dust_trajectories.h5
-dust_flux.h5
-accumulation_map.h5
-drift_diagnostics.h5
+dust_output.h5
 ```
 
 である。

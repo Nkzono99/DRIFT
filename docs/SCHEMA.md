@@ -13,12 +13,10 @@ Initial schema targets:
 - [`dust_output.h5`](../schemas/dust_output.schema.yaml) with groups `/particles`, `/trajectory`,
   `/grid_accumulation`, `/dust_density`, `/dust_flux`,
   `/dust_charge_flux`, `/dust_volume_flux`, optional `/records`, and `/diagnostics`
-- split SPEC products: `dust_trajectories.h5`, `dust_flux.h5`,
-  `accumulation_map.h5`, and `drift_diagnostics.h5`
 
 The schema files are draft YAML contracts. `python -m drift.cli validate --case hdf5_schema`
-creates synthetic input products, including a BEACH charge-history product, plus combined
-and split dust output products. It then checks required groups, datasets, attributes, and
+creates synthetic input products, including a BEACH charge-history product and the combined
+dust output product. It then checks required groups, datasets, attributes, and
 basic shape consistency with the lightweight runtime validators in `drift.io.hdf5_schema`.
 `field_snapshot.h5` requires `Ex/Ey/Ez`; optional `Bx/By/Bz` may be present together and
 default to zero magnetic field when omitted.
@@ -33,7 +31,7 @@ Canonical validators require root metadata attributes:
 - `schema`: canonical schema identifier such as `drift.field_snapshot`
 - `schema_version`: draft schema version, currently `0.1.0-dev`
 - `schema_status`: currently `draft`
-- `product`: product filename such as `dust_flux.h5`
+- `product`: product filename, for example `dust_output.h5`
 - `unit_system`: `SI`
 
 Major numeric datasets also carry a `unit` attribute. Count-like output quantities are

@@ -310,7 +310,7 @@ drift-sim drift.toml
 `source.release_kernels` から launch 条件と source geometry、
 `charging.charging_lut` から平衡電位を読みます。launch sampling は
 `release_kernels.h5` から作った runtime sampler が step ごとに行い、事前に
-`run.n_particles` 個の launch rows へ展開しません。`build-release-kernels` の既定では
+固定個数の launch rows へ展開しません。`build-release-kernels` の既定では
 release source も面積 stratified sampling で粗視化されるため、dense surface mesh の
 face 数がそのまま runtime cost になることは避けます。
 
@@ -341,8 +341,8 @@ MPIEMSES 由来の field grid に自動で合わせます。粗く出したい�
 
 粒子軌道は重いため、標準では `/particles` と `/trajectory` は空です。必要なときだけ
 `[output] particle_records = N` を指定します。この場合、最大 `N` 個の step record に間引いて
-`/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存します。CSV が必要なデバッグ実行だけ
-詳細な粒子軌道を確認する場合は `[output] particle_records` を指定し、
+`/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存します。詳細な粒子軌道を
+確認する場合は `[output] particle_records` を指定し、
 `dust_output.h5` の `/trajectory` を読みます。
 
 `fields.field_snapshot` に finbound primitives がある場合、衝突判定は finbound を使い、

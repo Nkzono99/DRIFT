@@ -248,21 +248,7 @@ def validate_beach_charge_history_schema(path: Union[str, Path]) -> None:
 def validate_dust_output_schema(path: Union[str, Path]) -> None:
     path = Path(path)
     if path.is_dir():
-        with h5py.File(path / "dust_trajectories.h5", "r") as handle:
-            _validate_product_metadata(handle, "drift.dust_output", "dust_trajectories.h5")
-            _validate_particles_and_trajectory(handle)
-        with h5py.File(path / "dust_flux.h5", "r") as handle:
-            _validate_product_metadata(handle, "drift.dust_output", "dust_flux.h5")
-            _validate_flux_groups(handle)
-            _validate_record_groups(handle, flux=True)
-        with h5py.File(path / "accumulation_map.h5", "r") as handle:
-            _validate_product_metadata(handle, "drift.dust_output", "accumulation_map.h5")
-            _validate_grid_accumulation(handle)
-            _validate_record_groups(handle, flux=False)
-        with h5py.File(path / "drift_diagnostics.h5", "r") as handle:
-            _validate_product_metadata(handle, "drift.dust_output", "drift_diagnostics.h5")
-            _validate_diagnostics(handle)
-        return
+        path = path / "dust_output.h5"
     with h5py.File(path, "r") as handle:
         _validate_product_metadata(handle, "drift.dust_output", "dust_output.h5")
         _validate_particles_and_trajectory(handle)

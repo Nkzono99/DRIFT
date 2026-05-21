@@ -21,7 +21,7 @@ src/
     collision/              finbound, surface geometry, collision helpers
   io/
     hdf5/                   canonical HDF5 input/output
-    diagnostics/            text/CSV fallback diagnostics
+    diagnostics/            human-readable text diagnostics
   mpi/
     runtime/                MPI startup, spatial ownership, output policy
 ```

@@ -142,7 +142,6 @@ contains
   subroutine test_runner_default_hdf5_output()
     character(len=*), parameter :: config_path = "build/test_hdf5_default_output.toml"
     character(len=*), parameter :: output_hdf5 = "build/test-hdf5-default-output/dust_output.h5"
-    character(len=*), parameter :: output_csv = "build/test-hdf5-default-output/dust_trajectories.csv"
     character(len=*), parameter :: release_path = "build/test_hdf5_default_release.h5"
     type(t_DriftConfig) :: config
     integer :: unit
@@ -184,8 +183,6 @@ contains
 
     inquire (file=output_hdf5, exist=exists)
     call assert_true("default HDF5 output exists", exists)
-    inquire (file=output_csv, exist=exists)
-    call assert_true("default HDF5 output skips CSV", .not. exists)
 
     call h5open_f(hdferr)
     call h5fopen_f(output_hdf5, H5F_ACC_RDONLY_F, file_id, hdferr)

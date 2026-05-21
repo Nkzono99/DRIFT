@@ -34,30 +34,24 @@ LINEAR_GRID_ACCUMULATION_NAMES = [
 
 
 class Drift:
-    """Convenience reader for combined or split DRIFT output products."""
+    """Convenience reader for the combined DRIFT dust output product."""
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
 
-    def product_path(self, split_name: str, *, required: bool = True) -> Path | None:
-        if self.path.is_dir():
-            product = self.path / split_name
-            if product.exists():
-                return product
-            if required:
-                raise FileNotFoundError(f"split output product not found: {product}")
-            return None
-        if self.path.exists():
-            return self.path
+    def product_path(self, *, required: bool = True) -> Path | None:
+        product = self.path / "dust_output.h5" if self.path.is_dir() else self.path
+        if product.exists():
+            return product
         if required:
-            raise FileNotFoundError(f"DRIFT output product not found: {self.path}")
+            raise FileNotFoundError(f"DRIFT output product not found: {product}")
         return None
 
     def diagnostics(self) -> dict[str, Any]:
-        return self._read_group("drift_diagnostics.h5", "diagnostics")
+        return self._read_group("diagnostics")
 
     def particles(self) -> dict[str, Any]:
-        return self._read_group("dust_trajectories.h5", "particles")
+        return self._read_group("particles")
 
     def trajectory(
         self,
@@ -66,7 +60,7 @@ class Drift:
         particle_id: int | None = None,
         trim: bool = True,
     ) -> dict[str, Any]:
-        with h5py.File(self.product_path("dust_trajectories.h5"), "r") as handle:
+        with h5py.File(self.product_path(), "r") as handle:
             trajectory = handle["trajectory"]
             if particle_index is None and particle_id is not None:
                 ids = np.asarray(handle["particles/particle_id"])
@@ -89,14 +83,14 @@ class Drift:
             return out
 
     def flux(self, group: str = "dust_flux", name: str | None = None) -> Any:
-        with h5py.File(self.product_path("dust_flux.h5"), "r") as handle:
+        with h5py.File(self.product_path(), "r") as handle:
             if name is None:
                 return _read_group(handle[group])
             return _read_dataset(handle[group][name])
 
     def flux_totals(self) -> dict[str, float]:
         totals: dict[str, float] = {}
-        with h5py.File(self.product_path("dust_flux.h5"), "r") as handle:
+        with h5py.File(self.product_path(), "r") as handle:
             for group_name in ["dust_density", "dust_flux", "dust_charge_flux", "dust_volume_flux"]:
                 if group_name not in handle:
                     continue
@@ -106,7 +100,7 @@ class Drift:
         return totals
 
     def grid_accumulation(self, name: str | None = None) -> Any:
-        with h5py.File(self.product_path("accumulation_map.h5"), "r") as handle:
+        with h5py.File(self.product_path(), "r") as handle:
             group = handle["grid_accumulation"]
             if name is None:
                 return _read_group(group)
@@ -141,7 +135,6 @@ class Drift:
             if np.issubdtype(array.dtype, np.number):
                 totals[name] = float(np.sum(array))
         return totals
-
 
     def escape_boundaries(self) -> np.ndarray:
         diagnostics = self.diagnostics()
@@ -219,12 +212,12 @@ class Drift:
             ],
         )
 
-    def _read_group(self, split_name: str, group_name: str) -> dict[str, Any]:
-        with h5py.File(self.product_path(split_name), "r") as handle:
+    def _read_group(self, group_name: str) -> dict[str, Any]:
+        with h5py.File(self.product_path(), "r") as handle:
             return _read_group(handle[group_name])
 
     def _grid_rows(self, names: list[str], *, nonzero: bool) -> np.ndarray:
-        with h5py.File(self.product_path("accumulation_map.h5"), "r") as handle:
+        with h5py.File(self.product_path(), "r") as handle:
             group = handle["grid_accumulation"]
             available = [name for name in names if name in group]
             if not available:

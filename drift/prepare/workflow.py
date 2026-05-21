@@ -19,16 +19,8 @@ from drift.prepare.vdist_runlist import build_vdist_runlist
 from drift.progress import create_progress_reporter
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 from drift.workspace import (
-    CHARGING_LUT,
-    FIELD_SNAPSHOT,
     PLASMA_TOML,
-    PREPARE_CHARGING_LUT,
-    PREPARE_FIELD_SNAPSHOT,
-    PREPARE_RELEASE_KERNELS,
-    PREPARE_SURFACE_CHARGING_LUT,
     RELEASE_CONFIG_FILE,
-    RELEASE_KERNELS,
-    SURFACE_CHARGING_LUT,
 )
 
 
@@ -82,41 +74,28 @@ def prepare_phase(
     plasma = (
         _resolve_optional(plasma_toml, base_dir)
         or _existing_or_none(_resolve_optional(fields.get("plasma_toml"), base_dir))
-        or _first_existing_default(workspace_dir, PLASMA_TOML)
+        or _existing_workspace_path(workspace_dir, PLASMA_TOML)
     )
     field = _resolve_optional(field_path, base_dir)
     if field is None:
         field = _existing_or_none(_resolve_optional(fields.get("field_snapshot"), base_dir))
     if field is None:
-        field = _first_existing_default(workspace_dir, FIELD_SNAPSHOT, PREPARE_FIELD_SNAPSHOT)
+        field = _existing_output_path(output, "field_snapshot.h5")
     charging_lut = _resolve_optional(charging_lut_path, base_dir)
     if charging_lut is None:
         charging_lut = _existing_or_none(_resolve_optional(charging.get("charging_lut"), base_dir))
     if charging_lut is None:
-        charging_lut = _first_existing_default(workspace_dir, CHARGING_LUT, PREPARE_CHARGING_LUT)
-    if charging_lut is None:
-        charging_lut = _resolve_existing_default(output / "vdist" / "grid" / "charging_lut.h5", workspace_dir)
+        charging_lut = _existing_output_path(output, "vdist/grid/charging_lut.h5")
     surface_charging_lut = _resolve_optional(surface_charging_lut_path, base_dir)
     if surface_charging_lut is None:
         surface_charging_lut = _existing_or_none(_resolve_optional(charging.get("surface_charging_lut"), base_dir))
     if surface_charging_lut is None:
-        surface_charging_lut = _first_existing_default(
-            workspace_dir,
-            SURFACE_CHARGING_LUT,
-            PREPARE_SURFACE_CHARGING_LUT,
-        )
-    if surface_charging_lut is None:
-        surface_charging_lut = _resolve_existing_default(
-            output / "vdist" / "surface" / "surface_charging_lut.h5",
-            workspace_dir,
-        )
+        surface_charging_lut = _existing_output_path(output, "vdist/surface/surface_charging_lut.h5")
     release_kernel = _resolve_optional(release_kernel_path, base_dir)
     if release_kernel is None:
         release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernels"), base_dir))
     if release_kernel is None:
-        release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNELS, PREPARE_RELEASE_KERNELS)
-    if release_kernel is None:
-        release_kernel = _resolve_existing_default(output / "release_kernels" / "release_kernels.h5", workspace_dir)
+        release_kernel = _existing_output_path(output, "release_kernels/release_kernels.h5")
     beach_history = (
         _resolve_optional(beach_path, base_dir)
         or _resolve_optional(beach.get("charge_history"), base_dir)
@@ -124,7 +103,7 @@ def prepare_phase(
     release_config = (
         _resolve_optional(release_config_path, base_dir)
         or _resolve_optional(release.get("config"), base_dir)
-        or _resolve_existing_default(RELEASE_CONFIG_FILE, workspace_dir)
+        or _existing_workspace_path(workspace_dir, RELEASE_CONFIG_FILE)
     )
     surface_velocity_distribution = (
         _resolve_optional(beach_cases.get("velocity_distribution"), base_dir)
@@ -428,17 +407,14 @@ def _resolve_optional(value: object, base_dir: Path) -> Path | None:
     return path.resolve()
 
 
-def _resolve_existing_default(path: Path, base_dir: Path) -> Path | None:
-    candidate = path if path.is_absolute() else base_dir / path
+def _existing_workspace_path(workspace_dir: Path, path: Path) -> Path | None:
+    candidate = path if path.is_absolute() else workspace_dir / path
     return candidate.resolve() if candidate.exists() else None
 
 
-def _first_existing_default(base_dir: Path, *paths: Path) -> Path | None:
-    for path in paths:
-        candidate = _resolve_existing_default(path, base_dir)
-        if candidate is not None:
-            return candidate
-    return None
+def _existing_output_path(output: Path, relative_path: str) -> Path | None:
+    candidate = output / relative_path
+    return candidate.resolve() if candidate.exists() else None
 
 
 def _existing_or_none(path: Path | None) -> Path | None:

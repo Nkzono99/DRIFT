@@ -269,9 +269,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     elif args.command == "prepare":
         from drift.prepare.workflow import main as command_main
     elif args.command == "scaffold":
-        from .scaffold import main as command_main
+        from drift.prepare.workflow import run_prepare_command
+
+        def command_main(args: argparse.Namespace) -> int:
+            return run_prepare_command(args, label="scaffold", execute=True, run_vdist=False)
     elif args.command == "pre-sim":
-        from .pre_sim import main as command_main
+        from drift.prepare.workflow import run_prepare_command
+
+        def command_main(args: argparse.Namespace) -> int:
+            return run_prepare_command(args, label="pre-sim", execute=True, run_vdist=True)
     elif args.command == "inspect-prepare":
         from .inspect_prepare import main as command_main
     elif args.command == "validate":

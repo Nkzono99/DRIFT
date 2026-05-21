@@ -985,6 +985,59 @@ speed_quantile = 2.0
             self.assertGreater(summary["external_job_counts"]["vdist_surface_runlist"], 0)
             self.assertTrue(any("vdist runner" in action for action in summary["next_actions"]))
 
+    def test_prepare_phase_does_not_reuse_stale_default_prepare_products_for_custom_output(self) -> None:
+        field = make_field(surface=make_surface())
+        stale_lut = make_zero_charge_lut(field)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "drift.toml"
+            stale_lut_path = tmp_path / "prepare" / "vdist" / "grid" / "charging_lut.h5"
+            output_path = tmp_path / "fresh_prepare"
+            field.write(field_path)
+            stale_lut_path.parent.mkdir(parents=True)
+            stale_lut.write(stale_lut_path)
+            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                execute=True,
+                vdist_targets="grid",
+            )
+            steps = {step["name"]: step["status"] for step in manifest["steps"]}
+
+        self.assertIsNone(manifest["inputs"]["charging_lut"])
+        self.assertEqual(manifest["outputs"]["charging_lut"], str(output_path / "vdist" / "grid" / "charging_lut.h5"))
+        self.assertEqual(steps["build_grid_vdist_jobs"], "done")
+
+    def test_prepare_phase_reuses_existing_product_from_requested_output(self) -> None:
+        field = make_field(surface=make_surface())
+        existing_lut = make_zero_charge_lut(field)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            lut_path = output_path / "vdist" / "grid" / "charging_lut.h5"
+            field.write(field_path)
+            lut_path.parent.mkdir(parents=True)
+            existing_lut.write(lut_path)
+            config_path.write_text("[run]\nn_particles = 8\n", encoding="utf-8")
+
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                execute=True,
+                vdist_targets="grid",
+            )
+            steps = {step["name"]: step["status"] for step in manifest["steps"]}
+
+        self.assertEqual(manifest["inputs"]["charging_lut"], str(lut_path.resolve()))
+        self.assertNotIn("build_grid_vdist_jobs", steps)
+
     def test_prepare_phase_reads_fields_emses_output_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

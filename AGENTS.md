@@ -34,8 +34,6 @@
 - `drift/io/field_snapshot.py`, `drift/io/charging_lut.py`,
   `drift/io/release_kernel.py`
   - SPEC の canonical HDF5 product を読む。
-- `drift/bridge/fortran/output.py`
-  - Fortran raw CSV output を combined または split canonical HDF5 product へ変換する。
 - `app/drift_sim.f90`, `src/main/driver/drift_simulator.f90`
   - Fortran runner の入口と公開 façade。dust simulation は `drift-sim drift.toml` で直接実行する。
 - `docs/architecture.md`, `docs/physics.md`, `docs/inputs.md`

@@ -9,7 +9,6 @@ from drift.workspace import (
     CONFIG_FILE,
     INPUT_DIR,
     OUTPUT_DIR,
-    PREPARE_BRIDGE_DIR,
     PREPARE_DIR,
     PREPARE_RELEASE_KERNELS_DIR,
     PREPARE_RELEASE_KERNELS_WORK_DIR,
@@ -33,7 +32,6 @@ def init_workspace(
     for directory in (
         INPUT_DIR,
         PREPARE_DIR,
-        PREPARE_BRIDGE_DIR,
         PREPARE_VDIST_GRID_DIR / "work",
         PREPARE_VDIST_SURFACE_DIR / "work",
         PREPARE_RELEASE_KERNELS_DIR,

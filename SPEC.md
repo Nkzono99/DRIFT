@@ -578,10 +578,6 @@ drift/
       release_kernel.py
       beach_history.py
 
-	    bridge/
-	      fortran/
-	        output.py
-
     charging/
       equilibrium.py
       photoemission.py
@@ -1165,7 +1161,7 @@ optional:
 ```text
 dt_dust
 max_steps
-max_flight_time
+max_time
 surface_detection_substep
 ```
 
@@ -1375,7 +1371,7 @@ record_impact_velocity = true
 
 [source]
 normalization = "absolute"
-J0 = 1.0
+flux = 1.0
 ```
 
 ---

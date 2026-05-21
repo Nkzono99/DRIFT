@@ -59,10 +59,10 @@ def build_simple_release_kernel(
     radius_sampling = str(dust.get("radius_sampling", "bin_center"))
     size_bin = np.arange(radii.size, dtype=np.int64)
     face_id = np.arange(field.surface.nfaces, dtype=np.int64)
-    j0 = float(source.get("J0", 1.0))
+    j0 = float(source.get("flux", 1.0))
     j_emit = np.full((face_id.size, size_bin.size), j0, dtype=np.float64)
     source_weight = np.ones_like(j_emit)
-    launch_height_factor = float(beach.get("launch_height_factor", launch.get("height_factor", 10.0)))
+    launch_height_factor = float(beach.get("launch_height_factor", 10.0))
     launch_height = np.tile((launch_height_factor * radii)[None, :], (face_id.size, 1))
     speed = float(launch.get("speed", 0.0))
     charge = float(launch.get("charge", 0.0))
@@ -70,7 +70,7 @@ def build_simple_release_kernel(
     diagnostics = adhesion_diagnostics(adhesion_model, radii, field.surface.nfaces)
     velocity = _scalar_distribution_from_launch(launch, prefix="speed", default=speed)
     charge_distribution = _scalar_distribution_from_launch(launch, prefix="charge", default=charge)
-    direction = _direction_distribution_from_launch(launch)
+    direction = _launch_direction_from_config(launch)
     beach_results = [
         _beach_diagnostics(
             path,
@@ -515,8 +515,8 @@ def _scalar_distribution_from_launch(
     raise ValueError(f"unsupported launch {prefix}_distribution: {representation}")
 
 
-def _direction_distribution_from_launch(launch: dict[str, object]) -> DistributionSpec:
-    representation = str(launch.get("direction_distribution", launch.get("direction", "surface_normal")))
+def _launch_direction_from_config(launch: dict[str, object]) -> DistributionSpec:
+    representation = str(launch.get("direction", "surface_normal"))
     if representation == "surface_normal":
         return DistributionSpec(representation="surface_normal", values={}, attrs={})
     if representation == "cone":
@@ -524,8 +524,6 @@ def _direction_distribution_from_launch(launch: dict[str, object]) -> Distributi
             launch,
             "direction_theta_rms",
             "direction_theta_rms_deg",
-            "cone_theta_rms",
-            "cone_theta_rms_deg",
             default=0.0,
         )
         return DistributionSpec(representation="cone", values={}, attrs={"theta_rms": theta})
@@ -540,10 +538,7 @@ def _direction_distribution_from_launch(launch: dict[str, object]) -> Distributi
             "phi_bin_edges",
             "phi_bin_edges_deg",
         )
-        if "direction_pdf" in launch:
-            pdf = np.asarray(launch["direction_pdf"], dtype=np.float64)
-        else:
-            pdf = np.asarray(launch["pdf"], dtype=np.float64)
+        pdf = np.asarray(launch["direction_pdf"], dtype=np.float64)
         return DistributionSpec(
             representation="histogram",
             values={
@@ -553,19 +548,14 @@ def _direction_distribution_from_launch(launch: dict[str, object]) -> Distributi
             },
             attrs={},
         )
-    raise ValueError(f"unsupported launch direction_distribution: {representation}")
+    raise ValueError(f"unsupported launch direction: {representation}")
 
 
-def _angle_radians(section: dict[str, object], rad_key: str, deg_key: str, *aliases: str, default: float) -> float:
+def _angle_radians(section: dict[str, object], rad_key: str, deg_key: str, default: float) -> float:
     if rad_key in section:
         return float(section[rad_key])
     if deg_key in section:
         return float(np.deg2rad(float(section[deg_key])))
-    for key in aliases:
-        if key.endswith("_deg") and key in section:
-            return float(np.deg2rad(float(section[key])))
-        if key in section:
-            return float(section[key])
     return float(default)
 
 

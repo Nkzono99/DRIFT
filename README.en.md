@@ -19,16 +19,15 @@ Python used for external-data preparation, visualization, and run management.
   `field_snapshot.h5`, `charging_lut.h5`, and `release_kernels.h5` directly.
 - fpm / Makefile / setuptools: Fortran tests, runner build, and Python-package skeleton
 - Python workflow layer for canonical HDF5 readers, release sampling,
-  Fortran raw-output conversion to combined or split HDF5,
   BEACH charge-history reading / target-charge calculation, MPIEMSES3D field
-  and finbound-compatible boundary import to SI canonical products, raycast
+  and finbound boundary import to SI canonical products, raycast
   photoelectron metadata, split prepare-phase vdist LUT generation for
   MPIEMSES3D grid targets and BEACH surface release gates, plus
   `drift init` / `drift scaffold` / `drift build-kernels` /
   `drift build-charging-kernels` / `drift build-release-kernels` / `drift pre-sim` /
   `drift build-beach-case-work` / `drift build-vdist-jobs` /
   `drift build-vdist-runlist` / `drift collect-vdist-currents` /
-  `drift run-vdist-runlist` / `drift convert-fortran-output` /
+  `drift run-vdist-runlist` /
   `drift import-mpiemses` / `drift validate`
 - docs / AGENTS.md / `.agents/skills`: development guidance for future specs
 

@@ -482,7 +482,7 @@ def _mesh_for_boundary(
         "hyperboloid-hole",
         "ellipsoid-hole",
     }:
-        return _legacy_hole_surface_mesh(btype, entry, ptcond, domain)
+        return _hole_surface_mesh(btype, entry, ptcond, domain)
     if btype == "plane-with-circle-hole":
         return _plane_with_circle_hole_surface_mesh(entry, ptcond, index, domain)
     if btype == "rectangle":
@@ -605,7 +605,7 @@ def _finbound_primitives_for_boundary(
         "hyperboloid-hole",
         "ellipsoid-hole",
     }:
-        return _legacy_hole_primitives(btype, entry, ptcond, domain, tag)
+        return _hole_primitives(btype, entry, ptcond, domain, tag)
     if btype == "plane-with-circle-hole":
         return _plane_with_circle_hole_primitives(entry, ptcond, index, domain, tag)
     if btype == "rectangle":
@@ -927,27 +927,27 @@ def _cap_with_rectangle_hole_mesh(
     return _combine_meshes([piece for piece in pieces if piece is not None])
 
 
-def _legacy_hole_extent(
+def _hole_extent(
     entry: dict,
     ptcond: dict,
 ) -> Optional[tuple[float, float, float, float, float, float]]:
     values = [
-        _legacy_slot(entry, ptcond, "xlrechole", 0, None),
-        _legacy_slot(entry, ptcond, "xurechole", 0, None),
-        _legacy_slot(entry, ptcond, "ylrechole", 0, None),
-        _legacy_slot(entry, ptcond, "yurechole", 0, None),
-        _legacy_slot(entry, ptcond, "zlrechole", 1, None),
+        _hole_slot(entry, ptcond, "xlrechole", 0, None),
+        _hole_slot(entry, ptcond, "xurechole", 0, None),
+        _hole_slot(entry, ptcond, "ylrechole", 0, None),
+        _hole_slot(entry, ptcond, "yurechole", 0, None),
+        _hole_slot(entry, ptcond, "zlrechole", 1, None),
         entry.get("zssurf", ptcond.get("zssurf")),
     ]
     if any(value is None for value in values):
         return None
     xl, xu, yl, yu, zl, zu = [float(value) for value in values]
     if xu <= xl or yu <= yl or zu <= zl:
-        raise ValueError("legacy finbound hole extent must have positive x/y/z widths")
+        raise ValueError("hole extent must have positive x/y/z widths")
     return xl, xu, yl, yu, zl, zu
 
 
-def _legacy_slot(entry: dict, ptcond: dict, key: str, slot: int, default: object) -> object:
+def _hole_slot(entry: dict, ptcond: dict, key: str, slot: int, default: object) -> object:
     if key in entry:
         return _slot_value(entry[key], slot, default)
     if key in ptcond:
@@ -963,13 +963,13 @@ def _slot_value(value: object, slot: int, default: object) -> object:
     return value
 
 
-def _legacy_hole_surface_mesh(
+def _hole_surface_mesh(
     btype: str,
     entry: dict,
     ptcond: dict,
     domain: tuple[float, float, float],
 ) -> Optional[SurfaceMesh]:
-    extent = _legacy_hole_extent(entry, ptcond)
+    extent = _hole_extent(entry, ptcond)
     if extent is None:
         return None
     xl, xu, yl, yu, zl, zu = extent
@@ -989,14 +989,14 @@ def _legacy_hole_surface_mesh(
     return None
 
 
-def _legacy_hole_primitives(
+def _hole_primitives(
     btype: str,
     entry: dict,
     ptcond: dict,
     domain: tuple[float, float, float],
     tag: int,
 ) -> list[FinboundPrimitive]:
-    extent = _legacy_hole_extent(entry, ptcond)
+    extent = _hole_extent(entry, ptcond)
     if extent is None:
         return []
     xl, xu, yl, yu, zl, zu = extent

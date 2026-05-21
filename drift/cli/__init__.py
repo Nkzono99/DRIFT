@@ -81,11 +81,6 @@ def build_parser() -> argparse.ArgumentParser:
     run_vdist.add_argument("--dry-run", action="store_true")
     run_vdist.add_argument("--keep-going", action="store_true")
 
-    convert_fortran = subparsers.add_parser("convert-fortran-output")
-    convert_fortran.add_argument("--input-directory", required=True)
-    convert_fortran.add_argument("--output", required=True)
-    convert_fortran.add_argument("--layout", choices=["auto", "split", "combined"], default="auto")
-
     analyze = subparsers.add_parser("analyze")
     analyze.add_argument("--input", required=True)
     analyze.add_argument("--field", required=False)
@@ -249,8 +244,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .build_kernels import main as command_main
     elif args.command == "run-vdist-runlist":
         from drift.prepare.run_vdist_runlist import main as command_main
-    elif args.command == "convert-fortran-output":
-        from drift.bridge.fortran.output import main as command_main
     elif args.command == "analyze":
         from .analyze import main as command_main
     elif args.command == "plot-surface":

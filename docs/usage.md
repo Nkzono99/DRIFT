@@ -15,7 +15,7 @@ Fortran executable は `drift-sim` とします。
 1. install
 2. setup: `drift init` で DRIFT simulation root を作る
 3. import: `drift import-mpiemses` で EMSES 出力を取り込む
-4. scaffold: `drift scaffold` で vdist / BEACH / bridge の雛形と `job.sh` を作る
+4. scaffold: `drift scaffold` で vdist / BEACH の雛形と `job.sh` を作る
 5. external jobs: 必要な `job.sh` を自分の環境で投入して実行する
 6. build kernels: `drift build-kernels` で vdist / BEACH 結果を product 化する
 7. dust-simulation: `drift-sim drift.toml`
@@ -139,8 +139,7 @@ drift import-mpiemses /path/to/MPIEMSES3D_CASE
 | `inputs/plasma.toml` | import に使った `plasma.toml` のコピー |
 
 MPIEMSES3D の HDF5 出力は EMSES 正規化単位です。`drift import-mpiemses` は
-`emout.Emout(...).unit` を優先し、利用できない環境では `inputs/plasma.toml` の
-`[meta.unit_conversion] dx/to_c` を読んで、
+`emout.Emout(...).unit` を使って、
 座標、電場、電位、電荷密度、surface/finbound geometry を SI 単位へ変換してから
 `field_snapshot.h5` にまとめます。`plasma.toml` にこの metadata が無い
 場合は、SI product として扱えないため import を止めます。

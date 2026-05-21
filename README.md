@@ -22,7 +22,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - Fortran raw CSV/text 出力から `dust_output.h5` または SPEC 名の分割 HDF5 への変換
   - `beach_charge_history.h5` の読み込みと target 総電荷計算
   - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` の
-    finbound 互換境界から、SI 単位の `field_snapshot.h5` を作る
+    finbound 境界から、SI 単位の `field_snapshot.h5` を作る
     `drift import-mpiemses`
   - prepare phase で MPIEMSES3D grid 用と BEACH surface 用の vdist current-phi
     LUT を分けて生成し、BEACH release kernel の charge gate へ接続
@@ -32,12 +32,12 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
     `drift build-charging-kernels`, `drift build-release-kernels`, `drift pre-sim`,
     `drift build-release-kernels`, `drift build-vdist-jobs`, `drift build-beach-case-work`,
     `drift build-vdist-runlist`, `drift collect-vdist-currents`,
-    `drift run-vdist-runlist`, `drift convert-fortran-output`,
+    `drift run-vdist-runlist`,
     `drift import-mpiemses`, `drift inspect-field`, `drift import-vdist-currents`,
     `drift inspect-charging-lut`, `drift inspect-release-kernels`, `drift inspect-beach`,
     `drift inspect-prepare`, `drift inspect-output`, `drift plot-surface`,
     `drift validate`
-  - `Drift(path)` による combined/split HDF5 output と source scaling の Python 解析 accessor
+  - `Drift(path)` による combined HDF5 output と source scaling の Python 解析 accessor
   - `drift analyze --source-scale` による source strength 線形スケーリング CSV
 - docs / schemas / configs / AGENTS.md / `.agents/skills`: 仕様追加時の開発ガイド
 

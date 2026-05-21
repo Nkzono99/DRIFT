@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,7 +15,6 @@ import h5py
 import numpy as np
 
 from drift import Drift
-from drift.bridge.fortran.output import convert_fortran_output
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
 from drift.cli.build_kernels import build_charging_kernels
@@ -55,6 +55,66 @@ from drift.prepare.workflow import prepare_phase
 from drift.release.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import first_surface_intersection, nearest_surface_point, segment_triangle_intersection
+
+
+def _install_fake_emout_for_tests() -> None:
+    if "emout" in sys.modules:
+        return
+    try:
+        __import__("emout")
+        return
+    except ImportError:
+        pass
+
+    class FakeTranslator:
+        def __init__(self, scale: float) -> None:
+            self.scale = scale
+
+        def reverse(self, value: float) -> float:
+            return float(value) * self.scale
+
+    class FakeUnit:
+        def __init__(self, dx: float, to_c: float) -> None:
+            c = 299792458.0
+            elemchg = 1.602176634e-19
+            massele = 9.1093837015e-31
+            eps0 = 8.8541878128e-12
+            qm_e = elemchg / massele
+            velocity = c / float(to_c)
+            length = float(dx)
+            time = length / velocity
+            mass = eps0 * length**3 / (qm_e**2 * time**2)
+            charge = mass * qm_e
+            electric_field = velocity**2 / (qm_e * length)
+            magnetic_field = velocity / (qm_e * length)
+            potential = electric_field * length
+            charge_density = charge / length**3
+            current_density = charge * velocity / length**3
+            self.length = FakeTranslator(length)
+            self.t = FakeTranslator(time)
+            self.v = FakeTranslator(velocity)
+            self.m = FakeTranslator(mass)
+            self.q = FakeTranslator(charge)
+            self.E = FakeTranslator(electric_field)
+            self.B = FakeTranslator(magnetic_field)
+            self.phi = FakeTranslator(potential)
+            self.rho = FakeTranslator(charge_density)
+            self.J = FakeTranslator(current_density)
+
+    class FakeEmout:
+        def __init__(self, directory: Path, *, input_path: Path, output_directory: Path) -> None:
+            del directory, output_directory
+            with Path(input_path).open("rb") as handle:
+                data = tomllib.load(handle)
+            conversion = data.get("meta", {}).get("unit_conversion", {})
+            self.unit = FakeUnit(conversion["dx"], conversion["to_c"])
+
+    fake_emout = type(sys)("emout")
+    fake_emout.Emout = FakeEmout
+    sys.modules["emout"] = fake_emout
+
+
+_install_fake_emout_for_tests()
 
 
 def make_surface() -> SurfaceMesh:
@@ -950,7 +1010,7 @@ size_bins = [1.0e-6]
 density = 3000.0
 
 [source]
-J0 = 1.0
+flux = 1.0
 use_beach_charging_time = false
 use_charging_lut_release_gate = true
 
@@ -1051,7 +1111,7 @@ size_bins = [1.0e-6]
 density = 3000.0
 
 [source]
-J0 = 1.0
+flux = 1.0
 
 [adhesion]
 model = "vdw_work"
@@ -1327,7 +1387,6 @@ ray_azimuth_angle_deg = 0.0
             self.assertTrue((root / "release_kernel.toml").exists())
             self.assertTrue((root / "inputs").is_dir())
             self.assertTrue((root / "prepare").is_dir())
-            self.assertTrue((root / "prepare" / "bridge").is_dir())
             self.assertTrue((root / "prepare" / "vdist" / "grid" / "work").is_dir())
             self.assertTrue((root / "prepare" / "vdist" / "surface" / "work").is_dir())
             self.assertTrue((root / "prepare" / "release_kernels").is_dir())
@@ -1675,53 +1734,47 @@ class BeachHistoryTests(unittest.TestCase):
         self.assertEqual(summary["target"]["charge_last"], 4.0)
         self.assertTrue(summary_written)
 
-    def test_reads_beach_output_directory_csv_without_beach_api(self) -> None:
+    def test_reads_beach_output_directory_with_beach_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            (out / "summary.txt").write_text(
-                "\n".join(
-                    [
-                        "mesh_nelem=2",
-                        "processed_particles=4",
-                        "absorbed=4",
-                        "escaped=0",
-                        "batches=2",
-                        "last_rel_change=1.0e-6",
-                    ]
-                ),
-                encoding="utf-8",
+            triangles = np.array(
+                [
+                    [[0.0, 0.0, -1.0], [1.0, 0.0, -1.0], [0.0, 1.0, -1.0]],
+                    [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                ],
+                dtype=np.float64,
             )
-            (out / "charges.csv").write_text(
-                "elem_idx,charge_C\n1,1.0e-16\n2,2.0e-16\n",
-                encoding="utf-8",
-            )
-            (out / "mesh_triangles.csv").write_text(
-                "elem_idx,v0x,v0y,v0z,v1x,v1y,v1z,v2x,v2y,v2z,charge_C,mesh_id\n"
-                "1,0.0,0.0,-1.0,1.0,0.0,-1.0,0.0,1.0,-1.0,1.0e-16,10\n"
-                "2,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,2.0e-16,20\n",
-                encoding="utf-8",
-            )
-            (out / "mesh_sources.csv").write_text(
-                "mesh_id,source_kind,template_kind,elem_count\n"
-                "10,template,plane,1\n"
-                "20,template,sphere,1\n",
-                encoding="utf-8",
-            )
-            (out / "mesh_potential.csv").write_text(
-                "elem_idx,potential_V\n"
-                "1,1.5\n"
-                "2,-2.5\n",
-                encoding="utf-8",
-            )
-            (out / "charge_history.csv").write_text(
-                "batch,processed_particles,rel_change,elem_idx,charge_C\n"
-                "1,2,1.0e-1,1,1.0e-16\n"
-                "1,2,1.0e-1,2,2.0e-16\n"
-                "2,4,1.0e-6,1,2.0e-16\n"
-                "2,4,1.0e-6,2,4.0e-16\n",
-                encoding="utf-8",
-            )
-            with mock.patch.dict("sys.modules", {"beach": None}):
+
+            class FakeHistory:
+                has_data = True
+                batch_indices = np.array([1, 2], dtype=np.int64)
+
+                def as_array(self) -> np.ndarray:
+                    return np.array(
+                        [[1.0e-16, 2.0e-16], [2.0e-16, 4.0e-16]],
+                        dtype=np.float64,
+                    )
+
+            fake_result = type(
+                "FakeBeachResult",
+                (),
+                {
+                    "triangles": triangles,
+                    "history": FakeHistory(),
+                    "charges": np.array([2.0e-16, 4.0e-16], dtype=np.float64),
+                    "batches": 2,
+                    "mesh_nelem": 2,
+                    "mesh_ids": np.array([10, 20], dtype=np.int64),
+                    "mesh_sources": {
+                        10: type("Source", (), {"source_kind": "template", "template_kind": "plane"})(),
+                        20: type("Source", (), {"source_kind": "template", "template_kind": "sphere"})(),
+                    },
+                    "mesh_potential_v": np.array([1.5, -2.5], dtype=np.float64),
+                },
+            )()
+            fake_beach = type(sys)("beach")
+            fake_beach.load_fortran_result = lambda path: fake_result
+            with mock.patch.dict(sys.modules, {"beach": fake_beach}):
                 history = BeachChargeHistory.read(out)
 
         np.testing.assert_allclose(history.time, [1.0, 2.0])
@@ -1773,7 +1826,7 @@ launch_height_factor = 10.0
 size_bins = [1.0e-6]
 
 [source]
-J0 = 1.0
+flux = 1.0
 
 [launch]
 speed = 0.0
@@ -1859,7 +1912,7 @@ launch_height_factor = 10.0
 size_bins = [1.0e-6]
 
 [source]
-J0 = 1.0
+flux = 1.0
 use_beach_charging_time = false
 use_charging_lut_release_gate = true
 
@@ -1932,7 +1985,7 @@ launch_height_factor = 10.0
 size_bins = [1.0e-6]
 
 [source]
-J0 = 2.0
+flux = 2.0
 use_beach_charging_time = true
 
 [adhesion]
@@ -2082,7 +2135,7 @@ class ReleaseKernelsTests(unittest.TestCase):
 size_bins = [1.0e-6]
 
 [source]
-J0 = 1.0
+flux = 1.0
 
 [launch]
 speed_bin_edges = [1.0, 2.0, 3.0]
@@ -2186,150 +2239,6 @@ class CliRunTests(unittest.TestCase):
         ]:
             with self.subTest(name=name):
                 VALIDATION_CASES[name]()
-
-    def test_convert_fortran_output_writes_split_hdf5(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            source = tmp_path / "fortran"
-            output = tmp_path / "converted"
-            source.mkdir()
-            (source / "dust_trajectories.csv").write_text(
-                "\n".join(
-                    [
-                        "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_time,source_face,size_bin,status",
-                        "1,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2.0,5.0,4,3.0,1.0e-6,4.0,0.25,7,2,0",
-                        "1,1,1.0,1.0,0.0,0.0,1.0,0.0,0.0,2.0,6.0,5,3.0,1.0e-6,4.0,0.25,7,2,1",
-                    ]
-                )
-                + "\n",
-                encoding="utf-8",
-            )
-            (source / "dust_flux.csv").write_text(
-                "i,j,k,size_bin,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
-                "1,1,1,2,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0\n",
-                encoding="utf-8",
-            )
-            (source / "generated_dust.csv").write_text(
-                "source_face,size_bin,generated_count,generated_flux,generated_charge,"
-                "generated_charge_flux,generated_volume,generated_volume_flux\n"
-                "7,2,3.0,3.0,6.0,6.0,9.0,9.0\n",
-                encoding="utf-8",
-            )
-            (source / "accumulation_map.csv").write_text(
-                "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
-                "impact_volume,impact_volume_flux,sticking_count,sticking_flux,sticking_charge,"
-                "sticking_charge_flux,sticking_volume,sticking_volume_flux,"
-                "mean_impact_velocity,mean_impact_charge\n"
-                "0,2,x_min,3.0,3.0,6.0,6.0,9.0,9.0,3.0,3.0,6.0,6.0,9.0,9.0,4.0,2.0\n",
-                encoding="utf-8",
-            )
-            (source / "source_to_sink_matrix.csv").write_text(
-                "source_face,sink_face,count\n"
-                "7,0,3.0\n",
-                encoding="utf-8",
-            )
-            (source / "drift_diagnostics.txt").write_text(
-                "total_emission_rate=3.0\n"
-                "total_escape_rate=3.0\n"
-                "escape_boundary_count=x_min,x_max,y_min,y_max,z_min,z_max,3.0,0,0,0,0,0,\n",
-                encoding="utf-8",
-            )
-            convert_fortran_output(input_directory=str(source), output_path=str(output), layout="split")
-            validate_dust_output_schema(output)
-            assert_product_metadata(self, output / "dust_trajectories.h5", "drift.dust_output", "dust_trajectories.h5")
-            assert_product_metadata(self, output / "dust_flux.h5", "drift.dust_output", "dust_flux.h5")
-            with h5py.File(output / "dust_trajectories.h5", "r") as handle:
-                self.assertEqual(handle["particles/source_face"][0], 7)
-                self.assertEqual(float(handle["particles/source_time"][0]), 0.25)
-                self.assertEqual(handle["trajectory/record_count"][0], 2)
-                self.assertEqual(float(handle["trajectory/psi"][0, 1]), 6.0)
-                self.assertEqual(int(handle["trajectory/cell_id"][0, 1]), 5)
-            with h5py.File(output / "dust_flux.h5", "r") as handle:
-                self.assertEqual(handle["dust_volume_flux/Vx"].shape, (1, 1, 1, 3))
-                self.assertEqual(float(handle["dust_volume_flux/Vx"][0, 0, 0, 2]), 10.0)
-            with h5py.File(output / "accumulation_map.h5", "r") as handle:
-                self.assertEqual(handle["surface_accumulation/generated_count"].shape, (8, 3))
-                self.assertEqual(handle["surface_accumulation/impact_count"].shape, (1, 3))
-                self.assertEqual(float(handle["surface_accumulation/impact_count"][0, 2]), 3.0)
-                self.assertEqual(float(handle["surface_accumulation/mean_impact_velocity"][0, 2]), 4.0)
-                self.assertEqual(float(handle["surface_accumulation/mean_impact_charge"][0, 2]), 2.0)
-                self.assertEqual(handle["surface_accumulation/source_to_sink_matrix"].shape, (8, 1))
-                self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][7, 0]), 3.0)
-            with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
-                names = [_decode_h5_attr(value) for value in handle["diagnostics/escape_boundary_name"][()]]
-                self.assertEqual(names[-1], "unknown")
-                self.assertEqual(handle["diagnostics/escape_boundary_count"].shape, (7,))
-                self.assertEqual(float(handle["diagnostics/escape_boundary_count"][0]), 3.0)
-                self.assertEqual(float(handle["diagnostics/escape_boundary_count"][6]), 0.0)
-
-    def test_convert_fortran_output_aggregates_rank_directories(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            source = tmp_path / "fortran_mpi"
-            output = tmp_path / "converted"
-            for rank, weight in [(0, 1.0), (1, 2.0)]:
-                rank_dir = source / f"rank_{rank:06d}"
-                rank_dir.mkdir(parents=True)
-                particle_id = rank + 1
-                rank_dir.joinpath("dust_trajectories.csv").write_text(
-                    "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,source_time,source_face,size_bin,status\n"
-                    f"{particle_id},0,0.0,{rank}.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0,{weight},1.0e-6,1.0,{rank}.0,{rank},0,0\n",
-                    encoding="utf-8",
-                )
-                rank_dir.joinpath("dust_flux.csv").write_text(
-                    "i,j,k,size_bin,n_d,rho_q,solid_volume_fraction,Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
-                    f"1,1,1,0,{weight},0.0,0.0,{weight},0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\n",
-                    encoding="utf-8",
-                )
-                rank_dir.joinpath("generated_dust.csv").write_text(
-                    "source_face,size_bin,generated_count,generated_flux,generated_charge,"
-                    "generated_charge_flux,generated_volume,generated_volume_flux\n"
-                    f"{rank},0,{weight},{weight},0.0,0.0,0.0,0.0\n",
-                    encoding="utf-8",
-                )
-                rank_dir.joinpath("accumulation_map.csv").write_text(
-                    "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
-                    "impact_volume,impact_volume_flux,sticking_count,sticking_flux,sticking_charge,"
-                    "sticking_charge_flux,sticking_volume,sticking_volume_flux,"
-                    "mean_impact_velocity,mean_impact_charge\n"
-                    f"{rank},0,surface_{rank},{weight},{weight},0.0,0.0,0.0,0.0,{weight},{weight},0.0,0.0,0.0,0.0,0.0,0.0\n",
-                    encoding="utf-8",
-                )
-                rank_dir.joinpath("source_to_sink_matrix.csv").write_text(
-                    "source_face,sink_face,count\n"
-                    f"{rank},{rank},{weight}\n",
-                    encoding="utf-8",
-                )
-                rank_dir.joinpath("drift_diagnostics.txt").write_text(
-                    f"total_emission_rate={weight}\n"
-                    "total_impact_rate=0.0\n"
-                    "total_escape_rate=0.0\n"
-                    "active_rate=0.0\n"
-                    "particle_conservation_error=0.0\n"
-                    f"mean_charge={10.0 + 10.0 * rank}\n"
-                    f"mean_velocity={2.0 + rank}\n",
-                    encoding="utf-8",
-                )
-
-            convert_fortran_output(input_directory=str(source), output_path=str(output), layout="split")
-            validate_dust_output_schema(output)
-            result = Drift(output)
-            self.assertEqual(result.particles()["particle_id"].shape, (2,))
-            self.assertEqual(float(result.flux("dust_density", "n_d")[0, 0, 0, 0]), 3.0)
-            self.assertEqual(float(result.surface_accumulation("generated_count")[1, 0]), 2.0)
-            self.assertAlmostEqual(float(result.diagnostics()["mean_charge"]), 50.0 / 3.0)
-            with h5py.File(output / "dust_trajectories.h5", "r") as handle:
-                self.assertEqual(handle["particles/particle_id"].shape, (2,))
-                self.assertEqual(float(handle["particles/source_time"][1]), 1.0)
-            with h5py.File(output / "dust_flux.h5", "r") as handle:
-                self.assertEqual(float(handle["dust_density/n_d"][0, 0, 0, 0]), 3.0)
-            with h5py.File(output / "accumulation_map.h5", "r") as handle:
-                self.assertEqual(float(handle["surface_accumulation/generated_count"][1, 0]), 2.0)
-                self.assertEqual(float(handle["surface_accumulation/source_to_sink_matrix"][1, 1]), 2.0)
-            with h5py.File(output / "drift_diagnostics.h5", "r") as handle:
-                self.assertEqual(float(handle["diagnostics/total_emission_rate"][()]), 3.0)
-                self.assertAlmostEqual(float(handle["diagnostics/mean_charge"][()]), 50.0 / 3.0)
-                self.assertAlmostEqual(float(handle["diagnostics/mean_velocity"][()]), 8.0 / 3.0)
 
 
 if __name__ == "__main__":

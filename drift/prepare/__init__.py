@@ -1,4 +1,4 @@
-"""Prepare-phase workflows for building DRIFT input products and bridge files."""
+"""Prepare-phase workflows for building DRIFT input products."""
 
 from .beach_case_plan import build_beach_case_plan
 from .beach_case_work import build_beach_case_work

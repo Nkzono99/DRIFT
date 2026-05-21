@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Union
@@ -194,10 +193,7 @@ class BeachChargeHistory:
 
 
 def read_beach_output_directory(path: Union[str, Path]) -> BeachChargeHistory:
-    try:
-        from beach import load_fortran_result
-    except ImportError:
-        return _read_beach_output_directory_csv(path)
+    from beach import load_fortran_result
 
     result = load_fortran_result(path)
     if result.triangles is None:
@@ -243,189 +239,6 @@ def read_beach_output_directory(path: Union[str, Path]) -> BeachChargeHistory:
         object_type=object_types,
         selected_snapshot_ids=selected,
     )
-
-
-def _read_beach_output_directory_csv(path: Union[str, Path]) -> BeachChargeHistory:
-    directory = Path(path)
-    triangles, elem_idx, mesh_ids, triangle_charge, triangle_phi = _read_triangle_rows(
-        directory / "mesh_triangles.csv"
-    )
-    if triangles.size == 0:
-        raise ValueError("BEACH output directory must contain mesh_triangles.csv")
-    q_mesh, time, selected = _read_charge_history_rows(
-        directory / "charge_history.csv",
-        elem_idx,
-    )
-    if q_mesh is None:
-        q_mesh = _read_charge_rows(directory / "charges.csv", elem_idx, triangle_charge)
-        time = np.asarray([_summary_batches(directory / "summary.txt")], dtype=np.float64)
-        selected = time.astype(np.int64)
-    mesh_potential = _read_mesh_potential_rows(directory / "mesh_potential.csv", elem_idx)
-    if mesh_potential is not None:
-        triangle_phi = mesh_potential
-    phi_mesh = np.tile(triangle_phi[None, :], (q_mesh.shape[0], 1))
-    object_names, object_types = _read_mesh_sources(directory / "mesh_sources.csv", mesh_ids)
-    node_position, connectivity = _triangles_to_unshared_mesh(triangles)
-    return BeachChargeHistory.from_arrays(
-        time=time,
-        node_position=node_position,
-        element_connectivity=connectivity,
-        element_area=_triangle_area(triangles),
-        object_id=mesh_ids,
-        q_mesh=q_mesh,
-        phi_mesh=phi_mesh,
-        object_name=object_names,
-        object_type=object_types,
-        selected_snapshot_ids=selected,
-    )
-
-
-def _read_csv_rows(path: Path) -> list[dict[str, str]]:
-    if not path.exists():
-        return []
-    with path.open("r", encoding="utf-8", newline="") as handle:
-        return [dict(row) for row in csv.DictReader(handle)]
-
-
-def _read_triangle_rows(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    rows = _read_csv_rows(path)
-    if not rows:
-        return (
-            np.empty((0, 3, 3), dtype=np.float64),
-            np.empty(0, dtype=np.int64),
-            np.empty(0, dtype=np.int64),
-            np.empty(0, dtype=np.float64),
-            np.empty(0, dtype=np.float64),
-        )
-    triangles = np.asarray(
-        [
-            [
-                [_float(row, "v0x"), _float(row, "v0y"), _float(row, "v0z")],
-                [_float(row, "v1x"), _float(row, "v1y"), _float(row, "v1z")],
-                [_float(row, "v2x"), _float(row, "v2y"), _float(row, "v2z")],
-            ]
-            for row in rows
-        ],
-        dtype=np.float64,
-    )
-    elem_idx = np.asarray(
-        [int(_float(row, "elem_idx", default=float(i + 1))) for i, row in enumerate(rows)],
-        dtype=np.int64,
-    )
-    mesh_ids = np.asarray(
-        [int(_float(row, "mesh_id", default=1.0)) for row in rows],
-        dtype=np.int64,
-    )
-    charge = np.asarray([_float(row, "charge_C", default=0.0) for row in rows], dtype=np.float64)
-    phi = np.asarray(
-        [
-            _float(
-                row,
-                "phi_mesh",
-                "potential_V",
-                "mesh_potential_v",
-                "surface_phi",
-                default=0.0,
-            )
-            for row in rows
-        ],
-        dtype=np.float64,
-    )
-    return triangles, elem_idx, mesh_ids, charge, phi
-
-
-def _read_charge_history_rows(
-    path: Path,
-    elem_idx: np.ndarray,
-) -> tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None]:
-    rows = _read_csv_rows(path)
-    if not rows:
-        return None, None, None
-    elem_to_column = {int(elem): i for i, elem in enumerate(elem_idx)}
-    batches: list[int] = []
-    for row in rows:
-        batch = int(_float(row, "batch", "snapshot", "step", default=0.0))
-        if batch not in batches:
-            batches.append(batch)
-    q_mesh = np.zeros((len(batches), elem_idx.size), dtype=np.float64)
-    batch_to_row = {batch: i for i, batch in enumerate(batches)}
-    for row in rows:
-        elem = int(_float(row, "elem_idx", "element", "element_id", default=0.0))
-        if elem not in elem_to_column:
-            continue
-        batch = int(_float(row, "batch", "snapshot", "step", default=0.0))
-        q_mesh[batch_to_row[batch], elem_to_column[elem]] = _float(row, "charge_C", "q_mesh", default=0.0)
-    selected = np.asarray(batches, dtype=np.int64)
-    return q_mesh, selected.astype(np.float64), selected
-
-
-def _read_charge_rows(path: Path, elem_idx: np.ndarray, fallback_charge: np.ndarray) -> np.ndarray:
-    rows = _read_csv_rows(path)
-    if not rows:
-        return np.asarray(fallback_charge, dtype=np.float64)[None, :]
-    elem_to_column = {int(elem): i for i, elem in enumerate(elem_idx)}
-    charges = np.zeros(elem_idx.size, dtype=np.float64)
-    for row in rows:
-        elem = int(_float(row, "elem_idx", "element", "element_id", default=0.0))
-        if elem in elem_to_column:
-            charges[elem_to_column[elem]] = _float(row, "charge_C", "q_mesh", default=0.0)
-    return charges[None, :]
-
-
-def _read_mesh_potential_rows(path: Path, elem_idx: np.ndarray) -> np.ndarray | None:
-    rows = _read_csv_rows(path)
-    if not rows:
-        return None
-    elem_to_column = {int(elem): i for i, elem in enumerate(elem_idx)}
-    potential = np.zeros(elem_idx.size, dtype=np.float64)
-    found = False
-    for row in rows:
-        elem = int(_float(row, "elem_idx", "element", "element_id", default=0.0))
-        if elem in elem_to_column:
-            potential[elem_to_column[elem]] = _float(
-                row,
-                "potential_V",
-                "phi_mesh",
-                "mesh_potential_v",
-                "surface_phi",
-                default=0.0,
-            )
-            found = True
-    return potential if found else None
-
-
-def _summary_batches(path: Path) -> float:
-    if not path.exists():
-        return 0.0
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key.strip() == "batches":
-            return float(value.strip())
-    return 0.0
-
-
-def _read_mesh_sources(path: Path, mesh_ids: np.ndarray) -> tuple[Optional[np.ndarray], Optional[np.ndarray]]:
-    rows = _read_csv_rows(path)
-    if not rows:
-        return None, None
-    source_ids = [int(_float(row, "mesh_id", default=0.0)) for row in rows]
-    max_mesh_id = max(source_ids + [int(np.max(mesh_ids)) if mesh_ids.size else 0])
-    object_names = np.asarray([str(i) for i in range(max_mesh_id + 1)], dtype="S128")
-    object_types = np.asarray(["" for _ in range(max_mesh_id + 1)], dtype="S64")
-    for row, mesh_id in zip(rows, source_ids):
-        source_kind = str(row.get("source_kind") or "")
-        template_kind = str(row.get("template_kind") or "")
-        object_names[mesh_id] = f"{source_kind}:{template_kind}:{mesh_id}"
-        object_types[mesh_id] = template_kind
-    return object_names, object_types
-
-
-def _float(row: dict[str, str], *names: str, default: float = 0.0) -> float:
-    for name in names:
-        value = row.get(name)
-        if value not in (None, ""):
-            return float(value)
-    return float(default)
 
 
 def _triangles_to_unshared_mesh(triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

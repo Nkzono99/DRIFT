@@ -15,7 +15,7 @@ radius_sampling = "bin_center"
 # radius_edges = [0.7e-6, 2.0e-6, 6.0e-6, 14.0e-6]
 
 [source]
-J0 = 1.0
+flux = 1.0
 # When build-release-kernels also receives --charging-lut, keep only
 # face/size bins satisfying Q_eq_release > Q_crit_mean.
 use_charging_lut_release_gate = false

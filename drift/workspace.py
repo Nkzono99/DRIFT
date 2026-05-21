@@ -5,7 +5,6 @@ from pathlib import Path
 
 INPUT_DIR = Path("inputs")
 PREPARE_DIR = Path("prepare")
-PREPARE_BRIDGE_DIR = PREPARE_DIR / "bridge"
 PREPARE_VDIST_DIR = PREPARE_DIR / "vdist"
 PREPARE_VDIST_GRID_DIR = PREPARE_VDIST_DIR / "grid"
 PREPARE_VDIST_SURFACE_DIR = PREPARE_VDIST_DIR / "surface"
@@ -44,7 +43,6 @@ __all__ = [
     "OUTPUT_DIR",
     "PLASMA_TOML",
     "PREPARE_DIR",
-    "PREPARE_BRIDGE_DIR",
     "PREPARE_CHARGING_LUT",
     "PREPARE_FIELD_SNAPSHOT",
     "PREPARE_MANIFEST",

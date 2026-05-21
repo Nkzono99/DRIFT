@@ -49,7 +49,7 @@ x_{n+1} = x_n + v_{n+1} dt
 ```
 
 を使う semi-implicit Euler です。Fortran では step 内の軌道が線分なので
-`surface_detection_substep` は同じ線分を分割して最初の hit を返す互換パラメータです。
+`surface_detection_substep` は同じ線分を分割して最初の hit を返す検出用パラメータです。
 Fortran runner の出力間隔は `output_interval` で、dust density/flux と surface
 accumulation の累積 record を HDF5 の `/records` に保存します。粒子軌道は重いので
 既定では出さず、`[output] particle_records = N` を指定した場合だけ最大 `N` record に
@@ -100,8 +100,8 @@ metadata に保存します。`plasma.toml` から `periodic_axes` と surface g
 | `circle*` | 軸法線の円板 mesh。 |
 | `cylinder*`, `open-cylinder*` | 円筒側面、または必要な cap を持つ mesh。 |
 | `disk*` | 外側/内側円筒面と annular cap の mesh。 |
-| `rectangle-hole`, `dent-rectangle-hole` | legacy `xlrechole/xurechole/ylrechole/yurechole/zlrechole/zssurf` から穴・cap・壁面を作る。 |
-| `cylinder-hole`, `hyperboloid-hole`, `ellipsoid-hole` | legacy hole extent と `rcurv` から円筒/曲面穴を mesh 近似。 |
+| `rectangle-hole`, `dent-rectangle-hole` | `xlrechole/xurechole/ylrechole/yurechole/zlrechole/zssurf` から穴・cap・壁面を作る。 |
+| `cylinder-hole`, `hyperboloid-hole`, `ellipsoid-hole` | hole extent と `rcurv` から円筒/曲面穴を mesh 近似。 |
 | `plane-with-circle-hole` | `plane_with_circle_hole_*` と `nx/ny` 中心から上下の穴あき平面と円筒側面を作る。 |
 | `plane-with-circle*` | MPIEMSES3D では無限平面。DRIFT の mesh では domain で切った円形開口付き平面として近似。 |
 
@@ -165,7 +165,7 @@ dQ = dt * current_density * pi a^2 * cos(theta)
 | TOML key | 既定値 | 説明 |
 | --- | --- | --- |
 | `[charging] mode` | `"fixed"` Fortran, `"equilibrium"` Python config 経路 | 帯電更新モード。 |
-| `[charging] charging_lut` / `lut` | 未設定 | `charging_lut.h5` または bridge 生成元。 |
+| `[charging] charging_lut` | 未設定 | `charging_lut.h5`。 |
 | `[photoemission] Jph0` / `current_density` | `0` | 光電子 current density。 |
 | `[photoemission] Eph` | `2.0` | positive potential での escape scale。 |
 | `[photoemission] explicit_charging` | `false` | raycast による explicit `dQ` を有効化。 |
@@ -265,8 +265,7 @@ face normal です。`sigma_s == 0`, bad normal, surface なし、`Q == 0`,
 
 `drift build-release-kernels --beach` は BEACH charge history から release diagnostics
 を作り、`release_kernels.h5` に埋め込みます。BEACH path が directory の場合は
-BEACH Python API を優先し、無い環境では `summary.txt`, `charges.csv`,
-`mesh_triangles.csv`, `charge_history.csv`, `mesh_potential.csv` を直接読みます。
+BEACH Python API で Fortran output directory を読みます。
 
 付着は `_handoff/adh.md` に基づく van der Waals work model です。
 
@@ -386,13 +385,7 @@ Fortran 出力:
 | --- | --- |
 | `dust_output.h5` | primary combined HDF5 product。grid/surface records は `/records`、粒子軌道は要求時のみ `/trajectory` に入る。 |
 | `drift_diagnostics.txt` | escape/impact count, charge, mean flight time など。 |
-| `dust_trajectories.csv` など | `[output] raw_csv = true` または HDF5 無効ビルド時の fallback/debug 出力。 |
-
-`drift convert-fortran-output` は raw 出力を combined `dust_output.h5` または SPEC 名の
-split HDF5 product に変換します。
-Fortran raw diagnostics の escape boundary は `x_min, x_max, y_min, y_max, z_min, z_max`
-だけを出します。変換後の canonical HDF5 では 7 番目の `unknown` 境界をゼロ padding
-します。
+| `dust_trajectories.csv` など | `[output] raw_csv = true` または HDF5 無効ビルド時の debug 出力。 |
 
 ## 検証対応
 
@@ -408,4 +401,4 @@ Fortran raw diagnostics の escape boundary は `x_min, x_max, y_min, y_max, z_m
 | canonical products | `hdf5_schema` |
 
 Fortran runner の focused 回帰は `test/test_fortran_runner.f90` にあります。Fortran または
-bridge を変えた場合は `fpm test` と `python -m drift.cli validate --case all` を実施します。
+canonical HDF5 product を変えた場合は `fpm test` と `python -m drift.cli validate --case all` を実施します。

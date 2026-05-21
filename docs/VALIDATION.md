@@ -14,10 +14,8 @@ Initial targets:
   and Monte Carlo velocity diagnostics.
 - Prepare-phase smoke test covering split grid/surface vdist LUTs and BEACH
   release-kernel generation.
-- Fortran bridge smoke test covering raw CSV to canonical HDF5 conversion.
 - Canonical HDF5 schema smoke validation for `field_snapshot.h5`,
-  `charging_lut.h5`, `release_kernels.h5`, combined `dust_output.h5`,
-  and split SPEC output files.
+  `charging_lut.h5`, `release_kernels.h5`, and combined `dust_output.h5`.
 
 Implemented CLI validation cases:
 

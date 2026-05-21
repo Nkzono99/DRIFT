@@ -6,7 +6,7 @@
 
 SPEC v0.1 MVP として必要な本線は実装済みです。
 
-- Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化、Fortran bridge 生成。
+- Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、HDF5 output と text diagnostics を行う simulation runner。
 - HDF5: Fortran は HDF5 有効ビルドで `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読み、combined `dust_output.h5` を直接書けます。
 - dust simulation の本線は `drift-sim drift.toml` です。Python CLI は prepare と解析を担当します。
@@ -34,7 +34,6 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh, accumulation/source-to-sink/near-surface |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran parallel controls | 実装済み | OpenMP particle loop, MPI runtime startup, rank/world-size based particle split |
-| Fortran output conversion | 実装済み | `drift convert-fortran-output` |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 
@@ -98,7 +97,6 @@ docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
 - source scaling
 - BEACH release kernel
 - prepare pipeline
-- Fortran pipeline bridge
 - canonical HDF5 schema
 
 軌道積分、force、collision、Fortran raw flux/accumulation/diagnostics は

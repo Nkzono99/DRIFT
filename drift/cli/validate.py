@@ -10,7 +10,6 @@ from typing import Any
 
 import numpy as np
 
-from drift.bridge.fortran.output import convert_fortran_output
 from drift.prepare.workflow import prepare_phase
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
@@ -22,6 +21,7 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
     validate_release_kernels_schema,
 )
+from drift.io.metadata import write_product_metadata
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.surface.geometry import SurfaceMesh
 
@@ -216,7 +216,6 @@ def validate_hdf5_schema() -> None:
         release_path = tmp_path / "release_kernels.h5"
         beach_path = tmp_path / "beach_charge_history.h5"
         dust_output_path = tmp_path / "dust_output.h5"
-        split_output_path = tmp_path / "split_output"
         field.write(field_path)
         lut.write(lut_path)
         BeachChargeHistory.from_arrays(
@@ -263,20 +262,8 @@ def validate_hdf5_schema() -> None:
         validate_beach_charge_history_schema(beach_path)
         validate_release_kernels_schema(release_path)
 
-        raw_path = tmp_path / "fortran_raw"
-        _write_synthetic_fortran_raw(raw_path)
-        convert_fortran_output(
-            input_directory=str(raw_path),
-            output_path=str(dust_output_path),
-            layout="combined",
-        )
-        convert_fortran_output(
-            input_directory=str(raw_path),
-            output_path=str(split_output_path),
-            layout="split",
-        )
+        _write_synthetic_dust_output(dust_output_path)
         validate_dust_output_schema(dust_output_path)
-        validate_dust_output_schema(split_output_path)
 
 
 def validate_beach_release_kernel() -> None:
@@ -324,7 +311,7 @@ size_bins = [1.0e-6]
 density = 3000.0
 
 [source]
-J0 = 2.0
+flux = 2.0
 use_beach_charging_time = true
 
 [launch]
@@ -430,7 +417,7 @@ size_bins = [1.0e-6]
 density = 3000.0
 
 [source]
-J0 = 1.0
+flux = 1.0
 use_beach_charging_time = false
 use_charging_lut_release_gate = false
 
@@ -467,7 +454,7 @@ use_photoemission = false
 gravity = false
 
 [source]
-J0 = 1.0
+flux = 1.0
 """,
             encoding="utf-8",
         )
@@ -504,57 +491,82 @@ J0 = 1.0
             raise AssertionError("prepare pipeline did not import surface vdist currents")
 
 
-def _write_synthetic_fortran_raw(output: Path) -> None:
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "dust_trajectories.csv").write_text(
-        "\n".join(
-            [
-                "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"
-                "source_time,source_face,size_bin,status",
-                "1,0,0.0,0.0,0.0,1.0,0.0,0.0,-1.0,0.0,0.0,1,1.0,1.0e-6,1.0,0.0,0,0,0",
-                "1,1,0.001,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,1,1.0,1.0e-6,1.0,0.0,0,0,2",
-            ]
+def _write_synthetic_dust_output(path: Path) -> None:
+    import h5py
+
+    with h5py.File(path, "w") as handle:
+        write_product_metadata(handle, schema="drift.dust_output", product="dust_output.h5")
+        particles = handle.create_group("particles")
+        particles.create_dataset("particle_id", data=np.asarray([1], dtype=np.int64))
+        particles.create_dataset("weight", data=np.asarray([1.0], dtype=np.float64))
+        particles.create_dataset("size", data=np.asarray([1.0e-6], dtype=np.float64))
+        particles.create_dataset("mass", data=np.asarray([1.0], dtype=np.float64))
+        particles.create_dataset("source_face", data=np.asarray([0], dtype=np.int64))
+        particles.create_dataset("source_time", data=np.asarray([0.0], dtype=np.float64))
+        particles.create_dataset("status", data=np.asarray([b"stuck"]))
+
+        trajectory = handle.create_group("trajectory")
+        trajectory.create_dataset("record_count", data=np.asarray([2], dtype=np.int64))
+        for name in ["t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi"]:
+            trajectory.create_dataset(name, data=np.zeros((1, 2), dtype=np.float64))
+        trajectory.create_dataset("cell_id", data=np.zeros((1, 2), dtype=np.int64))
+
+        shape = (1, 1, 1, 1)
+        for group_name, names in {
+            "dust_density": ["n_d", "rho_q", "solid_volume_fraction"],
+            "dust_flux": ["Gamma_x", "Gamma_y", "Gamma_z"],
+            "dust_charge_flux": ["Jx", "Jy", "Jz"],
+            "dust_volume_flux": ["Vx", "Vy", "Vz"],
+        }.items():
+            group = handle.create_group(group_name)
+            for name in names:
+                group.create_dataset(name, data=np.zeros(shape, dtype=np.float64))
+
+        surface = handle.create_group("surface_accumulation")
+        for name in [
+            "generated_count",
+            "generated_flux",
+            "generated_charge",
+            "generated_charge_flux",
+            "generated_volume",
+            "generated_volume_flux",
+            "impact_count",
+            "impact_flux",
+            "impact_charge",
+            "impact_charge_flux",
+            "impact_volume",
+            "impact_volume_flux",
+            "sticking_count",
+            "sticking_flux",
+            "sticking_charge",
+            "sticking_charge_flux",
+            "sticking_volume",
+            "sticking_volume_flux",
+            "mean_impact_velocity",
+            "mean_impact_charge",
+        ]:
+            surface.create_dataset(name, data=np.zeros((1, 1), dtype=np.float64))
+        surface.create_dataset("source_to_sink_matrix", data=np.zeros((1, 1), dtype=np.float64))
+
+        diagnostics = handle.create_group("diagnostics")
+        for name in [
+            "total_emission_rate",
+            "total_impact_rate",
+            "total_escape_rate",
+            "active_rate",
+            "particle_conservation_error",
+            "mean_flight_time",
+            "mean_flight_distance",
+            "mean_charge",
+            "mean_velocity",
+        ]:
+            diagnostics.create_dataset(name, data=np.asarray(0.0, dtype=np.float64))
+        diagnostics.create_dataset(
+            "escape_boundary_name",
+            data=np.asarray([b"x_min", b"x_max", b"y_min", b"y_max", b"z_min", b"z_max"], dtype="S8"),
         )
-        + "\n",
-        encoding="utf-8",
-    )
-    (output / "dust_flux.csv").write_text(
-        "i,j,k,size_bin,n_d,rho_q,solid_volume_fraction,"
-        "Gamma_x,Gamma_y,Gamma_z,Jx,Jy,Jz,Vx,Vy,Vz\n"
-        "1,1,1,0,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0\n",
-        encoding="utf-8",
-    )
-    (output / "generated_dust.csv").write_text(
-        "source_face,size_bin,generated_count,generated_flux,generated_charge,"
-        "generated_charge_flux,generated_volume,generated_volume_flux\n"
-        "0,0,1.0,1.0,0.0,0.0,0.0,0.0\n",
-        encoding="utf-8",
-    )
-    (output / "accumulation_map.csv").write_text(
-        "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,impact_charge_flux,"
-        "impact_volume,impact_volume_flux,sticking_count,sticking_flux,sticking_charge,"
-        "sticking_charge_flux,sticking_volume,sticking_volume_flux,mean_impact_velocity,"
-        "mean_impact_charge\n"
-        "0,0,surface_0,1.0,1.0,0.0,0.0,0.0,0.0,1.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0\n",
-        encoding="utf-8",
-    )
-    (output / "source_to_sink_matrix.csv").write_text(
-        "source_face,sink_face,count\n"
-        "0,0,1.0\n",
-        encoding="utf-8",
-    )
-    (output / "drift_diagnostics.txt").write_text(
-        "total_emission_rate=1.0\n"
-        "total_impact_rate=1.0\n"
-        "total_escape_rate=0.0\n"
-        "active_rate=0.0\n"
-        "particle_conservation_error=0.0\n"
-        "mean_flight_time=0.001\n"
-        "mean_flight_distance=1.0\n"
-        "mean_charge=0.0\n"
-        "mean_velocity=1.0\n",
-        encoding="utf-8",
-    )
+        diagnostics.create_dataset("escape_boundary_count", data=np.zeros(6, dtype=np.float64))
+        diagnostics.create_dataset("escape_boundary_charge", data=np.zeros(6, dtype=np.float64))
 
 
 VALIDATION_CASES = {

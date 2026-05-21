@@ -91,7 +91,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[dust] density` | real | `0` | pipeline / Fortran | kg/m3 | `mass` 未指定時に球体質量を計算。 |
 | `[dust] mass` | real | `1` | pipeline / Fortran | kg | 粒子質量。明示時は density からの補完より優先。 |
 | `[dust] charge` | real | `0` | pipeline / Fortran | C | 初期電荷。 |
-| `[source] flux` / `J0` | real | `0` | pipeline / Fortran | 1/s または相対値 | 連続 source 強度。 |
+| `[source] flux` | real | `0` | pipeline / Fortran | 1/s または相対値 | 連続 source 強度。 |
 | `[source] macro_particles_per_step` | integer | `0` | Fortran | count/step | step ごとに生成する macro particle 数。 |
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
@@ -150,12 +150,11 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 |---|---|---:|---|---|
 | `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
 | `[collision] record_impact_velocity` | logical | `true` | pipeline | impact velocity を出力へ保存。 |
-| `[collision] surface_detection_substep` | real | `0` | pipeline / Fortran | `[time]` と同義。 |
 | `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
 | `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時は shared `dust_output.h5`、無効時の rank split では `rank_000000` 形式を作る。 |
-| `[output] hdf5` / `file` / `path` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
-| `[output] raw_csv` / `csv` / `write_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も出す。HDF5 無効ビルドでは fallback として CSV を出す。 |
-| `[output] particle_records` / `trajectory_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
+| `[output] hdf5` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
+| `[output] raw_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も出す。HDF5 無効ビルドでは fallback として CSV を出す。 |
+| `[output] particle_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] mpi_particle_split` | logical | `true` | Fortran | MPI launcher 環境変数から rank/world を推定し source 粒子を分担。 |
 | `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |
@@ -164,12 +163,11 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 
 | Key | 型 | 既定値 | 説明 |
 |---|---|---:|---|
-| `[vdist] psi_grid` / `psi` | real[] | - | potential sweep grid。 |
+| `[vdist] psi_grid` | real[] | - | potential sweep grid。 |
 | `[vdist] command_template` | string | - | 外部 vdist/current wrapper 実行コマンド。 |
 | `[vdist] workdir` | path | `prepare/vdist/<target>/work` | job ごとの `input.json` / `output.csv` 作業 directory。通常は未指定でよい。 |
-| `[vdist] input_unit_system` / `input_units` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
-| `[vdist] output_unit_system` / `output_units` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
-| `[vdist] surface_velocity_distribution` | path | - | `[beach_cases] velocity_distribution` の alias。 |
+| `[vdist] input_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
+| `[vdist] output_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
 | `[vdist_velocity_range] enabled` | logical | `false` | target JSON に speed range hint を追加。 |
 | `[vdist_velocity_range] reference` | string | `"z_upper"` | 既知速度分布の境界。`z_upper`, `z_lower`, `domain`。 |
 | `[vdist_velocity_range] reference_phi_mode` | string | `"accelerating_extreme"` | 種ごとの加速側 phi extreme。`mean`, `min`, `max` も可。 |
@@ -262,9 +260,8 @@ release when W_elec(t, a) >= W_barrier(a)
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
 | `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
 | `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
-| `dust_output.h5` | `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
+| `dust_output.h5` | `drift-sim` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
 Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場と surface mesh、
 finbound primitives、`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
-Python は import、scaffold、pre-simulation、解析、可視化、
-raw 出力変換を担当します。
+Python は import、scaffold、pre-simulation、解析、可視化を担当します。

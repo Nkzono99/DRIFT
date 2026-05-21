@@ -90,16 +90,12 @@ def prepare_phase(
     if charging_lut is None:
         charging_lut = _existing_or_none(_resolve_optional(charging.get("charging_lut"), base_dir))
     if charging_lut is None:
-        charging_lut = _existing_or_none(_resolve_optional(charging.get("lut"), base_dir))
-    if charging_lut is None:
         charging_lut = _first_existing_default(workspace_dir, CHARGING_LUT, PREPARE_CHARGING_LUT)
     if charging_lut is None:
         charging_lut = _resolve_existing_default(output / "vdist" / "grid" / "charging_lut.h5", workspace_dir)
     surface_charging_lut = _resolve_optional(surface_charging_lut_path, base_dir)
     if surface_charging_lut is None:
         surface_charging_lut = _existing_or_none(_resolve_optional(charging.get("surface_charging_lut"), base_dir))
-    if surface_charging_lut is None:
-        surface_charging_lut = _existing_or_none(_resolve_optional(charging.get("surface_lut"), base_dir))
     if surface_charging_lut is None:
         surface_charging_lut = _first_existing_default(
             workspace_dir,
@@ -115,48 +111,37 @@ def prepare_phase(
     if release_kernel is None:
         release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernels"), base_dir))
     if release_kernel is None:
-        release_kernel = _existing_or_none(_resolve_optional(release.get("kernels"), base_dir))
-    if release_kernel is None:
         release_kernel = _first_existing_default(workspace_dir, RELEASE_KERNELS, PREPARE_RELEASE_KERNELS)
     if release_kernel is None:
         release_kernel = _resolve_existing_default(output / "release_kernels" / "release_kernels.h5", workspace_dir)
     beach_history = (
         _resolve_optional(beach_path, base_dir)
-        or _resolve_optional(prepare.get("beach"), base_dir)
         or _resolve_optional(beach.get("charge_history"), base_dir)
     )
     release_config = (
         _resolve_optional(release_config_path, base_dir)
-        or _resolve_optional(prepare.get("release_config"), base_dir)
         or _resolve_optional(release.get("config"), base_dir)
         or _resolve_existing_default(RELEASE_CONFIG_FILE, workspace_dir)
     )
     surface_velocity_distribution = (
         _resolve_optional(beach_cases.get("velocity_distribution"), base_dir)
-        or _resolve_optional(beach_cases.get("surface_velocity_distribution"), base_dir)
-        or _resolve_optional(vdist.get("surface_velocity_distribution"), base_dir)
     )
     if vdist_command_template is None and vdist.get("command_template") is not None:
         vdist_command_template = str(vdist.get("command_template"))
     if vdist_workdir is None and vdist.get("workdir") is not None:
         vdist_workdir = str(vdist.get("workdir"))
     if vdist_psi_grid is None:
-        vdist_psi_grid = _float_list(vdist.get("psi_grid", vdist.get("psi")))
+        vdist_psi_grid = _float_list(vdist.get("psi_grid"))
     if vdist_input_units is None:
-        vdist_input_units = str(vdist.get("input_units", vdist.get("input_unit_system", "emses" if plasma else "si")))
-    vdist_output_units = str(vdist.get("output_units", vdist.get("output_unit_system", "emses" if plasma else "si")))
+        vdist_input_units = str(vdist.get("input_unit_system", "emses" if plasma else "si"))
+    vdist_output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
     vdist_velocity_range_config = velocity_range_config_from_mapping(vdist_velocity_range)
     if beach_representative_count is None:
-        beach_representative_count = _optional_int(
-            beach_cases.get(
-                "representative_count",
-                prepare.get("beach_representative_count", prepare.get("beach_representatives")),
-            )
-        )
-    beach_assignment_neighbors = _optional_int(beach_cases.get("assignment_neighbors", beach_cases.get("neighbors")))
+        beach_representative_count = _optional_int(beach_cases.get("representative_count"))
+    beach_assignment_neighbors = _optional_int(beach_cases.get("assignment_neighbors"))
     if beach_assignment_neighbors is None:
         beach_assignment_neighbors = 3
-    beach_assignment_sigma = _optional_float(beach_cases.get("assignment_sigma", beach_cases.get("sigma")))
+    beach_assignment_sigma = _optional_float(beach_cases.get("assignment_sigma"))
     beach_velocity_metric = str(beach_cases.get("velocity_distance_metric", "hellinger"))
     beach_velocity_weight = _optional_float(beach_cases.get("velocity_weight"))
     beach_feature_weight = _optional_float(beach_cases.get("feature_weight"))

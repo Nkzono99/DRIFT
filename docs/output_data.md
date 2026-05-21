@@ -12,16 +12,6 @@
 run/raw/dust_output.h5
 ```
 
-`drift convert-fortran-output --layout split` では、raw/debug 出力を同じ内容の
-SPEC 名 split product に分けられます。
-
-| split product | combined group | 内容 |
-|---|---|---|
-| `dust_trajectories.h5` | `/particles`, `/trajectory` | 粒子 metadata と optional trajectory。 |
-| `dust_flux.h5` | `/dust_density`, `/dust_flux`, `/dust_charge_flux`, `/dust_volume_flux`, `/records` | 3D grid 上の密度・flux・時系列 record。 |
-| `accumulation_map.h5` | `/surface_accumulation`, `/records/surface_accumulation` | surface mesh 上の release/impact/sticking 蓄積。 |
-| `drift_diagnostics.h5` | `/diagnostics` | conservation、escape、平均値などの scalar/vector diagnostics。 |
-
 HDF5 有効ビルドの `drift-sim` は `[output] hdf5` を省略した場合、
 `[output] directory/dust_output.h5` を直接書きます。HDF5 無効ビルド、または
 `[output] raw_csv = true` の debug 実行では CSV/text も出ます。

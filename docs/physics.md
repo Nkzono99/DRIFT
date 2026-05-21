@@ -120,6 +120,8 @@ source-to-sink を更新します。
 grid unit の分割密度を使います。`--surface-mesh-target-length 0` 以下では旧来の
 固定 coarse mesh を使います。face 数が多い場合、photoelectron raycast の照明判定は
 coarse shadow mesh で遮蔽を評価し、細分化した surface mesh へ転写します。
+raycast 自体は太陽方向へ垂直な投影 grid index を使い、同じ surface への繰り返し
+query では index を再利用します。
 
 ## 帯電モデル
 

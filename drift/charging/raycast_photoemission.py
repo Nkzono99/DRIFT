@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
 
@@ -73,6 +73,126 @@ def _surface_extent(surface: SurfaceMesh) -> float:
     return max(1.0, float(np.linalg.norm(upper - lower)))
 
 
+def _orthonormal_basis(direction: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    reference = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+    if abs(float(np.dot(direction, reference))) > 0.9:
+        reference = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    u = np.cross(direction, reference)
+    u_norm = np.linalg.norm(u)
+    if u_norm <= 0.0:
+        u = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    else:
+        u = u / u_norm
+    v = np.cross(direction, u)
+    return u, v / np.linalg.norm(v)
+
+
+@dataclass(frozen=True)
+class _ProjectedRayIndex:
+    triangles: np.ndarray
+    direction: np.ndarray
+    basis_u: np.ndarray
+    basis_v: np.ndarray
+    u_min: np.ndarray
+    u_max: np.ndarray
+    v_min: np.ndarray
+    v_max: np.ndarray
+    depth_min: np.ndarray
+    depth_max: np.ndarray
+    grid_min_u: float
+    grid_min_v: float
+    cell_u: float
+    cell_v: float
+    nu: int
+    nv: int
+    cells: dict[tuple[int, int], tuple[int, ...]]
+
+    @classmethod
+    def from_surface(cls, surface: SurfaceMesh, direction: np.ndarray) -> "_ProjectedRayIndex":
+        triangles = np.ascontiguousarray(surface.vertices[surface.faces], dtype=np.float64)
+        basis_u, basis_v = _orthonormal_basis(direction)
+        projected_u = triangles @ basis_u
+        projected_v = triangles @ basis_v
+        depth = triangles @ direction
+        u_min = np.min(projected_u, axis=1)
+        u_max = np.max(projected_u, axis=1)
+        v_min = np.min(projected_v, axis=1)
+        v_max = np.max(projected_v, axis=1)
+        depth_min = np.min(depth, axis=1)
+        depth_max = np.max(depth, axis=1)
+        grid_min_u = float(np.min(u_min))
+        grid_max_u = float(np.max(u_max))
+        grid_min_v = float(np.min(v_min))
+        grid_max_v = float(np.max(v_max))
+        width_u = max(grid_max_u - grid_min_u, 1.0e-12)
+        width_v = max(grid_max_v - grid_min_v, 1.0e-12)
+        base = max(1.0, np.sqrt(float(surface.nfaces)))
+        aspect = np.sqrt(width_u / width_v)
+        nu = min(1024, max(1, int(round(base * aspect))))
+        nv = min(1024, max(1, int(round(base / aspect))))
+        cell_u = width_u / nu
+        cell_v = width_v / nv
+        mutable_cells: dict[tuple[int, int], list[int]] = {}
+        eps = 1.0e-12
+        for face in range(surface.nfaces):
+            iu0 = int(np.floor((u_min[face] - grid_min_u - eps) / cell_u))
+            iu1 = int(np.floor((u_max[face] - grid_min_u + eps) / cell_u))
+            iv0 = int(np.floor((v_min[face] - grid_min_v - eps) / cell_v))
+            iv1 = int(np.floor((v_max[face] - grid_min_v + eps) / cell_v))
+            iu0 = min(nu - 1, max(0, iu0))
+            iu1 = min(nu - 1, max(0, iu1))
+            iv0 = min(nv - 1, max(0, iv0))
+            iv1 = min(nv - 1, max(0, iv1))
+            for iu in range(iu0, iu1 + 1):
+                for iv in range(iv0, iv1 + 1):
+                    mutable_cells.setdefault((iu, iv), []).append(face)
+        cells = {key: tuple(value) for key, value in mutable_cells.items()}
+        return cls(
+            triangles=triangles,
+            direction=direction,
+            basis_u=basis_u,
+            basis_v=basis_v,
+            u_min=u_min,
+            u_max=u_max,
+            v_min=v_min,
+            v_max=v_max,
+            depth_min=depth_min,
+            depth_max=depth_max,
+            grid_min_u=grid_min_u,
+            grid_min_v=grid_min_v,
+            cell_u=cell_u,
+            cell_v=cell_v,
+            nu=nu,
+            nv=nv,
+            cells=cells,
+        )
+
+    def candidate_faces(self, start: np.ndarray, end: np.ndarray) -> tuple[int, ...]:
+        u = float(np.dot(start, self.basis_u))
+        v = float(np.dot(start, self.basis_v))
+        iu = int(np.floor((u - self.grid_min_u) / self.cell_u))
+        iv = int(np.floor((v - self.grid_min_v) / self.cell_v))
+        if iu < 0 or iu >= self.nu or iv < 0 or iv >= self.nv:
+            return ()
+        candidates = self.cells.get((iu, iv), ())
+        if not candidates:
+            return ()
+        depth0 = float(np.dot(start, self.direction))
+        depth1 = float(np.dot(end, self.direction))
+        dmin = min(depth0, depth1)
+        dmax = max(depth0, depth1)
+        eps = 1.0e-10
+        filtered = [
+            face
+            for face in candidates
+            if self.u_min[face] - eps <= u <= self.u_max[face] + eps
+            and self.v_min[face] - eps <= v <= self.v_max[face] + eps
+            and self.depth_max[face] >= dmin - eps
+            and self.depth_min[face] <= dmax + eps
+        ]
+        return tuple(filtered)
+
+
 @dataclass(frozen=True)
 class PhotoelectronRaycastModel:
     current_density: float
@@ -80,6 +200,12 @@ class PhotoelectronRaycastModel:
     decrease_current_according_to_incident_angle: bool = True
     ray_origin_offset: float = 1.0e-6
     ray_length: Optional[float] = None
+    _index_cache: dict[tuple[int, int], _ProjectedRayIndex] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def __post_init__(self) -> None:
         direction = np.asarray(self.sun_direction, dtype=np.float64)
@@ -151,13 +277,63 @@ class PhotoelectronRaycastModel:
     ) -> bool:
         if surface.nfaces == 0:
             return True
-        start = np.asarray(position, dtype=np.float64) + self.ray_origin_offset * self.sun_direction
         length = self.ray_length or (4.0 * _surface_extent(surface) + 1.0)
-        end = start + float(length) * self.sun_direction
+        start, end = self._ray_segment(position, float(length))
+        if surface.nfaces >= 32:
+            index = self._index_for_surface(surface)
+            for face in index.candidate_faces(start, end):
+                if ignore_face is not None and face == int(ignore_face):
+                    continue
+                hit = segment_triangle_intersection(start, end, index.triangles[face], tolerance=1.0e-10)
+                if hit is not None and hit.fraction > 1.0e-10:
+                    return False
+            return True
+        return self._segment_is_unblocked(start, end, surface, ignore_face=ignore_face)
+
+    def _ray_segment(self, position: np.ndarray, ray_length: float) -> tuple[np.ndarray, np.ndarray]:
+        start = np.asarray(position, dtype=np.float64) + self.ray_origin_offset * self.sun_direction
+        end = start + float(ray_length) * self.sun_direction
+        return start, end
+
+    def _index_for_surface(self, surface: SurfaceMesh) -> _ProjectedRayIndex:
+        key = (id(surface), surface.nfaces)
+        index = self._index_cache.get(key)
+        if index is None:
+            index = _ProjectedRayIndex.from_surface(surface, self.sun_direction)
+            self._index_cache.clear()
+            self._index_cache[key] = index
+        return index
+
+    def _segment_is_unblocked(
+        self,
+        start: np.ndarray,
+        end: np.ndarray,
+        surface: SurfaceMesh,
+        *,
+        ignore_face: Optional[int] = None,
+    ) -> bool:
         for face in range(surface.nfaces):
             if ignore_face is not None and face == int(ignore_face):
                 continue
             hit = segment_triangle_intersection(start, end, surface.triangle(face), tolerance=1.0e-10)
+            if hit is not None and hit.fraction > 1.0e-10:
+                return False
+        return True
+
+    def _is_illuminated_with_index(
+        self,
+        position: np.ndarray,
+        surface: SurfaceMesh,
+        index: _ProjectedRayIndex,
+        *,
+        ignore_face: Optional[int] = None,
+        ray_length: float,
+    ) -> bool:
+        start, end = self._ray_segment(position, ray_length)
+        for face in index.candidate_faces(start, end):
+            if ignore_face is not None and face == int(ignore_face):
+                continue
+            hit = segment_triangle_intersection(start, end, index.triangles[face], tolerance=1.0e-10)
             if hit is not None and hit.fraction > 1.0e-10:
                 return False
         return True
@@ -191,15 +367,37 @@ class PhotoelectronRaycastModel:
             return 0.0
         return float(dt) * self.current_density * self.projected_area(radius=radius, surface_normal=normal)
 
-    def surface_illumination(self, surface: SurfaceMesh) -> tuple[np.ndarray, np.ndarray]:
+    def surface_illumination(
+        self,
+        surface: SurfaceMesh,
+        *,
+        use_acceleration: bool = True,
+    ) -> tuple[np.ndarray, np.ndarray]:
         flags = np.zeros(surface.nfaces, dtype=np.int8)
         angles = np.full(surface.nfaces, np.pi / 2.0, dtype=np.float64)
+        index = self._index_for_surface(surface) if use_acceleration and surface.nfaces else None
+        ray_length = self.ray_length or (4.0 * _surface_extent(surface) + 1.0)
         for face in range(surface.nfaces):
             cosine = self.incidence_cosine(surface.face_normal[face])
             if cosine <= 0.0:
                 continue
             point = surface.face_center[face]
-            if self.is_illuminated(point, surface, ignore_face=face):
+            illuminated = (
+                self._is_illuminated_with_index(
+                    point,
+                    surface,
+                    index,
+                    ignore_face=face,
+                    ray_length=float(ray_length),
+                )
+                if index is not None
+                else self._segment_is_unblocked(
+                    *self._ray_segment(point, float(ray_length)),
+                    surface,
+                    ignore_face=face,
+                )
+            )
+            if illuminated:
                 flags[face] = 1
                 angles[face] = float(np.arccos(np.clip(cosine, -1.0, 1.0)))
         return flags, angles

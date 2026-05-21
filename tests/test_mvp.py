@@ -1775,6 +1775,10 @@ class ChargingTests(unittest.TestCase):
             sun_direction=np.array([1.0, 0.0, 0.0], dtype=np.float64),
         )
         self.assertFalse(model.is_illuminated(np.array([0.0, 0.0, 0.5]), surface))
+        accelerated_flags, accelerated_angles = model.surface_illumination(surface)
+        brute_flags, brute_angles = model.surface_illumination(surface, use_acceleration=False)
+        np.testing.assert_array_equal(accelerated_flags, brute_flags)
+        np.testing.assert_allclose(accelerated_angles, brute_angles)
 
 
 class SurfaceGeometryTests(unittest.TestCase):

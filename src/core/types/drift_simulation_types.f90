@@ -102,10 +102,8 @@ module drift_simulation_types
   type :: t_SurfaceMesh
     logical :: enabled = .false.
     integer :: nfaces = 0
-    integer :: nsize = 1
     integer, allocatable :: face_id(:)
     real(dp), allocatable :: triangle(:, :, :)
-    real(dp), allocatable :: face_area(:)
     real(dp), allocatable :: face_normal(:, :)
     real(dp), allocatable :: surface_charge_density(:)
     integer, allocatable :: illumination_flag(:)

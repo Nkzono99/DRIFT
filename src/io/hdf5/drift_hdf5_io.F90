@@ -80,16 +80,13 @@ contains
     if (allocated(table%tau_q)) deallocate (table%tau_q)
   end subroutine reset_charging_table
 
-  subroutine reset_surface_mesh(surface, nsize)
+  subroutine reset_surface_mesh(surface)
     type(t_SurfaceMesh), intent(inout) :: surface
-    integer, intent(in) :: nsize
 
     surface%enabled = .false.
     surface%nfaces = 0
-    surface%nsize = max(1, nsize)
     if (allocated(surface%face_id)) deallocate (surface%face_id)
     if (allocated(surface%triangle)) deallocate (surface%triangle)
-    if (allocated(surface%face_area)) deallocate (surface%face_area)
     if (allocated(surface%face_normal)) deallocate (surface%face_normal)
     if (allocated(surface%surface_charge_density)) deallocate (surface%surface_charge_density)
     if (allocated(surface%illumination_flag)) deallocate (surface%illumination_flag)
@@ -224,16 +221,14 @@ contains
     call assign_field_grid(x, y, z, ex, ey, ez, ex_offset, ey_offset, ez_offset, field_grid)
   end subroutine read_field_snapshot_hdf5
 
-  subroutine read_surface_mesh_hdf5(path, surface, nsize)
+  subroutine read_surface_mesh_hdf5(path, surface)
     use HDF5
     character(len=*), intent(in) :: path
     type(t_SurfaceMesh), intent(inout) :: surface
-    integer, intent(in) :: nsize
     integer(HID_T) :: file_id
     integer :: hdferr
     real(dp), allocatable :: vertices(:, :)
     integer, allocatable :: faces(:, :)
-    real(dp), allocatable :: face_area(:)
     real(dp), allocatable :: face_normal(:, :)
     real(dp), allocatable :: surface_charge_density(:)
     real(dp), allocatable :: solar_incidence_angle(:)
@@ -242,7 +237,7 @@ contains
     integer :: vertex
     integer :: vertex_id
 
-    call reset_surface_mesh(surface, nsize)
+    call reset_surface_mesh(surface)
     if (len_trim(path) == 0) return
 
     call h5open_f(hdferr)
@@ -258,7 +253,6 @@ contains
     end if
     call read_real64_2d_dataset(file_id, "/surface/vertices", vertices)
     call read_int32_2d_dataset(file_id, "/surface/faces", faces)
-    call read_real64_1d_dataset(file_id, "/surface/face_area", face_area)
     call read_real64_2d_dataset(file_id, "/surface/face_normal", face_normal)
     call read_real64_1d_dataset(file_id, "/surface/surface_charge_density", surface_charge_density)
     call read_int32_1d_dataset(file_id, "/surface/illumination_flag", illumination_flag)
@@ -270,9 +264,8 @@ contains
 
     if (size(faces, 2) /= 3 .or. size(vertices, 2) /= 3) error stop "field_snapshot surface shape mismatch"
     surface%nfaces = size(faces, 1)
-    surface%nsize = max(1, nsize)
     allocate ( &
-      surface%face_id(surface%nfaces), surface%triangle(3, 3, surface%nfaces), surface%face_area(surface%nfaces), &
+      surface%face_id(surface%nfaces), surface%triangle(3, 3, surface%nfaces), &
       surface%face_normal(3, surface%nfaces), surface%surface_charge_density(surface%nfaces), &
       surface%illumination_flag(surface%nfaces), surface%solar_incidence_angle(surface%nfaces) &
     )
@@ -283,7 +276,6 @@ contains
         if (vertex_id < 1 .or. vertex_id > size(vertices, 1)) error stop "field_snapshot surface face index out of range"
         surface%triangle(:, vertex, face) = vertices(vertex_id, :)
       end do
-      surface%face_area(face) = face_area(face)
       surface%face_normal(:, face) = face_normal(face, :)
       surface%surface_charge_density(face) = surface_charge_density(face)
       surface%illumination_flag(face) = illumination_flag(face)

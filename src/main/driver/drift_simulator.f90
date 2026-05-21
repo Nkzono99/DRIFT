@@ -153,7 +153,7 @@ contains
     if (charging_table%enabled) global_charging_table = charging_table
     size_bin_count = configured_size_bin_count(launch_table)
     if (config%force_image .or. config%force_near_surface .or. config%photoemission_explicit_charging) then
-      call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh, size_bin_count)
+      call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh)
     end if
     call read_finbound_primitives_if_available(trim(config%field_snapshot), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
@@ -496,10 +496,9 @@ contains
     call read_charging_lut_table_hdf5(trim(config%charging_lut), trim(config%source_release_kernel), field_grid, charging_table)
   end subroutine read_charging_lut_if_available
 
-  subroutine read_surface_mesh_if_available(path, surface_mesh, size_bin_count)
+  subroutine read_surface_mesh_if_available(path, surface_mesh)
     character(len=*), intent(in) :: path
     type(t_SurfaceMesh), intent(inout) :: surface_mesh
-    integer, intent(in) :: size_bin_count
     logical :: exists
 
     if (surface_mesh%enabled) return
@@ -507,7 +506,7 @@ contains
     inquire (file=trim(path), exist=exists)
     if (.not. exists) error stop "fields.field_snapshot was configured but the file does not exist"
 
-    call read_surface_mesh_hdf5(trim(path), surface_mesh, size_bin_count)
+    call read_surface_mesh_hdf5(trim(path), surface_mesh)
   end subroutine read_surface_mesh_if_available
 
   subroutine read_finbound_primitives_if_available(path, finbound_geometry)

@@ -39,6 +39,7 @@ from drift.io.hdf5_schema import (
     validate_release_kernels_schema,
 )
 from drift.io.mpiemses import (
+    SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES,
     import_plasma_toml_boundaries,
     import_plasma_toml_finbound_primitives,
     load_mpiemses_field_snapshot,
@@ -1480,6 +1481,100 @@ plane_with_circle_origin = [200.0, 100.0, 300.0]
         self.assertEqual(upper_plate.shape[0], 64)
         lower_radius = np.linalg.norm(lower_plate[:, :2] - np.array([200.0, 100.0]), axis=1)
         self.assertGreaterEqual(float(np.min(lower_radius)), 50.0)
+
+    def test_import_plasma_toml_covers_supported_mpiemses_boundary_mesh_types(self) -> None:
+        def params_for_type(btype: str) -> dict[str, object]:
+            if btype == "flat-surface":
+                return {"zssurf": 10.0}
+            if btype in {
+                "rectangle-hole",
+                "dent-rectangle-hole",
+                "cylinder-hole",
+                "hyperboloid-hole",
+                "ellipsoid-hole",
+            }:
+                return {
+                    "zssurf": 10.0,
+                    "xlrechole": [6.0, 0.0],
+                    "xurechole": [10.0, 0.0],
+                    "ylrechole": [6.0, 0.0],
+                    "yurechole": [10.0, 0.0],
+                    "zlrechole": [0.0, 4.0],
+                    "rcurv": 0.5,
+                }
+            if btype == "plane-with-circle-hole":
+                return {
+                    "plane_with_circle_hole_zlower": 4.0,
+                    "plane_with_circle_hole_height": 6.0,
+                    "plane_with_circle_hole_radius": 2.0,
+                }
+            if btype == "rectangle":
+                return {"rectangle_shape": [2.0, 8.0, 2.0, 8.0, 5.0, 5.0]}
+            if btype == "rectangle-corners":
+                return {
+                    "rectangle_corners": [
+                        [2.0, 2.0, 6.0],
+                        [8.0, 2.0, 6.0],
+                        [8.0, 8.0, 6.0],
+                        [2.0, 8.0, 6.0],
+                    ]
+                }
+            if btype == "cuboid":
+                return {"cuboid_shape": [1.0, 4.0, 1.0, 5.0, 1.0, 6.0]}
+            if btype == "sphere":
+                return {"sphere_origin": [10.0, 10.0, 10.0], "sphere_radius": 2.0}
+            if btype.startswith("circle"):
+                return {"circle_origin": [10.0, 10.0, 10.0], "circle_radius": 2.0}
+            if btype.startswith("cylinder") or btype.startswith("open-cylinder"):
+                return {
+                    "cylinder_origin": [8.0, 8.0, 4.0],
+                    "cylinder_radius": 2.0,
+                    "cylinder_height": 6.0,
+                }
+            if btype.startswith("disk"):
+                return {
+                    "disk_origin": [10.0, 10.0, 7.0],
+                    "disk_height": 2.0,
+                    "disk_radius": 3.0,
+                    "disk_inner_radius": 1.0,
+                }
+            if btype.startswith("plane-with-circle"):
+                return {
+                    "plane_with_circle_origin": [10.0, 10.0, 10.0],
+                    "plane_with_circle_radius": 2.0,
+                }
+            raise AssertionError(f"missing test parameters for {btype}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            lines = ["[tmgrid]", "nx = 20", "ny = 20", "nz = 20", "", "[ptcond]", ""]
+            for index, btype in enumerate(SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES, start=1):
+                lines.extend(
+                    [
+                        "[[ptcond.boundaries]]",
+                        f'type = "{btype}"',
+                        f"tag = {index}",
+                    ]
+                )
+                for key, value in params_for_type(btype).items():
+                    lines.append(f"{key} = {json.dumps(value)}")
+                lines.append("")
+            plasma_toml.write_text("\n".join(lines), encoding="utf-8")
+
+            imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=(21, 21, 21))
+            primitives = import_plasma_toml_finbound_primitives(
+                plasma_toml,
+                domain_shape=(21, 21, 21),
+            )
+
+        self.assertEqual(imported.boundary_types, SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES)
+        self.assertEqual(imported.unsupported, ())
+        self.assertGreaterEqual(imported.surface.nfaces, len(SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES))
+        self.assertEqual(
+            {primitive.tag for primitive in primitives},
+            set(range(1, len(SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES) + 1)),
+        )
 
     def test_import_plasma_toml_finbound_surface_holes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

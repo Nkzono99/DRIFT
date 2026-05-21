@@ -90,20 +90,22 @@ metadata に保存します。`plasma.toml` から `periodic_axes` と surface g
 抽出します。surface geometry の座標は MPIEMSES3D と同じ grid coordinate で、
 `nx/ny/nz` が `0..nx`, `0..ny`, `0..nz` の domain を定義します。
 
-対応する `plasma.toml` geometry:
+対応する `plasma.toml` geometry は、MPIEMSES3D の現行 `boundary_type` と
+`boundary_types(*)` で定義されている形状を対象にします。未知の型や必要パラメータが
+不足した型は `unsupported` として import 結果に残します。
 
 | 種類 | DRIFT での扱い |
 | --- | --- |
 | `flat-surface` | `z = zssurf` の有限矩形 surface。 |
 | `rectangle`, `rectangle-corners`, `cuboid` | MPIEMSES3D と同じパラメータ解釈で三角形 mesh へ分割。 |
 | `sphere` | 三角形 sphere mesh へ近似。 |
-| `circle*` | 軸法線の円板 mesh。 |
-| `cylinder*`, `open-cylinder*` | 円筒側面、または必要な cap を持つ mesh。 |
-| `disk*` | 外側/内側円筒面と annular cap の mesh。 |
+| `circlex/y/z` | 軸法線の円板 mesh。 |
+| `cylinderx/y/z`, `open-cylinderx/y/z` | 円筒側面、または必要な cap を持つ mesh。 |
+| `diskx/y/z` | 外側/内側円筒面と annular cap の mesh。 |
 | `rectangle-hole`, `dent-rectangle-hole` | `xlrechole/xurechole/ylrechole/yurechole/zlrechole/zssurf` から穴・cap・壁面を作る。 |
 | `cylinder-hole`, `hyperboloid-hole`, `ellipsoid-hole` | hole extent と `rcurv` から円筒/曲面穴を mesh 近似。 |
 | `plane-with-circle-hole` | `plane_with_circle_hole_*` と `nx/ny` 中心から上下の穴あき平面と円筒側面を作る。 |
-| `plane-with-circle*` | MPIEMSES3D では無限平面。DRIFT の mesh では domain で切った円形開口付き平面として近似。 |
+| `plane-with-circlex/y/z` | MPIEMSES3D では無限平面。DRIFT の mesh では domain で切った円形開口付き平面として近似。 |
 
 表面幾何では `closest_point_on_triangle` で最近傍点を求めます。最近傍点は
 image force と near-surface correction、finbound hit から蓄積 face への写像にも使います。

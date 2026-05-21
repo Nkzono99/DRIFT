@@ -42,6 +42,32 @@ class MpiemsesBoundaryImport:
     unsupported: tuple[str, ...] = ()
 
 
+_AXES = ("x", "y", "z")
+_SINGLE_BOUNDARY_TYPES = (
+    "flat-surface",
+    "rectangle-hole",
+    "dent-rectangle-hole",
+    "cylinder-hole",
+    "hyperboloid-hole",
+    "ellipsoid-hole",
+    "plane-with-circle-hole",
+)
+_COMPLEX_BOUNDARY_TYPES = (
+    "rectangle",
+    "rectangle-corners",
+    "cuboid",
+    "sphere",
+    *tuple(f"circle{axis}" for axis in _AXES),
+    *tuple(f"cylinder{axis}" for axis in _AXES),
+    *tuple(f"open-cylinder{axis}" for axis in _AXES),
+    *tuple(f"disk{axis}" for axis in _AXES),
+    *tuple(f"plane-with-circle{axis}" for axis in _AXES),
+)
+SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES = tuple(
+    sorted(_SINGLE_BOUNDARY_TYPES + _COMPLEX_BOUNDARY_TYPES)
+)
+
+
 def load_mpiemses_field_snapshot(
     *,
     output_directory: Union[str, Path],
@@ -179,7 +205,7 @@ def import_plasma_toml_boundaries(
     unsupported: list[str] = []
     boundary_types: list[str] = []
     for index, entry in enumerate(entries):
-        btype = str(entry.get("type", entry.get("boundary_type", "none"))).strip()
+        btype = _normalize_boundary_type(entry.get("type", entry.get("boundary_type", "none")))
         if not btype or btype == "none":
             continue
         boundary_types.append(btype)
@@ -230,7 +256,7 @@ def import_plasma_toml_finbound_primitives(
     entries, _ = _boundary_entries(ptcond)
     primitives: list[FinboundPrimitive] = []
     for index, entry in enumerate(entries):
-        btype = str(entry.get("type", entry.get("boundary_type", "none"))).strip()
+        btype = _normalize_boundary_type(entry.get("type", entry.get("boundary_type", "none")))
         if not btype or btype == "none":
             continue
         primitives.extend(_finbound_primitives_for_boundary(btype, entry, ptcond, index, domain))
@@ -423,7 +449,9 @@ def _boundary_entries(ptcond: dict) -> tuple[list[dict], str]:
             entries.append(merged)
         return entries, "complex"
 
-    boundary_type = str(ptcond.get("boundary_type", "complex" if "boundary_types" in ptcond else "none"))
+    boundary_type = _normalize_boundary_type(
+        ptcond.get("boundary_type", "complex" if "boundary_types" in ptcond else "none")
+    )
     if boundary_type == "complex":
         boundary_types = ptcond.get("boundary_types", [])
         if isinstance(boundary_types, str):
@@ -432,6 +460,25 @@ def _boundary_entries(ptcond: dict) -> tuple[list[dict], str]:
     if boundary_type == "none":
         return [], boundary_type
     return [{"type": boundary_type}], boundary_type
+
+
+def _normalize_boundary_type(raw: object) -> str:
+    btype = str(raw).strip().lower().replace("_", "-")
+    if btype.startswith("open-cylinder-") and btype[-1:] in _AXES:
+        return f"open-cylinder{btype[-1]}"
+    if btype.startswith("plane-with-circle-") and btype[-1:] in _AXES:
+        return f"plane-with-circle{btype[-1]}"
+    if btype.startswith("circle-") and btype[-1:] in _AXES:
+        return f"circle{btype[-1]}"
+    if btype.startswith("cylinder-") and btype[-1:] in _AXES:
+        return f"cylinder{btype[-1]}"
+    if btype.startswith("disk-") and btype[-1:] in _AXES:
+        return f"disk{btype[-1]}"
+    return btype
+
+
+def _is_axis_boundary_type(btype: str, prefix: str) -> bool:
+    return btype.startswith(prefix) and btype[-1] in _AXES
 
 
 def _object_entries(ptcond: dict) -> list[dict]:
@@ -542,14 +589,14 @@ def _mesh_for_boundary(
         if center is None or radius is None:
             return None
         return _sphere_mesh(center, float(radius))
-    if btype.startswith("cylinder") or btype.startswith("open-cylinder"):
+    if _is_axis_boundary_type(btype, "cylinder") or _is_axis_boundary_type(btype, "open-cylinder"):
         origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
         radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
         height = _entry_value(entry, ptcond, "cylinder_height", index, None)
         if origin is None or radius is None or height is None:
             return None
         return _cylinder_mesh(origin, float(radius), float(height), btype[-1], open_side=btype.startswith("open-"))
-    if btype.startswith("disk") and btype[-1] in {"x", "y", "z"}:
+    if _is_axis_boundary_type(btype, "disk"):
         origin = _entry_value(entry, ptcond, "disk_origin", index, None)
         height = _entry_value(entry, ptcond, "disk_height", index, None)
         radius = _entry_value(entry, ptcond, "disk_radius", index, None)
@@ -557,13 +604,13 @@ def _mesh_for_boundary(
         if origin is None or height is None or radius is None or inner_radius is None:
             return None
         return _annular_disk_mesh(origin, float(height), float(radius), float(inner_radius), btype[-1])
-    if btype.startswith("circle"):
+    if _is_axis_boundary_type(btype, "circle"):
         center = _entry_value(entry, ptcond, "circle_origin", index, None)
         radius = _entry_value(entry, ptcond, "circle_radius", index, None)
         if center is None or radius is None:
             return None
         return _disk_mesh(center, float(radius), btype[-1])
-    if btype.startswith("plane-with-circle") and btype[-1] in {"x", "y", "z"}:
+    if _is_axis_boundary_type(btype, "plane-with-circle"):
         origin = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
         radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
         if origin is None or radius is None:
@@ -659,7 +706,7 @@ def _finbound_primitives_for_boundary(
         if center is None or radius is None:
             return []
         return [_primitive("sphere", tag, [*_vector3(center), float(radius)])]
-    if btype.startswith("cylinder") or btype.startswith("open-cylinder"):
+    if _is_axis_boundary_type(btype, "cylinder") or _is_axis_boundary_type(btype, "open-cylinder"):
         origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
         radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
         height = _entry_value(entry, ptcond, "cylinder_height", index, None)
@@ -674,7 +721,7 @@ def _finbound_primitives_for_boundary(
             tag,
             open_side=btype.startswith("open-"),
         )
-    if btype.startswith("disk") and btype[-1] in {"x", "y", "z"}:
+    if _is_axis_boundary_type(btype, "disk"):
         origin = _entry_value(entry, ptcond, "disk_origin", index, None)
         height = _entry_value(entry, ptcond, "disk_height", index, None)
         radius = _entry_value(entry, ptcond, "disk_radius", index, None)
@@ -682,13 +729,13 @@ def _finbound_primitives_for_boundary(
         if origin is None or height is None or radius is None or inner_radius is None:
             return []
         return _annular_disk_primitives(origin, float(height), float(radius), float(inner_radius), btype[-1], tag)
-    if btype.startswith("circle") and btype[-1] in {"x", "y", "z"}:
+    if _is_axis_boundary_type(btype, "circle"):
         center = _entry_value(entry, ptcond, "circle_origin", index, None)
         radius = _entry_value(entry, ptcond, "circle_radius", index, None)
         if center is None or radius is None:
             return []
         return [_primitive(f"circle_{btype[-1]}", tag, [*_vector3(center), float(radius)])]
-    if btype.startswith("plane-with-circle") and btype[-1] in {"x", "y", "z"}:
+    if _is_axis_boundary_type(btype, "plane-with-circle"):
         origin = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
         radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
         if origin is None or radius is None:
@@ -796,7 +843,7 @@ def _vector3(value: object) -> list[float]:
 
 def _axis_suffix(name: str) -> str:
     axis = name[-1]
-    if axis not in {"x", "y", "z"}:
+    if axis not in _AXES:
         raise ValueError(f"unsupported finbound axis suffix in {name!r}")
     return axis
 
@@ -1717,6 +1764,7 @@ def _combine_meshes(meshes: list[SurfaceMesh]) -> SurfaceMesh:
 __all__ = [
     "FinboundPrimitive",
     "MpiemsesBoundaryImport",
+    "SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES",
     "discover_mpiemses_output_directory",
     "discover_mpiemses_plasma_inp",
     "discover_mpiemses_plasma_toml",

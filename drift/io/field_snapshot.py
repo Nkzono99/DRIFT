@@ -612,8 +612,9 @@ def _read_finbound_primitives(handle: object) -> tuple[FinboundPrimitive, ...]:
     if "finbound" not in geometry:
         return ()
     finbound = geometry["finbound"]
-    if not all(name in finbound for name in ["kind", "tag", "params"]):
-        return ()
+    missing = [name for name in ["kind", "tag", "params"] if name not in finbound]
+    if missing:
+        raise ValueError(f"/geometry/finbound missing required dataset(s): {', '.join(missing)}")
     kinds = np.asarray(finbound["kind"], dtype=np.int64)
     tags = np.asarray(finbound["tag"], dtype=np.int64)
     params = np.asarray(finbound["params"], dtype=np.float64)

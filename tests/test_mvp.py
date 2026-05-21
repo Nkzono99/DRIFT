@@ -313,6 +313,11 @@ class FieldSnapshotTests(unittest.TestCase):
                 del handle["surface/face_center"]
             with self.assertRaises(KeyError):
                 FieldSnapshot.read(path)
+            field.write(path)
+            with h5py.File(path, "a") as handle:
+                del handle["geometry/finbound/tag"]
+            with self.assertRaisesRegex(ValueError, "finbound.*tag"):
+                FieldSnapshot.read(path)
 
         np.testing.assert_allclose(loaded.electric_field_at([0.25, -0.25, 0.5]), [1.0, 2.0, 3.0])
         np.testing.assert_allclose(loaded.magnetic_field_at([0.25, -0.25, 0.5]), [4.0, 5.0, 6.0])
@@ -2818,6 +2823,81 @@ seed = 11
         )
         self.assertGreater(float(np.max(kernel.representative_velocity)), 0.0)
 
+    def test_beach_monte_carlo_preserves_explicit_speed_distribution(self) -> None:
+        field = make_field()
+        object_names = np.asarray([str(i) for i in range(21)], dtype="S128")
+        object_names[20] = b"top_particle"
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.array(
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                    [1.0, 0.0, -1.0],
+                    [0.0, 1.0, -1.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[3, 4, 5], [0, 1, 2]], dtype=np.int64),
+            element_area=[1.0, 2.0],
+            object_id=[10, 20],
+            q_mesh=np.array([[1.0e-12, 2.0e-12], [3.0e-12, 4.0e-12]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            object_name=object_names,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            beach_path = tmp_path / "beach_charge_history.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            field.write(field_path)
+            history.write(beach_path)
+            config_path.write_text(
+                """
+[beach_postprocess]
+target_object_name = "top_particle"
+
+[dust]
+size_bins = [1.0e-6]
+
+[source]
+flux = 1.0
+use_beach_charging_time = true
+
+[launch]
+speed_bin_edges = [10.0, 20.0, 30.0]
+speed_pdf = [0.0, 1.0]
+
+[adhesion]
+model = "vdw_work"
+hamaker_constant = 1.0e-32
+contact_distance = 1.0e-9
+cutoff_distance = 11.0e-9
+roughness_factor = 0.5
+contact_geometry = "sphere_sphere"
+contact_count = 2.0
+peel_factor = 0.5
+
+[monte_carlo]
+n_samples = 64
+seed = 11
+""",
+                encoding="utf-8",
+            )
+            build_simple_release_kernel(
+                field_path=str(field_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+                beach_path=str(beach_path),
+            )
+            kernel = ReleaseKernels.read(output_path)
+
+        self.assertIn("v0_samples", kernel.diagnostics)
+        np.testing.assert_allclose(kernel.representative_velocity, [[25.0]])
+
     def test_adhesion_model_from_handoff_formulas(self) -> None:
         model = AdhesionModel.from_config(
             {
@@ -2905,6 +2985,22 @@ class ReleaseKernelsTests(unittest.TestCase):
         self.assertEqual(summary["total_source_strength"], 3.0)
         self.assertIn("Q_target", summary["diagnostic_names"])
         self.assertTrue(summary_written)
+
+    def test_release_kernel_reader_requires_canonical_datasets(self) -> None:
+        kernel = ReleaseKernels.from_arrays(
+            face_id=[0],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            launch_height=np.array([[0.1]]),
+            radius=[1.0e-6],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "release_kernels.h5"
+            kernel.write(path)
+            with h5py.File(path, "a") as handle:
+                del handle["release/radius"]
+            with self.assertRaises(KeyError):
+                ReleaseKernels.read(path)
 
     def test_build_release_kernel_reads_launch_distributions(self) -> None:
         field = make_field()
@@ -3080,6 +3176,31 @@ direction_pdf = [[1.0]]
             with h5py.File(path, "a") as handle:
                 handle["representatives/direction"].attrs["theta_rms"] = -0.1
             with self.assertRaisesRegex(ValueError, "theta_rms"):
+                validate_release_kernels_schema(path)
+            kernel = ReleaseKernels.from_arrays(
+                face_id=[0],
+                size_bin=[0],
+                j_emit=np.array([[1.0]]),
+                radius=[1.0e-6],
+                direction=DistributionSpec(
+                    representation="histogram",
+                    values={
+                        "theta_bin_edges": np.array([0.0, 0.2], dtype=np.float64),
+                        "phi_bin_edges": np.array([0.0, 1.0], dtype=np.float64),
+                        "pdf": np.array([[1.0]], dtype=np.float64),
+                    },
+                    attrs={},
+                ),
+            )
+            kernel.write(path)
+            with h5py.File(path, "a") as handle:
+                handle["representatives/direction/theta_bin_edges"][...] = [0.2, 0.0]
+            with self.assertRaisesRegex(ValueError, "strictly increasing"):
+                validate_release_kernels_schema(path)
+            kernel.write(path)
+            with h5py.File(path, "a") as handle:
+                handle["representatives/direction/pdf"][...] = [[-1.0]]
+            with self.assertRaisesRegex(ValueError, "positive sum|non-negative"):
                 validate_release_kernels_schema(path)
 
 

@@ -112,9 +112,14 @@ def build_simple_release_kernel(
         if "Q_crit_mean" in diagnostics:
             release_allowed = _release_allowed_by_charging(q_eq_release, diagnostics["Q_crit_mean"])
             diagnostics["release_allowed_by_charging_lut"] = release_allowed.astype(np.float64)
-            if _use_charging_lut_release_gate(source, beach):
+            if _use_charging_lut_release_gate(source):
                 j_emit *= release_allowed
-    if beach_result.velocity_samples.size and (("speed" not in launch) or speed <= 0.0):
+    use_beach_velocity_samples = (
+        beach_result.velocity_samples.size
+        and not _has_explicit_scalar_distribution(launch, "speed")
+        and (("speed" not in launch) or speed <= 0.0)
+    )
+    if use_beach_velocity_samples:
         velocity = _velocity_distribution_from_samples(
             beach_result.velocity_samples,
             weights=beach_result.sample_weight,
@@ -127,6 +132,7 @@ def build_simple_release_kernel(
         beach_results,
         fallback=velocity,
         nsize=size_bin.size,
+        use_beach_samples=use_beach_velocity_samples,
     )
     representative_charge = _representative_charge_values(
         representative_ids,
@@ -335,8 +341,9 @@ def _representative_velocity_values(
     *,
     fallback: DistributionSpec,
     nsize: int,
+    use_beach_samples: bool,
 ) -> np.ndarray:
-    if not beach_results:
+    if not use_beach_samples or not beach_results:
         return _representative_values_from_distribution(
             fallback,
             count=representative_ids.size,
@@ -476,9 +483,8 @@ def _use_beach_charging_time(
     return enabled and rate.shape == (int(nsize),) and np.any(rate > 0.0)
 
 
-def _use_charging_lut_release_gate(source: dict[str, object], beach: dict[str, object]) -> bool:
-    value = source.get("use_charging_lut_release_gate", beach.get("use_charging_lut_release_gate", False))
-    return _as_bool(value)
+def _use_charging_lut_release_gate(source: dict[str, object]) -> bool:
+    return _as_bool(source.get("use_charging_lut_release_gate", False))
 
 
 def _use_beach_q_crit_charge(launch: dict[str, object]) -> bool:
@@ -583,6 +589,20 @@ def _scalar_distribution_from_launch(
             },
         )
     raise ValueError(f"unsupported launch {prefix}_distribution: {representation}")
+
+
+def _has_explicit_scalar_distribution(launch: dict[str, object], prefix: str) -> bool:
+    return any(
+        key in launch
+        for key in (
+            f"{prefix}_distribution",
+            f"{prefix}_bin_edges",
+            f"{prefix}_pdf",
+            f"{prefix}_mean",
+            f"{prefix}_sigma_ln",
+            f"{prefix}_std",
+        )
+    )
 
 
 def _launch_direction_from_config(launch: dict[str, object]) -> DistributionSpec:

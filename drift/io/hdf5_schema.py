@@ -523,8 +523,17 @@ def _validate_distribution(group: object, path: str, allowed: set[str]) -> None:
             pdf = group["pdf"]
             _require_rank(theta, 1, f"{path}/theta_bin_edges")
             _require_rank(phi, 1, f"{path}/phi_bin_edges")
+            if theta.shape[0] < 2 or phi.shape[0] < 2:
+                raise ValueError(f"{path} histogram requires at least one theta and phi bin")
+            theta_values = np.asarray(theta, dtype=np.float64)
+            phi_values = np.asarray(phi, dtype=np.float64)
+            pdf_values = np.asarray(pdf, dtype=np.float64)
+            if np.any(np.diff(theta_values) <= 0.0) or np.any(np.diff(phi_values) <= 0.0):
+                raise ValueError(f"{path} histogram edges must be strictly increasing")
             if pdf.shape != (theta.shape[0] - 1, phi.shape[0] - 1):
                 raise ValueError(f"{path}/pdf must match theta and phi bin edges")
+            if np.any(pdf_values < 0.0) or float(np.sum(pdf_values)) <= 0.0:
+                raise ValueError(f"{path}/pdf must be non-negative with positive sum")
             return
         _require_dataset(group, "bin_edges")
         _require_dataset(group, "pdf")

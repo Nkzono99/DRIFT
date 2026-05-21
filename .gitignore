@@ -17,7 +17,9 @@ bin/
 dist/
 *.egg-info/
 include/
-lib/
+lib/*
+!lib/ohhelpf/
+!lib/ohhelpf/**
 .local/
 fpm.toml.lock
 

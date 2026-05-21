@@ -8,29 +8,20 @@ module drift_ohhelp_spatial
   implicit none
   private
 
-  type :: t_OhhelpParticleSidecar
-    integer :: count = 0
-    integer, allocatable :: particle_id(:)
-    type(t_DustParticle), allocatable :: particle(:)
-  end type t_OhhelpParticleSidecar
-
-  public :: t_OhhelpParticleSidecar
   public :: build_ohhelp_particle_buffer
-  public :: build_ohhelp_particle_sidecar
   public :: dust_particle_to_ohhelp
   public :: ohhelp_grid_coordinate
   public :: ohhelp_owner_rank_for_position
-  public :: restore_dust_particle_from_ohhelp
+  public :: restore_dust_particle_payload_from_ohhelp
 
 contains
 
-  subroutine build_ohhelp_particle_buffer(particles, field_grid, nodes, pbuf, owners, sidecar, dt)
+  subroutine build_ohhelp_particle_buffer(particles, field_grid, nodes, pbuf, owners, dt)
     type(t_DustParticle), intent(in) :: particles(:)
     type(t_FieldGrid), intent(in) :: field_grid
     integer, intent(in) :: nodes(3)
     type(oh_particle), allocatable, intent(out) :: pbuf(:)
     integer, allocatable, intent(out) :: owners(:)
-    type(t_OhhelpParticleSidecar), intent(out), optional :: sidecar
     real(dp), intent(in), optional :: dt
     integer :: iparticle
 
@@ -38,21 +29,7 @@ contains
     do iparticle = 1, size(particles)
       call dust_particle_to_ohhelp(particles(iparticle), field_grid, nodes, pbuf(iparticle), owners(iparticle), dt=dt)
     end do
-    if (present(sidecar)) call build_ohhelp_particle_sidecar(particles, sidecar)
   end subroutine build_ohhelp_particle_buffer
-
-  subroutine build_ohhelp_particle_sidecar(particles, sidecar)
-    type(t_DustParticle), intent(in) :: particles(:)
-    type(t_OhhelpParticleSidecar), intent(out) :: sidecar
-    integer :: iparticle
-
-    sidecar%count = size(particles)
-    allocate (sidecar%particle_id(sidecar%count), sidecar%particle(sidecar%count))
-    do iparticle = 1, sidecar%count
-      sidecar%particle_id(iparticle) = particles(iparticle)%id
-      sidecar%particle(iparticle) = particles(iparticle)
-    end do
-  end subroutine build_ohhelp_particle_sidecar
 
   pure function ohhelp_grid_coordinate(field_grid, position) result(coordinate)
     type(t_FieldGrid), intent(in) :: field_grid
@@ -108,32 +85,33 @@ contains
     oh_particle_out%vx = normalized_velocity_component(particle%velocity(1), field_grid%spacing(1), step_scale)
     oh_particle_out%vy = normalized_velocity_component(particle%velocity(2), field_grid%spacing(2), step_scale)
     oh_particle_out%vz = normalized_velocity_component(particle%velocity(3), field_grid%spacing(3), step_scale)
+    oh_particle_out%radius = particle%radius
+    oh_particle_out%mass = particle%mass
+    oh_particle_out%charge = particle%charge
+    oh_particle_out%weight = particle%weight
+    oh_particle_out%source_time = particle%source_time
+    oh_particle_out%flight_time = particle%flight_time
+    oh_particle_out%flight_distance = particle%flight_distance
     oh_particle_out%pid = particle%id
     oh_particle_out%preside = OH_PCL_ALIVE
     oh_particle_out%trace_id = int(max(0, particle%id), int64)
     oh_particle_out%nid = target_rank
     oh_particle_out%spec = max(1, particle%size_bin + 1)
+    oh_particle_out%source_face = particle%source_face
+    oh_particle_out%size_bin = particle%size_bin
+    oh_particle_out%status = particle%status
     if (present(owner)) owner = target_rank
   end subroutine dust_particle_to_ohhelp
 
-  subroutine restore_dust_particle_from_ohhelp(oh_particle_in, field_grid, sidecar, particle, found, dt)
+  subroutine restore_dust_particle_payload_from_ohhelp(oh_particle_in, field_grid, particle, dt)
     type(oh_particle), intent(in) :: oh_particle_in
     type(t_FieldGrid), intent(in) :: field_grid
-    type(t_OhhelpParticleSidecar), intent(in) :: sidecar
     type(t_DustParticle), intent(out) :: particle
-    logical, intent(out) :: found
     real(dp), intent(in), optional :: dt
     real(dp) :: coordinate(3)
-    integer :: slot
     real(dp) :: step_scale
 
-    found = .false.
     particle = t_DustParticle()
-    slot = sidecar_slot_for_particle(sidecar, oh_particle_in%pid)
-    if (slot <= 0) return
-
-    found = .true.
-    particle = sidecar%particle(slot)
     particle%id = oh_particle_in%pid
     coordinate = [oh_particle_in%x, oh_particle_in%y, oh_particle_in%z]
     particle%position = position_from_ohhelp_grid(field_grid, coordinate)
@@ -142,8 +120,17 @@ contains
     particle%velocity(1) = physical_velocity_component(oh_particle_in%vx, field_grid%spacing(1), step_scale)
     particle%velocity(2) = physical_velocity_component(oh_particle_in%vy, field_grid%spacing(2), step_scale)
     particle%velocity(3) = physical_velocity_component(oh_particle_in%vz, field_grid%spacing(3), step_scale)
-    particle%status = status_from_ohhelp_preside(oh_particle_in%preside, particle%status)
-  end subroutine restore_dust_particle_from_ohhelp
+    particle%radius = oh_particle_in%radius
+    particle%mass = oh_particle_in%mass
+    particle%charge = oh_particle_in%charge
+    particle%weight = oh_particle_in%weight
+    particle%source_time = oh_particle_in%source_time
+    particle%flight_time = oh_particle_in%flight_time
+    particle%flight_distance = oh_particle_in%flight_distance
+    particle%source_face = oh_particle_in%source_face
+    particle%size_bin = oh_particle_in%size_bin
+    particle%status = status_from_ohhelp_preside(oh_particle_in%preside, oh_particle_in%status)
+  end subroutine restore_dust_particle_payload_from_ohhelp
 
   pure function ohhelp_cell_for_position(field_grid, position) result(cell)
     type(t_FieldGrid), intent(in) :: field_grid
@@ -194,21 +181,6 @@ contains
       value = normalized_velocity * spacing
     end if
   end function physical_velocity_component
-
-  pure integer function sidecar_slot_for_particle(sidecar, particle_id) result(slot)
-    type(t_OhhelpParticleSidecar), intent(in) :: sidecar
-    integer, intent(in) :: particle_id
-    integer :: i
-
-    slot = 0
-    if (.not. allocated(sidecar%particle_id)) return
-    do i = 1, sidecar%count
-      if (sidecar%particle_id(i) == particle_id) then
-        slot = i
-        return
-      end if
-    end do
-  end function sidecar_slot_for_particle
 
   pure integer function status_from_ohhelp_preside(preside, fallback_status) result(status)
     integer, intent(in) :: preside

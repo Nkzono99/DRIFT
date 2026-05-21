@@ -1328,7 +1328,7 @@ ray_azimuth_angle_deg = 0.0
             units = EmsesUnitSystem.from_toml_file(plasma_toml)
 
         self.assertEqual(field.shape, (3, 3, 3))
-        self.assertEqual(field.surface.nfaces, 2)
+        self.assertEqual(field.surface.nfaces, 8)
         np.testing.assert_allclose(field.x, [0.0, units.length, 2.0 * units.length])
         np.testing.assert_allclose(field.electric_x_offset, [0.5 * units.length, 0.0, 0.0])
         np.testing.assert_allclose(field.electric_y_offset, [0.0, 0.5 * units.length, 0.0])
@@ -1467,6 +1467,7 @@ plane_with_circle_origin = [200.0, 100.0, 300.0]
             )
 
             imported = import_plasma_toml_boundaries(plasma_toml)
+            fine_imported = import_plasma_toml_boundaries(plasma_toml, mesh_target_length=10.0)
 
         self.assertEqual(
             imported.boundary_types,
@@ -1481,6 +1482,8 @@ plane_with_circle_origin = [200.0, 100.0, 300.0]
         self.assertEqual(upper_plate.shape[0], 64)
         lower_radius = np.linalg.norm(lower_plate[:, :2] - np.array([200.0, 100.0]), axis=1)
         self.assertGreaterEqual(float(np.min(lower_radius)), 50.0)
+        self.assertGreater(fine_imported.surface.nfaces, imported.surface.nfaces)
+        self.assertLessEqual(float(np.max(np.sqrt(fine_imported.surface.face_area))), 10.0)
 
     def test_import_plasma_toml_covers_supported_mpiemses_boundary_mesh_types(self) -> None:
         def params_for_type(btype: str) -> dict[str, object]:

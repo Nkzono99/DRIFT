@@ -43,6 +43,9 @@ class MpiemsesBoundaryImport:
 
 
 _AXES = ("x", "y", "z")
+_DIRECT_ILLUMINATION_FACE_LIMIT = 5000
+_MAX_CIRCULAR_SEGMENTS = 2048
+_MAX_LINEAR_SEGMENTS = 2048
 _SINGLE_BOUNDARY_TYPES = (
     "flat-surface",
     "rectangle-hole",
@@ -74,6 +77,7 @@ def load_mpiemses_field_snapshot(
     plasma_toml: Optional[Union[str, Path]] = None,
     timestep: int = -1,
     charge_components: bool = True,
+    surface_mesh_target_length: float | None = 1.0,
     progress: Callable[[str], None] | None = None,
 ) -> FieldSnapshot:
     output_dir = discover_mpiemses_output_directory(output_directory)
@@ -112,8 +116,13 @@ def load_mpiemses_field_snapshot(
     finbound_primitives: tuple[FinboundPrimitive, ...] = ()
     if plasma_toml is not None:
         _progress(progress, "importing surface boundary metadata")
-        imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=shape)
+        imported = import_plasma_toml_boundaries(
+            plasma_toml,
+            domain_shape=shape,
+            mesh_target_length=surface_mesh_target_length,
+        )
         surface = _scale_surface(imported.surface, units)
+        _progress(progress, f"imported surface mesh with {surface.nfaces} faces")
         _progress(progress, "importing finbound primitives")
         finbound_primitives = tuple(
             _scale_finbound_primitive(primitive, units)
@@ -128,8 +137,21 @@ def load_mpiemses_field_snapshot(
         except Exception:
             raycast = None
         if raycast is not None and surface.nfaces:
-            _progress(progress, f"computing illumination for {surface.nfaces} surface faces")
-            flags, angles = raycast.surface_illumination(surface)
+            if surface.nfaces > _DIRECT_ILLUMINATION_FACE_LIMIT:
+                _progress(
+                    progress,
+                    f"computing illumination for {surface.nfaces} surface faces with coarse shadow mesh",
+                )
+                shadow_imported = import_plasma_toml_boundaries(
+                    plasma_toml,
+                    domain_shape=shape,
+                    mesh_target_length=None,
+                )
+                shadow_surface = _scale_surface(shadow_imported.surface, units)
+                flags, angles = _surface_illumination_from_shadow_mesh(raycast, surface, shadow_surface)
+            else:
+                _progress(progress, f"computing illumination for {surface.nfaces} surface faces")
+                flags, angles = raycast.surface_illumination(surface)
             surface = SurfaceMesh.from_arrays(
                 vertices=surface.vertices,
                 faces=surface.faces,
@@ -183,10 +205,75 @@ def _progress(callback: Callable[[str], None] | None, message: str) -> None:
         callback(message)
 
 
+def _mesh_resolution(target_length: float | None) -> float | None:
+    if target_length is None:
+        return None
+    value = float(target_length)
+    if value <= 0.0:
+        return None
+    return value
+
+
+def _segment_count(length: float, target_length: float | None, *, minimum: int = 1) -> int:
+    if target_length is None:
+        return max(1, int(minimum))
+    return min(_MAX_LINEAR_SEGMENTS, max(int(minimum), int(np.ceil(float(length) / float(target_length)))))
+
+
+def _circular_segment_count(radius: float, target_length: float | None, *, minimum: int) -> int:
+    if target_length is None:
+        return max(3, int(minimum))
+    circumference = 2.0 * np.pi * float(radius)
+    return min(
+        _MAX_CIRCULAR_SEGMENTS,
+        max(8, int(minimum), int(np.ceil(circumference / float(target_length)))),
+    )
+
+
+def _surface_illumination_from_shadow_mesh(
+    raycast: PhotoelectronRaycastModel,
+    surface: SurfaceMesh,
+    shadow_surface: SurfaceMesh,
+) -> tuple[np.ndarray, np.ndarray]:
+    if shadow_surface.nfaces == 0:
+        flags = np.ones(surface.nfaces, dtype=np.int8)
+        angles = np.array(
+            [
+                np.arccos(np.clip(raycast.incidence_cosine(surface.face_normal[face]), -1.0, 1.0))
+                for face in range(surface.nfaces)
+            ],
+            dtype=np.float64,
+        )
+        return flags, angles
+
+    shadow_flags, _ = raycast.surface_illumination(shadow_surface)
+    nearest = _nearest_shadow_faces(surface.face_center, shadow_surface.face_center)
+    flags = shadow_flags[nearest].astype(np.int8, copy=True)
+    angles = np.full(surface.nfaces, np.pi / 2.0, dtype=np.float64)
+    for face in range(surface.nfaces):
+        cosine = raycast.incidence_cosine(surface.face_normal[face])
+        if cosine <= 0.0:
+            flags[face] = 0
+            continue
+        if flags[face]:
+            angles[face] = float(np.arccos(np.clip(cosine, -1.0, 1.0)))
+    return flags, angles
+
+
+def _nearest_shadow_faces(points: np.ndarray, centers: np.ndarray, *, chunk_size: int = 8192) -> np.ndarray:
+    nearest = np.zeros(points.shape[0], dtype=np.int64)
+    for start in range(0, points.shape[0], chunk_size):
+        stop = min(start + chunk_size, points.shape[0])
+        delta = points[start:stop, None, :] - centers[None, :, :]
+        nearest[start:stop] = np.argmin(np.sum(delta * delta, axis=2), axis=1)
+    return nearest
+
+
 def import_plasma_toml_boundaries(
     path: Union[str, Path],
     *,
     domain_shape: Optional[tuple[int, int, int]] = None,
+    mesh_target_length: float | None = None,
 ) -> MpiemsesBoundaryImport:
     data = _load_toml(path)
     ptcond = data.get("ptcond", {})
@@ -199,6 +286,7 @@ def import_plasma_toml_boundaries(
     ny = int(tmgrid.get("ny", domain_shape[1] - 1 if domain_shape else 1))
     nz = int(tmgrid.get("nz", domain_shape[2] - 1 if domain_shape else 1))
     domain = (float(nx), float(ny), float(nz))
+    resolution = _mesh_resolution(mesh_target_length)
 
     entries, boundary_type = _boundary_entries(ptcond)
     meshes: list[SurfaceMesh] = []
@@ -209,7 +297,7 @@ def import_plasma_toml_boundaries(
         if not btype or btype == "none":
             continue
         boundary_types.append(btype)
-        mesh = _mesh_for_boundary(btype, entry, ptcond, index, domain)
+        mesh = _mesh_for_boundary(btype, entry, ptcond, index, domain, resolution)
         if mesh is None:
             unsupported.append(btype)
             continue
@@ -219,7 +307,7 @@ def import_plasma_toml_boundaries(
         for index, entry in enumerate(_object_entries(ptcond)):
             otype = _object_type_name(entry)
             boundary_types.append(otype)
-            mesh = _mesh_for_object(entry)
+            mesh = _mesh_for_object(entry, resolution)
             if mesh is None:
                 unsupported.append(otype)
                 continue
@@ -514,7 +602,7 @@ def _object_type_name(entry: dict) -> str:
     return f"object:geotype-{geotype}"
 
 
-def _mesh_for_object(entry: dict) -> Optional[SurfaceMesh]:
+def _mesh_for_object(entry: dict, resolution: float | None) -> Optional[SurfaceMesh]:
     try:
         geotype = int(entry.get("geotype", -1))
     except (TypeError, ValueError):
@@ -530,7 +618,7 @@ def _mesh_for_object(entry: dict) -> Optional[SurfaceMesh]:
         ]
         if any(value is None for value in shape):
             return None
-        return _rectangle_or_box(shape)
+        return _rectangle_or_box(shape, resolution)
     if geotype == 2:
         align = int(entry.get("bdyalign", 3))
         radius = entry.get("bdyradius")
@@ -538,13 +626,13 @@ def _mesh_for_object(entry: dict) -> Optional[SurfaceMesh]:
         coord = entry.get("bdycoord")
         if radius is None or edge is None or coord is None:
             return None
-        return _object_cylinder_mesh(align, float(radius), edge, coord)
+        return _object_cylinder_mesh(align, float(radius), edge, coord, resolution)
     if geotype == 3:
         center = entry.get("bdycoord")
         radius = entry.get("bdyradius")
         if center is None or radius is None:
             return None
-        return _sphere_mesh(center, float(radius))
+        return _sphere_mesh(center, float(radius), target_length=resolution)
     return None
 
 
@@ -554,10 +642,11 @@ def _mesh_for_boundary(
     ptcond: dict,
     index: int,
     domain: tuple[float, float, float],
+    resolution: float | None,
 ) -> Optional[SurfaceMesh]:
     if btype == "flat-surface":
         z = float(_entry_value(entry, ptcond, "zssurf", index, 0.0))
-        return _rectangle_plane([0.0, domain[0], 0.0, domain[1], z, z])
+        return _rectangle_plane([0.0, domain[0], 0.0, domain[1], z, z], target_length=resolution)
     if btype in {
         "rectangle-hole",
         "dent-rectangle-hole",
@@ -565,37 +654,44 @@ def _mesh_for_boundary(
         "hyperboloid-hole",
         "ellipsoid-hole",
     }:
-        return _hole_surface_mesh(btype, entry, ptcond, domain)
+        return _hole_surface_mesh(btype, entry, ptcond, domain, resolution)
     if btype == "plane-with-circle-hole":
-        return _plane_with_circle_hole_surface_mesh(entry, ptcond, index, domain)
+        return _plane_with_circle_hole_surface_mesh(entry, ptcond, index, domain, resolution)
     if btype == "rectangle":
         shape = _entry_value(entry, ptcond, "rectangle_shape", index, None)
         if shape is None:
             return None
-        return _rectangle_mesh(shape)
+        return _rectangle_mesh(shape, resolution)
     if btype == "rectangle-corners":
         corners = _entry_value(entry, ptcond, "rectangle_corners", index, None)
         if corners is None:
             return None
-        return _quad_mesh(corners)
+        return _quad_mesh(corners, target_length=resolution)
     if btype == "cuboid":
         shape = _entry_value(entry, ptcond, "cuboid_shape", index, None)
         if shape is None:
             return None
-        return _box_mesh(shape)
+        return _box_mesh(shape, target_length=resolution)
     if btype == "sphere":
         center = _entry_value(entry, ptcond, "sphere_origin", index, None)
         radius = _entry_value(entry, ptcond, "sphere_radius", index, None)
         if center is None or radius is None:
             return None
-        return _sphere_mesh(center, float(radius))
+        return _sphere_mesh(center, float(radius), target_length=resolution)
     if _is_axis_boundary_type(btype, "cylinder") or _is_axis_boundary_type(btype, "open-cylinder"):
         origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
         radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
         height = _entry_value(entry, ptcond, "cylinder_height", index, None)
         if origin is None or radius is None or height is None:
             return None
-        return _cylinder_mesh(origin, float(radius), float(height), btype[-1], open_side=btype.startswith("open-"))
+        return _cylinder_mesh(
+            origin,
+            float(radius),
+            float(height),
+            btype[-1],
+            open_side=btype.startswith("open-"),
+            target_length=resolution,
+        )
     if _is_axis_boundary_type(btype, "disk"):
         origin = _entry_value(entry, ptcond, "disk_origin", index, None)
         height = _entry_value(entry, ptcond, "disk_height", index, None)
@@ -603,19 +699,26 @@ def _mesh_for_boundary(
         inner_radius = _entry_value(entry, ptcond, "disk_inner_radius", index, 0.0)
         if origin is None or height is None or radius is None or inner_radius is None:
             return None
-        return _annular_disk_mesh(origin, float(height), float(radius), float(inner_radius), btype[-1])
+        return _annular_disk_mesh(
+            origin,
+            float(height),
+            float(radius),
+            float(inner_radius),
+            btype[-1],
+            target_length=resolution,
+        )
     if _is_axis_boundary_type(btype, "circle"):
         center = _entry_value(entry, ptcond, "circle_origin", index, None)
         radius = _entry_value(entry, ptcond, "circle_radius", index, None)
         if center is None or radius is None:
             return None
-        return _disk_mesh(center, float(radius), btype[-1])
+        return _disk_mesh(center, float(radius), btype[-1], target_length=resolution)
     if _is_axis_boundary_type(btype, "plane-with-circle"):
         origin = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
         radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
         if origin is None or radius is None:
             return None
-        return _plane_with_circle_mesh(origin, float(radius), btype[-1], domain)
+        return _plane_with_circle_mesh(origin, float(radius), btype[-1], domain, target_length=resolution)
     return None
 
 
@@ -744,7 +847,13 @@ def _finbound_primitives_for_boundary(
     return []
 
 
-def _object_cylinder_mesh(align: int, radius: float, edge: object, coord: object) -> Optional[SurfaceMesh]:
+def _object_cylinder_mesh(
+    align: int,
+    radius: float,
+    edge: object,
+    coord: object,
+    resolution: float | None,
+) -> Optional[SurfaceMesh]:
     edge_values = [float(value) for value in edge]
     coord_values = [float(value) for value in coord]
     if len(edge_values) < 2 or len(coord_values) < 2:
@@ -761,7 +870,7 @@ def _object_cylinder_mesh(align: int, radius: float, edge: object, coord: object
     else:
         origin = [coord_values[0], coord_values[1], lower]
         axis = "z"
-    return _cylinder_mesh(origin, radius, height, axis)
+    return _cylinder_mesh(origin, radius, height, axis, target_length=resolution)
 
 
 def _entry_value(entry: dict, ptcond: dict, key: str, index: int, default: object = None) -> object:
@@ -818,7 +927,7 @@ def _indexed_matrix(value: list, index: int, shape: tuple[int, int]) -> object:
     return None
 
 
-def _rectangle_mesh(shape: object) -> SurfaceMesh:
+def _rectangle_mesh(shape: object, target_length: float | None) -> SurfaceMesh:
     values = [float(v) for v in shape]
     widths = [values[1] - values[0], values[3] - values[2], values[5] - values[4]]
     if any(width < 0.0 for width in widths):
@@ -827,7 +936,7 @@ def _rectangle_mesh(shape: object) -> SurfaceMesh:
         raise ValueError("rectangle_shape must have exactly one zero-thickness axis")
     if any(0.0 < width <= 1.0e-12 for width in widths):
         raise ValueError("rectangle_shape non-flat widths must be positive")
-    return _rectangle_plane(values)
+    return _rectangle_plane(values, target_length=target_length)
 
 
 def _primitive(kind: str, tag: int, params: Iterable[float]) -> FinboundPrimitive:
@@ -926,11 +1035,11 @@ def _quad_primitives(corners: object, tag: int) -> list[FinboundPrimitive]:
     ]
 
 
-def _rectangle_or_box(shape: object) -> SurfaceMesh:
+def _rectangle_or_box(shape: object, target_length: float | None) -> SurfaceMesh:
     values = [float(v) for v in shape]
     if _is_degenerate(values):
-        return _rectangle_plane(values)
-    return _box_mesh(values)
+        return _rectangle_plane(values, target_length=target_length)
+    return _box_mesh(values, target_length=target_length)
 
 
 def _is_degenerate(values: list[float]) -> bool:
@@ -941,45 +1050,99 @@ def _is_degenerate(values: list[float]) -> bool:
     )
 
 
-def _rectangle_plane(shape: object) -> SurfaceMesh:
+def _rectangle_plane(shape: object, *, target_length: float | None = None) -> SurfaceMesh:
     xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
     if abs(zmax - zmin) <= 1.0e-12:
-        z = zmin
-        vertices = [[xmin, ymin, z], [xmax, ymin, z], [xmax, ymax, z], [xmin, ymax, z]]
+        return _axis_rectangle_grid("z", [xmin, ymin, zmin], xmax - xmin, ymax - ymin, target_length)
     elif abs(xmax - xmin) <= 1.0e-12:
-        x = xmin
-        vertices = [[x, ymin, zmin], [x, ymax, zmin], [x, ymax, zmax], [x, ymin, zmax]]
-    else:
-        y = ymin
-        vertices = [[xmin, y, zmin], [xmin, y, zmax], [xmax, y, zmax], [xmax, y, zmin]]
-    faces = [[0, 1, 2], [0, 2, 3]]
-    return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+        return _axis_rectangle_grid("x", [xmin, ymin, zmin], ymax - ymin, zmax - zmin, target_length)
+    return _axis_rectangle_grid("y", [xmin, ymin, zmin], zmax - zmin, xmax - xmin, target_length)
 
 
-def _quad_mesh(corners: object) -> SurfaceMesh:
+def _quad_mesh(corners: object, *, target_length: float | None = None) -> SurfaceMesh:
     array = np.asarray(corners, dtype=np.float64)
     if array.shape == (3, 4):
         array = array.T
     if array.shape != (4, 3):
         raise ValueError("rectangle_corners must have shape (3,4) or (4,3)")
-    return SurfaceMesh.from_arrays(
-        vertices=np.ascontiguousarray(array),
-        faces=np.asarray([[0, 1, 2], [0, 2, 3]], dtype=np.int64),
+    nu = _segment_count(
+        max(float(np.linalg.norm(array[1] - array[0])), float(np.linalg.norm(array[2] - array[3]))),
+        target_length,
     )
+    nv = _segment_count(
+        max(float(np.linalg.norm(array[3] - array[0])), float(np.linalg.norm(array[2] - array[1]))),
+        target_length,
+    )
+    vertices = []
+    for iv in range(nv + 1):
+        v = iv / nv
+        left = (1.0 - v) * array[0] + v * array[3]
+        right = (1.0 - v) * array[1] + v * array[2]
+        for iu in range(nu + 1):
+            u = iu / nu
+            vertices.append(((1.0 - u) * left + u * right).tolist())
+    faces = []
+    stride = nu + 1
+    for iv in range(nv):
+        for iu in range(nu):
+            a = iv * stride + iu
+            b = a + 1
+            c = a + stride + 1
+            d = a + stride
+            faces.append([a, b, c])
+            faces.append([a, c, d])
+    return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces, dtype=np.int64))
 
 
-def _axis_rectangle_mesh(axis: str, origin: object, w1: float, w2: float) -> SurfaceMesh:
+def _axis_rectangle_mesh(
+    axis: str,
+    origin: object,
+    w1: float,
+    w2: float,
+    target_length: float | None,
+) -> SurfaceMesh:
     x, y, z = [float(v) for v in origin]
     if w1 <= 0.0 or w2 <= 0.0:
         raise ValueError("rectangle widths must be positive")
     if axis == "x":
-        return _rectangle_plane([x, x, y, y + w1, z, z + w2])
+        return _rectangle_plane([x, x, y, y + w1, z, z + w2], target_length=target_length)
     if axis == "y":
-        return _rectangle_plane([x, x + w2, y, y, z, z + w1])
-    return _rectangle_plane([x, x + w1, y, y + w2, z, z])
+        return _rectangle_plane([x, x + w2, y, y, z, z + w1], target_length=target_length)
+    return _rectangle_plane([x, x + w1, y, y + w2, z, z], target_length=target_length)
 
 
-def _optional_rectangle_plane(shape: object) -> Optional[SurfaceMesh]:
+def _axis_rectangle_grid(
+    axis: str,
+    origin: object,
+    w1: float,
+    w2: float,
+    target_length: float | None,
+) -> SurfaceMesh:
+    origin_array = np.asarray(origin, dtype=np.float64)
+    if w1 < 0.0 or w2 < 0.0:
+        raise ValueError("rectangle widths must be non-negative")
+    n1 = _segment_count(w1, target_length)
+    n2 = _segment_count(w2, target_length)
+    vertices = []
+    for i2 in range(n2 + 1):
+        b = w2 * i2 / n2
+        for i1 in range(n1 + 1):
+            a = w1 * i1 / n1
+            vertices.append(_axis_point(origin_array, a, b, 0.0, axis))
+    faces = []
+    stride = n1 + 1
+    for i2 in range(n2):
+        for i1 in range(n1):
+            a = i2 * stride + i1
+            b = a + 1
+            c = a + stride + 1
+            d = a + stride
+            faces.append([a, b, c])
+            faces.append([a, c, d])
+    return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces, dtype=np.int64))
+
+
+def _optional_rectangle_plane(shape: object, target_length: float | None) -> Optional[SurfaceMesh]:
     xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
     widths = [abs(xmax - xmin), abs(ymax - ymin), abs(zmax - zmin)]
     if sum(width <= 1.0e-12 for width in widths) != 1:
@@ -988,7 +1151,7 @@ def _optional_rectangle_plane(shape: object) -> Optional[SurfaceMesh]:
         return None
     if xmax < xmin or ymax < ymin or zmax < zmin:
         return None
-    return _rectangle_plane(shape)
+    return _rectangle_plane(shape, target_length=target_length)
 
 
 def _cap_with_rectangle_hole_mesh(
@@ -998,14 +1161,15 @@ def _cap_with_rectangle_hole_mesh(
     yu: float,
     z: float,
     domain: tuple[float, float, float],
+    target_length: float | None,
 ) -> SurfaceMesh:
     xmin, xmax = 0.0, float(domain[0])
     ymin, ymax = 0.0, float(domain[1])
     pieces = [
-        _optional_rectangle_plane([xmin, xmax, ymin, yl, z, z]),
-        _optional_rectangle_plane([xmin, xl, yl, yu, z, z]),
-        _optional_rectangle_plane([xu, xmax, yl, yu, z, z]),
-        _optional_rectangle_plane([xmin, xmax, yu, ymax, z, z]),
+        _optional_rectangle_plane([xmin, xmax, ymin, yl, z, z], target_length),
+        _optional_rectangle_plane([xmin, xl, yl, yu, z, z], target_length),
+        _optional_rectangle_plane([xu, xmax, yl, yu, z, z], target_length),
+        _optional_rectangle_plane([xmin, xmax, yu, ymax, z, z], target_length),
     ]
     return _combine_meshes([piece for piece in pieces if piece is not None])
 
@@ -1051,24 +1215,25 @@ def _hole_surface_mesh(
     entry: dict,
     ptcond: dict,
     domain: tuple[float, float, float],
+    resolution: float | None,
 ) -> Optional[SurfaceMesh]:
     extent = _hole_extent(entry, ptcond)
     if extent is None:
         return None
     xl, xu, yl, yu, zl, zu = extent
     if btype == "rectangle-hole":
-        return _rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, domain)
+        return _rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, domain, resolution)
     if btype == "dent-rectangle-hole":
         rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
-        return _dent_rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain)
+        return _dent_rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain, resolution)
     if btype == "cylinder-hole":
-        return _cylinder_hole_mesh(xl, xu, yl, yu, zl, zu, domain)
+        return _cylinder_hole_mesh(xl, xu, yl, yu, zl, zu, domain, resolution)
     if btype == "hyperboloid-hole":
         rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
-        return _hyperboloid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain)
+        return _hyperboloid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain, resolution)
     if btype == "ellipsoid-hole":
         rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
-        return _ellipsoid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain)
+        return _ellipsoid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain, resolution)
     return None
 
 
@@ -1258,16 +1423,17 @@ def _rectangle_hole_mesh(
     zl: float,
     zu: float,
     domain: tuple[float, float, float],
+    target_length: float | None,
 ) -> SurfaceMesh:
     wx, wy, wz = xu - xl, yu - yl, zu - zl
     return _combine_meshes(
         [
-            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy),
-            _axis_rectangle_mesh("x", [xl, yl, zl], wy, wz),
-            _axis_rectangle_mesh("y", [xl, yl, zl], wz, wx),
-            _axis_rectangle_mesh("x", [xu, yl, zl], wy, wz),
-            _axis_rectangle_mesh("y", [xl, yu, zl], wz, wx),
-            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain),
+            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy, target_length),
+            _axis_rectangle_mesh("x", [xl, yl, zl], wy, wz, target_length),
+            _axis_rectangle_mesh("y", [xl, yl, zl], wz, wx, target_length),
+            _axis_rectangle_mesh("x", [xu, yl, zl], wy, wz, target_length),
+            _axis_rectangle_mesh("y", [xl, yu, zl], wz, wx, target_length),
+            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain, target_length),
         ]
     )
 
@@ -1281,6 +1447,7 @@ def _dent_rectangle_hole_mesh(
     zu: float,
     rcurv: float,
     domain: tuple[float, float, float],
+    target_length: float | None,
 ) -> SurfaceMesh:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for dent-rectangle-hole")
@@ -1302,9 +1469,9 @@ def _dent_rectangle_hole_mesh(
     ]
     return _combine_meshes(
         [
-            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy),
-            *[_quad_mesh(quad) for quad in quads],
-            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain),
+            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy, target_length),
+            *[_quad_mesh(quad, target_length=target_length) for quad in quads],
+            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain, target_length),
         ]
     )
 
@@ -1317,6 +1484,7 @@ def _cylinder_hole_mesh(
     zl: float,
     zu: float,
     domain: tuple[float, float, float],
+    target_length: float | None,
 ) -> SurfaceMesh:
     center = np.array([0.5 * (xl + xu), 0.5 * (yl + yu), zl], dtype=np.float64)
     radius = 0.5 * (xu - xl)
@@ -1325,9 +1493,9 @@ def _cylinder_hole_mesh(
     top[2] = zu
     return _combine_meshes(
         [
-            _plane_with_circle_mesh(top, radius, "z", domain),
-            _cylinder_mesh(center, radius, height, "z", open_side=True),
-            _disk_mesh(center, radius, "z"),
+            _plane_with_circle_mesh(top, radius, "z", domain, target_length=target_length),
+            _cylinder_mesh(center, radius, height, "z", open_side=True, target_length=target_length),
+            _disk_mesh(center, radius, "z", target_length=target_length),
         ]
     )
 
@@ -1341,6 +1509,7 @@ def _hyperboloid_hole_mesh(
     zu: float,
     rcurv: float,
     domain: tuple[float, float, float],
+    target_length: float | None,
 ) -> SurfaceMesh:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for hyperboloid-hole")
@@ -1357,9 +1526,9 @@ def _hyperboloid_hole_mesh(
     top[2] = zu
     return _combine_meshes(
         [
-            _plane_with_circle_mesh(top, max_radius, "z", domain),
-            _axisymmetric_z_mesh(center, height, radius_at),
-            _disk_mesh(center, max_radius, "z"),
+            _plane_with_circle_mesh(top, max_radius, "z", domain, target_length=target_length),
+            _axisymmetric_z_mesh(center, height, radius_at, target_length=target_length),
+            _disk_mesh(center, max_radius, "z", target_length=target_length),
         ]
     )
 
@@ -1373,6 +1542,7 @@ def _ellipsoid_hole_mesh(
     zu: float,
     rcurv: float,
     domain: tuple[float, float, float],
+    target_length: float | None,
 ) -> SurfaceMesh:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for ellipsoid-hole")
@@ -1389,49 +1559,38 @@ def _ellipsoid_hole_mesh(
     top[2] = zu
     return _combine_meshes(
         [
-            _plane_with_circle_mesh(top, min_radius, "z", domain),
-            _axisymmetric_z_mesh(center, height, radius_at),
-            _disk_mesh(center, min_radius, "z"),
+            _plane_with_circle_mesh(top, min_radius, "z", domain, target_length=target_length),
+            _axisymmetric_z_mesh(center, height, radius_at, target_length=target_length),
+            _disk_mesh(center, min_radius, "z", target_length=target_length),
         ]
     )
 
 
-def _box_mesh(shape: object) -> SurfaceMesh:
+def _box_mesh(shape: object, *, target_length: float | None = None) -> SurfaceMesh:
     xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
-    vertices = np.array(
+    return _combine_meshes(
         [
-            [xmin, ymin, zmin],
-            [xmax, ymin, zmin],
-            [xmax, ymax, zmin],
-            [xmin, ymax, zmin],
-            [xmin, ymin, zmax],
-            [xmax, ymin, zmax],
-            [xmax, ymax, zmax],
-            [xmin, ymax, zmax],
-        ],
-        dtype=np.float64,
+            _rectangle_plane([xmin, xmax, ymin, ymax, zmin, zmin], target_length=target_length),
+            _rectangle_plane([xmin, xmax, ymin, ymax, zmax, zmax], target_length=target_length),
+            _rectangle_plane([xmin, xmin, ymin, ymax, zmin, zmax], target_length=target_length),
+            _rectangle_plane([xmax, xmax, ymin, ymax, zmin, zmax], target_length=target_length),
+            _rectangle_plane([xmin, xmax, ymin, ymin, zmin, zmax], target_length=target_length),
+            _rectangle_plane([xmin, xmax, ymax, ymax, zmin, zmax], target_length=target_length),
+        ]
     )
-    faces = np.array(
-        [
-            [0, 2, 1],
-            [0, 3, 2],
-            [4, 5, 6],
-            [4, 6, 7],
-            [0, 1, 5],
-            [0, 5, 4],
-            [1, 2, 6],
-            [1, 6, 5],
-            [2, 3, 7],
-            [2, 7, 6],
-            [3, 0, 4],
-            [3, 4, 7],
-        ],
-        dtype=np.int64,
-    )
-    return SurfaceMesh.from_arrays(vertices=vertices, faces=faces)
 
 
-def _sphere_mesh(center: object, radius: float, *, ntheta: int = 12, nphi: int = 24) -> SurfaceMesh:
+def _sphere_mesh(
+    center: object,
+    radius: float,
+    *,
+    target_length: float | None = None,
+    ntheta: int = 12,
+    nphi: int = 24,
+) -> SurfaceMesh:
+    if target_length is not None:
+        ntheta = _segment_count(np.pi * radius, target_length, minimum=4)
+        nphi = _circular_segment_count(radius, target_length, minimum=8)
     center_array = np.asarray(center, dtype=np.float64)
     vertices = [[center_array[0], center_array[1], center_array[2] + radius]]
     for itheta in range(1, ntheta):
@@ -1469,10 +1628,15 @@ def _axisymmetric_z_mesh(
     *,
     nz: int = 12,
     nphi: int = 32,
+    target_length: float | None = None,
 ) -> SurfaceMesh:
     origin_array = np.asarray(origin, dtype=np.float64)
     if height <= 0.0:
         raise ValueError("axisymmetric surface height must be positive")
+    if target_length is not None:
+        sample_radii = [float(radius_at(i / 16)) for i in range(17)]
+        nz = _segment_count(height, target_length, minimum=1)
+        nphi = _circular_segment_count(max(sample_radii), target_length, minimum=8)
     vertices = []
     for iz in range(nz + 1):
         fraction = iz / nz
@@ -1502,64 +1666,112 @@ def _cylinder_mesh(
     axis: str,
     *,
     nphi: int = 24,
+    target_length: float | None = None,
     open_side: bool = False,
 ) -> SurfaceMesh:
     origin_array = np.asarray(origin, dtype=np.float64)
     vertices = []
-    for iz in (0.0, height):
+    nz = _segment_count(height, target_length)
+    if target_length is not None:
+        nphi = _circular_segment_count(radius, target_length, minimum=8)
+    for iz in range(nz + 1):
+        z = height * iz / nz
         for iphi in range(nphi):
             phi = 2.0 * np.pi * iphi / nphi
-            vertices.append(_axis_point(origin_array, radius * np.cos(phi), radius * np.sin(phi), iz, axis))
+            vertices.append(_axis_point(origin_array, radius * np.cos(phi), radius * np.sin(phi), z, axis))
     faces = []
-    for iphi in range(nphi):
-        a = iphi
-        b = (iphi + 1) % nphi
-        c = nphi + (iphi + 1) % nphi
-        d = nphi + iphi
-        faces.append([a, b, c])
-        faces.append([a, c, d])
+    for iz in range(nz):
+        row = iz * nphi
+        next_row = row + nphi
+        for iphi in range(nphi):
+            a = row + iphi
+            b = row + ((iphi + 1) % nphi)
+            c = next_row + ((iphi + 1) % nphi)
+            d = next_row + iphi
+            faces.append([a, b, c])
+            faces.append([a, c, d])
     if not open_side:
         bottom_center = len(vertices)
         top_center = bottom_center + 1
         vertices.append(_axis_point(origin_array, 0.0, 0.0, 0.0, axis))
         vertices.append(_axis_point(origin_array, 0.0, 0.0, height, axis))
+        top_row = nz * nphi
         for iphi in range(nphi):
             faces.append([bottom_center, (iphi + 1) % nphi, iphi])
-            faces.append([top_center, nphi + iphi, nphi + ((iphi + 1) % nphi)])
+            faces.append([top_center, top_row + iphi, top_row + ((iphi + 1) % nphi)])
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
 
 
-def _disk_mesh(center: object, radius: float, axis: str, *, nphi: int = 24) -> SurfaceMesh:
+def _disk_mesh(
+    center: object,
+    radius: float,
+    axis: str,
+    *,
+    target_length: float | None = None,
+    nphi: int = 24,
+) -> SurfaceMesh:
     center_array = np.asarray(center, dtype=np.float64)
+    if target_length is not None:
+        nphi = _circular_segment_count(radius, target_length, minimum=8)
+    nr = _segment_count(radius, target_length)
     vertices = [center_array.tolist()]
+    for ir in range(1, nr + 1):
+        r = radius * ir / nr
+        for iphi in range(nphi):
+            phi = 2.0 * np.pi * iphi / nphi
+            vertices.append(_axis_point(center_array, r * np.cos(phi), r * np.sin(phi), 0.0, axis))
+    faces = []
     for iphi in range(nphi):
-        phi = 2.0 * np.pi * iphi / nphi
-        vertices.append(_axis_point(center_array, radius * np.cos(phi), radius * np.sin(phi), 0.0, axis))
-    faces = [[0, 1 + iphi, 1 + ((iphi + 1) % nphi)] for iphi in range(nphi)]
+        faces.append([0, 1 + iphi, 1 + ((iphi + 1) % nphi)])
+    for ir in range(1, nr):
+        inner = 1 + (ir - 1) * nphi
+        outer = 1 + ir * nphi
+        for iphi in range(nphi):
+            a = inner + iphi
+            b = inner + ((iphi + 1) % nphi)
+            c = outer + ((iphi + 1) % nphi)
+            d = outer + iphi
+            faces.append([a, b, c])
+            faces.append([a, c, d])
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
 
 
-def _annulus_cap_mesh(center: object, outer_radius: float, inner_radius: float, axis: str, *, nphi: int = 32) -> SurfaceMesh:
+def _annulus_cap_mesh(
+    center: object,
+    outer_radius: float,
+    inner_radius: float,
+    axis: str,
+    *,
+    target_length: float | None = None,
+    nphi: int = 32,
+) -> SurfaceMesh:
     center_array = np.asarray(center, dtype=np.float64)
     if outer_radius <= 0.0:
         raise ValueError("disk_radius must be positive")
     if inner_radius < 0.0 or inner_radius >= outer_radius:
         raise ValueError("disk_inner_radius must be non-negative and smaller than disk_radius")
     if inner_radius <= 1.0e-12:
-        return _disk_mesh(center_array, outer_radius, axis, nphi=nphi)
+        return _disk_mesh(center_array, outer_radius, axis, target_length=target_length, nphi=nphi)
+    if target_length is not None:
+        nphi = _circular_segment_count(outer_radius, target_length, minimum=8)
+    nr = _segment_count(outer_radius - inner_radius, target_length)
     vertices = []
-    for radius in (inner_radius, outer_radius):
+    for ir in range(nr + 1):
+        radius = inner_radius + (outer_radius - inner_radius) * ir / nr
         for iphi in range(nphi):
             phi = 2.0 * np.pi * iphi / nphi
             vertices.append(_axis_point(center_array, radius * np.cos(phi), radius * np.sin(phi), 0.0, axis))
     faces = []
-    for iphi in range(nphi):
-        inner_a = iphi
-        inner_b = (iphi + 1) % nphi
-        outer_a = nphi + iphi
-        outer_b = nphi + ((iphi + 1) % nphi)
-        faces.append([inner_a, outer_a, outer_b])
-        faces.append([inner_a, outer_b, inner_b])
+    for ir in range(nr):
+        inner = ir * nphi
+        outer = (ir + 1) * nphi
+        for iphi in range(nphi):
+            inner_a = inner + iphi
+            inner_b = inner + ((iphi + 1) % nphi)
+            outer_a = outer + iphi
+            outer_b = outer + ((iphi + 1) % nphi)
+            faces.append([inner_a, outer_a, outer_b])
+            faces.append([inner_a, outer_b, inner_b])
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
 
 
@@ -1569,6 +1781,8 @@ def _annular_disk_mesh(
     outer_radius: float,
     inner_radius: float,
     axis: str,
+    *,
+    target_length: float | None = None,
 ) -> SurfaceMesh:
     origin_array = np.asarray(origin, dtype=np.float64)
     if height <= 0.0:
@@ -1579,12 +1793,14 @@ def _annular_disk_mesh(
         raise ValueError("disk_inner_radius must be non-negative and smaller than disk_radius")
     upper = np.asarray(_axis_point(origin_array, 0.0, 0.0, height, axis), dtype=np.float64)
     pieces = [
-        _cylinder_mesh(origin_array, outer_radius, height, axis, open_side=True),
-        _annulus_cap_mesh(origin_array, outer_radius, inner_radius, axis),
-        _annulus_cap_mesh(upper, outer_radius, inner_radius, axis),
+        _cylinder_mesh(origin_array, outer_radius, height, axis, open_side=True, target_length=target_length),
+        _annulus_cap_mesh(origin_array, outer_radius, inner_radius, axis, target_length=target_length),
+        _annulus_cap_mesh(upper, outer_radius, inner_radius, axis, target_length=target_length),
     ]
     if inner_radius > 1.0e-12:
-        pieces.append(_cylinder_mesh(origin_array, inner_radius, height, axis, open_side=True))
+        pieces.append(
+            _cylinder_mesh(origin_array, inner_radius, height, axis, open_side=True, target_length=target_length)
+        )
     return _combine_meshes(pieces)
 
 
@@ -1620,6 +1836,7 @@ def _plane_with_circle_mesh(
     axis: str,
     domain: tuple[float, float, float],
     *,
+    target_length: float | None = None,
     nphi: int = 32,
 ) -> SurfaceMesh:
     origin_array = np.asarray(origin, dtype=np.float64)
@@ -1630,6 +1847,17 @@ def _plane_with_circle_mesh(
     b_max = float(domain[plane_axes[1]]) - float(origin_array[plane_axes[1]])
     if a_min >= a_max or b_min >= b_max or radius <= 0.0:
         return SurfaceMesh.empty()
+    if target_length is not None:
+        return _axis_plane_with_circle_grid(
+            origin_array,
+            radius,
+            axis,
+            a_min,
+            a_max,
+            b_min,
+            b_max,
+            target_length,
+        )
 
     vertices = []
     for iphi in range(nphi):
@@ -1653,6 +1881,44 @@ def _plane_with_circle_mesh(
         faces.append([inner_a, outer_a, outer_b])
         faces.append([inner_a, outer_b, inner_b])
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces))
+
+
+def _axis_plane_with_circle_grid(
+    origin: np.ndarray,
+    radius: float,
+    axis: str,
+    a_min: float,
+    a_max: float,
+    b_min: float,
+    b_max: float,
+    target_length: float,
+) -> SurfaceMesh:
+    na = _segment_count(a_max - a_min, target_length)
+    nb = _segment_count(b_max - b_min, target_length)
+    vertices = []
+    for ib in range(nb + 1):
+        b = b_min + (b_max - b_min) * ib / nb
+        for ia in range(na + 1):
+            a = a_min + (a_max - a_min) * ia / na
+            vertices.append(_axis_point(origin, a, b, 0.0, axis))
+    faces = []
+    stride = na + 1
+    radius2 = radius * radius
+    for ib in range(nb):
+        bc = b_min + (b_max - b_min) * (ib + 0.5) / nb
+        for ia in range(na):
+            ac = a_min + (a_max - a_min) * (ia + 0.5) / na
+            if ac * ac + bc * bc < radius2:
+                continue
+            a = ib * stride + ia
+            b = a + 1
+            c = a + stride + 1
+            d = a + stride
+            faces.append([a, b, c])
+            faces.append([a, c, d])
+    if not faces:
+        return SurfaceMesh.empty()
+    return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces, dtype=np.int64))
 
 
 def _plane_with_circle_hole_primitives(
@@ -1686,6 +1952,7 @@ def _plane_with_circle_hole_surface_mesh(
     ptcond: dict,
     index: int,
     domain: tuple[float, float, float],
+    target_length: float | None,
 ) -> Optional[SurfaceMesh]:
     zlower = _entry_value(entry, ptcond, "plane_with_circle_hole_zlower", index, None)
     height = _entry_value(entry, ptcond, "plane_with_circle_hole_height", index, None)
@@ -1702,9 +1969,9 @@ def _plane_with_circle_hole_surface_mesh(
     upper[2] = zlower + height
     return _combine_meshes(
         [
-            _plane_with_circle_mesh(upper, radius, "z", domain),
-            _cylinder_mesh(lower, radius, height, "z", open_side=True),
-            _plane_with_circle_mesh(lower, radius, "z", domain),
+            _plane_with_circle_mesh(upper, radius, "z", domain, target_length=target_length),
+            _cylinder_mesh(lower, radius, height, "z", open_side=True, target_length=target_length),
+            _plane_with_circle_mesh(lower, radius, "z", domain, target_length=target_length),
         ]
     )
 

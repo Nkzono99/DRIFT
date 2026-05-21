@@ -113,6 +113,12 @@ def build_parser() -> argparse.ArgumentParser:
     import_mpiemses.add_argument("--plasma-toml", required=False)
     import_mpiemses.add_argument("--plasma-output", default=str(PLASMA_TOML))
     import_mpiemses.add_argument("--timestep", type=int, default=-1)
+    import_mpiemses.add_argument(
+        "--surface-mesh-target-length",
+        type=float,
+        default=1.0,
+        help="Target surface mesh spacing in MPIEMSES grid units; set <=0 for legacy coarse mesh.",
+    )
     import_mpiemses.add_argument("--skip-charge-components", action="store_true")
     import_mpiemses.add_argument("--output", default=str(FIELD_SNAPSHOT))
     import_mpiemses.add_argument("--config", default=str(CONFIG_FILE))

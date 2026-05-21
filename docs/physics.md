@@ -116,6 +116,11 @@ MPIEMSES3D 本体は `finbound` の `check_collision(p_cur,p_end)` を各 bounda
 で再計算します。surface mesh がある場合は最近傍 face に写像して face 別蓄積と
 source-to-sink を更新します。
 
+`drift import-mpiemses` の surface mesh は既定で `--surface-mesh-target-length 1.0`
+grid unit の分割密度を使います。`--surface-mesh-target-length 0` 以下では旧来の
+固定 coarse mesh を使います。face 数が多い場合、photoelectron raycast の照明判定は
+coarse shadow mesh で遮蔽を評価し、細分化した surface mesh へ転写します。
+
 ## 帯電モデル
 
 `charging_lut.h5` は `psi_grid`, `j_e(node, psi)`, `j_i(node, psi)` を持ちます。

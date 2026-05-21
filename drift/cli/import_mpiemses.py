@@ -35,6 +35,8 @@ def main(args: Any) -> int:
             )
         raise ValueError(f"plasma.toml was not found under {emses_root}; pass --plasma-toml.")
     progress(f"using plasma.toml {plasma_toml}")
+    progress(f"using timestep index {args.timestep}")
+    progress(f"using surface mesh target length {args.surface_mesh_target_length:g} grid units")
     output = Path(getattr(args, "output", None) or FIELD_SNAPSHOT)
     output.parent.mkdir(parents=True, exist_ok=True)
     field = load_mpiemses_field_snapshot(
@@ -42,6 +44,7 @@ def main(args: Any) -> int:
         plasma_toml=plasma_toml,
         timestep=args.timestep,
         charge_components=not args.skip_charge_components,
+        surface_mesh_target_length=args.surface_mesh_target_length,
         progress=progress,
     )
     progress(f"writing {output}")

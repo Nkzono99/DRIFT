@@ -106,7 +106,6 @@ module drift_simulation_types
     real(dp), allocatable :: impact_charge(:, :)
     real(dp), allocatable :: impact_volume(:, :)
     real(dp), allocatable :: impact_speed(:, :)
-    real(dp), allocatable :: source_to_sink(:, :)
     integer :: record_count = 0
     integer :: max_records = 0
     integer :: record_nface = 0

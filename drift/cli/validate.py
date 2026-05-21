@@ -546,8 +546,6 @@ def _write_synthetic_dust_output(path: Path) -> None:
             "mean_impact_charge",
         ]:
             surface.create_dataset(name, data=np.zeros((1, 1), dtype=np.float64))
-        surface.create_dataset("source_to_sink_matrix", data=np.zeros((1, 1), dtype=np.float64))
-
         diagnostics = handle.create_group("diagnostics")
         for name in [
             "total_emission_rate",

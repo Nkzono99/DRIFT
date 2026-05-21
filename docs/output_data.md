@@ -104,7 +104,6 @@ finbound primitive を優先し、蓄積先と surface physics は mesh face を
 | `sticking_*` | `(face, size_bin)` | 各 impact と同じ | 現状の stick model では impact と同じ値。 |
 | `mean_impact_velocity` | `(face, size_bin)` | m/s | weight 平均 impact speed。 |
 | `mean_impact_charge` | `(face, size_bin)` | C | weight 平均 impact charge。 |
-| `source_to_sink_matrix` | `(source_face, sink_face)` | 1/s | source face から sink face への sticking count rate。 |
 
 ## `/records`
 
@@ -157,7 +156,6 @@ run 全体の summary です。
 | `dust_flux.csv` | final grid density/flux。 |
 | `generated_dust.csv` | source face/size bin ごとの生成量。 |
 | `accumulation_map.csv` | surface または domain boundary ごとの蓄積量。 |
-| `source_to_sink_matrix.csv` | source-to-sink count。surface mesh がある場合。 |
 | `drift_diagnostics.txt` | human-readable diagnostics。 |
 
 解析・可視化では HDF5 product を優先してください。

@@ -7,8 +7,7 @@ module drift_simulation_output
   implicit none
   private
   public :: write_escape_diagnostics, write_flux_csv, write_generated_csv, write_accumulation_csv, &
-    write_surface_accumulation_csv, write_surface_source_sink_csv, write_trajectory_snapshot, &
-    ensure_output_directory
+    write_surface_accumulation_csv, write_trajectory_snapshot, ensure_output_directory
 
 contains
 
@@ -154,24 +153,6 @@ contains
     end do
     close (unit)
   end subroutine write_surface_accumulation_csv
-
-  subroutine write_surface_source_sink_csv(path, surface)
-    character(len=*), intent(in) :: path
-    type(t_SurfaceMesh), intent(in) :: surface
-    integer :: unit
-    integer :: source
-    integer :: sink
-
-    open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "source_face,sink_face,count"
-    do source = 1, surface%nfaces
-      do sink = 1, surface%nfaces
-        write (unit, "(I0,',',I0,',',ES24.16)") &
-          surface%face_id(source), surface%face_id(sink), surface%source_to_sink(source, sink)
-      end do
-    end do
-    close (unit)
-  end subroutine write_surface_source_sink_csv
 
   real(dp) function safe_mean(total, weight) result(mean)
     real(dp), intent(in) :: total

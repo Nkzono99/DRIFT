@@ -95,7 +95,6 @@ contains
     if (allocated(surface%impact_charge)) deallocate (surface%impact_charge)
     if (allocated(surface%impact_volume)) deallocate (surface%impact_volume)
     if (allocated(surface%impact_speed)) deallocate (surface%impact_speed)
-    if (allocated(surface%source_to_sink)) deallocate (surface%source_to_sink)
   end subroutine reset_surface_mesh
 
 #ifdef DRIFT_ENABLE_HDF5
@@ -184,8 +183,7 @@ contains
       surface%face_normal(3, surface%nfaces), surface%surface_charge_density(surface%nfaces), &
       surface%illumination_flag(surface%nfaces), surface%solar_incidence_angle(surface%nfaces), &
       surface%impact_count(surface%nfaces, surface%nsize), surface%impact_charge(surface%nfaces, surface%nsize), &
-      surface%impact_volume(surface%nfaces, surface%nsize), surface%impact_speed(surface%nfaces, surface%nsize), &
-      surface%source_to_sink(surface%nfaces, surface%nfaces) &
+      surface%impact_volume(surface%nfaces, surface%nsize), surface%impact_speed(surface%nfaces, surface%nsize) &
     )
     do face = 1, surface%nfaces
       surface%face_id(face) = face - 1
@@ -204,7 +202,6 @@ contains
     surface%impact_charge = 0.0_dp
     surface%impact_volume = 0.0_dp
     surface%impact_speed = 0.0_dp
-    surface%source_to_sink = 0.0_dp
     surface%enabled = surface%nfaces > 0
   end subroutine read_surface_mesh_hdf5
 
@@ -1612,7 +1609,6 @@ contains
     real(dp), allocatable :: impact_volume_flux(:, :)
     real(dp), allocatable :: mean_impact_velocity(:, :)
     real(dp), allocatable :: mean_impact_charge(:, :)
-    real(dp), allocatable :: source_to_sink(:, :)
     real(dp) :: area
     integer :: nface
     integer :: nsize
@@ -1626,7 +1622,7 @@ contains
       generated_flux(nface, nsize), generated_charge_flux(nface, nsize), generated_volume_flux(nface, nsize), &
       impact_count(nface, nsize), impact_charge(nface, nsize), impact_volume(nface, nsize), &
       impact_flux(nface, nsize), impact_charge_flux(nface, nsize), impact_volume_flux(nface, nsize), &
-      mean_impact_velocity(nface, nsize), mean_impact_charge(nface, nsize), source_to_sink(nface, nface) &
+      mean_impact_velocity(nface, nsize), mean_impact_charge(nface, nsize) &
     )
     generated_count = 0.0_dp
     generated_charge = 0.0_dp
@@ -1642,7 +1638,6 @@ contains
     impact_volume_flux = 0.0_dp
     mean_impact_velocity = 0.0_dp
     mean_impact_charge = 0.0_dp
-    source_to_sink = 0.0_dp
 
     do entry = 1, generation%count
       face = generation%source_face(entry) + 1
@@ -1663,12 +1658,6 @@ contains
             safe_divide(surface%impact_speed(face, size_slot), surface%impact_count(face, size_slot))
           mean_impact_charge(surface%face_id(face) + 1, size_slot) = &
             safe_divide(surface%impact_charge(face, size_slot), surface%impact_count(face, size_slot))
-        end do
-      end do
-      do face = 1, min(surface%nfaces, nface)
-        do size_slot = 1, min(surface%nfaces, nface)
-          source_to_sink(surface%face_id(face) + 1, surface%face_id(size_slot) + 1) = &
-            surface%source_to_sink(face, size_slot)
         end do
       end do
     end if
@@ -1702,7 +1691,6 @@ contains
     call write_real64_2d_output_dataset(group_id, "sticking_volume_flux", impact_volume_flux)
     call write_real64_2d_output_dataset(group_id, "mean_impact_velocity", mean_impact_velocity)
     call write_real64_2d_output_dataset(group_id, "mean_impact_charge", mean_impact_charge)
-    call write_real64_2d_output_dataset(group_id, "source_to_sink_matrix", source_to_sink)
   end subroutine write_surface_accumulation_group
 
   subroutine write_diagnostics_group( &

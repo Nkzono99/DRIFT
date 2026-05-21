@@ -2,8 +2,8 @@ module drift_simulation_accumulators
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, surface_index_for_source, &
-    surface_size_index, vector_norm, wrap_periodic_point
+  use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, surface_size_index, vector_norm, &
+    wrap_periodic_point
   use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh
   implicit none
   private
@@ -263,11 +263,9 @@ contains
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(inout) :: total_impact_weight
     integer :: size_index
-    integer :: source_index
     real(dp) :: speed
 
     size_index = surface_size_index(surface, particle%size_bin)
-    source_index = surface_index_for_source(surface, particle%source_face)
     speed = sqrt(dot_product(particle%velocity, particle%velocity))
     !$omp atomic update
     surface%impact_count(hit_face, size_index) = surface%impact_count(hit_face, size_index) + particle%weight
@@ -280,10 +278,6 @@ contains
     !$omp atomic update
     surface%impact_speed(hit_face, size_index) = surface%impact_speed(hit_face, size_index) + &
       particle%weight * speed
-    if (source_index > 0) then
-      !$omp atomic update
-      surface%source_to_sink(source_index, hit_face) = surface%source_to_sink(source_index, hit_face) + particle%weight
-    end if
     !$omp atomic update
     total_impact_weight = total_impact_weight + particle%weight
   end subroutine accumulate_surface_impact

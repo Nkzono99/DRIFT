@@ -55,7 +55,6 @@ groups:
     - sticking_volume_flux
     - mean_impact_velocity
     - mean_impact_charge
-    - source_to_sink_matrix
   /dust_density:
     - n_d
     - rho_q

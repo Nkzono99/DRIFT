@@ -24,7 +24,6 @@ def inspect_output(
         "flux_totals": result.flux_totals(),
         "surface_totals": result.surface_totals(),
         "escape_boundaries": _records_to_dicts(result.escape_boundaries()),
-        "source_to_sink_nonzero_count": int(result.source_to_sink(nonzero=True).shape[0]),
     }
     if source_scales:
         summary["source_scaling"] = _records_to_dicts(result.source_scaling(source_scales))

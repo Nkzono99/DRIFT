@@ -14,8 +14,7 @@ module drift_simulator
     initialize_flux_accumulator, initialize_flux_records, initialize_surface_records, particle_weight_by_status, &
     particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory, write_accumulation_csv, write_escape_diagnostics, &
-    write_flux_csv, write_generated_csv, write_surface_accumulation_csv, write_surface_source_sink_csv, &
-    write_trajectory_snapshot
+    write_flux_csv, write_generated_csv, write_surface_accumulation_csv, write_trajectory_snapshot
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: advance_active_particles
   use drift_simulation_source, only: inject_particles, initialize_random_seed
@@ -93,7 +92,6 @@ contains
     character(len=512) :: flux_path
     character(len=512) :: generated_path
     character(len=512) :: accumulation_path
-    character(len=512) :: source_sink_path
     character(len=512) :: output_directory
     logical :: mpi_split_enabled
     logical :: mpi_io_enabled
@@ -142,7 +140,6 @@ contains
     flux_path = trim(output_directory)//"/dust_flux.csv"
     generated_path = trim(output_directory)//"/generated_dust.csv"
     accumulation_path = trim(output_directory)//"/accumulation_map.csv"
-    source_sink_path = trim(output_directory)//"/source_to_sink_matrix.csv"
     write_raw_csv = config%output_raw_csv .or. .not. hdf5_is_enabled()
     if (write_raw_csv) then
       open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
@@ -204,7 +201,6 @@ contains
       call write_generated_csv(trim(generated_path), generation, surface_mesh)
       if (surface_mesh%enabled) then
         call write_surface_accumulation_csv(trim(accumulation_path), surface_mesh)
-        call write_surface_source_sink_csv(trim(source_sink_path), surface_mesh)
       else if (config%domain_configured) then
         call write_accumulation_csv( &
           trim(accumulation_path), config%domain_lower, config%domain_upper, &

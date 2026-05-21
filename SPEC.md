@@ -495,7 +495,6 @@ n_d
   sticking_volume_flux[face, size_bin]
   mean_impact_velocity[face, size_bin]
   mean_impact_charge[face, size_bin]
-  source_to_sink_matrix[source_face, sink_face]
 ```
 
 `generated_*` は、どの地形 face から dust が生成されやすいかを可視化するための

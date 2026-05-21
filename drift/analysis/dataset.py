@@ -40,7 +40,6 @@ LINEAR_SURFACE_NAMES = [
     "sticking_charge_flux",
     "sticking_volume",
     "sticking_volume_flux",
-    "source_to_sink_matrix",
 ]
 
 
@@ -178,19 +177,6 @@ class Drift:
                 totals[name] = float(np.sum(array))
         return totals
 
-    def source_to_sink(self, *, nonzero: bool = False) -> np.ndarray:
-        matrix = np.asarray(self.surface_accumulation("source_to_sink_matrix"), dtype=np.float64)
-        if not nonzero:
-            return matrix
-        source, sink = np.nonzero(matrix)
-        rows = np.zeros(
-            source.size,
-            dtype=[("source_face", np.int64), ("sink_face", np.int64), ("count", np.float64)],
-        )
-        rows["source_face"] = source
-        rows["sink_face"] = sink
-        rows["count"] = matrix[source, sink]
-        return rows
 
     def escape_boundaries(self) -> np.ndarray:
         diagnostics = self.diagnostics()

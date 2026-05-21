@@ -74,7 +74,6 @@ def main(args: Any) -> int:
                 ],
                 surface=surface,
             )
-            _write_source_to_sink(output / "source_to_sink.csv", group)
     if source_scales:
         _write_scaling_rows(output / "source_scaling.csv", Drift(input_path).source_scaling(source_scales))
     print(f"wrote {summary_path}")
@@ -172,20 +171,6 @@ def _write_surface_table(
                         *[f"{float(group[name][face, size]):.16e}" for name in same_shape],
                     ]
                 )
-
-
-def _write_source_to_sink(path: Path, group: object) -> None:
-    if "source_to_sink_matrix" not in group:
-        return
-    matrix = np.asarray(group["source_to_sink_matrix"], dtype=np.float64)
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(["source_face", "sink_face", "count"])
-        for source in range(matrix.shape[0]):
-            for sink in range(matrix.shape[1]):
-                value = float(matrix[source, sink])
-                if value != 0.0:
-                    writer.writerow([source, sink, f"{value:.16e}"])
 
 
 def _source_scales(value: object) -> list[float]:

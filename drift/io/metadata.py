@@ -154,7 +154,6 @@ SURFACE_ACCUMULATION_UNITS = {
     "/surface_accumulation/sticking_volume_flux": "m/s",
     "/surface_accumulation/mean_impact_velocity": "m/s",
     "/surface_accumulation/mean_impact_charge": "C",
-    "/surface_accumulation/source_to_sink_matrix": "1/s",
 }
 
 DUST_DIAGNOSTICS_UNITS = {

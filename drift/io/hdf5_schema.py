@@ -369,7 +369,7 @@ def _validate_surface_accumulation(handle: object) -> None:
         "mean_impact_velocity",
         "mean_impact_charge",
     ]
-    for name in generated + impact + ["source_to_sink_matrix"]:
+    for name in generated + impact:
         _require_dataset(group, name)
     generated_shape = group["generated_count"].shape
     impact_shape = group["impact_count"].shape
@@ -381,7 +381,6 @@ def _validate_surface_accumulation(handle: object) -> None:
     for name in impact:
         if group[name].shape != impact_shape:
             raise ValueError(f"/surface_accumulation/{name} must have shape {impact_shape}")
-    _require_rank(group["source_to_sink_matrix"], 2, "/surface_accumulation/source_to_sink_matrix")
 
 
 def _validate_record_groups(handle: object, *, flux: bool, surface: bool) -> None:

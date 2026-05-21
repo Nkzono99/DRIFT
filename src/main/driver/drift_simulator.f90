@@ -9,6 +9,10 @@ module drift_simulator
     write_dust_output_hdf5, write_dust_output_hdf5_mpi
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
+  use drift_ohhelp_runtime, only: OHH_PRIMARY_MODE, OHH_REQUIRES_BCAST, &
+    configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState, &
+    transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
+  use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_parallel, configure_launch_table_spatial, &
     effective_output_directory, local_macro_count, migrate_particles_spatial, resolve_parallel_runtime
@@ -96,6 +100,7 @@ contains
     type(t_GenerationAccumulator) :: generation
     type(t_TrajectoryHistory) :: trajectory_history
     type(t_SpatialDecomposition) :: spatial_decomp
+    type(t_OhhelpRuntimeState) :: ohhelp_state
     character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
@@ -107,8 +112,10 @@ contains
     logical :: output_rank_split_enabled
     logical :: particle_records_enabled
     logical :: spatial_enabled
+    logical :: ohhelp_enabled
     logical :: write_raw_csv
     integer :: size_bin_count
+    integer :: ohhelp_mode
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled, mpi_io_enabled)
@@ -118,6 +125,7 @@ contains
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     spatial_enabled = is_spatial_decomposition(config) .and. field_grid%enabled
+    ohhelp_enabled = is_ohhelp_decomposition(config) .and. spatial_enabled .and. mpi_world_size > 1
     output_rank_split_enabled = mpi_split_enabled .or. (is_spatial_decomposition(config) .and. mpi_world_size > 1 .and. .not. mpi_io_enabled)
     call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, output_rank_split_enabled, output_directory)
     if (spatial_enabled) then
@@ -150,6 +158,14 @@ contains
     particle_record_interval = configured_particle_record_interval(config, max_records)
     allocate (particles(max_particles))
     call initialize_trajectory_history(trajectory_history, max_particles, max_records)
+    ohhelp_mode = OHH_PRIMARY_MODE
+    if (ohhelp_enabled) then
+      call configure_ohhelp_runtime_state( &
+        ohhelp_state, ownership_field_grid%shape, config%parallel_nodes, config%periodic_axes, &
+        max_particles, nspec=size_bin_count &
+      )
+      call initialize_ohhelp_runtime_state(ohhelp_state)
+    end if
     particle_count = 0
     next_particle_id = mpi_rank * configured_particle_id_stride(config, local_macro_particles_per_step) + 1
     total_generated_weight = 0.0_dp
@@ -228,7 +244,16 @@ contains
         trim(config%collision_mode), flux &
       )
       if (spatial_enabled) then
-        call migrate_particles_spatial(particles, particle_count, ownership_field_grid, mpi_rank, mpi_world_size, config%parallel_nodes)
+        if (ohhelp_enabled) then
+          call transbound_particles_ohhelp( &
+            ohhelp_state, particles, particle_count, ownership_field_grid, &
+            config%parallel_nodes, config%dt, ohhelp_mode &
+          )
+        else
+          call migrate_particles_spatial( &
+            particles, particle_count, ownership_field_grid, mpi_rank, mpi_world_size, config%parallel_nodes &
+          )
+        end if
       end if
       if (config%max_active_particles > 0 .and. .not. particle_records_enabled) then
         call compact_inactive_particles(particles, particle_count)
@@ -308,6 +333,36 @@ contains
     spatial = trim(config%parallel_decomposition) == "spatial_ohhelp" .or. &
       trim(config%parallel_decomposition) == "spatial"
   end function is_spatial_decomposition
+
+  logical function is_ohhelp_decomposition(config) result(ohhelp)
+    type(t_DriftConfig), intent(in) :: config
+
+    ohhelp = trim(config%parallel_decomposition) == "spatial_ohhelp"
+  end function is_ohhelp_decomposition
+
+  subroutine transbound_particles_ohhelp(ohhelp_state, particles, particle_count, field_grid, nodes, dt, currmode)
+    type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
+    type(t_DustParticle), intent(inout) :: particles(:)
+    integer, intent(inout) :: particle_count
+    type(t_FieldGrid), intent(in) :: field_grid
+    integer, intent(in) :: nodes(3)
+    real(dp), intent(in) :: dt
+    integer, intent(inout) :: currmode
+    integer :: newmode
+
+    call sync_particles_to_ohhelp_buffer( &
+      particles, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, dt=dt &
+    )
+    call update_ohhelp_particle_counts(ohhelp_state)
+    newmode = transbound_ohhelp_runtime_state(ohhelp_state, currmode)
+    call restore_particles_from_ohhelp_buffer( &
+      ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt &
+    )
+    currmode = newmode
+    if (currmode == OHH_REQUIRES_BCAST) then
+      error stop "OhHelp secondary region field refresh is not connected yet"
+    end if
+  end subroutine transbound_particles_ohhelp
 
   subroutine read_field_snapshot_if_available(path, field_grid)
     character(len=*), intent(in) :: path

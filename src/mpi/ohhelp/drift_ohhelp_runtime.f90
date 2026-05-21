@@ -1,11 +1,13 @@
 module drift_ohhelp_runtime
-  use drift_domain_decomposition, only: split_axis_range
-  use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init
+  use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init, oh3_transbound
   implicit none
   private
 
   integer, parameter :: OHHELP_REGION_COUNT = 2
   integer, parameter :: OHHELP_MAXFRAC_DEFAULT = 10
+  integer, parameter :: OHH_PRIMARY_MODE = 0
+  integer, parameter :: OHH_SECONDARY_MODE = 1
+  integer, parameter :: OHH_REQUIRES_BCAST = -1
 
   type :: t_OhhelpRuntimeState
     logical :: configured = .false.
@@ -17,8 +19,8 @@ module drift_ohhelp_runtime
     integer :: pbase(3) = [0, 0, 0]
     integer :: pcoord(3) = [1, 1, 1]
     integer :: scoord(2, 3) = 0
-    integer :: nbound = 0
-    integer :: bcond(2, 3) = 2
+    integer :: nbound = 1
+    integer :: bcond(2, 3) = 1
     integer :: nbor(3, 3, 3) = 0
     type(oh_mycomm) :: mycomm
     type(oh_particle), allocatable :: pbuf(:)
@@ -34,11 +36,15 @@ module drift_ohhelp_runtime
 
   public :: OHHELP_MAXFRAC_DEFAULT
   public :: OHHELP_REGION_COUNT
+  public :: OHH_PRIMARY_MODE
+  public :: OHH_REQUIRES_BCAST
+  public :: OHH_SECONDARY_MODE
   public :: t_OhhelpRuntimeState
   public :: clear_ohhelp_runtime_state
   public :: configure_ohhelp_runtime_state
   public :: count_ohhelp_particle_buffer
   public :: initialize_ohhelp_runtime_state
+  public :: transbound_ohhelp_runtime_state
   public :: update_ohhelp_particle_counts
 
 contains
@@ -72,33 +78,30 @@ contains
 
     do axis = 1, 3
       state%scoord(:, axis) = [0, global_shape(axis)]
-      if (periodic_axes(axis)) then
-        state%bcond(:, axis) = 1
-      else
-        state%bcond(:, axis) = 2
-      end if
     end do
+    state%bcond = 1
 
     nnode = product(nodes)
     allocate (state%pbuf(state%maxlocalp))
     allocate (state%nphgram(nnode, state%nspec, OHHELP_REGION_COUNT))
     allocate (state%totalp(state%nspec, OHHELP_REGION_COUNT))
     allocate (state%sdoms(2, 3, nnode))
-    allocate (state%bounds(2, 3, 1))
+    allocate (state%bounds(2, 3, nnode))
     allocate (state%ftypes(7, 1))
     allocate (state%cfields(1))
-    allocate (state%ctypes(3, 2, 1, 1))
+    allocate (state%ctypes(3, 2, state%nbound, 1))
     allocate (state%fsizes(2, 3, 1))
 
     state%nphgram = 0
     state%totalp = 0
-    state%bounds = 0
+    state%bounds = 1
     state%ftypes = 0
     state%cfields = -1
     state%ctypes = 0
     state%fsizes = 0
     state%nbor = 0
-    call populate_static_sdoms(state%sdoms, global_shape, nodes)
+    state%nbor(1, 1, 1) = -1
+    call set_active_sdom_sentinel(state%sdoms)
   end subroutine configure_ohhelp_runtime_state
 
   subroutine clear_ohhelp_runtime_state(state)
@@ -113,8 +116,8 @@ contains
     state%pbase = [0, 0, 0]
     state%pcoord = [1, 1, 1]
     state%scoord = 0
-    state%nbound = 0
-    state%bcond = 2
+    state%nbound = 1
+    state%bcond = 1
     state%nbor = 0
     if (allocated(state%pbuf)) deallocate (state%pbuf)
     if (allocated(state%nphgram)) deallocate (state%nphgram)
@@ -163,6 +166,20 @@ contains
     state%initialized = .true.
   end subroutine initialize_ohhelp_runtime_state
 
+  integer function transbound_ohhelp_runtime_state(state, currmode, stats) result(newmode)
+    type(t_OhhelpRuntimeState), intent(inout) :: state
+    integer, intent(in) :: currmode
+    integer, intent(in), optional :: stats
+    integer :: stats_value
+
+    if (.not. state%initialized) error stop "OhHelp runtime state is not initialized"
+    stats_value = 0
+    if (present(stats)) stats_value = stats
+
+    newmode = oh3_transbound(currmode, stats_value)
+    call mark_local_counts_after_transbound(state)
+  end function transbound_ohhelp_runtime_state
+
   subroutine count_ohhelp_particle_buffer(pbuf, pbase, nspec, nnode, totalp, nphgram)
     type(oh_particle), intent(in) :: pbuf(:)
     integer, intent(in) :: pbase(3)
@@ -197,30 +214,30 @@ contains
     end do
   end subroutine count_ohhelp_particle_buffer
 
-  subroutine populate_static_sdoms(sdoms, global_shape, nodes)
-    integer, intent(out) :: sdoms(:, :, :)
-    integer, intent(in) :: global_shape(3)
-    integer, intent(in) :: nodes(3)
-    integer :: rank
-    integer :: coord(3)
-    integer :: lower
-    integer :: upper
-    integer :: axis
+  subroutine mark_local_counts_after_transbound(state)
+    type(t_OhhelpRuntimeState), intent(inout) :: state
+    integer :: ps
+    integer :: subdomain_id
 
-    if (size(sdoms, 1) < 2 .or. size(sdoms, 2) < 3 .or. size(sdoms, 3) < product(nodes)) then
-      error stop "OhHelp sdoms must have shape (2,3,product(nodes))"
-    end if
+    state%nphgram = 0
+    do ps = 1, OHHELP_REGION_COUNT
+      subdomain_id = state%sdid(ps)
+      if (subdomain_id < 0) cycle
+      if (subdomain_id + 1 > size(state%nphgram, 1)) error stop "OhHelp sdid outside nphgram"
+      state%nphgram(subdomain_id + 1, 1:state%nspec, ps) = state%totalp(1:state%nspec, ps)
+    end do
+  end subroutine mark_local_counts_after_transbound
+
+  subroutine set_active_sdom_sentinel(sdoms)
+    integer, intent(out) :: sdoms(:, :, :)
+
+    if (size(sdoms, 1) < 2 .or. size(sdoms, 2) < 3 .or. size(sdoms, 3) < 1) &
+      error stop "OhHelp sdoms must have shape (2,3,nnode)"
 
     sdoms = 0
-    do rank = 0, product(nodes) - 1
-      coord = rank_to_coord(rank, nodes)
-      do axis = 1, 3
-        call split_axis_range(global_shape(axis), nodes(axis), coord(axis), lower, upper)
-        sdoms(1, axis, rank + 1) = lower - 1
-        sdoms(2, axis, rank + 1) = upper
-      end do
-    end do
-  end subroutine populate_static_sdoms
+    sdoms(1, 1, 1) = 1
+    sdoms(2, 1, 1) = 0
+  end subroutine set_active_sdom_sentinel
 
   subroutine particle_range_for_region(ps, pbase, first, last)
     integer, intent(in) :: ps
@@ -239,16 +256,4 @@ contains
     end if
   end subroutine particle_range_for_region
 
-  pure function rank_to_coord(rank, nodes) result(coord)
-    integer, intent(in) :: rank
-    integer, intent(in) :: nodes(3)
-    integer :: coord(3)
-    integer :: xy
-
-    coord = 0
-    coord(1) = mod(rank, nodes(1))
-    xy = rank / nodes(1)
-    coord(2) = mod(xy, nodes(2))
-    coord(3) = xy / nodes(2)
-  end function rank_to_coord
 end module drift_ohhelp_runtime

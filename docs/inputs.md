@@ -77,7 +77,7 @@
 | `[mpiemses] output_directory` | path | `""` | prepare | - | `field_snapshot.h5` import 元。 |
 | `[mpiemses] plasma_toml` | path | `""` | prepare | - | `[fields] plasma_toml` と同じ用途。CLI が最優先。 |
 
-MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で旧来の coarse mesh になります。
+MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で旧来の coarse mesh になります。カレントに `drift.toml` がある場合、`[fields]` だけでなく MPIEMSES grid 由来の `[domain] lower/upper/periodic_axes` と、`[emissn] pe_ray_cast` + `nflag_emit = 2` から推定した `[photoemission]` も更新します。
 
 ## ダスト・source・domain
 
@@ -112,6 +112,10 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[photoemission] Eph` | real | `2.0` | prepare/pipeline | V または eV 相当 | positive potential escape scale。 |
 | `[photoemission] explicit_charging` | logical | `false` | prepare/pipeline / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
 | `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
+| `[photoemission] species_index` | integer | - | prepare | - | MPIEMSES3D の `nflag_emit = 2` species index。`import-mpiemses` が記録する。 |
+| `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | real | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | prepare | deg | MPIEMSES3D raycast 条件。 |
+| `[photoemission] decrease_current_according_to_incident_angle` | logical | `true` | prepare | - | 入射角で projected area を減らすか。 |
+| `[photoemission] periodic_raycast`, `max_periodic_shift` | logical / real | `false` / `0` | prepare | grid | MPIEMSES3D raycast の周期複製条件。 |
 | `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | pipeline / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
 | `[forces] electrostatic` | logical | `true` | pipeline / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |
 | `[forces] polarization` | logical | `false` | pipeline / Fortran | - | 導体球 polarization force。 |

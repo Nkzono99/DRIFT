@@ -15,7 +15,7 @@ import h5py
 import numpy as np
 
 from drift import Drift
-from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
+from drift.charging.raycast_photoemission import PhotoelectronRaycastModel, sun_direction_from_angles
 from drift.cli import build_parser
 from drift.cli.build_kernels import build_charging_kernels
 from drift.cli.import_mpiemses import main as import_mpiemses_main
@@ -1350,7 +1350,43 @@ ray_azimuth_angle_deg = 0.0
             emses_output = emses_root / "output"
             emses_output.mkdir(parents=True)
             (emses_root / "plasma.toml").write_text(
-                "[meta.unit_conversion]\ndx = 1.0\nto_c = 1000.0\n\n[tmgrid]\nnx = 2\nny = 2\nnz = 2\n",
+                """
+[meta.unit_conversion]
+dx = 1.0
+to_c = 1000.0
+
+[meta.physical]
+
+[[meta.physical.species]]
+
+[[meta.physical.species]]
+emission_current_density_A_m2 = 4.5e-6
+
+[tmgrid]
+nx = 2
+ny = 2
+nz = 2
+
+[system]
+nfbnd = [0, 0, 1]
+mtd_vbnd = [0, 0, 1]
+
+[[species]]
+nflag_emit = 0
+curf = 0.0
+vdthz = 10.0
+vdthxy = 190.0
+
+[[species]]
+nflag_emit = 2
+curf = 3.0
+
+[emissn]
+pe_ray_cast = true
+decrease_current_according_to_incident_angle = false
+periodic_raycast = true
+max_periodic_shift = 12.0
+""",
                 encoding="utf-8",
             )
 
@@ -1395,6 +1431,21 @@ ray_azimuth_angle_deg = 0.0
                 self.assertIn('field_snapshot = "inputs/field_snapshot.h5"', updated_config)
                 self.assertIn('plasma_toml = "inputs/plasma.toml"', updated_config)
                 self.assertIn(f'emses_output_directory = "{emses_output.resolve()}"', updated_config)
+                self.assertIn("[domain]", updated_config)
+                self.assertIn("lower = [0.0, 0.0, 0.0]", updated_config)
+                self.assertIn("upper = [2.0, 2.0, 2.0]", updated_config)
+                self.assertIn("periodic_axes = [true, true, false]", updated_config)
+                self.assertIn("[charging]", updated_config)
+                self.assertIn("use_photoemission = true", updated_config)
+                self.assertIn("[photoemission]", updated_config)
+                self.assertIn("explicit_charging = true", updated_config)
+                self.assertIn("current_density = 4.5e-06", updated_config)
+                self.assertIn("ray_zenith_angle_deg = 10.0", updated_config)
+                self.assertIn("ray_azimuth_angle_deg = 10.0", updated_config)
+                self.assertIn("species_index = 1", updated_config)
+                self.assertIn("decrease_current_according_to_incident_angle = false", updated_config)
+                self.assertIn("periodic_raycast = true", updated_config)
+                self.assertIn("max_periodic_shift = 12.0", updated_config)
             finally:
                 os.chdir(old_cwd)
 
@@ -1779,6 +1830,56 @@ class ChargingTests(unittest.TestCase):
         brute_flags, brute_angles = model.surface_illumination(surface, use_acceleration=False)
         np.testing.assert_array_equal(accelerated_flags, brute_flags)
         np.testing.assert_allclose(accelerated_angles, brute_angles)
+
+    def test_raycast_photoelectron_plasma_toml_uses_emissn_angles_before_drift_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "plasma.toml"
+            path.write_text(
+                """
+[[meta.physical.species]]
+
+[[meta.physical.species]]
+emission_current_density_A_m2 = 4.5e-6
+
+[[species]]
+nflag_emit = 0
+vdthz = 10.0
+vdthxy = 190.0
+
+[[species]]
+nflag_emit = 2
+curf = 3.0
+
+[emissn]
+ray_zenith_angle_deg = [0.0, 20.0]
+ray_azimuth_angle_deg = [0.0, 40.0]
+decrease_current_according_to_incident_angle = false
+""",
+                encoding="utf-8",
+            )
+            model = PhotoelectronRaycastModel.from_plasma_toml(path)
+            self.assertAlmostEqual(model.current_density, 4.5e-6)
+            np.testing.assert_allclose(model.sun_direction, sun_direction_from_angles(20.0, 40.0))
+
+            path.write_text(
+                """
+[[species]]
+nflag_emit = 0
+vdthz = 10.0
+vdthxy = 190.0
+
+[[species]]
+nflag_emit = 2
+curf = 3.0
+
+[emissn]
+ray_zenith_angle_deg = [9999.0, 9999.0]
+ray_azimuth_angle_deg = [9999.0, 9999.0]
+""",
+                encoding="utf-8",
+            )
+            fallback = PhotoelectronRaycastModel.from_plasma_toml(path)
+            np.testing.assert_allclose(fallback.sun_direction, sun_direction_from_angles(10.0, 10.0))
 
 
 class SurfaceGeometryTests(unittest.TestCase):

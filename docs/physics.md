@@ -178,6 +178,9 @@ dQ = dt * current_density * pi a^2 * cos(theta)
 | `[photoemission] Jph0` / `current_density` | `0` | 光電子 current density。 |
 | `[photoemission] Eph` | `2.0` | positive potential での escape scale。 |
 | `[photoemission] explicit_charging` | `false` | raycast による explicit `dQ` を有効化。 |
+| `[photoemission] species_index` | 未設定 | MPIEMSES3D の `nflag_emit = 2` species index。 |
+| `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | raycast の太陽方向。 |
+| `[photoemission] decrease_current_according_to_incident_angle` | `true` | 入射角補正を使うか。 |
 
 ## 追加力
 

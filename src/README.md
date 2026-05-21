@@ -15,13 +15,12 @@ src/
     config/                 drift.toml parser and runner config
     driver/                 top-level simulation orchestration
   physics/
-    fields/                 field interpolation and charging table lookup
+    fields/                 field interpolation and charging LUT lookup
     forces/                 Lorentz, gravity, image, ion drag, near-surface forces
     particles/              source injection, particle stepping, history, accumulators
     collision/              finbound, surface geometry, collision helpers
   io/
     hdf5/                   canonical HDF5 input/output
-    tables/                 CSV bridge table readers
     diagnostics/            text/CSV fallback diagnostics
   mpi/
     runtime/                MPI startup, rank split, output policy

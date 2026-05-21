@@ -4,11 +4,7 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from drift.bridge.fortran.charging_table import build_charging_table
-from drift.bridge.fortran.field_table import build_field_table
 from drift.bridge.fortran.finbound_table import build_finbound_table
-from drift.bridge.fortran.launch_table import build_launch_table
-from drift.bridge.fortran.surface_table import build_surface_table
 from drift.config import load_toml as _load_toml
 from drift.config import section as _section
 from drift.prepare.beach_case_plan import build_beach_case_plan
@@ -212,9 +208,7 @@ def prepare_phase(
         "outputs": {
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
             "release_kernels": str(generated_release if release_kernel is None else release_kernel),
-            "field_table": str(bridge_dir / "field_table.csv"),
             "finbound_table": str(bridge_dir / "finbound_table.csv"),
-            "surface_table": str(bridge_dir / "surface_table.csv"),
             "vdist_jobs": str(default_vdist["jobs"]),
             "vdist_runlist": str(default_vdist["runlist"]),
             "vdist_grid_jobs": str(grid_vdist["jobs"]),
@@ -237,8 +231,6 @@ def prepare_phase(
                 if surface_charging_lut is None
                 else str(surface_charging_lut)
             ),
-            "charging_table": str(bridge_dir / "charging_table.csv"),
-            "launch_table": str(bridge_dir / "launch_table.csv"),
             "manifest": str(output / "prepare_manifest.json"),
         },
         "steps": [],
@@ -261,27 +253,7 @@ def prepare_phase(
             field_for_tables = generated_field
             _last_step(manifest)["status"] = "done"
 
-    if field_for_tables is not None:
-        _record_step(
-            manifest,
-            name="build_field_table",
-            status=_run_if(execute),
-            inputs={"field_snapshot": field_for_tables},
-            outputs={"field_table": bridge_dir / "field_table.csv"},
-        )
-        _record_step(
-            manifest,
-            name="build_surface_table",
-            status=_run_if(execute),
-            inputs={"field_snapshot": field_for_tables},
-            outputs={"surface_table": bridge_dir / "surface_table.csv"},
-        )
-        if execute:
-            build_field_table(field_path=str(field_for_tables), output_path=str(bridge_dir / "field_table.csv"))
-            manifest["steps"][-2]["status"] = "done"
-            build_surface_table(field_path=str(field_for_tables), output_path=str(bridge_dir / "surface_table.csv"))
-            manifest["steps"][-1]["status"] = "done"
-    else:
+    if field_for_tables is None:
         _record_step(
             manifest,
             name="provide_field_snapshot",
@@ -297,7 +269,7 @@ def prepare_phase(
             status=_run_if(execute),
             inputs={"plasma_toml": plasma, "field_snapshot": field_for_tables},
             outputs={"finbound_table": bridge_dir / "finbound_table.csv"},
-            notes="Primary Fortran collision product converted to SI coordinates; surface_table remains a derived mesh.",
+            notes="Finbound collision product converted to SI coordinates.",
         )
         if execute:
             build_finbound_table(
@@ -559,41 +531,6 @@ def prepare_phase(
             outputs={"release_kernels": "release_kernels.h5"},
             notes="Provide BEACH charge history and release_kernel.toml, then use drift build-release-kernels.",
         )
-
-    if field_for_tables is not None and release_kernel is not None:
-        _record_step(
-            manifest,
-            name="build_launch_table",
-            status=_run_if(execute),
-            inputs={"field_snapshot": field_for_tables, "release_kernels": release_kernel, "config": config_file},
-            outputs={"launch_table": bridge_dir / "launch_table.csv"},
-        )
-        if execute:
-            build_launch_table(
-                field_path=str(field_for_tables),
-                release_kernel_path=str(release_kernel),
-                config_path=str(config_file),
-                output_path=str(bridge_dir / "launch_table.csv"),
-                n_particles=n_particles,
-            )
-            _last_step(manifest)["status"] = "done"
-
-    if field_for_tables is not None and charging_lut is not None and release_kernel is not None:
-        _record_step(
-            manifest,
-            name="build_charging_table",
-            status=_run_if(execute),
-            inputs={"field_snapshot": field_for_tables, "charging_lut": charging_lut, "release_kernels": release_kernel},
-            outputs={"charging_table": bridge_dir / "charging_table.csv"},
-        )
-        if execute:
-            build_charging_table(
-                field_path=str(field_for_tables),
-                charging_lut_path=str(charging_lut),
-                release_kernel_path=str(release_kernel),
-                output_path=str(bridge_dir / "charging_table.csv"),
-            )
-            _last_step(manifest)["status"] = "done"
 
     _write_manifest(output / "prepare_manifest.json", manifest)
     return manifest

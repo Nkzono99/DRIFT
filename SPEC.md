@@ -578,14 +578,10 @@ drift/
       release_kernel.py
       beach_history.py
 
-    bridge/
-      fortran/
-        field_table.py
-        surface_table.py
-        charging_table.py
-        launch_table.py
-        finbound_table.py
-        output.py
+	    bridge/
+	      fortran/
+	        finbound_table.py
+	        output.py
 
     charging/
       equilibrium.py

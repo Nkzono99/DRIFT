@@ -25,32 +25,10 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--release-config-template", required=False)
     init.add_argument("--force", action="store_true")
 
-    field_table = subparsers.add_parser("build-field-table")
-    field_table.add_argument("--field", required=True)
-    field_table.add_argument("--output", required=True)
-
-    surface_table = subparsers.add_parser("build-surface-table")
-    surface_table.add_argument("--field", required=True)
-    surface_table.add_argument("--output", required=True)
-
     finbound_table = subparsers.add_parser("build-finbound-table")
     finbound_table.add_argument("--plasma-toml", required=True)
     finbound_table.add_argument("--field", required=False)
     finbound_table.add_argument("--output", required=True)
-
-    charging_table = subparsers.add_parser("build-charging-table")
-    charging_table.add_argument("--field", required=True)
-    charging_table.add_argument("--charging-lut", required=True)
-    charging_table.add_argument("--release-kernels", dest="release_kernel", required=True)
-    charging_table.add_argument("--output", required=True)
-
-    launch_table = subparsers.add_parser("build-launch-table")
-    launch_table.add_argument("--field", required=True)
-    launch_table.add_argument("--release-kernels", dest="release_kernel", required=True)
-    launch_table.add_argument("--config", required=True)
-    launch_table.add_argument("--output", required=True)
-    launch_table.add_argument("--n-particles", type=int, default=None)
-    launch_table.add_argument("--source-scale", type=float, default=None)
 
     vdist_jobs = subparsers.add_parser("build-vdist-jobs")
     vdist_jobs.add_argument("--field", required=True)
@@ -264,16 +242,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "init":
         from .init import main as command_main
-    elif args.command == "build-field-table":
-        from drift.bridge.fortran.field_table import main as command_main
-    elif args.command == "build-surface-table":
-        from drift.bridge.fortran.surface_table import main as command_main
     elif args.command == "build-finbound-table":
         from drift.bridge.fortran.finbound_table import main as command_main
-    elif args.command == "build-charging-table":
-        from drift.bridge.fortran.charging_table import main as command_main
-    elif args.command == "build-launch-table":
-        from drift.bridge.fortran.launch_table import main as command_main
     elif args.command == "build-vdist-jobs":
         from drift.prepare.vdist_jobs import main as command_main
     elif args.command == "build-vdist-runlist":

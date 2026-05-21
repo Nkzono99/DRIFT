@@ -87,7 +87,6 @@ module drift_simulation_types
     integer :: nsize = 0
     real(dp) :: lower(3) = 0.0_dp
     real(dp) :: spacing(3) = 1.0_dp
-    real(dp), allocatable :: q_eq(:)
     real(dp), allocatable :: psi_eq(:)
     real(dp), allocatable :: tau_q(:)
   end type t_ChargingTable

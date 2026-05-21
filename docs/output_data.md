@@ -33,8 +33,8 @@ grid dataset は Fortran 内部では `(size_bin, z, y, x)` の順に書き込�
 最後に record 軸を追加し、`(x, y, z, size_bin, record)` になります。
 
 surface dataset は `(face, size_bin)`、surface record は
-`(face, size_bin, record)` です。face index は `surface_table.csv` または
-`field_snapshot.h5` の surface face id と対応します。
+`(face, size_bin, record)` です。face index は `field_snapshot.h5` の
+surface face id と対応します。
 
 ## `/particles`
 
@@ -94,8 +94,8 @@ surface dataset は `(face, size_bin)`、surface record は
 ## `/surface_accumulation`
 
 surface mesh face 上の release と impact/sticking の累積量です。`collision.finbound_table`
-と `collision.surface_table` を併用する場合、衝突判定は finbound primitive を優先し、
-蓄積先と surface physics は mesh face を使います。
+と `fields.field_snapshot` の surface mesh を併用する場合、衝突判定は
+finbound primitive を優先し、蓄積先と surface physics は mesh face を使います。
 
 | dataset | shape | 単位 | 内容 |
 |---|---:|---|---|
@@ -167,7 +167,7 @@ run 全体の summary です。
 | `dust_flux.csv` | final grid density/flux。 |
 | `generated_dust.csv` | source face/size bin ごとの生成量。 |
 | `accumulation_map.csv` | surface または domain boundary ごとの蓄積量。 |
-| `source_to_sink_matrix.csv` | source-to-sink count。surface table がある場合。 |
+| `source_to_sink_matrix.csv` | source-to-sink count。surface mesh がある場合。 |
 | `drift_diagnostics.txt` | human-readable diagnostics。 |
 
 解析・可視化では HDF5 product を優先してください。

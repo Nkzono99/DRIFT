@@ -10,7 +10,6 @@ module drift_simulator
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_parallel, effective_output_directory, &
     local_macro_count, resolve_parallel_runtime
-  use drift_runtime_tables, only: read_charging_table, read_field_grid, read_launch_table, read_surface_mesh
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, append_surface_record, &
     initialize_flux_accumulator, initialize_flux_records, initialize_surface_records, particle_weight_by_status, &
     particle_weighted_means
@@ -107,15 +106,11 @@ contains
     local_macro_particles_per_step = local_macro_count(config%macro_particles_per_step, mpi_rank, mpi_world_size, mpi_split_enabled)
     call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, mpi_split_enabled, output_directory)
     call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
-    call read_launch_table(trim(config%source_launch_table), launch_table)
     call read_release_kernel_if_available(config, launch_table)
     call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
-    call read_field_grid(trim(config%field_table), field_grid)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
-    call read_charging_table(trim(config%charging_table), charging_table)
     call read_charging_lut_if_available(config, field_grid, charging_table)
     size_bin_count = configured_size_bin_count(config, launch_table)
-    call read_surface_mesh(trim(config%collision_surface_table), surface_mesh, size_bin_count)
     call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh, size_bin_count)
     call read_finbound_table(trim(config%collision_finbound_table), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
@@ -410,9 +405,6 @@ contains
     if (end_step < 0) end_step = config%max_steps
     source_steps = max(0, end_step - config%source_start_step + 1)
     max_particles = max(1, local_macro_particles_per_step * source_steps)
-    if (launch_table%enabled .and. .not. config%source_launch_table_repeat) then
-      max_particles = max(1, min(max_particles, launch_table%count))
-    end if
   end function configured_max_particles
 
   integer function configured_particle_max_records(config) result(max_records)

@@ -12,12 +12,12 @@ DRIFT は forward のテスト粒子手法を基本にします。ダスト粒�
 | 項目 | Python layer | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
 | 軌道積分 | prepare/解析のみ | semi-implicit Euler | `src/physics/particles/drift_simulation_particles.f90` |
-| 格子電磁場 | HDF5 `field_snapshot.h5` から CSV bridge を生成 | CSV `field_table.csv`、または HDF5 有効ビルドの `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `drift/bridge/fortran/field_table.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
-| 表面衝突 | finbound/surface bridge を生成 | `finbound_table.csv` があれば `finbound%check_collision`、なければ `surface_table.csv` の segment-triangle 交差、stick | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
-| 帯電 | charging LUT を charging table 化 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/bridge/fortran/charging_table.py`, `src/physics/forces/drift_simulation_forces.f90` |
-| 追加力 | パラメータと surface bridge を準備 | polarization, image, ion drag, near-surface | `src/physics/forces/drift_simulation_forces.f90` |
-| BEACH release kernel | 実装済み | HDF5 有効時は代表 kernel と assignment を Fortran が sampling。CSV bridge では launch table 化 | `drift/release/`, `drift/prepare/release_kernel.py` |
-| vdist prepare | grid/surface/both を実装済み | Python が LUT/CSV bridge を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
+| 格子電磁場 | HDF5 `field_snapshot.h5` を生成・検査 | HDF5 有効ビルドで `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
+| 表面衝突 | finbound bridge と surface mesh を生成 | `finbound_table.csv` があれば `finbound%check_collision`、surface mesh は `field_snapshot.h5` から読む | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
+| 帯電 | charging LUT を生成・検査 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/io/charging_lut.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/forces/drift_simulation_forces.f90` |
+| 追加力 | パラメータと surface mesh を準備 | polarization, image, ion drag, near-surface | `src/physics/forces/drift_simulation_forces.f90` |
+| BEACH release kernel | 実装済み | HDF5 有効時は代表 kernel と assignment を Fortran が sampling | `drift/release/`, `drift/prepare/release_kernel.py` |
+| vdist prepare | grid/surface/both を実装済み | Python が LUT を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
 
 `drift import-mpiemses` は `plasma.toml` の `[meta.unit_conversion] dx/to_c` を使い、
 EMSES 正規化単位の `ex/ey/ez/phisp/rho/rhobkac*` と geometry を SI 単位へ変換してから
@@ -72,11 +72,9 @@ accumulation の累積 record を HDF5 の `/records` に保存します。粒�
 `field_snapshot.h5` は格子座標、電場、任意の磁場、任意の surface mesh、表面電位、
 表面電荷密度、周期軸などを持つ canonical product です。Python はこの product を
 直接補間します。`Bx/By/Bz` が無い product はゼロ磁場として扱います。Fortran runner は
-`field_table.csv` または HDF5 有効ビルドの `field_snapshot.h5`、`finbound_table.csv`、
-`surface_table.csv` を読み、磁場は
-`[fields] magnetic` の一様値を使います。`finbound_table.csv` は一次衝突判定、
-`surface_table.csv` は face 別蓄積、source-to-sink、image/near-surface、
-photoemission、可視化用です。
+HDF5 有効ビルドで `field_snapshot.h5` と `finbound_table.csv` を読み、磁場は
+`[fields] magnetic` の一様値を使います。`finbound_table.csv` は一次衝突判定用で、
+surface mesh と surface attributes は `field_snapshot.h5` から直接読みます。
 
 MPIEMSES3D import では `ex/ey/ez/phisp/rho` と `rhobkac*` を読みます。`rho` と
 `rhobkac*` が揃う場合は、
@@ -106,15 +104,14 @@ metadata に保存します。`plasma.toml` から `periodic_axes` と surface g
 | `plane-with-circle-hole` | `plane_with_circle_hole_*` と `nx/ny` 中心から上下の穴あき平面と円筒側面を作る。 |
 | `plane-with-circle*` | MPIEMSES3D では無限平面。DRIFT の mesh では domain で切った円形開口付き平面として近似。 |
 
-表面幾何では `closest_point_on_triangle` で最近傍点を求め、`surface_table.csv` のみの
-legacy 経路では `segment_triangle_intersection` で衝突を判定します。最近傍点は
+表面幾何では `closest_point_on_triangle` で最近傍点を求めます。最近傍点は
 image force と near-surface correction、finbound hit から蓄積 face への写像にも使います。
 MPIEMSES3D 本体は `finbound` の `check_collision(p_cur,p_end)` を各 boundary に
 適用して最小 `t` を採ります。DRIFT は同じ grid 座標・同じ boundary type/parameter
 を Python prepare/import で `finbound_table.csv` に正規化し、Fortran runner では
 `t_BoundaryList%check_collision` を直接呼びます。hit 位置は `start + t*(finish-start)`
-で再計算します。`surface_table.csv` が同時にある場合だけ最近傍 face に写像して
-face 別蓄積と source-to-sink を更新します。
+で再計算します。surface mesh がある場合は最近傍 face に写像して face 別蓄積と
+source-to-sink を更新します。
 
 ## 帯電モデル
 
@@ -141,7 +138,7 @@ Q_eq = 4 pi eps0 a psi_eq
 | `explicit` | Fortran runner で初期電荷を保ち、設定された explicit source term を足す。 |
 
 `tau_Q <= 0` または未指定の場合、relaxation は equilibrium にフォールバックします。
-Fortran runner では charging table / HDF5 LUT から得た `psi_eq` を使い、
+Fortran runner では HDF5 LUT から得た `psi_eq` を使い、
 各粒子の実半径 `a` で `Q_eq = 4 pi eps0 a psi_eq` を再計算します。これにより、
 size bin 内で半径をサンプリングする場合も代表半径の `Q_eq` に固定されません。
 
@@ -207,8 +204,8 @@ a_image = direction_to_surface * |F_image| / m
 
 `d = max(raw_distance, image_force_min_distance, tiny)` です。粒子が surface 上に
 ある場合は `-normal` 方向を使います。surface が無い、`Q == 0`, `factor == 0`,
-`mass <= 0` の場合はゼロです。Fortran runner では `collision.surface_table` が
-必須です。
+`mass <= 0` の場合はゼロです。Fortran runner では surface mesh 付きの
+`fields.field_snapshot` が必須です。
 
 ### Ion Drag
 
@@ -237,9 +234,8 @@ a_near = F_near / m
 `lambda_D <= 0` の場合は screening なしです。`cutoff_distance > 0` かつ
 `d > cutoff_distance` ならゼロです。`n_side` は最近傍点から粒子へ向かう側の
 face normal です。`sigma_s == 0`, bad normal, surface なし、`Q == 0`,
-`factor == 0`, `mass <= 0` ではゼロです。Fortran runner では
-`collision.surface_table` と、`debye_length` または `cutoff_distance` の正値が
-必須です。
+`factor == 0`, `mass <= 0` ではゼロです。Fortran runner では surface mesh 付きの
+`fields.field_snapshot` と、`debye_length` または `cutoff_distance` の正値が必須です。
 
 追加力の主要パラメータ:
 
@@ -315,7 +311,7 @@ release when W_elec(t, a) >= W_barrier(a)
 ## Scaffold / Pre-Simulation と vdist 連携
 
 `drift scaffold` は `prepare_manifest.json` に入力、出力、step status を記録し、
-DRIFT 内部で作れる vdist job/runlist、BEACH case plan、bridge table を生成します。
+DRIFT 内部で作れる vdist job/runlist、BEACH case plan、finbound bridge table を生成します。
 標準では job.sh を持つディレクトリだけを外部 scheduler へ投入し、完了後に
 `drift build-kernels` で current table を集約して product へ import します。
 `drift pre-sim` はローカルで実行できる runlist を scaffold から実行まで続ける補助経路です。
@@ -324,7 +320,6 @@ DRIFT 内部で作れる vdist job/runlist、BEACH case plan、bridge table を�
 
 ```text
 MPIEMSES3D output + plasma.toml -> field_snapshot.h5
-inputs/field_snapshot.h5 -> prepare/bridge/field_table.csv, prepare/bridge/surface_table.csv
 inputs/plasma.toml -> prepare/bridge/finbound_table.csv
 inputs/field_snapshot.h5 + psi_grid -> prepare/vdist/{grid,surface}/jobs.csv
 jobs.csv + command_template -> prepare/vdist/{grid,surface}/runlist.csv
@@ -333,8 +328,8 @@ field_snapshot.h5 + surface vdist current summary -> prepare/release_kernels/bea
 beach_case_plan.csv -> prepare/release_kernels/release_kernel_assignment.csv
 beach_case_plan.csv -> prepare/release_kernels/work/case_*/input.json, job.sh
 BEACH output + release config -> prepare/release_kernels/release_kernels.h5
-release_kernels.h5 -> Fortran direct sampling or prepare/bridge/launch_table.csv
-charging_lut.h5 -> prepare/bridge/charging_table.csv
+release_kernels.h5 -> Fortran direct sampling
+charging_lut.h5 -> Fortran direct lookup
 ```
 
 `--vdist-targets both` では、飛翔中の粒子帯電用 grid LUT と、BEACH surface release
@@ -374,25 +369,21 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 | `[beach_cases] velocity_weight` | `1.0` | 速度分布距離の重み。 |
 | `[beach_cases] feature_weight` | `0.25` if velocity exists | 局所場・幾何 feature 距離の重み。 |
 
-## Fortran Runner Bridge と出力
+## Fortran Runner 入力と出力
 
 Fortran runner は HDF5 有効ビルドで `fields.field_snapshot` から
-`/grid/x,y,z,Ex,Ey,Ez` を直接読めます。`fields.field_table` が指定されている場合は
-CSV bridge を優先します。charging、release、surface、finbound、output は次の
-CSV bridge と raw 変換を使います。
+`/grid/x,y,z,Ex,Ey,Ez` と surface mesh を直接読めます。charging は
+`charging_lut.h5`、release は `release_kernels.h5` を直接読みます。
+CSV 入力 bridge は HDF5 直読経路がまだない finbound collision product だけです。
 公開 façade は `src/main/driver/drift_simulator.f90` の `run_configured_simulation` です。
-内部実装は `drift_simulation_types`, `drift_parallel_runtime`, `drift_runtime_tables`,
-`drift_simulation_source`, `drift_simulation_particles`, `drift_simulation_fields`,
+内部実装は `drift_simulation_types`, `drift_parallel_runtime`, `drift_hdf5_io`,
+`drift_finbound_collision`, `drift_simulation_source`, `drift_simulation_particles`, `drift_simulation_fields`,
 `drift_simulation_forces`, `drift_simulation_geometry`, `drift_simulation_accumulators`,
 `drift_simulation_output` に分かれています。
 
 | CSV | 生成 CLI | Fortran での用途 |
 | --- | --- | --- |
-| `field_table.csv` | `drift build-field-table` | 三線形補間する `Ex,Ey,Ez`。 |
 | `finbound_table.csv` | `drift build-finbound-table` | `finbound%check_collision` による一次衝突判定。 |
-| `surface_table.csv` | `drift build-surface-table` | face 別蓄積、source-to-sink、image/near-surface、photoemission。`finbound_table` が無い場合は legacy 衝突判定。 |
-| `charging_table.csv` | `drift build-charging-table` | `psi_eq`, `tau_Q`。 |
-| `launch_table.csv` | `drift build-launch-table` | release kernel 由来の発射条件。 |
 
 Fortran 出力:
 

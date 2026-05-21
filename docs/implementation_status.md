@@ -27,11 +27,11 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Fortran runner | 実装済み | `drift-sim` |
-| Fortran field bridge | 実装済み | `field_table.csv` または HDF5 有効ビルドの `field_snapshot.h5`, trilinear `Ex/Ey/Ez`, uniform `B` |
-| Fortran launch bridge | 実装済み | `launch_table.csv` from `release_kernels.h5` |
-| Fortran charging bridge | 実装済み | `charging_table.csv`, fixed/equilibrium/relaxation/photoemission |
+| Fortran HDF5 field input | 実装済み | HDF5 有効ビルドの `field_snapshot.h5`, trilinear `Ex/Ey/Ez`, uniform `B` |
+| Fortran HDF5 release input | 実装済み | `release_kernels.h5` の direct sampling |
+| Fortran HDF5 charging input | 実装済み | `charging_lut.h5`, fixed/equilibrium/relaxation/photoemission |
 | Fortran finbound collision bridge | 実装済み | `finbound_table.csv`, `finbound%check_collision` |
-| Fortran surface bridge | 実装済み | `surface_table.csv`, accumulation/source-to-sink/near-surface |
+| Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh, accumulation/source-to-sink/near-surface |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran parallel controls | 実装済み | OpenMP particle loop, MPI runtime startup, rank/world-size based particle split |
 | Fortran output conversion | 実装済み | `drift convert-fortran-output` |
@@ -59,11 +59,11 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- |
 | `drift_simulation_types` | runner 内部型 |
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
-| `drift_runtime_tables` | Python prepare が生成する CSV bridge の読み込み |
+| `drift_hdf5_io` | canonical HDF5 product の直接読み書き |
 | `drift_finbound_collision` | `finbound_table.csv` の読み込みと `finbound%check_collision` |
 | `drift_simulation_source` | 粒子注入、粒径 sampling、質量計算 |
 | `drift_simulation_particles` | active 粒子ループ |
-| `drift_simulation_fields` | 格子電場補間と charging table lookup |
+| `drift_simulation_fields` | 格子電場補間と charging LUT lookup |
 | `drift_simulation_forces` | Lorentz、重力、polarization、image、ion drag、near-surface、photoemission |
 | `drift_simulation_geometry` | surface/domain 幾何、周期境界、交差判定 |
 | `drift_simulation_accumulators` | flux、生成量、衝突量、統計量 |

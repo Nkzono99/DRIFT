@@ -71,7 +71,6 @@ contains
     table%nsize = 0
     table%lower = 0.0_dp
     table%spacing = 1.0_dp
-    if (allocated(table%q_eq)) deallocate (table%q_eq)
     if (allocated(table%psi_eq)) deallocate (table%psi_eq)
     if (allocated(table%tau_q)) deallocate (table%tau_q)
   end subroutine reset_charging_table
@@ -444,7 +443,7 @@ contains
     nnode = product(field_grid%shape)
     nsize = size(radius)
     if (size(j_e, 1) < nnode .or. size(j_i, 1) < nnode) error stop "charging_lut node count is smaller than field grid"
-    allocate (table%q_eq(nnode * nsize), table%psi_eq(nnode * nsize), table%tau_q(nnode * nsize))
+    allocate (table%psi_eq(nnode * nsize), table%tau_q(nnode * nsize))
     table%shape = field_grid%shape
     table%nsize = nsize
     table%lower = field_grid%lower
@@ -458,7 +457,6 @@ contains
           psi = equilibrium_psi_from_currents(psi_grid, j_e(node, :), j_i(node, :), radius(size_slot))
         end if
         table%psi_eq(slot) = psi
-        table%q_eq(slot) = 4.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * radius(size_slot) * psi
         if (size(tau_q, 1) >= node) then
           table%tau_q(slot) = tau_q(node, min(size_slot, max(1, size(tau_q, 2))))
         else

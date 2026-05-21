@@ -90,13 +90,9 @@ contains
     particle_weight = -1.0_dp
     if (.not. table%enabled) return
     if (table%cursor > table%count) then
-      if (config%source_launch_table_repeat) then
-        do while (table%cursor > table%count)
-          table%cursor = table%cursor - table%count
-        end do
-      else
-        return
-      end if
+      do while (table%cursor > table%count)
+        table%cursor = table%cursor - table%count
+      end do
     end if
 
     row = table%cursor

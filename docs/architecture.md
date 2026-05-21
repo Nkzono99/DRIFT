@@ -15,18 +15,17 @@ Python 側にはシミュレーション backend を置きません。
   - `src/core/utils/`: 積分器など小さな再利用可能 numerical utility。
   - `src/main/config/`: `drift.toml` parser と runner config。
   - `src/main/driver/`: `run_configured_simulation` を持つ top-level driver。
-  - `src/physics/fields/`: 格子電場補間、charging table lookup。
+  - `src/physics/fields/`: 格子電場補間、charging LUT lookup。
   - `src/physics/forces/`: Lorentz、重力、polarization、image、ion drag、near-surface、photoemission。
   - `src/physics/particles/`: 粒子注入、active 粒子 loop、history、flux/accumulation。
   - `src/physics/collision/`: finbound、surface geometry、衝突判定 helper。
   - `src/io/hdf5/`: canonical HDF5 product の読み書き。
-  - `src/io/tables/`: CSV bridge table reader。
   - `src/io/diagnostics/`: text/CSV fallback diagnostics。
   - `src/mpi/runtime/`: MPI startup、rank split、output policy。
 - `drift/`: Python パッケージ。canonical HDF5 データモデル、
   MPIEMSES3D import、CSV/HDF5 bridge、prepare workflow、可視化・解析の実装層。
   - `drift/io/`: canonical HDF5 product と schema/metadata 周辺。
-  - `drift/bridge/fortran/`: Fortran runner 用 CSV bridge と raw 出力変換。
+  - `drift/bridge/fortran/`: Fortran runner 用 finbound CSV bridge と raw 出力変換。
   - `drift/prepare/`: vdist/BEACH/release kernel 生成など prepare phase の workflow。
   - `drift/cli/`: argparse と command dispatch。
 - `schemas/`: canonical HDF5 product の機械可読 schema 置き場。
@@ -56,7 +55,7 @@ workflow として扱います。
 
 本線の実行 API は Fortran executable の `drift-sim` です。
 Python から Fortran の 1 step C ABI を直接呼ぶ wrapper は置かず、Python は
-canonical HDF5 product、CSV bridge、raw 出力変換、解析を担当します。
+canonical HDF5 product、finbound CSV bridge、raw 出力変換、解析を担当します。
 
 Fortran 側では `drift-sim` が `drift.toml` のサブセットを読み、一様場または
 格子電場中でダストを連続注入し、粒子並列の時間発展を行い、combined HDF5 と
@@ -74,18 +73,18 @@ Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade と�
 
 - `drift_simulation_types` (`src/core/types/`): runner 内部型。
 - `drift_parallel_runtime` (`src/mpi/runtime/`): rank/world size と rank 別出力 directory。
-- `drift_runtime_tables` (`src/io/tables/`): Python prepare が生成する CSV bridge の読み込み。
 - `drift_hdf5_io` (`src/io/hdf5/`): canonical HDF5 product の直接読み書き。
+- `drift_finbound_collision` (`src/physics/collision/`): `finbound_table.csv` の読み込みと `finbound%check_collision`。
 - `drift_simulation_source` (`src/physics/particles/`): 粒子注入、粒径 sampling、質量計算。
 - `drift_simulation_particles` (`src/physics/particles/`): active 粒子ループ。
-- `drift_simulation_fields` (`src/physics/fields/`): 格子電場補間と charging table lookup。
+- `drift_simulation_fields` (`src/physics/fields/`): 格子電場補間と charging LUT lookup。
 - `drift_simulation_forces` (`src/physics/forces/`): Lorentz、重力、polarization、image、ion drag、near-surface、photoemission。
 - `drift_simulation_geometry` (`src/physics/collision/`): surface/domain 幾何、周期境界、交差判定。
 - `drift_simulation_accumulators` (`src/physics/particles/`): flux、生成量、衝突量、統計量。
 - `drift_simulation_output` (`src/io/diagnostics/`): CSV/text raw 出力。
 
 Python 側では `FieldSnapshot`, `ChargingLUT`, `ReleaseKernels`,
-`BeachChargeHistory`、bridge table 生成、Fortran raw 出力の HDF5 変換、
+`BeachChargeHistory`、finbound bridge table 生成、Fortran raw 出力の HDF5 変換、
 解析 accessor を実装しています。BEACH の z-sweep と Monte Carlo release kernel
 生成も Python 後処理として実装済みです。時間発展、帯電更新、追加力、衝突判定は
 Fortran runner 側に一本化しています。

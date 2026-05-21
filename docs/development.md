@@ -95,6 +95,6 @@ docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
 
 1. 仕様から公開 API を先に決める。
 2. Fortran core に閉じる型と手続きを追加する。
-3. Fortran runner の入力に必要なものだけ `drift/bridge/fortran/` の CSV bridge に出す。
-4. CSV 列、dtype、単位、配列形状を Fortran reader/writer と同時に更新する。
+3. HDF5 直読を優先し、CSV bridge は直接 HDF5 経路がない入力だけに限定する。
+4. CSV 列、dtype、単位、配列形状を変える場合は Fortran reader/writer と同時に更新する。
 5. docs と README の例を実装と同じタイミングで更新する。

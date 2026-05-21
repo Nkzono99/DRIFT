@@ -14,12 +14,8 @@ import h5py
 import numpy as np
 
 from drift import Drift
-from drift.bridge.fortran.charging_table import build_charging_table
-from drift.bridge.fortran.field_table import build_field_table
 from drift.bridge.fortran.finbound_table import build_finbound_table
-from drift.bridge.fortran.launch_table import build_launch_table
 from drift.bridge.fortran.output import convert_fortran_output
-from drift.bridge.fortran.surface_table import build_surface_table
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
 from drift.cli.build_kernels import build_charging_kernels
@@ -298,45 +294,6 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(field.wrap_periodic([1.25, 0.0, 0.0]), [-0.75, 0.0, 0.0])
         self.assertTrue(field.contains_nonperiodic([10.0, 0.0, 0.0]))
         np.testing.assert_allclose(field.electric_field_at([1.25, 0.0, 0.0]), [1.25, 0.0, 0.0])
-
-    def test_build_field_table_samples_snapshot_interpolator(self) -> None:
-        field = FieldSnapshot.from_arrays(
-            x=[0.0, 1.0],
-            y=[0.0],
-            z=[0.0],
-            phi=np.zeros((2, 1, 1), dtype=np.float64),
-            electric_x=np.array([[[10.0]], [[20.0]]], dtype=np.float64),
-            electric_y=np.zeros((2, 1, 1), dtype=np.float64),
-            electric_z=np.zeros((2, 1, 1), dtype=np.float64),
-            surface=SurfaceMesh.empty(),
-            electric_x_offset=[0.5, 0.0, 0.0],
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            field_path = tmp_path / "field_snapshot.h5"
-            table_path = tmp_path / "field_table.csv"
-            field.write(field_path)
-            build_field_table(field_path=str(field_path), output_path=str(table_path))
-            lines = table_path.read_text(encoding="utf-8").strip().splitlines()
-        self.assertEqual(lines[0], "i,j,k,x,y,z,Ex,Ey,Ez")
-        self.assertEqual(len(lines), 3)
-        self.assertIn("1.0000000000000000e+01", lines[1])
-        self.assertIn("1.5000000000000000e+01", lines[2])
-
-    def test_build_surface_table_exports_triangles(self) -> None:
-        field = make_field(surface=make_surface())
-        with tempfile.TemporaryDirectory() as tmp:
-            table_path = Path(tmp) / "surface_table.csv"
-            field_path = Path(tmp) / "field_snapshot.h5"
-            field.write(field_path)
-            build_surface_table(field_path=str(field_path), output_path=str(table_path))
-            lines = table_path.read_text(encoding="utf-8").strip().splitlines()
-        self.assertEqual(
-            lines[0],
-            "face_id,x0,y0,z0,x1,y1,z1,x2,y2,z2,area,nx,ny,nz,"
-            "surface_phi,surface_charge_density,illumination_flag,solar_incidence_angle",
-        )
-        self.assertEqual(len(lines), 3)
 
     def test_build_vdist_jobs_exports_grid_and_surface_targets(self) -> None:
         field = FieldSnapshot.from_arrays(
@@ -724,21 +681,15 @@ zssurf = 0.0
                 n_particles=8,
             )
             self.assertTrue((output_path / "prepare_manifest.json").exists())
-            self.assertTrue((output_path / "bridge" / "field_table.csv").exists())
             self.assertTrue((output_path / "bridge" / "finbound_table.csv").exists())
-            self.assertTrue((output_path / "bridge" / "surface_table.csv").exists())
-            self.assertTrue((output_path / "bridge" / "launch_table.csv").exists())
-            self.assertTrue((output_path / "bridge" / "charging_table.csv").exists())
             self.assertEqual(manifest["steps"][-1]["status"], "done")
             self.assertIn("build_finbound_table", [step["name"] for step in manifest["steps"]])
-            self.assertIn("build_launch_table", [step["name"] for step in manifest["steps"]])
             summary_path = tmp_path / "prepare_summary.json"
             summary = inspect_prepare(
                 input_path=str(output_path / "prepare_manifest.json"),
                 output_path=str(summary_path),
             )
             self.assertEqual(summary["status_counts"]["done"], len(manifest["steps"]))
-            self.assertTrue(summary["outputs"]["field_table"]["exists"])
             self.assertTrue(summary["outputs"]["finbound_table"]["exists"])
             self.assertTrue(summary_path.exists())
 
@@ -1044,7 +995,6 @@ peel_factor = 0.25
             grid_lut = ChargingLUT.read(output_path / "vdist" / "grid" / "charging_lut.h5")
             surface_lut = ChargingLUT.read(output_path / "vdist" / "surface" / "surface_charging_lut.h5")
             kernel = ReleaseKernels.read(output_path / "release_kernels" / "release_kernels.h5")
-            charging_table = (output_path / "bridge" / "charging_table.csv").read_text(encoding="utf-8")
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
 
         self.assertEqual(grid_lut.node_count, int(np.prod(field.shape)))
@@ -1058,7 +1008,6 @@ peel_factor = 0.25
         )
         self.assertIn("Q_eq_release", kernel.diagnostics)
         self.assertGreater(float(kernel.diagnostics["Q_eq_release"][0, 0]), 0.0)
-        self.assertIn("0.0000000000000000e+00", charging_table)
 
     def test_prepare_phase_can_build_release_kernel_from_beach(self) -> None:
         field = make_field(surface=make_surface())
@@ -1127,8 +1076,6 @@ peel_factor = 0.25
                 n_particles=4,
             )
             self.assertTrue((output_path / "release_kernels" / "release_kernels.h5").exists())
-            self.assertTrue((output_path / "bridge" / "launch_table.csv").exists())
-            self.assertTrue((output_path / "bridge" / "charging_table.csv").exists())
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
             self.assertEqual(steps["build_release_kernel_from_beach"], "done")
 
@@ -2114,89 +2061,6 @@ direction_theta_rms_deg = 5.0
         self.assertGreaterEqual(float(batch.radius.min()), 0.5e-6)
         self.assertLessEqual(float(batch.radius.max()), 1.5e-6)
         self.assertGreater(float(np.std(batch.radius)), 0.0)
-
-    def test_build_launch_table_from_release_kernel(self) -> None:
-        field = make_field()
-        kernel = ReleaseKernels.from_arrays(
-            face_id=[0],
-            size_bin=[0],
-            j_emit=np.array([[2.0]]),
-            launch_height=np.array([[0.1]]),
-            radius=[1.0e-6],
-            velocity=DistributionSpec.constant(0.0),
-            charge=DistributionSpec.constant(1.0e-15),
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            field_path = tmp_path / "field_snapshot.h5"
-            kernel_path = tmp_path / "release_kernels.h5"
-            config_path = tmp_path / "drift.toml"
-            output_path = tmp_path / "launch_table.csv"
-            field.write(field_path)
-            kernel.write(kernel_path)
-            config_path.write_text(
-                """
-[run]
-n_particles = 4
-random_seed = 123
-
-[dust]
-density = 3000.0
-
-[source]
-J0 = 2.0
-""",
-                encoding="utf-8",
-            )
-            build_launch_table(
-                field_path=str(field_path),
-                release_kernel_path=str(kernel_path),
-                config_path=str(config_path),
-                output_path=str(output_path),
-            )
-            lines = output_path.read_text(encoding="utf-8").strip().splitlines()
-        self.assertEqual(lines[0], "x,y,z,vx,vy,vz,radius,mass,charge,weight_rate,source_face,size_bin")
-        self.assertEqual(len(lines), 5)
-        first = lines[1].split(",")
-        self.assertEqual(int(first[-2]), 0)
-        self.assertEqual(int(first[-1]), 0)
-        self.assertGreater(float(first[9]), 0.0)
-
-    def test_build_charging_table_from_lut(self) -> None:
-        field = make_field()
-        lut = ChargingLUT.from_arrays(
-            psi_grid=[-1.0, 0.0, 1.0],
-            j_e=np.tile([-1.0, 0.0, 1.0], (int(np.prod(field.shape)), 1)),
-            j_i=np.zeros((int(np.prod(field.shape)), 3), dtype=np.float64),
-            tau_q=np.full((int(np.prod(field.shape)), 1), 2.5, dtype=np.float64),
-        )
-        kernel = ReleaseKernels.from_arrays(
-            face_id=[0],
-            size_bin=[0],
-            j_emit=np.array([[1.0]]),
-            radius=[1.0e-6],
-            velocity=DistributionSpec.constant(0.0),
-            charge=DistributionSpec.constant(0.0),
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            field_path = tmp_path / "field_snapshot.h5"
-            lut_path = tmp_path / "charging_lut.h5"
-            kernel_path = tmp_path / "release_kernels.h5"
-            output_path = tmp_path / "charging_table.csv"
-            field.write(field_path)
-            lut.write(lut_path)
-            kernel.write(kernel_path)
-            build_charging_table(
-                field_path=str(field_path),
-                charging_lut_path=str(lut_path),
-                release_kernel_path=str(kernel_path),
-                output_path=str(output_path),
-            )
-            lines = output_path.read_text(encoding="utf-8").strip().splitlines()
-        self.assertEqual(lines[0], "node,i,j,k,x,y,z,size_bin,radius,psi_eq,tau_Q")
-        self.assertEqual(len(lines), int(np.prod(field.shape)) + 1)
-        self.assertIn("2.5000000000000000e+00", lines[1])
 
     def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
         field = make_field()

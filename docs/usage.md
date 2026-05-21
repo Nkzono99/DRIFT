@@ -73,11 +73,7 @@ root/
 │   ├── prepare_manifest.json
 │   ├── field_summary.json
 │   ├── bridge/
-│   │   ├── field_table.csv
-│   │   ├── finbound_table.csv
-│   │   ├── surface_table.csv
-│   │   ├── charging_table.csv
-│   │   └── launch_table.csv
+│   │   └── finbound_table.csv
 │   ├── vdist/
 │   │   ├── grid/
 │   │   │   ├── jobs.csv
@@ -147,7 +143,7 @@ drift import-mpiemses /path/to/MPIEMSES3D_CASE
 MPIEMSES3D の HDF5 出力は EMSES 正規化単位です。`drift import-mpiemses` は
 `inputs/plasma.toml` の `[meta.unit_conversion] dx/to_c` を必須入力として読み、
 座標、電場、電位、電荷密度、surface/finbound geometry を SI 単位へ変換してから
-`field_snapshot.h5` や bridge table を作ります。`plasma.toml` にこの metadata が無い
+`field_snapshot.h5` や `finbound_table.csv` を作ります。`plasma.toml` にこの metadata が無い
 場合は、SI product として扱えないため import を止めます。
 
 vdist の job はこの SI `field_snapshot.h5` から生成します。vdist-solver-fortran 本体の
@@ -188,8 +184,6 @@ drift scaffold
 | file | 内容 |
 |---|---|
 | `prepare/prepare_manifest.json` | 入力、出力、step status |
-| `prepare/bridge/field_table.csv` | Fortran 用 field bridge |
-| `prepare/bridge/surface_table.csv` | Fortran 用 surface bridge |
 | `prepare/bridge/finbound_table.csv` | `inputs/plasma.toml` 由来の finbound bridge |
 | `prepare/vdist/grid/jobs.csv` | grid target の vdist 入力点 |
 | `prepare/vdist/grid/runlist.csv` | grid job 一覧 |
@@ -296,8 +290,8 @@ drift-sim drift.toml
 
 `drift-sim` は `drift.toml` に書かれた path をそのまま読みます。HDF5 有効ビルドでは
 `fields.field_snapshot` から grid field と surface mesh、`source.release_kernels` から
-launch 条件、`charging.charging_lut` から charging table を読みます。CSV bridge が明示
-されている場合は CSV が優先されます。
+launch 条件、`charging.charging_lut` から平衡電位を読みます。CSV bridge は
+`collision.finbound_table` だけです。
 
 標準出力:
 
@@ -328,8 +322,8 @@ MPIEMSES 由来の field grid に自動で合わせます。無い場合だけ `
 `/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存します。CSV が必要なデバッグ実行だけ
 `[output] raw_csv = true` を指定します。HDF5 無効ビルドでは CSV が fallback です。
 
-`collision.finbound_table` と `collision.surface_table` は併用できます。衝突判定は finbound を優先し、
-蓄積・release の count/charge は surface mesh face 上に記録します。surface mesh がある場合は
+`collision.finbound_table` と `fields.field_snapshot` の surface mesh は併用できます。
+衝突判定は finbound を優先し、蓄積・release の count/charge は surface mesh face 上に記録します。surface mesh がある場合は
 `/records/surface_accumulation/{generated_count,generated_charge,impact_count,impact_charge}` に
 face/size_bin 別の累積時系列も出ます。
 

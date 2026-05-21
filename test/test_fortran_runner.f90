@@ -18,17 +18,11 @@ program test_fortran_runner
   logical :: found_source_time
   logical :: found_flux_header
   logical :: found_generated_header
-  logical :: found_launch_table_weight
-  logical :: found_field_table_position
-  logical :: found_charging_table_charge
-  logical :: found_surface_collision
   logical :: found_finbound_collision
   logical :: found_photoelectron_charge
   logical :: found_accumulation_header
   logical :: found_impact_rate
   logical :: found_sticking_boundary
-  logical :: found_surface_generated_flux
-  logical :: found_source_sink_matrix
   logical :: found_mpi_rank
   logical :: found_local_macro
   logical :: found_mpi_emission
@@ -54,22 +48,12 @@ program test_fortran_runner
   real(dp) :: row_source_time
   real(dp) :: disabled_electrostatic_x
   real(dp) :: disabled_electrostatic_vx
-  real(dp) :: polarization_vx
   real(dp) :: ion_drag_vx
-  real(dp) :: image_force_vz
-  real(dp) :: near_surface_vz
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
-  character(len=*), parameter :: table_path = "build/test_fortran_runner_table.toml"
-  character(len=*), parameter :: field_path = "build/test_fortran_runner_field.toml"
-  character(len=*), parameter :: polarization_path = "build/test_fortran_runner_polarization.toml"
   character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
   character(len=*), parameter :: ion_drag_path = "build/test_fortran_runner_ion_drag.toml"
-  character(len=*), parameter :: image_path = "build/test_fortran_runner_image.toml"
-  character(len=*), parameter :: near_surface_path = "build/test_fortran_runner_near_surface.toml"
-  character(len=*), parameter :: charge_path = "build/test_fortran_runner_charge.toml"
-  character(len=*), parameter :: surface_path = "build/test_fortran_runner_surface.toml"
   character(len=*), parameter :: finbound_path = "build/test_fortran_runner_finbound.toml"
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
   character(len=*), parameter :: mpi_path = "build/test_fortran_runner_mpi.toml"
@@ -310,135 +294,6 @@ program test_fortran_runner
   close (unit)
   call assert_true("z_min sticking accumulation", found_sticking_boundary)
 
-  open (newunit=unit, file="build/launch_table.csv", status="replace", action="write")
-  write (unit, "(A)") "x,y,z,vx,vy,vz,radius,mass,charge,weight_rate,source_face,size_bin"
-  write (unit, "(A)") "1.0,2.0,3.0,0.0,0.0,0.0,2.0,8.0,4.0,3.0,7,2"
-  close (unit)
-
-  open (newunit=unit, file=table_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 0.5"
-  write (unit, "(A)") "max_steps = 0"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "launch_table = ""build/launch_table.csv"""
-  write (unit, "(A)") "launch_table_repeat = false"
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-table-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(table_path, config)
-  call run_configured_simulation(config)
-
-  open (newunit=unit, file="build/drift-table-output/generated_dust.csv", status="old", action="read")
-  found_launch_table_weight = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "1.5000000000000000E+00") > 0 .and. &
-        index(line, "6.0000000000000000E+00") > 0) then
-      found_launch_table_weight = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("launch table generated weight and charge", found_launch_table_weight)
-
-  open (newunit=unit, file="build/field_table.csv", status="replace", action="write")
-  write (unit, "(A)") "i,j,k,x,y,z,Ex,Ey,Ez"
-  write (unit, "(A)") "0,0,0,0.0,0.0,0.0,0.0,0.0,0.0"
-  write (unit, "(A)") "1,0,0,1.0,0.0,0.0,2.0,0.0,0.0"
-  close (unit)
-
-  open (newunit=unit, file=field_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "field_table = ""build/field_table.csv"""
-  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 1.0"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.5, 0.0, 0.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-field-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(field_path, config)
-  call run_configured_simulation(config)
-
-  open (newunit=unit, file="build/drift-field-output/dust_trajectories.csv", status="old", action="read")
-  found_field_table_position = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "1.5000000000000000E+00") > 0) found_field_table_position = .true.
-  end do
-  close (unit)
-  call assert_true("field table interpolation advances particle", found_field_table_position)
-
-  open (newunit=unit, file=polarization_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "field_table = ""build/field_table.csv"""
-  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "polarization = true"
-  write (unit, "(A)") "polarization_factor = 1.0"
-  write (unit, "(A)") "polarization_step = 0.25"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "radius = 100.0"
-  write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 0.0"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.5, 0.0, 0.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-polarization-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(polarization_path, config)
-  call run_configured_simulation(config)
-
-  polarization_vx = -1.0_dp
-  open (newunit=unit, file="build/drift-polarization-output/dust_trajectories.csv", status="old", action="read")
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "particle_id") > 0) cycle
-    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
-      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
-      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
-    if (ios == 0 .and. row_step == 1) polarization_vx = row_vx
-  end do
-  close (unit)
-  call assert_close( &
-    "polarization accelerates Fortran particle", polarization_vx, &
-    8.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * 100.0_dp**3 &
-  )
-
   open (newunit=unit, file=electrostatic_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 1.0"
@@ -535,243 +390,10 @@ program test_fortran_runner
   close (unit)
   call assert_close("ion drag accelerates Fortran particle", ion_drag_vx, acos(-1.0_dp))
 
-  open (newunit=unit, file="build/charging_table.csv", status="replace", action="write")
-  write (unit, "(A)") "node,i,j,k,x,y,z,size_bin,radius,psi_eq,tau_Q"
-  write (unit, "(A)") "0,0,0,0,0.0,0.0,0.0,0,1.0e-6,1.0,0.0"
-  close (unit)
-
-  open (newunit=unit, file=charge_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "electric = [1.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "radius = 2.0e-6"
-  write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 0.0"
-  write (unit, "(A)") "[charging]"
-  write (unit, "(A)") "mode = ""equilibrium"""
-  write (unit, "(A)") "charging_table = ""build/charging_table.csv"""
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-charge-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(charge_path, config)
-  call run_configured_simulation(config)
-
-  open (newunit=unit, file="build/drift-charge-output/dust_trajectories.csv", status="old", action="read")
-  found_charging_table_charge = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "particle_id") > 0) cycle
-    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
-      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
-      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
-    if (ios == 0 .and. row_step == 1) then
-      found_charging_table_charge = .true.
-      call assert_close( &
-        "charging table equilibrium charge uses particle radius", &
-        row_charge, &
-        4.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * 2.0e-6_dp &
-      )
-    end if
-  end do
-  close (unit)
-  call assert_true("charging table equilibrium charge row", found_charging_table_charge)
-
-  open (newunit=unit, file="build/surface_table.csv", status="replace", action="write")
-  write (unit, "(A)") "face_id,x0,y0,z0,x1,y1,z1,x2,y2,z2,area,nx,ny,nz,"// &
-    "surface_phi,surface_charge_density,illumination_flag,solar_incidence_angle"
-  write (unit, "(A)") "0,-1.0,-1.0,0.0,1.0,-1.0,0.0,0.0,1.0,0.0,2.0,0.0,0.0,1.0,0.0,0.0,1,0.0"
-  close (unit)
-
-  open (newunit=unit, file="build/charged_surface_table.csv", status="replace", action="write")
-  write (unit, "(A)") "face_id,x0,y0,z0,x1,y1,z1,x2,y2,z2,area,nx,ny,nz,"// &
-    "surface_phi,surface_charge_density,illumination_flag,solar_incidence_angle"
-  write (unit, "(A)") &
-    "0,-1.0,-1.0,0.0,1.0,-1.0,0.0,0.0,1.0,0.0,2.0,0.0,0.0,1.0,0.0,1.77083756256e-11,1,0.0"
-  close (unit)
-
   open (newunit=unit, file="build/finbound_table.csv", status="replace", action="write")
   write (unit, "(A)") "primitive_id,type,tag,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11"
   write (unit, "(A)") "0,plane_z,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0"
   close (unit)
-
-  open (newunit=unit, file=image_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "electrostatic = false"
-  write (unit, "(A)") "image_force = true"
-  write (unit, "(A)") "image_force_factor = 1.0"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 1.0e-6"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[collision]"
-  write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-image-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(image_path, config)
-  call run_configured_simulation(config)
-
-  image_force_vz = 1.0_dp
-  open (newunit=unit, file="build/drift-image-output/dust_trajectories.csv", status="old", action="read")
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "particle_id") > 0) cycle
-    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
-      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
-      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
-    if (ios == 0 .and. row_step == 1) image_force_vz = row_vz
-  end do
-  close (unit)
-  call assert_close( &
-    "image force accelerates Fortran particle", image_force_vz, &
-    -((1.0e-6_dp)**2) / (16.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp) &
-  )
-
-  open (newunit=unit, file=near_surface_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "electrostatic = false"
-  write (unit, "(A)") "near_surface = true"
-  write (unit, "(A)") "near_surface_factor = 1.0"
-  write (unit, "(A)") "[near_surface]"
-  write (unit, "(A)") "cutoff_distance = 2.0"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 1.0"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[collision]"
-  write (unit, "(A)") "surface_table = ""build/charged_surface_table.csv"""
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-near-surface-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(near_surface_path, config)
-  call run_configured_simulation(config)
-
-  near_surface_vz = -1.0_dp
-  open (newunit=unit, file="build/drift-near-surface-output/dust_trajectories.csv", status="old", action="read")
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "particle_id") > 0) cycle
-    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
-      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
-      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
-    if (ios == 0 .and. row_step == 1) near_surface_vz = row_vz
-  end do
-  close (unit)
-  call assert_close("near-surface correction accelerates Fortran particle", near_surface_vz, 1.0_dp)
-
-  open (newunit=unit, file=surface_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "surface_detection_substep = 0.25"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 0.0"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, -2.0]"
-  write (unit, "(A)") "[collision]"
-  write (unit, "(A)") "mode = ""stick"""
-  write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-surface-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(surface_path, config)
-  call assert_close("surface detection substep config", config%surface_detection_substep, 0.25_dp)
-  call run_configured_simulation(config)
-
-  open (newunit=unit, file="build/drift-surface-output/accumulation_map.csv", status="old", action="read")
-  found_surface_collision = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "surface_0") > 0 .and. index(line, "1.0000000000000000E+00") > 0) then
-      found_surface_collision = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("surface table collision accumulation", found_surface_collision)
-
-  open (newunit=unit, file="build/drift-surface-output/generated_dust.csv", status="old", action="read")
-  found_surface_generated_flux = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "0,0") == 1 .and. index(line, "5.0000000000000000E-01") > 0) then
-      found_surface_generated_flux = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("surface generated flux uses face area", found_surface_generated_flux)
-
-  open (newunit=unit, file="build/drift-surface-output/source_to_sink_matrix.csv", status="old", action="read")
-  found_source_sink_matrix = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "0,0") == 1 .and. index(line, "1.0000000000000000E+00") > 0) then
-      found_source_sink_matrix = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("surface source-to-sink matrix", found_source_sink_matrix)
 
   open (newunit=unit, file=finbound_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
@@ -836,8 +458,6 @@ program test_fortran_runner
   write (unit, "(A)") "end_step = 0"
   write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
   write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[collision]"
-  write (unit, "(A)") "surface_table = ""build/surface_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-photo-output"""
   write (unit, "(A)") "raw_csv = true"

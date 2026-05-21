@@ -23,7 +23,6 @@ module drift_config
     integer :: output_particle_records = 0
     character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
-    character(len=256) :: field_table = ""
     character(len=256) :: plasma_toml = ""
     character(len=256) :: emses_output_directory = ""
     real(dp) :: electric_field(3) = 0.0_dp
@@ -56,7 +55,6 @@ module drift_config
     real(dp) :: dust_mass = 1.0_dp
     real(dp) :: dust_charge = 0.0_dp
     character(len=256) :: charging_mode = "fixed"
-    character(len=256) :: charging_table = ""
     character(len=256) :: charging_lut = ""
     logical :: photoemission_explicit_charging = .false.
     real(dp) :: photoemission_current_density = 0.0_dp
@@ -66,9 +64,7 @@ module drift_config
     integer :: source_end_step = -1
     real(dp) :: source_position(3) = 0.0_dp
     real(dp) :: source_velocity(3) = 0.0_dp
-    character(len=256) :: source_launch_table = ""
     character(len=256) :: source_release_kernel = ""
-    logical :: source_launch_table_repeat = .true.
     logical :: domain_configured = .false.
     real(dp) :: domain_lower(3) = 0.0_dp
     real(dp) :: domain_upper(3) = 0.0_dp
@@ -76,7 +72,6 @@ module drift_config
     integer :: flux_grid_shape(3) = [1, 1, 1]
     character(len=256) :: collision_mode = "stick"
     character(len=256) :: collision_finbound_table = ""
-    character(len=256) :: collision_surface_table = ""
     logical :: particle_parallel = .true.
     logical :: mpi_particle_split = .true.
     integer :: parallel_rank = -1
@@ -159,8 +154,6 @@ contains
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")
       call parse_string(value, config%field_snapshot)
-    case ("fields.field_table")
-      call parse_string(value, config%field_table)
     case ("fields.plasma_toml")
       call parse_string(value, config%plasma_toml)
     case ("fields.emses_output_directory")
@@ -236,8 +229,6 @@ contains
       call parse_real(value, config%dust_charge)
     case ("charging.mode")
       call parse_string(value, config%charging_mode)
-    case ("charging.charging_table")
-      call parse_string(value, config%charging_table)
     case ("charging.charging_lut", "charging.lut")
       call parse_string(value, config%charging_lut)
     case ("photoemission.explicit_charging")
@@ -256,12 +247,8 @@ contains
       call parse_real_vector3(value, config%source_position)
     case ("source.velocity")
       call parse_real_vector3(value, config%source_velocity)
-    case ("source.launch_table")
-      call parse_string(value, config%source_launch_table)
     case ("source.release_kernels", "release.kernels")
       call parse_string(value, config%source_release_kernel)
-    case ("source.launch_table_repeat")
-      call parse_logical(value, config%source_launch_table_repeat)
     case ("domain.lower")
       call parse_real_vector3(value, config%domain_lower)
       config%domain_configured = .true.
@@ -276,8 +263,6 @@ contains
       call parse_string(value, config%collision_mode)
     case ("collision.finbound_table")
       call parse_string(value, config%collision_finbound_table)
-    case ("collision.surface_table")
-      call parse_string(value, config%collision_surface_table)
     case ("parallel.particle_parallel")
       call parse_logical(value, config%particle_parallel)
     case ("parallel.mpi_particle_split")
@@ -306,11 +291,11 @@ contains
     if (config%force_ion_drag .and. config%ion_drag_ion_mass <= 0.0_dp) then
       error stop "ion_drag.ion_mass must be positive when forces.ion_drag=true"
     end if
-    if (config%force_image .and. len_trim(config%collision_surface_table) == 0) then
-      error stop "collision.surface_table must be set when forces.image_force=true"
+    if (config%force_image .and. len_trim(config%field_snapshot) == 0) then
+      error stop "fields.field_snapshot must be set when forces.image_force=true"
     end if
-    if (config%force_near_surface .and. len_trim(config%collision_surface_table) == 0) then
-      error stop "collision.surface_table must be set when forces.near_surface=true"
+    if (config%force_near_surface .and. len_trim(config%field_snapshot) == 0) then
+      error stop "fields.field_snapshot must be set when forces.near_surface=true"
     end if
     if (config%force_near_surface .and. &
         config%near_surface_debye_length <= 0.0_dp .and. config%near_surface_cutoff_distance <= 0.0_dp) then

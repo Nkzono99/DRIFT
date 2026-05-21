@@ -1,7 +1,7 @@
 # DRIFT Pipeline Design
 
 この文書は、MPIEMSES3D、vdist-solver-fortran、BEACH、DRIFT をつなぐ
-運用 pipeline の設計メモです。実装済みの scaffold / pre-simulation / Fortran bridge と、今後
+運用 pipeline の設計メモです。実装済みの scaffold / pre-simulation / finbound bridge と、今後
 DRIFTLINK 側に持たせる campaign 管理を分けて記述します。
 
 ## 基本方針
@@ -20,14 +20,10 @@ case-A/
     plasma.toml
     charging_lut.h5
     release_kernels.h5
-  prepare/
-    bridge/
-      finbound_table.csv
-      surface_table.csv
-      field_table.csv
-      charging_table.csv
-      launch_table.csv
-    vdist/
+	  prepare/
+	    bridge/
+	      finbound_table.csv
+	    vdist/
       grid/
         jobs.csv
         runlist.csv
@@ -54,7 +50,7 @@ case-A/
   analysis/
 ```
 
-DRIFT 本体は canonical HDF5 product と Fortran CSV bridge を扱います。大規模な
+DRIFT 本体は canonical HDF5 product と finbound CSV bridge を扱います。大規模な
 job 分割、再実行、代表 case 選定、HPC scheduler script 生成は DRIFTLINK 側の
 責務に寄せます。
 
@@ -66,7 +62,6 @@ job 分割、再実行、代表 case 選定、HPC scheduler script 生成は DRI
 MPIEMSES3D plasma.toml + output
   -> field_snapshot.h5
   -> finbound_table.csv
-  -> surface_table.csv
   -> target_catalog.h5
 
 target_catalog.h5 + vdist-solver-fortran
@@ -88,9 +83,9 @@ field_snapshot.h5 + charging_lut.h5 + release_kernels.h5 + finbound_table.csv
 ```
 
 `field_snapshot.h5`、current 場、release kernel は SI 単位の canonical product ですが、
-MPIEMSES grid の node/face 対応は保持します。Fortran runner へ渡す段階だけ
-`field_table.csv`、`charging_table.csv`、`launch_table.csv`、`finbound_table.csv`
-へ bridge します。
+MPIEMSES grid の node/face 対応は保持します。Fortran runner は field、charging、
+release、surface を HDF5 から直接読み、finbound collision product だけ
+`finbound_table.csv` へ bridge します。
 
 現実装の `drift scaffold` は、`drift.toml` の次の設定で代表 case plan を作ります。
 

@@ -9,7 +9,7 @@
     "run": {
       "type": "object",
       "description": "Top-level particle simulation controls.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "n_particles": {
           "type": "integer",
@@ -86,6 +86,7 @@
         }
       }
     },
+    "mpiemses": false,
     "dust": {
       "type": "object",
       "description": "Dust radius distribution and material density.",
@@ -132,7 +133,7 @@
     "charging": {
       "type": "object",
       "description": "Dust charging model and lookup-table inputs.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "mode": {
           "type": "string",
@@ -318,7 +319,7 @@
     "collision": {
       "type": "object",
       "description": "Surface collision behavior.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "mode": {
           "type": "string",
@@ -353,7 +354,7 @@
     "source": {
       "type": "object",
       "description": "Dust source and release-kernel controls.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "flux": {
           "type": "number",
@@ -462,7 +463,7 @@
           "description": "Species-specific reference speed quantiles.",
           "items": {
             "type": "object",
-            "additionalProperties": true,
+            "additionalProperties": false,
             "properties": {
               "name": {"type": "string", "description": "Species name."},
               "charge": {"type": "number", "description": "Species charge in coulombs."},
@@ -530,7 +531,7 @@
     "output": {
       "type": "object",
       "description": "Simulation output destination, HDF5 path, and diagnostic detail level.",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "directory": {
           "type": "string",
@@ -552,10 +553,6 @@
         "grid_shape": {
           "$ref": "#/definitions/integerVector3",
           "description": "Dust output grid shape. When field_snapshot is present, this samples over the imported field domain; otherwise [domain].grid_shape is the fallback."
-        },
-        "shape": {
-          "$ref": "#/definitions/integerVector3",
-          "description": "Alias for output.grid_shape."
         }
       }
     },

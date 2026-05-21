@@ -1110,38 +1110,62 @@ contains
     type(t_FluxAccumulator), intent(in) :: flux
     character(len=*), intent(in) :: context
     integer(HID_T) :: group_id
+
+    call create_child_group(parent_id, "dust_density", context, group_id)
+    call write_flux_density_group(group_id, flux)
+    call close_child_group(group_id, "dust_density", context)
+
+    call create_child_group(parent_id, "dust_flux", context, group_id)
+    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z")
+    call close_child_group(group_id, "dust_flux", context)
+
+    call create_child_group(parent_id, "dust_charge_flux", context, group_id)
+    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz")
+    call close_child_group(group_id, "dust_charge_flux", context)
+
+    call create_child_group(parent_id, "dust_volume_flux", context, group_id)
+    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz")
+    call close_child_group(group_id, "dust_volume_flux", context)
+
+    call create_child_group(parent_id, "grid_accumulation", context, group_id)
+    call write_grid_accumulation_group(group_id, flux)
+    call close_child_group(group_id, "grid_accumulation", context)
+  end subroutine write_flux_output_groups
+
+  subroutine create_child_group(parent_id, name, context, group_id)
+    use HDF5
+    integer(HID_T), intent(in) :: parent_id
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in) :: context
+    integer(HID_T), intent(out) :: group_id
     integer :: hdferr
 
-    call h5gcreate_f(parent_id, "dust_density", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_density)")
-    call write_flux_density_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_density)")
+    call h5gcreate_f(parent_id, trim(name), group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f("//child_context(context, name)//")")
+  end subroutine create_child_group
 
-    call h5gcreate_f(parent_id, "dust_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_flux)")
-    call write_flux_vector_group(group_id, flux, "Gamma_x", "Gamma_y", "Gamma_z")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_flux)")
+  subroutine close_child_group(group_id, name, context)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in) :: context
+    integer :: hdferr
 
-    call h5gcreate_f(parent_id, "dust_charge_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_charge_flux)")
-    call write_flux_vector_group(group_id, flux, "Jx", "Jy", "Jz")
     call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_charge_flux)")
+    call require_ok(hdferr, "h5gclose_f("//child_context(context, name)//")")
+  end subroutine close_child_group
 
-    call h5gcreate_f(parent_id, "dust_volume_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_volume_flux)")
-    call write_flux_vector_group(group_id, flux, "Vx", "Vy", "Vz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_volume_flux)")
+  pure function child_context(context, name) result(path)
+    character(len=*), intent(in) :: context
+    character(len=*), intent(in) :: name
+    character(len=:), allocatable :: path
 
-    call h5gcreate_f(parent_id, "grid_accumulation", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/grid_accumulation)")
-    call write_grid_accumulation_group(group_id, flux)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/grid_accumulation)")
-  end subroutine write_flux_output_groups
+    if (len_trim(context) > 0) then
+      path = trim(context)//"/"//trim(name)
+    else
+      path = "/"//trim(name)
+    end if
+  end function child_context
 
   subroutine write_flux_vector_group(group_id, flux, name_x, name_y, name_z)
     use HDF5
@@ -1224,37 +1248,26 @@ contains
     real(dp), intent(in) :: global_spacing(3)
     character(len=*), intent(in) :: context
     integer(HID_T) :: group_id
-    integer :: hdferr
 
-    call h5gcreate_f(parent_id, "dust_density", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_density)")
+    call create_child_group(parent_id, "dust_density", context, group_id)
     call write_flux_density_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_density)")
+    call close_child_group(group_id, "dust_density", context)
 
-    call h5gcreate_f(parent_id, "dust_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_flux)")
+    call create_child_group(parent_id, "dust_flux", context, group_id)
     call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Gamma_x", "Gamma_y", "Gamma_z")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_flux)")
+    call close_child_group(group_id, "dust_flux", context)
 
-    call h5gcreate_f(parent_id, "dust_charge_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_charge_flux)")
+    call create_child_group(parent_id, "dust_charge_flux", context, group_id)
     call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Jx", "Jy", "Jz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_charge_flux)")
+    call close_child_group(group_id, "dust_charge_flux", context)
 
-    call h5gcreate_f(parent_id, "dust_volume_flux", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/dust_volume_flux)")
+    call create_child_group(parent_id, "dust_volume_flux", context, group_id)
     call write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, "Vx", "Vy", "Vz")
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/dust_volume_flux)")
+    call close_child_group(group_id, "dust_volume_flux", context)
 
-    call h5gcreate_f(parent_id, "grid_accumulation", group_id, hdferr)
-    call require_ok(hdferr, "h5gcreate_f("//trim(context)//"/grid_accumulation)")
+    call create_child_group(parent_id, "grid_accumulation", context, group_id)
     call write_grid_accumulation_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing)
-    call h5gclose_f(group_id, hdferr)
-    call require_ok(hdferr, "h5gclose_f("//trim(context)//"/grid_accumulation)")
+    call close_child_group(group_id, "grid_accumulation", context)
   end subroutine write_flux_output_groups_spatial_mpi
 
   subroutine write_flux_vector_group_spatial_mpi(group_id, flux, global_shape, global_lower, global_spacing, x_name, y_name, z_name)

@@ -226,6 +226,7 @@ def _add_build_kernel_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--charging-lut", required=False)
     parser.add_argument("--plasma-toml", default=str(PLASMA_TOML))
     parser.add_argument("--vdist-output-units", choices=["si", "emses"], default="emses")
+    parser.add_argument("--interpolation-neighbors", type=int, default=4)
     parser.add_argument("--output", required=False)
 
 

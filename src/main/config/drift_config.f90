@@ -152,9 +152,6 @@ contains
     case ("output.grid_shape")
       call parse_integer_vector3(value, config%flux_grid_shape)
       config%flux_grid_shape_configured = .true.
-    case ("output.shape")
-      call parse_integer_vector3(value, config%flux_grid_shape)
-      config%flux_grid_shape_configured = .true.
     case ("fields.mode")
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")

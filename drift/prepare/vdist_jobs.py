@@ -177,7 +177,7 @@ def velocity_range_config_from_mapping(mapping: dict[str, object] | None) -> Vdi
                 name=name,
                 charge=float(row.get("charge", 0.0)),
                 mass=mass,
-                speed_quantile=float(row.get("speed_quantile", row.get("boundary_speed_quantile", 0.0))),
+                speed_quantile=float(row.get("speed_quantile", 0.0)),
                 margin_fraction=float(row.get("margin_fraction", default_margin_fraction)),
                 margin_speed=float(row.get("margin_speed", default_margin_speed)),
                 speed_min=float(row.get("speed_min", default_speed_min)),

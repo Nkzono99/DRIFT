@@ -226,8 +226,8 @@ class CliParserTests(unittest.TestCase):
             (["init", "drift_case"], "init"),
             (["scaffold"], "scaffold"),
             (["pre-sim"], "pre-sim"),
-            (["build-kernels"], "build-kernels"),
-            (["build-charging-kernels"], "build-charging-kernels"),
+            (["build-kernels", "--interpolation-neighbors", "2"], "build-kernels"),
+            (["build-charging-kernels", "--interpolation-neighbors", "2"], "build-charging-kernels"),
             (["build-release-kernels", "--beach", "beach_charge_history.h5"], "build-release-kernels"),
             (["import-mpiemses", "MPIEMSES3D_RUN"], "import-mpiemses"),
             (
@@ -1666,6 +1666,15 @@ max_periodic_shift = 12.0
         self.assertEqual(schema["$id"], "https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json")
         self.assertIn("description", schema["properties"]["fields"])
         self.assertIn("description", schema["properties"]["photoemission"]["properties"]["ray_zenith_angle_deg"])
+        self.assertIs(schema["properties"]["mpiemses"], False)
+        self.assertFalse(schema["properties"]["charging"]["additionalProperties"])
+        self.assertFalse(schema["properties"]["source"]["additionalProperties"])
+        self.assertFalse(schema["properties"]["collision"]["additionalProperties"])
+        self.assertFalse(schema["properties"]["output"]["additionalProperties"])
+        self.assertNotIn("shape", schema["properties"]["output"]["properties"])
+        species_schema = schema["properties"]["vdist_velocity_range"]["properties"]["species"]["items"]
+        self.assertFalse(species_schema["additionalProperties"])
+        self.assertNotIn("boundary_speed_quantile", species_schema["properties"])
 
     def test_import_plasma_toml_v2_boundary_groups_with_plane_circle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

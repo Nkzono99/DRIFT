@@ -66,7 +66,6 @@ def prepare_phase(
     _progress(progress, f"using prepare output directory {output}")
     output.mkdir(parents=True, exist_ok=True)
 
-    mpiemses = _section(config, "mpiemses")
     fields = _section(config, "fields")
     charging = _section(config, "charging")
     source = _section(config, "source")
@@ -78,12 +77,10 @@ def prepare_phase(
 
     emses_dir = (
         _resolve_optional(mpiemses_output, base_dir)
-        or _resolve_optional(mpiemses.get("output_directory"), base_dir)
         or _resolve_optional(fields.get("emses_output_directory"), base_dir)
     )
     plasma = (
         _resolve_optional(plasma_toml, base_dir)
-        or _existing_or_none(_resolve_optional(mpiemses.get("plasma_toml"), base_dir))
         or _existing_or_none(_resolve_optional(fields.get("plasma_toml"), base_dir))
         or _first_existing_default(workspace_dir, PLASMA_TOML)
     )

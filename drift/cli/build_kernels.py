@@ -115,6 +115,7 @@ def main(args: Any) -> int:
                 plasma_toml=args.plasma_toml,
                 vdist_output_units=args.vdist_output_units,
                 field_path=args.field,
+                interpolation_neighbors=args.interpolation_neighbors,
             )
         )
     if args.command == "build-release-kernels" and not args.beach:

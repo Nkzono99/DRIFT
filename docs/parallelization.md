@@ -121,7 +121,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
   `sdoms(:, :, sdid(ps)+1)` から primary/secondary の DRIFT `t_SpatialDecomposition` を作り、
   field/charging/flux を 2 region に slice し、finbound collision geometry を region-local
   cache として複製する。OhHelp `pbase(1:3)` から primary/secondary の particle range も
-  作る。
+  作る。`sdid/sdoms` 変更後の region state refresh と、region-local flux の owner/global
+  buffer への scatter-add もここに閉じ込める。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
   rank-local cell range、ghost range、cell owner rank を計算する。OhHelp の 0-based
   half-open subdomain range を受け取るための bounds-based initializer も持つ。
@@ -132,8 +133,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 接続済みの部分は release source の spatial compact、rank-local field/charging/accumulation
 allocation、step 後の static owner particle migration、rank-local final HDF5 output fallback、
 shared MPI-HDF5 での spatial `/records` hyperslab 集約です。未接続の大きな部分は
-OhHelp `oh3_init`/`oh3_transbound` と、それによる region state 更新、secondary accumulation
-reduce を runner step に接続することです。
+OhHelp `oh3_init`/`oh3_transbound` と、それによる region state refresh、secondary accumulation
+reduce/broadcast を runner step に接続することです。
 
 ## 近い上限見積もり
 

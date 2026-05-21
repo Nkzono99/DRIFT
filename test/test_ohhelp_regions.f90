@@ -4,7 +4,7 @@ program test_ohhelp_regions
     t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_ohhelp_regions, only: configure_ohhelp_region_decompositions, configure_ohhelp_region_particle_ranges, &
-    slice_ohhelp_region_inputs, t_OhhelpRegionSet
+    refresh_ohhelp_region_inputs, scatter_ohhelp_region_flux, slice_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_particle, only: t_DustParticle
   use drift_simulation_particles, only: advance_active_particles_for_regions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
@@ -61,6 +61,8 @@ program test_ohhelp_regions
   call assert_close("secondary flux first generated", regions%flux(2)%generated_count(1), 9.0_dp)
   call assert_region_finbound("primary finbound clone", regions%finbound_geometry(1))
   call assert_region_finbound("secondary finbound clone", regions%finbound_geometry(2))
+  call test_region_refresh(global_shape, nodes, sdoms, field_grid, charging_table, flux, finbound_geometry)
+  call test_region_flux_scatter(regions)
   call test_region_particle_ranges(regions)
   call test_region_particle_advancement(regions)
 
@@ -170,6 +172,30 @@ contains
     end do
   end subroutine initialize_flux
 
+  subroutine zero_flux(flux)
+    type(t_FluxAccumulator), intent(inout) :: flux
+
+    flux%n_d = 0.0_dp
+    flux%rho_q = 0.0_dp
+    flux%solid_volume_fraction = 0.0_dp
+    flux%gamma_x = 0.0_dp
+    flux%gamma_y = 0.0_dp
+    flux%gamma_z = 0.0_dp
+    flux%charge_gamma_x = 0.0_dp
+    flux%charge_gamma_y = 0.0_dp
+    flux%charge_gamma_z = 0.0_dp
+    flux%volume_gamma_x = 0.0_dp
+    flux%volume_gamma_y = 0.0_dp
+    flux%volume_gamma_z = 0.0_dp
+    flux%generated_count = 0.0_dp
+    flux%generated_charge = 0.0_dp
+    flux%generated_volume = 0.0_dp
+    flux%impact_count = 0.0_dp
+    flux%impact_charge = 0.0_dp
+    flux%impact_volume = 0.0_dp
+    flux%impact_speed = 0.0_dp
+  end subroutine zero_flux
+
   subroutine initialize_finbound(geometry)
     type(t_FinboundCollisionGeometry), intent(inout) :: geometry
     integer :: kind(1)
@@ -199,6 +225,53 @@ contains
     call assert_equal_int(trim(label)//" hit tag", hit_tag, 8)
     call assert_close(trim(label)//" hit x", hit_position(1), 12.0_dp)
   end subroutine assert_region_finbound
+
+  subroutine test_region_refresh(global_shape, nodes, sdoms, field_grid, charging_table, flux, finbound_geometry)
+    integer, intent(in) :: global_shape(3)
+    integer, intent(in) :: nodes(3)
+    integer, intent(in) :: sdoms(:, :, :)
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_ChargingTable), intent(in) :: charging_table
+    type(t_FluxAccumulator), intent(in) :: flux
+    type(t_FinboundCollisionGeometry), intent(in) :: finbound_geometry
+    type(t_OhhelpRegionSet) :: refreshed
+    integer :: refresh_sdid(2)
+
+    refresh_sdid = [1, 2]
+    call refresh_ohhelp_region_inputs( &
+      refreshed, global_shape, nodes, sdid=refresh_sdid, sdoms=sdoms, field_grid=field_grid, &
+      charging_table=charging_table, flux=flux, finbound_geometry=finbound_geometry, include_ghost=.false. &
+    )
+    call assert_true("refresh secondary active", refreshed%active(2))
+    call assert_true("refresh secondary field enabled", refreshed%field_grid(2)%enabled)
+    call assert_region_finbound("refresh secondary finbound clone", refreshed%finbound_geometry(2))
+
+    refresh_sdid = [1, -1]
+    call refresh_ohhelp_region_inputs( &
+      refreshed, global_shape, nodes, sdid=refresh_sdid, sdoms=sdoms, field_grid=field_grid, &
+      charging_table=charging_table, flux=flux, finbound_geometry=finbound_geometry, include_ghost=.false. &
+    )
+    call assert_true("refresh primary remains active", refreshed%active(1))
+    call assert_true("refresh secondary inactive", .not. refreshed%active(2))
+    call assert_true("refresh disabled secondary field", .not. refreshed%field_grid(2)%enabled)
+    call assert_true("refresh disabled secondary flux", .not. refreshed%flux(2)%enabled)
+    call assert_true("refresh disabled secondary finbound", .not. refreshed%finbound_geometry(2)%enabled)
+
+    call destroy_finbound_geometry(refreshed%finbound_geometry(1))
+    call destroy_finbound_geometry(refreshed%finbound_geometry(2))
+  end subroutine test_region_refresh
+
+  subroutine test_region_flux_scatter(regions)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    type(t_FluxAccumulator) :: scattered
+
+    call initialize_flux(scattered)
+    call zero_flux(scattered)
+    call scatter_ohhelp_region_flux(regions, scattered)
+    call assert_close("scatter primary generated", scattered%generated_count(3), 3.0_dp)
+    call assert_close("scatter secondary generated", scattered%generated_count(9), 9.0_dp)
+    call assert_close("scatter untouched generated", scattered%generated_count(1), 0.0_dp)
+  end subroutine test_region_flux_scatter
 
   subroutine test_region_particle_ranges(regions)
     type(t_OhhelpRegionSet), intent(in) :: regions

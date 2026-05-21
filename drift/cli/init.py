@@ -15,6 +15,7 @@ from drift.workspace import (
     PREPARE_RELEASE_KERNELS_WORK_DIR,
     PREPARE_VDIST_GRID_DIR,
     PREPARE_VDIST_SURFACE_DIR,
+    PREPARE_VDIST_WORK_DIR,
     RAW_OUTPUT_DIR,
     RELEASE_CONFIG_FILE,
     STAGING_DIR,
@@ -36,6 +37,7 @@ def init_workspace(
     directories = (
         INPUT_DIR,
         PREPARE_DIR,
+        PREPARE_VDIST_WORK_DIR,
         PREPARE_VDIST_GRID_DIR / "work",
         PREPARE_VDIST_SURFACE_DIR / "work",
         PREPARE_RELEASE_KERNELS_DIR,

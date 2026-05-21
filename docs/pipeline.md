@@ -22,6 +22,9 @@ case-A/
     release_kernels.h5
   prepare/
     vdist/
+      job.sh
+      run_vdist.sh
+      work/
       grid/
         jobs.csv
         runlist.csv

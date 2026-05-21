@@ -835,8 +835,14 @@ speed_quantile = 2.0
             )
             self.assertTrue((output_path / "vdist" / "surface" / "jobs.csv").exists())
             self.assertTrue((output_path / "vdist" / "surface" / "runlist.csv").exists())
+            self.assertTrue((output_path / "vdist" / "work").is_dir())
+            self.assertTrue((output_path / "vdist" / "run_vdist.sh").exists())
+            self.assertTrue((output_path / "vdist" / "job.sh").exists())
             self.assertTrue((output_path / "vdist" / "surface" / "work" / "job_000000" / "input.json").exists())
             self.assertTrue((output_path / "vdist" / "surface" / "work" / "job_000000" / "job.sh").exists())
+            runner_script = (output_path / "vdist" / "run_vdist.sh").read_text(encoding="utf-8")
+            self.assertNotIn('run_one "grid"', runner_script)
+            self.assertIn('run_one "surface"', runner_script)
             first_payload = json.loads(
                 (output_path / "vdist" / "surface" / "work" / "job_000000" / "input.json").read_text(
                     encoding="utf-8"
@@ -845,6 +851,7 @@ speed_quantile = 2.0
             steps = {step["name"]: step["status"] for step in manifest["steps"]}
             self.assertEqual(steps["build_vdist_jobs"], "done")
             self.assertEqual(steps["build_vdist_runlist"], "done")
+            self.assertEqual(manifest["outputs"]["vdist_runner"], str(output_path / "vdist" / "job.sh"))
             self.assertEqual(steps["build_charging_lut_with_vdist_solver"], "pending_external")
             self.assertEqual(first_payload["target"]["velocity_range"]["species"][0]["name"], "test")
 
@@ -1510,6 +1517,7 @@ max_periodic_shift = 12.0
             self.assertTrue((root / "release_kernel.toml").exists())
             self.assertTrue((root / "inputs").is_dir())
             self.assertTrue((root / "prepare").is_dir())
+            self.assertTrue((root / "prepare" / "vdist" / "work").is_dir())
             self.assertTrue((root / "prepare" / "vdist" / "grid" / "work").is_dir())
             self.assertTrue((root / "prepare" / "vdist" / "surface" / "work").is_dir())
             self.assertTrue((root / "prepare" / "release_kernels").is_dir())

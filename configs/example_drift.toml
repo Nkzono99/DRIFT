@@ -123,8 +123,8 @@ velocity = [0.0, 0.0, 0.0]
 # release_kernels = "inputs/release_kernels.h5"
 
 [vdist]
-# drift scaffold creates prepare/vdist/grid/work and prepare/vdist/surface/work
-# job directories with input.json and optional job.sh files for an external
+# drift scaffold creates prepare/vdist/job.sh, prepare/vdist/work, target
+# jobs.csv/runlist.csv, and per-target input.json/job.sh files for an external
 # vdist/current wrapper. After the jobs write psi,j_e,j_i CSV rows, use
 # drift build-charging-kernels or drift build-kernels to create the LUT products.
 psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]

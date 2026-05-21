@@ -175,8 +175,10 @@ def prepare_phase(
     release_dir = output / "release_kernels"
     grid_vdist = _vdist_paths(output, "grid")
     surface_vdist = _vdist_paths(output, "surface")
+    vdist_runner = _vdist_runner_paths(output)
     default_vdist = grid_vdist if vdist_target_mode == "grid" else surface_vdist
     for directory in (
+        vdist_runner["workdir"],
         grid_vdist["root"],
         grid_vdist["workdir"],
         surface_vdist["root"],
@@ -215,6 +217,9 @@ def prepare_phase(
             "vdist_grid_runlist": str(grid_vdist["runlist"]),
             "vdist_surface_jobs": str(surface_vdist["jobs"]),
             "vdist_surface_runlist": str(surface_vdist["runlist"]),
+            "vdist_runner": str(vdist_runner["job"]),
+            "vdist_runner_script": str(vdist_runner["script"]),
+            "vdist_runner_workdir": str(vdist_runner["workdir"]),
             "vdist_workdir": str(default_vdist["workdir"]),
             "vdist_execution": str(default_vdist["execution"]),
             "vdist_grid_execution": str(grid_vdist["execution"]),
@@ -471,6 +476,26 @@ def prepare_phase(
                 notes="Provide a field snapshot before running vdist-solver-fortran/current-phi workflow.",
             )
 
+    if execute and field_for_tables is not None:
+        _record_step(
+            manifest,
+            name="build_vdist_runner",
+            status="running",
+            inputs={
+                "vdist_targets": vdist_target_mode,
+                "vdist_grid_runlist": grid_vdist["runlist"],
+                "vdist_surface_runlist": surface_vdist["runlist"],
+            },
+            outputs={
+                "vdist_runner": vdist_runner["job"],
+                "vdist_runner_script": vdist_runner["script"],
+                "vdist_runner_workdir": vdist_runner["workdir"],
+            },
+            notes="Writes the aggregate vdist job entry point for scheduler submission.",
+        )
+        _write_vdist_runner(output, targets=_target_names(vdist_target_mode), progress=progress)
+        _last_step(manifest)["status"] = "done"
+
     if beach_representative_count is not None and int(beach_representative_count) > 0:
         _prepare_beach_case_plan(
             manifest,
@@ -618,6 +643,10 @@ def _surface_vdist_currents_for_plan(output: Path, target_mode: str) -> Path:
     return _vdist_paths(output, target_mode if target_mode in {"grid", "surface"} else "surface")["currents"]
 
 
+def _target_names(target_mode: str) -> tuple[str, ...]:
+    return ("grid", "surface") if target_mode == "both" else (target_mode,)
+
+
 def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Path:
     if workdir is None or str(workdir).strip() == "":
         return release_dir / "work"
@@ -639,6 +668,68 @@ def _vdist_paths(output: Path, target: str) -> dict[str, Path]:
         "lut": root / lut_name,
         "workdir": root / "work",
     }
+
+
+def _vdist_runner_paths(output: Path) -> dict[str, Path]:
+    root = output / "vdist"
+    return {
+        "root": root,
+        "workdir": root / "work",
+        "script": root / "run_vdist.sh",
+        "job": root / "job.sh",
+    }
+
+
+def _write_vdist_runner(
+    output: Path,
+    *,
+    targets: tuple[str, ...],
+    progress: Callable[[str], None] | None = None,
+) -> None:
+    paths = _vdist_runner_paths(output)
+    paths["workdir"].mkdir(parents=True, exist_ok=True)
+    target_lines = "\n".join(f'run_one "{target}"' for target in targets)
+    script = "\n".join(
+        [
+            "#!/usr/bin/env bash",
+            "set -euo pipefail",
+            'ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+            'KEEP_GOING="${DRIFT_VDIST_KEEP_GOING:-1}"',
+            "",
+            "run_one() {",
+            '  local target="$1"',
+            '  local runlist="$ROOT/$target/runlist.csv"',
+            '  local log="$ROOT/$target/execution.csv"',
+            '  if [[ ! -f "$runlist" ]]; then',
+            '    echo "skip $target: $runlist not found"',
+            "    return 0",
+            "  fi",
+            '  echo "run $target vdist: $runlist"',
+            '  if [[ "$KEEP_GOING" == "1" || "$KEEP_GOING" == "true" ]]; then',
+            '    drift run-vdist-runlist --runlist "$runlist" --log "$log" --keep-going',
+            "  else",
+            '    drift run-vdist-runlist --runlist "$runlist" --log "$log"',
+            "  fi",
+            "}",
+            "",
+            target_lines,
+            "",
+        ]
+    )
+    job = "\n".join(
+        [
+            "#!/usr/bin/env bash",
+            "set -euo pipefail",
+            'cd "$(dirname "${BASH_SOURCE[0]}")"',
+            "bash ./run_vdist.sh",
+            "",
+        ]
+    )
+    _progress(progress, f"writing aggregate vdist runner {paths['job']}")
+    paths["script"].write_text(script, encoding="utf-8")
+    paths["job"].write_text(job, encoding="utf-8")
+    paths["script"].chmod(0o755)
+    paths["job"].chmod(0o755)
 
 
 def _prepare_beach_case_plan(

@@ -73,6 +73,9 @@ root/
 │   ├── prepare_manifest.json
 │   ├── field_summary.json
 │   ├── vdist/
+│   │   ├── job.sh
+│   │   ├── run_vdist.sh
+│   │   ├── work/
 │   │   ├── grid/
 │   │   │   ├── jobs.csv
 │   │   │   ├── runlist.csv
@@ -180,7 +183,7 @@ drift scaffold
 ```
 
 `[vdist].command_template` を `drift.toml` に書いておくと、各 job directory に
-`job.sh` が作られます。CLI で一時指定する場合だけ
+`job.sh` が作られ、`prepare/vdist/job.sh` から対象 runlist をまとめて実行できます。CLI で一時指定する場合だけ
 `--vdist-command-template "..."` を渡します。渡さない場合も `input.json` と runlist は
 作られるため、後で command template を決めて再度 `drift scaffold` できます。
 
@@ -189,6 +192,9 @@ drift scaffold
 | file | 内容 |
 |---|---|
 | `prepare/prepare_manifest.json` | 入力、出力、step status |
+| `prepare/vdist/job.sh` | grid/surface vdist runlist をまとめて実行する入口 |
+| `prepare/vdist/run_vdist.sh` | `prepare/vdist/job.sh` から呼ばれる集約 script |
+| `prepare/vdist/work/` | vdist 全体のログや scheduler 作業用の共通 work directory |
 | `prepare/vdist/grid/jobs.csv` | grid target の vdist 入力点 |
 | `prepare/vdist/grid/runlist.csv` | grid job 一覧 |
 | `prepare/vdist/grid/work/job_*/input.json` | grid vdist job input |
@@ -218,11 +224,12 @@ drift inspect-prepare
 
 ## 5. External Jobs
 
-vdist は、`prepare/vdist/*/work/job_*/job.sh` を実行します。投入対象は環境に合わせて
-選びます。例:
+vdist は、通常は `prepare/vdist/job.sh` を scheduler に投入します。この script は
+存在する `grid/runlist.csv` と `surface/runlist.csv` を順に実行します。個別に投げたい場合は
+`prepare/vdist/*/work/job_*/job.sh` も使えます。例:
 
 ```bash
-find prepare -name job.sh -print
+find prepare/vdist -name job.sh -print
 ```
 
 ローカルでまとめて実行するだけなら、補助コマンドとして `drift pre-sim` も使えます。

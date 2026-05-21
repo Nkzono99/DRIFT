@@ -327,6 +327,9 @@ DRIFT 内部で作れる vdist job/runlist、BEACH case plan を生成します�
 標準では job.sh を持つディレクトリだけを外部 scheduler へ投入し、完了後に
 `drift build-kernels` で current table を集約して product へ import します。
 `drift pre-sim` はローカルで実行できる runlist を scaffold から実行まで続ける補助経路です。
+`scaffold` は grid/surface の per-target runlist に加えて、`prepare/vdist/job.sh` と
+`prepare/vdist/run_vdist.sh` も作ります。HPC では通常この集約 `job.sh` を投入し、
+内部で存在する target runlist だけを実行します。
 
 基本フロー:
 
@@ -334,6 +337,7 @@ DRIFT 内部で作れる vdist job/runlist、BEACH case plan を生成します�
 MPIEMSES3D output + plasma.toml -> field_snapshot.h5
 inputs/field_snapshot.h5 + psi_grid -> prepare/vdist/{grid,surface}/jobs.csv
 jobs.csv + command_template -> prepare/vdist/{grid,surface}/runlist.csv
+prepare/vdist/{grid,surface}/runlist.csv -> prepare/vdist/job.sh
 vdist output_csv -> currents.csv -> prepare/vdist/{grid,surface}/*.h5
 field_snapshot.h5 + surface vdist current summary -> prepare/release_kernels/beach_case_plan.csv
 beach_case_plan.csv -> prepare/release_kernels/release_kernel_assignment.csv

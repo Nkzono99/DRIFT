@@ -196,6 +196,11 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[beach_cases] command_template` | string | - | `prepare/release_kernels/work/case_*` に作る BEACH job script。`{input_json_q}`, `{output_h5_q}`, `{case_id}`, `{representative_face}` などを展開できる。 |
 | `[beach_cases] workdir` | path | `prepare/release_kernels/work` | BEACH representative case の `input.json` / `beach_charge_history.h5` 作業 directory。通常は未指定でよい。 |
 
+`drift scaffold` は vdist target ごとの `runlist.csv` に加えて
+`prepare/vdist/job.sh` と `prepare/vdist/run_vdist.sh` を生成します。HPC では通常この
+top-level `job.sh` を投入し、個別制御が必要な場合だけ
+`prepare/vdist/{grid,surface}/work/job_*/job.sh` を直接使います。
+
 vdist speed range hint は、リウビルの定理に基づく energy bound を初期版として使います。
 
 ```text

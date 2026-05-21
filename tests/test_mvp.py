@@ -18,7 +18,7 @@ from drift import Drift
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel, sun_direction_from_angles
 from drift.cli import build_parser
-from drift.cli.build_kernels import build_charging_kernels
+from drift.cli.build_kernels import build_charging_kernels, build_release_kernels
 from drift.cli.import_mpiemses import main as import_mpiemses_main
 from drift.cli.init import init_workspace
 from drift.cli.inspect_charging_lut import inspect_charging_lut
@@ -2453,6 +2453,162 @@ peel_factor = 0.25
         self.assertGreater(float(kernel.diagnostics["Q_eq_release"][0, 0]), 0.0)
         np.testing.assert_array_equal(kernel.diagnostics["release_allowed_by_charging_lut"], [[1.0], [0.0]])
         np.testing.assert_allclose(kernel.j_emit, [[1.0], [0.0]])
+
+    def test_build_release_kernels_requires_explicit_charging_lut_for_release_gate(self) -> None:
+        field = make_field()
+        object_names = np.asarray([str(i) for i in range(21)], dtype="S128")
+        object_names[20] = b"top_particle"
+        history = BeachChargeHistory.from_arrays(
+            time=[0.0, 1.0],
+            node_position=np.array(
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                    [1.0, 0.0, -1.0],
+                    [0.0, 1.0, -1.0],
+                ],
+                dtype=np.float64,
+            ),
+            element_connectivity=np.array([[3, 4, 5], [0, 1, 2]], dtype=np.int64),
+            element_area=[1.0, 2.0],
+            object_id=[10, 20],
+            q_mesh=np.array([[1.0e-12, 2.0e-12], [3.0e-12, 4.0e-12]], dtype=np.float64),
+            phi_mesh=np.zeros((2, 2), dtype=np.float64),
+            object_name=object_names,
+        )
+        stale_lut = ChargingLUT.from_arrays(
+            psi_grid=[0.0, 1.0],
+            j_e=np.zeros((field.surface.nfaces, 2), dtype=np.float64),
+            j_i=np.zeros((field.surface.nfaces, 2), dtype=np.float64),
+            psi_eq=np.array([[1.0e6], [0.0]], dtype=np.float64),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            beach_path = tmp_path / "beach_charge_history.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            prepare_dir = tmp_path / "prepare"
+            stale_lut_path = prepare_dir / "vdist" / "surface" / "surface_charging_lut.h5"
+            stale_lut_path.parent.mkdir(parents=True)
+            field.write(field_path)
+            history.write(beach_path)
+            stale_lut.write(stale_lut_path)
+            config_path.write_text(
+                """
+[beach_postprocess]
+target_object_name = "top_particle"
+
+[dust]
+size_bins = [1.0e-6]
+
+[source]
+flux = 1.0
+use_charging_lut_release_gate = true
+
+[adhesion]
+model = "vdw_work"
+hamaker_constant = 1.0e-40
+contact_distance = 1.0e-9
+cutoff_distance = 11.0e-9
+roughness_factor = 0.5
+contact_geometry = "sphere_sphere"
+contact_count = 2.0
+peel_factor = 0.25
+""",
+                encoding="utf-8",
+            )
+            build_release_kernels(
+                field_path=field_path,
+                beach_path=beach_path,
+                release_config_path=config_path,
+                output_path=output_path,
+                prepare_dir=prepare_dir,
+            )
+            kernel = ReleaseKernels.read(output_path)
+
+        self.assertNotIn("Q_eq_release", kernel.diagnostics)
+        self.assertNotIn("release_allowed_by_charging_lut", kernel.diagnostics)
+        np.testing.assert_allclose(kernel.j_emit, [[1.0], [1.0]])
+
+    def test_release_kernel_rejects_empty_beach_workdir(self) -> None:
+        field = make_field()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            workdir = tmp_path / "work"
+            (workdir / "case_000000").mkdir(parents=True)
+            field.write(field_path)
+            config_path.write_text("[source]\nflux = 1.0\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "beach_charge_history.h5"):
+                build_simple_release_kernel(
+                    field_path=str(field_path),
+                    config_path=str(config_path),
+                    output_path=str(output_path),
+                    beach_path=str(workdir),
+                    require_beach=True,
+                )
+
+    def test_release_kernel_rejects_assignment_without_selected_faces(self) -> None:
+        field = make_field()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            assignment_path = tmp_path / "release_kernel_assignment.csv"
+            output_path = tmp_path / "release_kernels.h5"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[source]
+flux = 1.0
+
+[source_geometry]
+method = "area_stratified"
+max_sources = 1
+""",
+                encoding="utf-8",
+            )
+            assignment_path.write_text(
+                "face_id,representative_face,case_id,rank,weight,distance\n999,999,0,0,1.0,0.0\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "no rows for selected source faces"):
+                build_simple_release_kernel(
+                    field_path=str(field_path),
+                    config_path=str(config_path),
+                    output_path=str(output_path),
+                    assignment_path=str(assignment_path),
+                )
+
+    def test_release_kernel_rejects_stale_source_geometry_aliases(self) -> None:
+        field = make_field()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[source_geometry]
+method = "coarse"
+""",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "area_stratified"):
+                build_simple_release_kernel(
+                    field_path=str(field_path),
+                    config_path=str(config_path),
+                    output_path=str(output_path),
+                )
 
     def test_beach_monte_carlo_scales_emit_and_velocity_distribution(self) -> None:
         field = make_field()

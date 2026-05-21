@@ -26,7 +26,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
 | photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
-| BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
+| BEACH release kernel charging gate | 実装済み | `drift build-release-kernels --charging-lut ...` で明示した LUT を使う |
 | Fortran runner | 実装済み | `drift-sim` |
 | Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source geometry から direct sampling |

@@ -262,12 +262,15 @@ BEACH 結果から release kernel を作ります。
 
 ```bash
 drift build-release-kernels \
-  --beach /path/to/beach_charge_history.h5
+  --beach /path/to/beach_charge_history.h5 \
+  --charging-lut prepare/vdist/surface/surface_charging_lut.h5
 ```
 
 `prepare/release_kernels/work/case_*/beach_charge_history.h5` がある場合は
 `--beach` を省略できます。複数の representative case 結果がある場合は、
 `release_kernel_assignment.csv` の `case_id` と対応する代表 kernel として読み込みます。
+release gate や `Q_eq_release` diagnostics が必要な場合は `--charging-lut` を明示します。
+古い `prepare/vdist/*/charging_lut.h5` は自動選択しません。
 
 標準出力:
 
@@ -279,11 +282,12 @@ vdist と BEACH 結果がどちらも揃っている場合は、まとめて実�
 
 ```bash
 drift build-kernels \
-  --beach /path/to/beach_charge_history.h5
+  --beach /path/to/beach_charge_history.h5 \
+  --charging-lut prepare/vdist/surface/surface_charging_lut.h5
 ```
 
-`build-release-kernels` は、`prepare/vdist/surface/surface_charging_lut.h5` があれば
-release gate に使い、無ければ `prepare/vdist/grid/charging_lut.h5` を使います。
+`--charging-lut` を省略した場合、release kernel は BEACH history と
+`release_kernel.toml` だけから作られ、charging LUT による gate は使いません。
 
 ## 7. Dust-Simulation
 

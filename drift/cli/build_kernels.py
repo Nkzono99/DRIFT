@@ -59,30 +59,17 @@ def build_release_kernels(
 ) -> Path:
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    gate_lut = (
-        Path(charging_lut_path)
-        if charging_lut_path is not None
-        else _default_release_gate_lut(Path(prepare_dir))
-    )
+    assignment_path = Path(prepare_dir) / "release_kernels" / "release_kernel_assignment.csv"
     build_simple_release_kernel(
         field_path=str(field_path),
         config_path=str(release_config_path),
         output_path=str(output),
         beach_path=str(beach_path),
-        charging_lut_path=None if gate_lut is None else str(gate_lut),
-        assignment_path=str(Path(prepare_dir) / "release_kernels" / "release_kernel_assignment.csv"),
+        charging_lut_path=None if charging_lut_path is None else str(charging_lut_path),
+        assignment_path=str(assignment_path) if assignment_path.exists() else None,
+        require_beach=True,
     )
     return output
-
-
-def _default_release_gate_lut(prepare_dir: Path) -> Path | None:
-    surface_lut = prepare_dir / "vdist" / "surface" / "surface_charging_lut.h5"
-    grid_lut = prepare_dir / "vdist" / "grid" / "charging_lut.h5"
-    if surface_lut.exists():
-        return surface_lut
-    if grid_lut.exists():
-        return grid_lut
-    return None
 
 
 def _default_beach_path(prepare_dir: Path) -> Path | None:
@@ -116,15 +103,11 @@ def main(args: Any) -> int:
                 interpolation_neighbors=args.interpolation_neighbors,
             )
         )
-    if args.command == "build-release-kernels" and not args.beach:
-        args.beach = _default_beach_path(Path(args.prepare))
-        if not args.beach:
-            raise ValueError("build-release-kernels requires --beach or a standard BEACH output under prepare/release_kernels/work")
     if args.command in {"build-kernels", "build-release-kernels"}:
         beach_path = args.beach or _default_beach_path(Path(args.prepare))
         if beach_path is None:
             if args.command == "build-release-kernels":
-                raise ValueError("build-release-kernels requires --beach")
+                raise ValueError("build-release-kernels requires --beach or standard BEACH outputs under prepare/release_kernels/work")
             beach_path = None
     else:
         beach_path = None

@@ -391,13 +391,15 @@ def prepare_phase(
         if execute:
             _progress(progress, f"building release kernels {generated_release}")
             release_gate_lut = surface_charging_lut or charging_lut
+            assignment_path = release_dir / "release_kernel_assignment.csv"
             build_simple_release_kernel(
                 field_path=str(field_for_tables),
                 config_path=str(release_config),
                 output_path=str(generated_release),
                 beach_path=str(beach_history),
                 charging_lut_path=None if release_gate_lut is None else str(release_gate_lut),
-                assignment_path=str(release_dir / "release_kernel_assignment.csv"),
+                assignment_path=str(assignment_path) if assignment_path.exists() else None,
+                require_beach=True,
             )
             release_kernel = generated_release
             manifest["inputs"]["release_kernels"] = str(release_kernel)

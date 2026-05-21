@@ -31,13 +31,15 @@ def build_simple_release_kernel(
     beach_path: Optional[str] = None,
     charging_lut_path: Optional[str] = None,
     assignment_path: Optional[str] = None,
+    require_beach: bool = False,
 ) -> None:
     config = _load_toml(config_path)
     validate_field_snapshot_schema(field_path)
-    beach_paths = _expand_beach_paths(beach_path)
+    beach_paths = _expand_beach_paths(beach_path, require=require_beach)
     for path in beach_paths:
-        if not Path(path).is_dir():
-            validate_beach_charge_history_schema(path)
+        validate_beach_charge_history_schema(path)
+    if len(beach_paths) > 1 and (assignment_path is None or not Path(assignment_path).exists()):
+        raise ValueError("multiple BEACH histories require release_kernel_assignment.csv")
     if charging_lut_path is not None:
         validate_charging_lut_schema(charging_lut_path)
     field = FieldSnapshot.read(field_path)
@@ -165,7 +167,7 @@ def build_simple_release_kernel(
 
 
 def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dict[str, np.ndarray]:
-    if assignment_path is None or not Path(assignment_path).exists():
+    if assignment_path is None:
         return {
             "representative_id": np.asarray([0], dtype=np.int64),
             "representative_face": np.asarray([int(face_id[0]) if face_id.size else 0], dtype=np.int64),
@@ -175,6 +177,8 @@ def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dic
             "weight": np.ones(face_id.size, dtype=np.float64),
             "distance": np.zeros(face_id.size, dtype=np.float64),
         }
+    if not Path(assignment_path).exists():
+        raise FileNotFoundError(f"release kernel assignment CSV not found: {assignment_path}")
     rows: list[dict[str, str]] = []
     with Path(assignment_path).open("r", encoding="utf-8", newline="") as stream:
         rows.extend(csv.DictReader(stream))
@@ -188,15 +192,7 @@ def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dic
         if int(float(row["face_id"])) in selected_faces
     ]
     if not rows:
-        return {
-            "representative_id": np.asarray([0], dtype=np.int64),
-            "representative_face": np.asarray([int(face_id[0]) if face_id.size else 0], dtype=np.int64),
-            "face_id": np.asarray(face_id, dtype=np.int64),
-            "assignment_representative_id": np.zeros(face_id.size, dtype=np.int64),
-            "rank": np.zeros(face_id.size, dtype=np.int64),
-            "weight": np.ones(face_id.size, dtype=np.float64),
-            "distance": np.zeros(face_id.size, dtype=np.float64),
-        }
+        raise ValueError("release kernel assignment CSV has no rows for selected source faces")
     case_ids = np.asarray([int(float(row["case_id"])) for row in rows], dtype=np.int64)
     representative_faces_by_case: dict[int, int] = {}
     for row in all_rows:
@@ -218,11 +214,16 @@ def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dic
     }
 
 
-def _expand_beach_paths(beach_path: Optional[object]) -> list[str]:
+def _expand_beach_paths(beach_path: Optional[object], *, require: bool = False) -> list[str]:
     if beach_path is None:
+        if require:
+            raise ValueError("BEACH charge history is required")
         return []
     if isinstance(beach_path, (list, tuple)):
-        return [str(path) for path in beach_path]
+        paths = [str(path) for path in beach_path]
+        if require and not paths:
+            raise ValueError("BEACH charge history is required")
+        return paths
     path = Path(str(beach_path))
     if path.is_dir() and any(path.glob("case_*")):
         candidates: list[Path] = []
@@ -230,7 +231,11 @@ def _expand_beach_paths(beach_path: Optional[object]) -> list[str]:
             history = case_dir / "beach_charge_history.h5"
             if history.exists():
                 candidates.append(history)
+        if not candidates:
+            raise ValueError(f"BEACH work directory contains no beach_charge_history.h5 files: {path}")
         return [str(candidate) for candidate in candidates]
+    if path.is_dir():
+        raise ValueError(f"BEACH path must be a beach_charge_history.h5 file or case_* work directory: {path}")
     return [str(path)]
 
 
@@ -238,13 +243,13 @@ def _release_source_geometry(field: FieldSnapshot, config: dict[str, object]) ->
     surface = field.surface
     method = str(config.get("method", "area_stratified"))
     max_sources = int(config.get("max_sources", 8192))
-    if method in {"all", "dense"} or max_sources <= 0 or surface.nfaces <= max_sources:
+    if method not in {"area_stratified", "all"}:
+        raise ValueError("source_geometry.method must be 'area_stratified' or 'all'")
+    if method == "all" or max_sources <= 0 or surface.nfaces <= max_sources:
         source_face = np.arange(surface.nfaces, dtype=np.int64)
         source_area = np.asarray(surface.face_area, dtype=np.float64)
-    elif method in {"area_stratified", "coarse"}:
+    elif method == "area_stratified":
         source_face, source_area = _area_stratified_source_faces(surface.face_area, max_sources)
-    else:
-        raise ValueError("source_geometry.method must be 'area_stratified' or 'all'")
     return {
         "face_id": np.ascontiguousarray(source_face, dtype=np.int64),
         "source_position": np.ascontiguousarray(surface.face_center[source_face], dtype=np.float64),

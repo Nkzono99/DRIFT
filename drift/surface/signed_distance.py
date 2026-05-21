@@ -54,6 +54,48 @@ def segment_triangle_intersection(
     return SurfaceIntersection(face=-1, fraction=fraction, position=start + fraction * direction)
 
 
+def segment_triangle_intersection_fractions(
+    start: np.ndarray,
+    end: np.ndarray,
+    triangles: np.ndarray,
+    *,
+    tolerance: float = 1.0e-12,
+) -> np.ndarray:
+    triangle_array = np.asarray(triangles, dtype=np.float64)
+    if triangle_array.size == 0:
+        return np.empty((0,), dtype=np.float64)
+    if triangle_array.ndim != 3 or triangle_array.shape[1:] != (3, 3):
+        raise ValueError("triangles must have shape (n, 3, 3)")
+
+    direction = np.asarray(end, dtype=np.float64) - np.asarray(start, dtype=np.float64)
+    edge1 = triangle_array[:, 1, :] - triangle_array[:, 0, :]
+    edge2 = triangle_array[:, 2, :] - triangle_array[:, 0, :]
+    h = np.cross(direction, edge2)
+    determinant = np.einsum("ij,ij->i", edge1, h)
+    nonparallel = np.abs(determinant) >= tolerance
+    inv_det = np.zeros_like(determinant)
+    np.divide(1.0, determinant, out=inv_det, where=nonparallel)
+
+    s = np.asarray(start, dtype=np.float64)[None, :] - triangle_array[:, 0, :]
+    u = inv_det * np.einsum("ij,ij->i", s, h)
+    q = np.cross(s, edge1)
+    v = inv_det * np.einsum("j,ij->i", direction, q)
+    t = inv_det * np.einsum("ij,ij->i", edge2, q)
+
+    hit = (
+        nonparallel
+        & (u >= -tolerance)
+        & (u <= 1.0 + tolerance)
+        & (v >= -tolerance)
+        & (u + v <= 1.0 + tolerance)
+        & (t >= -tolerance)
+        & (t <= 1.0 + tolerance)
+    )
+    fractions = np.full(triangle_array.shape[0], np.inf, dtype=np.float64)
+    fractions[hit] = np.clip(t[hit], 0.0, 1.0)
+    return fractions
+
+
 def first_surface_intersection(
     surface: SurfaceMesh,
     start: np.ndarray,
@@ -156,4 +198,5 @@ __all__ = [
     "first_surface_intersection",
     "nearest_surface_point",
     "segment_triangle_intersection",
+    "segment_triangle_intersection_fractions",
 ]

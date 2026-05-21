@@ -56,7 +56,12 @@ from drift.prepare.vdist_runlist import build_vdist_runlist
 from drift.prepare.workflow import prepare_phase
 from drift.release.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
-from drift.surface.signed_distance import first_surface_intersection, nearest_surface_point, segment_triangle_intersection
+from drift.surface.signed_distance import (
+    first_surface_intersection,
+    nearest_surface_point,
+    segment_triangle_intersection,
+    segment_triangle_intersection_fractions,
+)
 
 
 def _install_fake_emout_for_tests() -> None:
@@ -2637,6 +2642,22 @@ class CollisionTests(unittest.TestCase):
         self.assertIsNotNone(hit)
         assert hit is not None
         np.testing.assert_allclose(hit.position, [0.0, 0.0, 0.0])
+
+    def test_segment_triangle_intersection_fractions_vectorized(self) -> None:
+        triangles = np.array(
+            [
+                [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]],
+            ],
+            dtype=np.float64,
+        )
+        fractions = segment_triangle_intersection_fractions(
+            np.array([0.25, 0.25, -1.0], dtype=np.float64),
+            np.array([0.25, 0.25, 0.5], dtype=np.float64),
+            triangles,
+        )
+        np.testing.assert_allclose(fractions[0], 2.0 / 3.0)
+        self.assertFalse(np.isfinite(fractions[1]))
 
 
 class CliRunTests(unittest.TestCase):

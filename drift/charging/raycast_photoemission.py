@@ -7,7 +7,7 @@ from typing import Optional, Union
 import numpy as np
 
 from drift.surface.geometry import SurfaceMesh
-from drift.surface.signed_distance import segment_triangle_intersection
+from drift.surface.signed_distance import segment_triangle_intersection_fractions
 
 
 def _load_toml(path: Union[str, Path]) -> dict:
@@ -167,30 +167,31 @@ class _ProjectedRayIndex:
             cells=cells,
         )
 
-    def candidate_faces(self, start: np.ndarray, end: np.ndarray) -> tuple[int, ...]:
+    def candidate_faces(self, start: np.ndarray, end: np.ndarray) -> np.ndarray:
         u = float(np.dot(start, self.basis_u))
         v = float(np.dot(start, self.basis_v))
         iu = int(np.floor((u - self.grid_min_u) / self.cell_u))
         iv = int(np.floor((v - self.grid_min_v) / self.cell_v))
         if iu < 0 or iu >= self.nu or iv < 0 or iv >= self.nv:
-            return ()
+            return np.empty((0,), dtype=np.int64)
         candidates = self.cells.get((iu, iv), ())
         if not candidates:
-            return ()
+            return np.empty((0,), dtype=np.int64)
         depth0 = float(np.dot(start, self.direction))
         depth1 = float(np.dot(end, self.direction))
         dmin = min(depth0, depth1)
         dmax = max(depth0, depth1)
         eps = 1.0e-10
-        filtered = [
-            face
-            for face in candidates
-            if self.u_min[face] - eps <= u <= self.u_max[face] + eps
-            and self.v_min[face] - eps <= v <= self.v_max[face] + eps
-            and self.depth_max[face] >= dmin - eps
-            and self.depth_min[face] <= dmax + eps
-        ]
-        return tuple(filtered)
+        faces = np.fromiter(candidates, dtype=np.int64, count=len(candidates))
+        mask = (
+            (self.u_min[faces] - eps <= u)
+            & (u <= self.u_max[faces] + eps)
+            & (self.v_min[faces] - eps <= v)
+            & (v <= self.v_max[faces] + eps)
+            & (self.depth_max[faces] >= dmin - eps)
+            & (self.depth_min[faces] <= dmax + eps)
+        )
+        return faces[mask]
 
 
 @dataclass(frozen=True)
@@ -277,12 +278,11 @@ class PhotoelectronRaycastModel:
         start, end = self._ray_segment(position, float(length))
         if surface.nfaces >= 32:
             index = self._index_for_surface(surface)
-            for face in index.candidate_faces(start, end):
-                if ignore_face is not None and face == int(ignore_face):
-                    continue
-                hit = segment_triangle_intersection(start, end, index.triangles[face], tolerance=1.0e-10)
-                if hit is not None and hit.fraction > 1.0e-10:
-                    return False
+            candidates = index.candidate_faces(start, end)
+            if ignore_face is not None and candidates.size:
+                candidates = candidates[candidates != int(ignore_face)]
+            if _segment_hits_triangles(start, end, index.triangles[candidates]):
+                return False
             return True
         return self._segment_is_unblocked(start, end, surface, ignore_face=ignore_face)
 
@@ -308,12 +308,15 @@ class PhotoelectronRaycastModel:
         *,
         ignore_face: Optional[int] = None,
     ) -> bool:
-        for face in range(surface.nfaces):
-            if ignore_face is not None and face == int(ignore_face):
-                continue
-            hit = segment_triangle_intersection(start, end, surface.triangle(face), tolerance=1.0e-10)
-            if hit is not None and hit.fraction > 1.0e-10:
-                return False
+        if surface.nfaces == 0:
+            return True
+        triangles = np.ascontiguousarray(surface.vertices[surface.faces], dtype=np.float64)
+        if ignore_face is not None and 0 <= int(ignore_face) < surface.nfaces:
+            mask = np.ones(surface.nfaces, dtype=bool)
+            mask[int(ignore_face)] = False
+            triangles = triangles[mask]
+        if _segment_hits_triangles(start, end, triangles):
+            return False
         return True
 
     def _is_illuminated_with_index(
@@ -326,13 +329,10 @@ class PhotoelectronRaycastModel:
         ray_length: float,
     ) -> bool:
         start, end = self._ray_segment(position, ray_length)
-        for face in index.candidate_faces(start, end):
-            if ignore_face is not None and face == int(ignore_face):
-                continue
-            hit = segment_triangle_intersection(start, end, index.triangles[face], tolerance=1.0e-10)
-            if hit is not None and hit.fraction > 1.0e-10:
-                return False
-        return True
+        candidates = index.candidate_faces(start, end)
+        if ignore_face is not None and candidates.size:
+            candidates = candidates[candidates != int(ignore_face)]
+        return not _segment_hits_triangles(start, end, index.triangles[candidates])
 
     def projected_area(
         self,
@@ -397,6 +397,13 @@ class PhotoelectronRaycastModel:
                 flags[face] = 1
                 angles[face] = float(np.arccos(np.clip(cosine, -1.0, 1.0)))
         return flags, angles
+
+
+def _segment_hits_triangles(start: np.ndarray, end: np.ndarray, triangles: np.ndarray) -> bool:
+    if triangles.size == 0:
+        return False
+    fractions = segment_triangle_intersection_fractions(start, end, triangles, tolerance=1.0e-10)
+    return bool(np.any(np.isfinite(fractions) & (fractions > 1.0e-10)))
 
 
 def _find_photoelectron_species_index(data: dict, species_entries: list[dict]) -> int:

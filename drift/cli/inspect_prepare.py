@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 from collections import Counter
 from pathlib import Path
@@ -27,6 +28,10 @@ def inspect_prepare(*, input_path: str, output_path: str | None = None) -> dict[
             if str(step.get("status", "")).startswith("failed")
         ],
         "outputs": _output_statuses(manifest.get("outputs", {})),
+        "pending_step_details": _step_details(steps, "pending_external"),
+        "missing_step_details": _step_details(steps, "missing_input"),
+        "external_job_counts": _external_job_counts(manifest.get("outputs", {})),
+        "next_actions": _next_actions(steps, manifest.get("outputs", {})),
     }
     if output_path is not None:
         output = Path(output_path)
@@ -41,6 +46,22 @@ def _steps_with_status(steps: list[object], status: str) -> list[str]:
         for step in steps
         if isinstance(step, dict) and step.get("status") == status
     ]
+
+
+def _step_details(steps: list[object], status: str) -> list[dict[str, object]]:
+    details: list[dict[str, object]] = []
+    for step in steps:
+        if not isinstance(step, dict) or step.get("status") != status:
+            continue
+        details.append(
+            {
+                "name": str(step.get("name", "")),
+                "inputs": step.get("inputs", {}),
+                "outputs": step.get("outputs", {}),
+                "notes": step.get("notes"),
+            }
+        )
+    return details
 
 
 def _output_statuses(outputs: object) -> dict[str, dict[str, object]]:
@@ -58,6 +79,52 @@ def _output_statuses(outputs: object) -> dict[str, dict[str, object]]:
             "is_dir": path.is_dir() if path.exists() else False,
         }
     return statuses
+
+
+def _external_job_counts(outputs: object) -> dict[str, int]:
+    if not isinstance(outputs, dict):
+        return {}
+    keys = (
+        "vdist_runlist",
+        "vdist_grid_runlist",
+        "vdist_surface_runlist",
+        "beach_case_plan",
+        "release_kernel_assignment",
+    )
+    counts: dict[str, int] = {}
+    for key in keys:
+        value = outputs.get(key)
+        if value is None:
+            continue
+        path = Path(str(value))
+        if path.exists() and path.is_file():
+            counts[key] = _csv_data_row_count(path)
+    return counts
+
+
+def _csv_data_row_count(path: Path) -> int:
+    with path.open("r", encoding="utf-8", newline="") as stream:
+        return sum(1 for _row in csv.DictReader(stream))
+
+
+def _next_actions(steps: list[object], outputs: object) -> list[str]:
+    actions: list[str] = []
+    pending = _steps_with_status(steps, "pending_external")
+    missing = _steps_with_status(steps, "missing_input")
+    if pending:
+        actions.append("complete external prepare steps: " + ", ".join(pending))
+    if missing:
+        actions.append("provide missing inputs for steps: " + ", ".join(missing))
+    if isinstance(outputs, dict):
+        runner = outputs.get("vdist_runner")
+        if runner is not None and Path(str(runner)).exists():
+            actions.append(f"run or submit vdist runner: {runner}")
+        release_workdir = outputs.get("release_kernel_workdir")
+        if release_workdir is not None and Path(str(release_workdir)).exists():
+            actions.append(f"run or submit BEACH case jobs under: {release_workdir}")
+    if not actions:
+        actions.append("no pending prepare action detected")
+    return actions
 
 
 def main(args: Any) -> int:

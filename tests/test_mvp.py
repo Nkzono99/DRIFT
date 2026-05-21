@@ -797,6 +797,9 @@ zssurf = 0.0
             )
             self.assertEqual(sum(summary["status_counts"].values()), len(manifest["steps"]))
             self.assertTrue(summary_path.exists())
+            self.assertIn("external_job_counts", summary)
+            self.assertIn("next_actions", summary)
+            self.assertTrue(summary["next_actions"])
 
     def test_prepare_phase_writes_vdist_jobs_without_charging_lut(self) -> None:
         field = make_field(surface=make_surface())
@@ -854,6 +857,10 @@ speed_quantile = 2.0
             self.assertEqual(manifest["outputs"]["vdist_runner"], str(output_path / "vdist" / "job.sh"))
             self.assertEqual(steps["build_charging_lut_with_vdist_solver"], "pending_external")
             self.assertEqual(first_payload["target"]["velocity_range"]["species"][0]["name"], "test")
+            summary = inspect_prepare(input_path=str(output_path / "prepare_manifest.json"))
+            self.assertIn("build_charging_lut_with_vdist_solver", summary["pending_steps"])
+            self.assertGreater(summary["external_job_counts"]["vdist_surface_runlist"], 0)
+            self.assertTrue(any("vdist runner" in action for action in summary["next_actions"]))
 
     def test_prepare_phase_can_run_vdist_chain(self) -> None:
         field = make_field(surface=make_surface())

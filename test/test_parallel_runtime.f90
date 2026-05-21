@@ -1,12 +1,16 @@
 program test_parallel_runtime
   use drift_kinds, only: dp
-  use drift_parallel_runtime, only: configure_launch_table_spatial
+  use drift_parallel_runtime, only: configure_launch_table_spatial, particle_owner_rank_spatial, &
+                                    partition_particles_spatial
+  use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   use test_helpers, only: assert_close_vec, assert_equal_int, assert_true
   implicit none
 
   call test_spatial_launch_table_compaction()
   call test_spatial_launch_table_empty_rank_disables_table()
+  call test_particle_owner_rank_spatial()
+  call test_partition_particles_spatial()
 
   print *, "test_parallel_runtime: all tests passed."
 
@@ -50,6 +54,49 @@ contains
     call assert_true("empty spatial table disabled", .not. table%enabled)
     call assert_equal_int("empty spatial table count", table%count, 0)
   end subroutine test_spatial_launch_table_empty_rank_disables_table
+
+  subroutine test_particle_owner_rank_spatial()
+    type(t_FieldGrid) :: field_grid
+    type(t_DustParticle) :: particle
+
+    call initialize_field_grid(field_grid)
+    particle%position = [1.25_dp, 1.25_dp, 0.25_dp]
+
+    call assert_equal_int("particle spatial owner", particle_owner_rank_spatial(particle, field_grid, [2, 2, 1]), 3)
+  end subroutine test_particle_owner_rank_spatial
+
+  subroutine test_partition_particles_spatial()
+    type(t_FieldGrid) :: field_grid
+    type(t_DustParticle), allocatable :: particles(:)
+    type(t_DustParticle), allocatable :: outbound(:)
+    integer, allocatable :: outbound_owner(:)
+    integer :: particle_count
+
+    call initialize_field_grid(field_grid)
+    allocate (particles(4))
+    particle_count = 4
+    particles(1)%id = 11
+    particles(1)%position = [0.25_dp, 0.25_dp, 0.25_dp]
+    particles(2)%id = 22
+    particles(2)%position = [1.25_dp, 0.25_dp, 0.25_dp]
+    particles(3)%id = 33
+    particles(3)%position = [0.25_dp, 1.25_dp, 0.25_dp]
+    particles(4)%id = 44
+    particles(4)%position = [1.25_dp, 1.25_dp, 0.25_dp]
+    particles(4)%status = 2
+
+    call partition_particles_spatial(particles, particle_count, field_grid, rank=0, nodes=[2, 2, 1], &
+      outbound=outbound, outbound_owner=outbound_owner)
+
+    call assert_equal_int("spatial partition local count", particle_count, 2)
+    call assert_equal_int("spatial partition first local id", particles(1)%id, 11)
+    call assert_equal_int("spatial partition inactive retained", particles(2)%id, 44)
+    call assert_equal_int("spatial partition outbound count", size(outbound), 2)
+    call assert_equal_int("spatial partition first outbound id", outbound(1)%id, 22)
+    call assert_equal_int("spatial partition first outbound owner", outbound_owner(1), 1)
+    call assert_equal_int("spatial partition second outbound id", outbound(2)%id, 33)
+    call assert_equal_int("spatial partition second outbound owner", outbound_owner(2), 2)
+  end subroutine test_partition_particles_spatial
 
   subroutine initialize_field_grid(field_grid)
     type(t_FieldGrid), intent(inout) :: field_grid

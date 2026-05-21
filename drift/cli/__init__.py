@@ -115,6 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
     import_mpiemses.add_argument("--timestep", type=int, default=-1)
     import_mpiemses.add_argument("--skip-charge-components", action="store_true")
     import_mpiemses.add_argument("--output", default=str(FIELD_SNAPSHOT))
+    import_mpiemses.add_argument("--config", default=str(CONFIG_FILE))
+    import_mpiemses.add_argument("--no-update-config", action="store_true")
 
     inspect_field = subparsers.add_parser("inspect-field")
     inspect_field.add_argument("--input", default=str(FIELD_SNAPSHOT))

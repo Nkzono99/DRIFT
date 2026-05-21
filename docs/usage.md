@@ -125,7 +125,8 @@ diagnostics text を置けます。正式な dust simulation output は `output/
 
 DRIFT root で、MPIEMSES3D simulation root を指定します。`drift import-mpiemses` は
 その下から `ex00_*.h5`, `ey00_*.h5`, `ez00_*.h5` が揃う出力ディレクトリと
-`plasma.toml` を自動探索します。
+`plasma.toml` を自動探索します。`plasma.inp` しか無い場合は先に `inp2toml` で
+`plasma.toml` を作るか、`--plasma-toml` で明示してください。
 
 ```bash
 drift import-mpiemses /path/to/MPIEMSES3D_CASE
@@ -137,6 +138,10 @@ drift import-mpiemses /path/to/MPIEMSES3D_CASE
 |---|---|
 | `inputs/field_snapshot.h5` | DRIFT canonical field snapshot |
 | `inputs/plasma.toml` | import に使った `plasma.toml` のコピー |
+
+カレントに `drift.toml` があれば、`[fields] mode`, `field_snapshot`,
+`plasma_toml`, `emses_output_directory` も import 結果に合わせて更新します。
+更新したくない場合は `--no-update-config` を指定します。
 
 MPIEMSES3D の HDF5 出力は EMSES 正規化単位です。`drift import-mpiemses` は
 `emout.Emout(...).unit` を使って、

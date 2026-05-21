@@ -1366,6 +1366,19 @@ ray_azimuth_angle_deg = 0.0
 
             drift_root = tmp_path / "drift_case"
             drift_root.mkdir()
+            (drift_root / "drift.toml").write_text(
+                "\n".join(
+                    [
+                        "[fields]",
+                        'mode = "uniform"',
+                        'field_snapshot = "old_field.h5"',
+                        'plasma_toml = "old_plasma.toml"',
+                        'emses_output_directory = "old_output"',
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
             old_cwd = os.getcwd()
             try:
                 os.chdir(drift_root)
@@ -1376,6 +1389,11 @@ ray_azimuth_angle_deg = 0.0
                 summary = inspect_field()
                 self.assertEqual(summary["grid_shape"], [3, 3, 3])
                 self.assertTrue((drift_root / "prepare" / "field_summary.json").exists())
+                updated_config = (drift_root / "drift.toml").read_text(encoding="utf-8")
+                self.assertIn('mode = "grid"', updated_config)
+                self.assertIn('field_snapshot = "inputs/field_snapshot.h5"', updated_config)
+                self.assertIn('plasma_toml = "inputs/plasma.toml"', updated_config)
+                self.assertIn(f'emses_output_directory = "{emses_output.resolve()}"', updated_config)
             finally:
                 os.chdir(old_cwd)
 

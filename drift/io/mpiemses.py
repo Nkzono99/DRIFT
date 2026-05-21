@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional, Union
@@ -47,15 +48,24 @@ def load_mpiemses_field_snapshot(
     plasma_toml: Optional[Union[str, Path]] = None,
     timestep: int = -1,
     charge_components: bool = True,
+    progress: Callable[[str], None] | None = None,
 ) -> FieldSnapshot:
     output_dir = discover_mpiemses_output_directory(output_directory)
     if plasma_toml is None:
-        raise ValueError("plasma_toml is required to convert MPIEMSES3D normalized output to SI units")
+        raise ValueError(
+            "plasma_toml is required to convert MPIEMSES3D normalized output to SI units; "
+            "run inp2toml first or pass --plasma-toml"
+        )
+    _progress(progress, f"loading unit conversion from {plasma_toml}")
     units = EmsesUnitSystem.from_toml_file(plasma_toml)
     # DRIFT's particle force uses the total MPIEMSES3D electric field directly.
+    _progress(progress, "reading ex grid")
     ex = _read_mpiemses_grid(output_dir, "ex", timestep=timestep) * units.electric_field
+    _progress(progress, "reading ey grid")
     ey = _read_mpiemses_grid(output_dir, "ey", timestep=timestep) * units.electric_field
+    _progress(progress, "reading ez grid")
     ez = _read_mpiemses_grid(output_dir, "ez", timestep=timestep) * units.electric_field
+    _progress(progress, "reading potential grid")
     phi = _read_optional_grid(output_dir, ("phisp", "phi"), timestep=timestep)
     if phi is None:
         phi = np.zeros_like(ex)
@@ -63,6 +73,7 @@ def load_mpiemses_field_snapshot(
         phi = phi * units.potential
 
     shape = ex.shape
+    _progress(progress, f"building SI coordinate axes for grid shape {shape}")
     x = np.arange(shape[0], dtype=np.float64) * units.length
     y = np.arange(shape[1], dtype=np.float64) * units.length
     z = np.arange(shape[2], dtype=np.float64) * units.length
@@ -74,8 +85,10 @@ def load_mpiemses_field_snapshot(
     periodic_axes = np.zeros(3, dtype=np.int8)
     finbound_primitives: tuple[FinboundPrimitive, ...] = ()
     if plasma_toml is not None:
+        _progress(progress, "importing surface boundary metadata")
         imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=shape)
         surface = _scale_surface(imported.surface, units)
+        _progress(progress, "importing finbound primitives")
         finbound_primitives = tuple(
             _scale_finbound_primitive(primitive, units)
             for primitive in import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=shape)
@@ -89,6 +102,7 @@ def load_mpiemses_field_snapshot(
         except Exception:
             raycast = None
         if raycast is not None and surface.nfaces:
+            _progress(progress, f"computing illumination for {surface.nfaces} surface faces")
             flags, angles = raycast.surface_illumination(surface)
             surface = SurfaceMesh.from_arrays(
                 vertices=surface.vertices,
@@ -105,6 +119,7 @@ def load_mpiemses_field_snapshot(
     space_charge = None
     accumulated = None
     if charge_components:
+        _progress(progress, "reading charge density components")
         total_charge = _read_optional_grid(output_dir, ("rho", "rho_total"), timestep=timestep)
         accumulated = _read_accumulated_charge_density(output_dir, timestep=timestep)
         if total_charge is not None and accumulated is not None and total_charge.shape == accumulated.shape:
@@ -114,6 +129,7 @@ def load_mpiemses_field_snapshot(
         if accumulated is not None:
             accumulated = accumulated * units.charge_density
 
+    _progress(progress, "assembling field snapshot")
     return FieldSnapshot.from_arrays(
         x=x,
         y=y,
@@ -134,6 +150,11 @@ def load_mpiemses_field_snapshot(
         periodic_axes=periodic_axes,
         finbound_primitives=finbound_primitives,
     )
+
+
+def _progress(callback: Callable[[str], None] | None, message: str) -> None:
+    if callback is not None:
+        callback(message)
 
 
 def import_plasma_toml_boundaries(
@@ -359,6 +380,21 @@ def discover_mpiemses_plasma_toml(root: Union[str, Path]) -> Path | None:
         if candidate.is_file():
             return candidate
     matches = sorted(root_path.rglob("plasma.toml")) if root_path.exists() else []
+    return matches[0] if matches else None
+
+
+def discover_mpiemses_plasma_inp(root: Union[str, Path]) -> Path | None:
+    root_path = Path(root).expanduser().resolve()
+    direct_candidates = [
+        root_path / "plasma.inp",
+        root_path / "input" / "plasma.inp",
+        root_path / "inputs" / "plasma.inp",
+        root_path.parent / "plasma.inp",
+    ]
+    for candidate in direct_candidates:
+        if candidate.is_file():
+            return candidate
+    matches = sorted(root_path.rglob("plasma.inp")) if root_path.exists() else []
     return matches[0] if matches else None
 
 
@@ -1682,6 +1718,7 @@ __all__ = [
     "FinboundPrimitive",
     "MpiemsesBoundaryImport",
     "discover_mpiemses_output_directory",
+    "discover_mpiemses_plasma_inp",
     "discover_mpiemses_plasma_toml",
     "import_plasma_toml_finbound_primitives",
     "import_plasma_toml_boundaries",

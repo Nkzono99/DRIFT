@@ -113,7 +113,6 @@ def _drift_config_sections(
     }
     photoemission = _photoemission_config_from_plasma_toml(plasma_toml, plasma_output)
     if photoemission:
-        sections["charging"] = {"use_photoemission": True}
         sections["photoemission"] = photoemission
     return sections
 
@@ -269,7 +268,6 @@ def _section_lines(section: str | None, values: dict[str, Any]) -> list[str]:
     order = {
         "fields": ["mode", "field_snapshot", "plasma_toml", "emses_output_directory"],
         "domain": ["lower", "upper", "periodic_axes", "grid_shape"],
-        "charging": ["use_photoemission"],
         "photoemission": [
             "explicit_charging",
             "plasma_toml",

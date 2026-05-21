@@ -3,13 +3,11 @@ module drift_parallel_runtime
   use drift_kinds, only: dp
   use drift_mpi_runtime, only: mpi_runtime_is_enabled, start_mpi_runtime
   use drift_ohhelp_spatial, only: ohhelp_owner_rank_for_position
-  use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   implicit none
   private
   public :: resolve_parallel_runtime, effective_output_directory, &
-    configure_launch_table_spatial, &
-    particle_owner_rank_spatial, partition_particles_spatial
+    configure_launch_table_spatial
 
 contains
 
@@ -129,67 +127,6 @@ contains
       table%cursor = 1
     end if
   end subroutine configure_launch_table_spatial
-
-  integer function particle_owner_rank_spatial(particle, field_grid, nodes) result(owner)
-    type(t_DustParticle), intent(in) :: particle
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: nodes(3)
-
-    owner = 0
-    if (.not. field_grid%enabled) return
-    if (any(field_grid%shape <= 0) .or. any(field_grid%spacing <= 0.0_dp)) return
-    if (any(nodes <= 0)) error stop "parallel.nodes entries must be positive for particle ownership"
-    owner = ohhelp_owner_rank_for_position(field_grid, particle%position, nodes)
-  end function particle_owner_rank_spatial
-
-  subroutine partition_particles_spatial(particles, particle_count, field_grid, rank, nodes, outbound, outbound_owner)
-    type(t_DustParticle), intent(inout) :: particles(:)
-    integer, intent(inout) :: particle_count
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: rank
-    integer, intent(in) :: nodes(3)
-    type(t_DustParticle), allocatable, intent(out) :: outbound(:)
-    integer, allocatable, intent(out) :: outbound_owner(:)
-    integer :: read_slot
-    integer :: write_slot
-    integer :: outbound_slot
-    integer :: owner
-    integer :: outbound_count
-
-    outbound_count = 0
-    if (particle_count <= 0 .or. .not. field_grid%enabled) then
-      allocate (outbound(0), outbound_owner(0))
-      return
-    end if
-    if (any(field_grid%shape <= 0) .or. any(field_grid%spacing <= 0.0_dp)) then
-      allocate (outbound(0), outbound_owner(0))
-      return
-    end if
-    if (any(nodes <= 0)) error stop "parallel.nodes entries must be positive for particle partition"
-
-    do read_slot = 1, particle_count
-      if (particles(read_slot)%status /= 0) cycle
-      owner = particle_owner_rank_spatial(particles(read_slot), field_grid, nodes)
-      if (owner /= rank) outbound_count = outbound_count + 1
-    end do
-
-    allocate (outbound(outbound_count), outbound_owner(outbound_count))
-    write_slot = 0
-    outbound_slot = 0
-    do read_slot = 1, particle_count
-      owner = rank
-      if (particles(read_slot)%status == 0) owner = particle_owner_rank_spatial(particles(read_slot), field_grid, nodes)
-      if (particles(read_slot)%status == 0 .and. owner /= rank) then
-        outbound_slot = outbound_slot + 1
-        outbound(outbound_slot) = particles(read_slot)
-        outbound_owner(outbound_slot) = owner
-      else
-        write_slot = write_slot + 1
-        if (write_slot /= read_slot) particles(write_slot) = particles(read_slot)
-      end if
-    end do
-    particle_count = write_slot
-  end subroutine partition_particles_spatial
 
   subroutine copy_launch_row(table, source, target)
     type(t_LaunchTable), intent(inout) :: table

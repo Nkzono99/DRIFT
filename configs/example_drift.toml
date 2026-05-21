@@ -3,7 +3,6 @@
 [run]
 n_particles = 100000
 random_seed = 12345
-mode = "steady_source"
 
 [time]
 dt = 1.0e-4
@@ -40,8 +39,6 @@ density = 3000.0
 mode = "equilibrium"
 # charging_lut = "inputs/charging_lut.h5"
 # surface_charging_lut = "inputs/surface_charging_lut.h5"
-capacitance = "isolated_sphere"
-use_photoemission = true
 
 [photoemission]
 Jph0 = 1.0e-5
@@ -96,9 +93,6 @@ factor = 1.0
 
 [collision]
 mode = "stick"
-record_impact_velocity = true
-# Equivalent location for surface_detection_substep if you prefer collision-local settings.
-# surface_detection_substep = 1.0e-5
 # HDF5-enabled drift-sim reads finbound collision primitives from
 # inputs/field_snapshot.h5 when the MPIEMSES3D import includes them.
 
@@ -112,7 +106,6 @@ periodic_axes = [false, false, false]
 grid_shape = [32, 32, 32]
 
 [source]
-normalization = "absolute"
 flux = 1.0
 # Fortran runner continuous injection controls. Each step emits this many
 # macro-particles with weight flux * dt / macro_particles_per_step.

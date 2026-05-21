@@ -58,12 +58,11 @@
 |---|---|---:|---|---|---|
 | `[run] n_particles` | integer | `0` | pipeline / Fortran | count | 初期または検証用粒子数。Fortran 連続 source では `macro_particles_per_step` が主。 |
 | `[run] random_seed` | integer | `0` | pipeline / Fortran | - | 乱数 seed。`0` は実装依存の既定。 |
-| `[run] mode` | string | - | pipeline | - | `"steady_source"` などの運用メモ。Fortran parser は現状無視する。 |
 | `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
 | `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
 | `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
 | `[time] output_interval` | integer | `1` | Fortran | step | dust grid / surface mesh の HDF5 `/records` 出力間隔。粒子軌道は `[output] particle_records` 指定時だけ間引いて出す。 |
-| `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。`[collision]` にも同名で指定可。 |
+| `[time] surface_detection_substep` | real | `0` | pipeline / Fortran | s | step 内衝突検出の最大分割幅。 |
 
 ## 場・MPIEMSES3D 連携
 
@@ -115,7 +114,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
 | `[photoemission] species_index` | integer | - | prepare | - | MPIEMSES3D の `nflag_emit = 2` species index。`import-mpiemses` が記録する。 |
 | `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | real | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | prepare | deg | MPIEMSES3D raycast 条件。 |
-| `[photoemission] decrease_current_according_to_incident_angle` | logical | `true` | prepare | - | 入射角で projected area を減らすか。 |
+| `[photoemission] decrease_current_according_to_incident_angle` | logical | `true` | prepare / Fortran | - | 入射角で projected area を減らすか。 |
 | `[photoemission] periodic_raycast`, `max_periodic_shift` | logical / real | `false` / `0` | prepare | grid | MPIEMSES3D raycast の周期複製条件。 |
 | `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | pipeline / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
 | `[forces] electrostatic` | logical | `true` | pipeline / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |
@@ -154,7 +153,6 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | Key | 型 | 既定値 | 読み手 | 説明 |
 |---|---|---:|---|---|
 | `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
-| `[collision] record_impact_velocity` | logical | `true` | pipeline | impact velocity を出力へ保存。 |
 | `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時の `/records` は shared `dust_output.h5`、final output は rank-local fallback では `rank_000000` 形式を作る。 |
 | `[output] hdf5` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
 | `[output] raw_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も追加で出す。 |

@@ -19,11 +19,6 @@
         "random_seed": {
           "type": "integer",
           "description": "Seed for deterministic stochastic sampling."
-        },
-        "mode": {
-          "type": "string",
-          "enum": ["steady_source", "batch"],
-          "description": "Runner mode. steady_source continuously injects macro-particles according to [source]."
         }
       }
     },
@@ -96,6 +91,11 @@
       "description": "Dust radius distribution and material density.",
       "additionalProperties": true,
       "properties": {
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Single representative dust radius in meters."
+        },
         "size_bins": {
           "$ref": "#/definitions/numberArray",
           "description": "Representative dust radii in meters."
@@ -117,6 +117,15 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "Dust material mass density in kg/m3."
+        },
+        "mass": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Dust macro-particle material mass in kg. When omitted, the Fortran runner derives it from radius and density when density is positive."
+        },
+        "charge": {
+          "type": "number",
+          "description": "Initial dust charge in coulombs."
         }
       }
     },
@@ -137,15 +146,6 @@
         "surface_charging_lut": {
           "type": "string",
           "description": "Path to surface charging LUT used for BEACH release gating."
-        },
-        "capacitance": {
-          "type": "string",
-          "enum": ["isolated_sphere"],
-          "description": "Capacitance model used to convert equilibrium potential to charge."
-        },
-        "use_photoemission": {
-          "type": "boolean",
-          "description": "Enable photoemission contributions in prepare or explicit charging."
         }
       }
     },
@@ -278,6 +278,11 @@
           "exclusiveMinimum": 0,
           "description": "Ion mass in atomic mass units."
         },
+        "ion_mass": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Ion mass in kg."
+        },
         "coefficient": {
           "type": "number",
           "description": "Dimensionless ion drag coefficient."
@@ -319,15 +324,6 @@
           "type": "string",
           "enum": ["stick", "pass"],
           "description": "Collision handling mode."
-        },
-        "record_impact_velocity": {
-          "type": "boolean",
-          "description": "Record particle impact velocity at collision."
-        },
-        "surface_detection_substep": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Collision-local maximum internal step width."
         }
       }
     },
@@ -359,11 +355,6 @@
       "description": "Dust source and release-kernel controls.",
       "additionalProperties": true,
       "properties": {
-        "normalization": {
-          "type": "string",
-          "enum": ["absolute"],
-          "description": "Source flux normalization convention."
-        },
         "flux": {
           "type": "number",
           "minimum": 0,

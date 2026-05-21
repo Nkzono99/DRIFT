@@ -174,9 +174,6 @@ contains
       else
         call parse_logical(value, config%gravity_enabled)
       end if
-    case ("forces.gravity_acceleration")
-      call parse_real_vector3(value, config%gravity)
-      config%gravity_enabled = .true.
     case ("forces.electrostatic")
       call parse_logical(value, config%force_electrostatic)
     case ("forces.polarization")

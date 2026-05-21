@@ -68,7 +68,7 @@ accumulation の累積 record を HDF5 の `/records` に保存します。粒�
 | `[time] dt` | 必須 | 積分 step 幅。 |
 | `[time] max_steps` | `0` | 最大 step 数。`max_time` と `dt` がある場合は `ceil(max_time/dt)` に補完。 |
 | `[time] output_interval` | `1` | dust grid / surface mesh record の出力間隔。 |
-| `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Fortran は step 線分を分割する。`[collision]` にも同名で指定可能。 |
+| `[time] surface_detection_substep` | 未設定/`0` | 表面衝突判定の step 内最大幅。Fortran は step 線分を分割する。 |
 | `[domain] lower`, `upper` | 未設定 | 設定時は非周期軸から出た粒子を escape とする。 |
 | `[domain] periodic_axes` | `[false,false,false]` | true の軸は domain 内へ wrap する。 |
 | `[collision] mode` | `"stick"` | 実装済みは stick のみ。 |

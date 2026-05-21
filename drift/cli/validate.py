@@ -448,7 +448,6 @@ density = 3000.0
 
 [charging]
 mode = "equilibrium"
-use_photoemission = false
 
 [forces]
 gravity = false

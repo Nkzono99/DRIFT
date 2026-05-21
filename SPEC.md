@@ -1309,7 +1309,6 @@ drift validate \
 [run]
 n_particles = 100000
 random_seed = 12345
-mode = "steady_source"
 
 [time]
 dt = 1.0e-4
@@ -1322,8 +1321,6 @@ density = 3000.0
 
 [charging]
 mode = "equilibrium"
-capacitance = "isolated_sphere"
-use_photoemission = true
 
 [photoemission]
 Jph0 = 1.0e-5
@@ -1352,10 +1349,8 @@ factor = 1.0
 
 [collision]
 mode = "stick"
-record_impact_velocity = true
 
 [source]
-normalization = "absolute"
 flux = 1.0
 ```
 

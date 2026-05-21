@@ -158,6 +158,11 @@ native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` restore、region-loca
 secondary flux reduce、rank-local final HDF5 output fallback、shared MPI-HDF5 での spatial
 `/records` hyperslab 集約です。
 
+serial 実行では粒子配列は source injection 前に必要容量へ拡張します。OhHelp 実行では
+native OhHelp の `pbuf/maxlocalp` が初期化時に固定されるため、当面は通信 buffer 容量を
+動的拡張せず、超過時に明示停止します。次段階では OhHelp の `oh2_max_local_particles`
+相当の見積もりを DRIFT boundary に取り込み、`maxlocalp` を global 予測から決めます。
+
 未完の最適化は、field / charging の global read をなくすことです。次の実装では
 `oh3_init` の `ftypes/cfields/fsizes` を DRIFT の `Ex/Ey/Ez/psi_eq/tau_q` に合わせて設定し、
 secondary 有効化時に `oh3_bcast_field` で primary から secondary へ配ります。初期 load と

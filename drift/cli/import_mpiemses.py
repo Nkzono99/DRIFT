@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import shutil
-import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +12,12 @@ from drift.io.mpiemses import (
     discover_mpiemses_plasma_toml,
     load_mpiemses_field_snapshot,
 )
+from drift.progress import create_progress_reporter
 from drift.workspace import FIELD_SNAPSHOT, PLASMA_TOML
 
 
 def main(args: Any) -> int:
-    progress = _progress_reporter()
+    progress = create_progress_reporter("import-mpiemses")
     emses_root = _emses_root_from_args(args)
     progress(f"searching MPIEMSES3D output under {emses_root}")
     output_directory = discover_mpiemses_output_directory(emses_root)
@@ -81,16 +80,6 @@ def _emses_root_from_args(args: Any) -> Path:
     if value is None or str(value).strip() == "":
         raise ValueError("import-mpiemses requires an MPIEMSES3D simulation root directory")
     return Path(value).expanduser().resolve()
-
-
-def _progress_reporter():
-    start = time.monotonic()
-
-    def report(message: str) -> None:
-        elapsed = time.monotonic() - start
-        print(f"[import-mpiemses {elapsed:7.1f}s] {message}", file=sys.stderr, flush=True)
-
-    return report
 
 
 def _path_for_config(path: Path) -> str:

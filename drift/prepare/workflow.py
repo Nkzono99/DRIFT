@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
 
@@ -14,6 +15,7 @@ from drift.prepare.release_kernel import build_simple_release_kernel
 from drift.prepare.run_vdist_runlist import run_vdist_runlist
 from drift.prepare.vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
 from drift.prepare.vdist_runlist import build_vdist_runlist
+from drift.progress import create_progress_reporter
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 from drift.workspace import (
     CHARGING_LUT,
@@ -52,12 +54,15 @@ def prepare_phase(
     execute: bool = False,
     run_vdist: bool = False,
     n_particles: Optional[int] = None,
+    progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     config_file = Path(config_path).resolve()
+    _progress(progress, f"loading config {config_file}")
     config = _load_toml(str(config_file))
     base_dir = config_file.parent
     workspace_dir = Path.cwd()
     output = Path(output_directory).resolve()
+    _progress(progress, f"using prepare output directory {output}")
     output.mkdir(parents=True, exist_ok=True)
 
     mpiemses = _section(config, "mpiemses")
@@ -153,6 +158,12 @@ def prepare_phase(
     vdist_target_mode = str(vdist_targets).lower()
     if vdist_target_mode not in {"grid", "surface", "both"}:
         raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
+    _progress(
+        progress,
+        "resolved inputs: "
+        f"field={_string_or_none(field)}, plasma={_string_or_none(plasma)}, "
+        f"charging_lut={_string_or_none(charging_lut)}, release_kernels={_string_or_none(release_kernel)}",
+    )
 
     release_dir = output / "release_kernels"
     grid_vdist = _vdist_paths(output, "grid")
@@ -166,6 +177,7 @@ def prepare_phase(
         release_dir,
     ):
         directory.mkdir(parents=True, exist_ok=True)
+    _progress(progress, "ensured prepare work directories")
 
     generated_field = output / "field_snapshot.h5"
     generated_release = release_dir / "release_kernels.h5"
@@ -229,7 +241,9 @@ def prepare_phase(
             outputs={"field_snapshot": generated_field},
         )
         if execute:
+            _progress(progress, f"importing MPIEMSES field snapshot from {emses_dir}")
             snapshot = load_mpiemses_field_snapshot(output_directory=emses_dir, plasma_toml=plasma)
+            _progress(progress, f"writing imported field snapshot {generated_field}")
             snapshot.write(generated_field)
             field_for_tables = generated_field
             _last_step(manifest)["status"] = "done"
@@ -267,6 +281,7 @@ def prepare_phase(
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
+                    progress=progress,
                 )
                 if execute and run_vdist:
                     charging_lut = grid_lut
@@ -293,6 +308,7 @@ def prepare_phase(
                     vdist_velocity_range_config=vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
+                    progress=progress,
                 )
                 if execute and run_vdist:
                     surface_charging_lut = surface_lut
@@ -321,6 +337,7 @@ def prepare_phase(
                 notes="Use this table to drive vdist-solver-fortran current-phi jobs.",
             )
             if execute:
+                _progress(progress, f"building vdist jobs {default_vdist['jobs']}")
                 build_vdist_jobs(
                     field_path=str(field_for_tables),
                     output_path=str(default_vdist["jobs"]),
@@ -348,6 +365,7 @@ def prepare_phase(
                 notes="Each row points to a per-target JSON input and optional command-template expansion.",
             )
             if execute:
+                _progress(progress, f"building vdist runlist {default_vdist['runlist']}")
                 build_vdist_runlist(
                     jobs_path=str(default_vdist["jobs"]),
                     output_path=str(default_vdist["runlist"]),
@@ -369,6 +387,7 @@ def prepare_phase(
                     outputs={"vdist_execution": default_vdist["execution"]},
                     notes="Runs the generated job.sh for each vdist target in its workdir.",
                 )
+                _progress(progress, f"running vdist runlist {default_vdist['runlist']}")
                 run_vdist_runlist(
                     runlist_path=str(default_vdist["runlist"]),
                     log_path=str(default_vdist["execution"]),
@@ -382,6 +401,7 @@ def prepare_phase(
                     outputs={"vdist_currents": default_vdist["currents"]},
                     notes="Collects per-target vdist current CSV files into a dense node/psi table.",
                 )
+                _progress(progress, f"collecting vdist currents {default_vdist['currents']}")
                 collect_vdist_currents(
                     runlist_path=str(default_vdist["runlist"]),
                     output_path=str(default_vdist["currents"]),
@@ -395,6 +415,7 @@ def prepare_phase(
                     outputs={"charging_lut": default_vdist["lut"]},
                     notes="Converts collected vdist current-density sweeps into canonical charging_lut.h5.",
                 )
+                _progress(progress, f"importing vdist currents into {default_vdist['lut']}")
                 import_vdist_currents(
                     input_path=str(default_vdist["currents"]),
                     output_path=str(default_vdist["lut"]),
@@ -445,6 +466,7 @@ def prepare_phase(
             workdir=beach_workdir,
             release_config=release_config,
             execute=execute,
+            progress=progress,
         )
 
     can_build_release_from_beach = (
@@ -468,6 +490,7 @@ def prepare_phase(
             outputs={"release_kernels": generated_release},
         )
         if execute:
+            _progress(progress, f"building release kernels {generated_release}")
             release_gate_lut = surface_charging_lut or charging_lut
             build_simple_release_kernel(
                 field_path=str(field_for_tables),
@@ -496,6 +519,7 @@ def prepare_phase(
             notes="Provide BEACH charge history and release_kernel.toml, then use drift build-release-kernels.",
         )
 
+    _progress(progress, f"writing prepare manifest {output / 'prepare_manifest.json'}")
     _write_manifest(output / "prepare_manifest.json", manifest)
     return manifest
 
@@ -612,6 +636,7 @@ def _prepare_beach_case_plan(
     workdir: str | None,
     release_config: Path | None,
     execute: bool,
+    progress: Callable[[str], None] | None = None,
 ) -> None:
     plan_path = output / "beach_case_plan.csv"
     assignment_path = output / "release_kernel_assignment.csv"
@@ -660,6 +685,7 @@ def _prepare_beach_case_plan(
         ),
     )
     if execute:
+        _progress(progress, f"building BEACH representative case plan {plan_path}")
         build_beach_case_plan(
             field_path=str(field_for_tables),
             output_path=str(plan_path),
@@ -678,6 +704,7 @@ def _prepare_beach_case_plan(
             neighbors=neighbors,
             sigma=sigma,
         )
+        _progress(progress, f"building BEACH case work directory {case_workdir}")
         build_beach_case_work(
             plan_path=plan_path,
             workdir=case_workdir,
@@ -708,6 +735,7 @@ def _prepare_vdist_target(
     vdist_velocity_range_config: Any,
     execute: bool,
     run_vdist: bool,
+    progress: Callable[[str], None] | None = None,
 ) -> None:
     target_workdir = _target_vdist_workdir(vdist_workdir, target)
     target_workdir_path = _runlist_workdir_for_manifest(runlist_path, target_workdir)
@@ -720,6 +748,7 @@ def _prepare_vdist_target(
         notes=f"Builds {target} targets with background phi/E context for vdist-solver-fortran.",
     )
     if execute:
+        _progress(progress, f"building {target} vdist jobs {jobs_path}")
         build_vdist_jobs(
             field_path=str(field_for_tables),
             output_path=str(jobs_path),
@@ -748,6 +777,7 @@ def _prepare_vdist_target(
         notes=f"Creates per-{target} current-phi job JSON files and job.sh scripts.",
     )
     if execute:
+        _progress(progress, f"building {target} vdist runlist {runlist_path}")
         target_workdir_path.mkdir(parents=True, exist_ok=True)
         build_vdist_runlist(
             jobs_path=str(jobs_path),
@@ -771,6 +801,7 @@ def _prepare_vdist_target(
             outputs={"vdist_execution": execution_path},
             notes=f"Runs vdist-solver-fortran/current wrapper for each {target} target.",
         )
+        _progress(progress, f"running {target} vdist runlist {runlist_path}")
         run_vdist_runlist(runlist_path=str(runlist_path), log_path=str(execution_path))
         _last_step(manifest)["status"] = "done"
 
@@ -782,6 +813,7 @@ def _prepare_vdist_target(
             outputs={"vdist_currents": currents_path},
             notes=f"Collects {target} current CSV outputs into a dense current-phi table.",
         )
+        _progress(progress, f"collecting {target} vdist currents {currents_path}")
         collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
         _last_step(manifest)["status"] = "done"
 
@@ -793,6 +825,7 @@ def _prepare_vdist_target(
             outputs={"charging_lut": lut_path},
             notes=f"Converts {target} current sweeps into a canonical charging_lut product.",
         )
+        _progress(progress, f"importing {target} vdist currents into {lut_path}")
         import_vdist_currents(
             input_path=str(currents_path),
             output_path=str(lut_path),
@@ -816,6 +849,11 @@ def _prepare_vdist_target(
 
 def _run_if(execute: bool) -> str:
     return "pending" if not execute else "running"
+
+
+def _progress(progress: Callable[[str], None] | None, message: str) -> None:
+    if progress is not None:
+        progress(message)
 
 
 def _record_step(
@@ -853,6 +891,8 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
 
 
 def main(args: Any) -> int:
+    progress = create_progress_reporter("prepare")
+    progress(f"reading prepare config {args.config}")
     manifest = prepare_phase(
         config_path=args.config,
         output_directory=args.output,
@@ -875,7 +915,9 @@ def main(args: Any) -> int:
         execute=args.execute,
         run_vdist=args.run_vdist,
         n_particles=args.n_particles,
+        progress=progress,
     )
+    progress(f"wrote manifest {manifest['outputs']['manifest']}")
     print(f"wrote {manifest['outputs']['manifest']}")
     return 0
 

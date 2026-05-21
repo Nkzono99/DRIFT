@@ -9,23 +9,21 @@ module drift_parallel_runtime
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   implicit none
   private
-  public :: resolve_parallel_runtime, local_macro_count, effective_output_directory, &
-    configure_launch_table_parallel, configure_launch_table_spatial, parallel_hdf5_is_active, &
+  public :: resolve_parallel_runtime, effective_output_directory, &
+    configure_launch_table_spatial, parallel_hdf5_is_active, &
     migrate_particles_spatial, particle_owner_rank_spatial, partition_particles_spatial
 
 contains
 
-  subroutine resolve_parallel_runtime(config, rank, world_size, split_enabled, mpi_io_enabled)
+  subroutine resolve_parallel_runtime(config, rank, world_size, mpi_io_enabled)
     type(t_DriftConfig), intent(in) :: config
     integer, intent(out) :: rank
     integer, intent(out) :: world_size
-    logical, intent(out) :: split_enabled
     logical, intent(out), optional :: mpi_io_enabled
     logical :: mpi_active
     logical :: mpi_requested
     logical :: rank_from_env
     logical :: size_from_env
-    logical :: spatial_requested
     integer :: node_product
 
     rank = config%parallel_rank
@@ -42,22 +40,20 @@ contains
         character(len=32) :: "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS", "MV2_COMM_WORLD_SIZE" &
       ], size_from_env)
     end if
-    spatial_requested = trim(config%parallel_decomposition) == "spatial_ohhelp"
     node_product = product(config%parallel_nodes)
-    mpi_requested = (config%mpi_particle_split .or. spatial_requested) .and. mpi_runtime_is_enabled() .and. &
+    mpi_requested = mpi_runtime_is_enabled() .and. &
       (rank_from_env .or. size_from_env .or. config%parallel_world_size > 1)
     call start_mpi_runtime(mpi_requested, rank, world_size, mpi_active)
     if (rank < 0) rank = 0
     if (world_size <= 0) world_size = 1
     if (rank >= world_size) rank = modulo(rank, world_size)
-    if (spatial_requested .and. node_product /= world_size) then
+    if (node_product /= world_size) then
       error stop "parallel.nodes product must match MPI world size for spatial_ohhelp"
     end if
-    if (spatial_requested .and. world_size > 1 .and. .not. mpi_active) then
-      error stop "parallel.decomposition=spatial_ohhelp with world_size > 1 requires MPI runtime support"
+    if (world_size > 1 .and. .not. mpi_active) then
+      error stop "spatial_ohhelp with world_size > 1 requires MPI runtime support"
     end if
-    split_enabled = config%mpi_particle_split .and. .not. spatial_requested .and. world_size > 1
-    if (present(mpi_io_enabled)) mpi_io_enabled = split_enabled .and. mpi_active
+    if (present(mpi_io_enabled)) mpi_io_enabled = .false.
   end subroutine resolve_parallel_runtime
 
   logical function parallel_hdf5_is_active() result(active)
@@ -100,50 +96,21 @@ contains
     end if
   end subroutine read_env_integer
 
-  integer function local_macro_count(global_count, rank, world_size, split_enabled) result(count)
-    integer, intent(in) :: global_count
-    integer, intent(in) :: rank
-    integer, intent(in) :: world_size
-    logical, intent(in) :: split_enabled
-
-    if (.not. split_enabled .or. world_size <= 1) then
-      count = global_count
-    else
-      count = global_count / world_size
-      if (rank < mod(global_count, world_size)) count = count + 1
-    end if
-  end function local_macro_count
-
-  subroutine effective_output_directory(base_directory, rank, world_size, split_enabled, output_directory)
+  subroutine effective_output_directory(base_directory, rank, world_size, rank_directory_enabled, output_directory)
     character(len=*), intent(in) :: base_directory
     integer, intent(in) :: rank
     integer, intent(in) :: world_size
-    logical, intent(in) :: split_enabled
+    logical, intent(in) :: rank_directory_enabled
     character(len=*), intent(out) :: output_directory
     character(len=32) :: rank_name
 
-    if (split_enabled .and. world_size > 1) then
+    if (rank_directory_enabled .and. world_size > 1) then
       write (rank_name, '("rank_", I6.6)') rank
       output_directory = trim(base_directory)//"/"//trim(rank_name)
     else
       output_directory = trim(base_directory)
     end if
   end subroutine effective_output_directory
-
-  subroutine configure_launch_table_parallel(table, rank, world_size, split_enabled)
-    type(t_LaunchTable), intent(inout) :: table
-    integer, intent(in) :: rank
-    integer, intent(in) :: world_size
-    logical, intent(in) :: split_enabled
-
-    table%cursor = 1
-    table%stride = 1
-    if (.not. table%enabled) return
-    if (split_enabled .and. world_size > 1) then
-      table%cursor = rank + 1
-      table%stride = world_size
-    end if
-  end subroutine configure_launch_table_parallel
 
   subroutine configure_launch_table_spatial(table, field_grid, rank, nodes)
     type(t_LaunchTable), intent(inout) :: table

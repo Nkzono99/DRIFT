@@ -200,15 +200,8 @@ particle_records = 0
 [parallel]
 # OpenMP particle loop.
 particle_parallel = true
-# particle_split uses rank-strided macro-particle ranges. spatial_ohhelp uses
-# OhHelp primary/secondary subdomains and region-local particle advance.
-decomposition = "particle_split" # "particle_split" or "spatial_ohhelp"
-# MPI launcher support: in particle_split mode, each rank writes
-# output/rank_000000 style subdirectories and receives a disjoint
-# macro-particle subset.
-mpi_particle_split = true
-# Cartesian MPI process grid for spatial_ohhelp mode. Product must match MPI
-# world size when spatial_ohhelp is enabled.
+# MPI always uses spatial OhHelp primary/secondary subdomains. Product must
+# match MPI world size when running with multiple ranks.
 nodes = [1, 1, 1]
 # rank = 0
 # world_size = 1

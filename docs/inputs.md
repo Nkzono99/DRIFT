@@ -161,7 +161,7 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[output] raw_csv` | logical | `false` | Fortran | デバッグ用 raw CSV も追加で出す。 |
 | `[output] particle_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
-| `[parallel] mpi_particle_split` | logical | `true` | Fortran | MPI launcher 環境変数から rank/world を推定し source 粒子を分担。 |
+| `[parallel] nodes` | integer[3] | `[1,1,1]` | Fortran | spatial OhHelp の Cartesian MPI process grid。MPI world size と一致させる。 |
 | `[parallel] rank`, `world_size` | integer | `-1` | Fortran | launcher 環境変数が無い場合の明示 rank/world。 |
 
 ## Prepare phase・vdist・BEACH 代表 case

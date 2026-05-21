@@ -77,7 +77,6 @@ contains
     write (unit, "(A)") "directory = ""build/test-mpi-spatial-runner/output"""
     write (unit, "(A)") "raw_csv = false"
     write (unit, "(A)") "[parallel]"
-    write (unit, "(A)") "decomposition = ""spatial_ohhelp"""
     write (unit, "(A)") "nodes = [2, 1, 1]"
     close (unit)
   end subroutine write_config

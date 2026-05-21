@@ -1,8 +1,8 @@
 # 並列化方針
 
-DRIFT の本線は、MPI による空間領域分割と OpenMP による rank 内粒子並列です。
-`parallel.decomposition = "spatial_ohhelp"` では MPIEMSES3D と同じ OhHelp を使い、
-rank ごとに primary / secondary subdomain を持つ負荷分散経路を使います。
+DRIFT の本線は、MPI による OhHelp 空間領域分割と OpenMP による rank 内粒子並列です。
+MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / secondary subdomain を
+持つ負荷分散経路を使います。
 
 ## 現状
 
@@ -13,8 +13,7 @@ rank ごとに primary / secondary subdomain を持つ負荷分散経路を使�
     thread-local merge を使う。
 - MPI:
   - `drift_parallel_runtime` が MPI runtime startup、rank/world size 検出、rank 別 output directory を扱う。
-  - `mpi_particle_split = true` では launch table と macro-particle count を rank で分割する。
-  - `parallel.decomposition = "spatial_ohhelp"` では launch table を spatial owner rank へ compact し、
+  - launch table を spatial owner rank へ compact し、
     field grid、charging LUT、flux accumulator を primary / secondary の 2 region state へ slice する。
   - step 前後の active 粒子は OhHelp native `pbuf/pbase` と同期し、`oh3_transbound` で
     rank 間移動と primary/secondary load balance を行う。
@@ -95,9 +94,9 @@ rank-local 化の対象は次です。
 1. OhHelp build boundary を追加する。実装済み。
    - `fpm.toml` に `ohhelpf` を固定 revision で追加する。
    - `src/mpi/ohhelp/` に薄い wrapper module を置く。
-   - この段階では既存 particle split の挙動は変えず、OpenMP test と MPI runtime build を壊さないことを確認する。
+   - この段階では OpenMP test と MPI runtime build を壊さないことを確認する。
 2. 静的空間分割 state を DRIFT 側に導入する。実装済み。
-   - config に `[parallel].decomposition = "spatial_ohhelp"` と `[parallel].nodes = [nx, ny, nz]` を追加する。
+   - config に `[parallel].nodes = [nx, ny, nz]` を追加する。
    - `nodes` 積が MPI communicator size と一致しない場合は起動時に停止する。
    - まず load balancing なしで、global grid から local bounds と ghost bounds を決める。
 3. Grid product を local allocation に変える。部分実装。
@@ -151,9 +150,8 @@ rank-local 化の対象は次です。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
   rank-local cell range、ghost range、cell owner rank を計算する。OhHelp の 0-based
   half-open subdomain range を受け取るための bounds-based initializer も持つ。
-- `parallel.decomposition = "particle_split"` は macro-particle range split 経路、
-  `"spatial_ohhelp"` は OhHelp spatial domain decomposition 経路です。`parallel.nodes` の
-  product は spatial mode で MPI world size と一致している必要があります。
+- MPI decomposition は OhHelp spatial domain decomposition に一本化しています。
+  `parallel.nodes` の product は MPI world size と一致している必要があります。
 
 接続済みの部分は release source の spatial compact、primary/secondary region state、
 native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` restore、region-local particle advance、

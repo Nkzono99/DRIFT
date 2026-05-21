@@ -73,8 +73,6 @@ module drift_config
     logical :: flux_grid_shape_configured = .false.
     character(len=256) :: collision_mode = "stick"
     logical :: particle_parallel = .true.
-    logical :: mpi_particle_split = .true.
-    character(len=256) :: parallel_decomposition = "particle_split"
     integer :: parallel_nodes(3) = [1, 1, 1]
     integer :: parallel_rank = -1
     integer :: parallel_world_size = -1
@@ -272,10 +270,6 @@ contains
       call parse_string(value, config%collision_mode)
     case ("parallel.particle_parallel")
       call parse_logical(value, config%particle_parallel)
-    case ("parallel.mpi_particle_split")
-      call parse_logical(value, config%mpi_particle_split)
-    case ("parallel.decomposition")
-      call parse_string(value, config%parallel_decomposition)
     case ("parallel.nodes")
       call parse_integer_vector3(value, config%parallel_nodes)
     case ("parallel.rank")
@@ -312,11 +306,6 @@ contains
         config%near_surface_debye_length <= 0.0_dp .and. config%near_surface_cutoff_distance <= 0.0_dp) then
       error stop "near_surface length scale must be positive when forces.near_surface=true"
     end if
-    select case (trim(config%parallel_decomposition))
-    case ("particle_split", "spatial_ohhelp")
-    case default
-      error stop "parallel.decomposition must be particle_split or spatial_ohhelp"
-    end select
     if (any(config%parallel_nodes <= 0)) error stop "parallel.nodes entries must be positive"
   end subroutine finalize_config
 

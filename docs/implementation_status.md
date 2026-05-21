@@ -34,7 +34,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh, accumulation/near-surface。release sampling は mesh 非依存 |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
-| Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は runtime startup、rank/world-size based particle split、OhHelp primary/secondary 空間分割、native `oh3_transbound` に対応。field/charging 入力は global read 後の region slice なので大規模向け最適化中 |
+| Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と native `oh3_transbound` に一本化。field/charging 入力は global read 後の region slice なので大規模向け最適化中 |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 

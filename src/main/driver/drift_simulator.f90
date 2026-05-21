@@ -16,8 +16,8 @@ module drift_simulator
     transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
   use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
-  use drift_parallel_runtime, only: configure_launch_table_parallel, configure_launch_table_spatial, &
-    effective_output_directory, local_macro_count, migrate_particles_spatial, resolve_parallel_runtime
+  use drift_parallel_runtime, only: configure_launch_table_spatial, &
+    effective_output_directory, migrate_particles_spatial, resolve_parallel_runtime
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
@@ -113,7 +113,6 @@ contains
     character(len=512) :: generated_path
     character(len=512) :: accumulation_path
     character(len=512) :: output_directory
-    logical :: mpi_split_enabled
     logical :: mpi_io_enabled
     logical :: output_rank_split_enabled
     logical :: particle_records_enabled
@@ -128,16 +127,18 @@ contains
     integer :: ohhelp_region_last(OHHELP_REGION_COUNT)
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
-    call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_split_enabled, mpi_io_enabled)
-    local_macro_particles_per_step = local_macro_count(config%macro_particles_per_step, mpi_rank, mpi_world_size, mpi_split_enabled)
+    call resolve_parallel_runtime(config, mpi_rank, mpi_world_size, mpi_io_enabled)
+    local_macro_particles_per_step = config%macro_particles_per_step
     call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
     call read_release_kernel_if_available(config, launch_table)
-    call configure_launch_table_parallel(launch_table, mpi_rank, mpi_world_size, mpi_split_enabled)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     if (field_grid%enabled) global_field_grid = field_grid
-    spatial_enabled = is_spatial_decomposition(config) .and. field_grid%enabled
-    ohhelp_enabled = is_ohhelp_decomposition(config) .and. spatial_enabled .and. mpi_world_size > 1
-    output_rank_split_enabled = mpi_split_enabled .or. (is_spatial_decomposition(config) .and. mpi_world_size > 1 .and. .not. mpi_io_enabled)
+    if (mpi_world_size > 1 .and. .not. field_grid%enabled) then
+      error stop "spatial_ohhelp MPI execution requires fields.field_snapshot"
+    end if
+    spatial_enabled = field_grid%enabled
+    ohhelp_enabled = spatial_enabled .and. mpi_world_size > 1
+    output_rank_split_enabled = mpi_world_size > 1 .and. .not. mpi_io_enabled
     call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, output_rank_split_enabled, output_directory)
     if (spatial_enabled) then
       call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
@@ -377,18 +378,6 @@ contains
     )
   end subroutine read_release_kernel_if_available
 
-  logical function is_spatial_decomposition(config) result(spatial)
-    type(t_DriftConfig), intent(in) :: config
-
-    spatial = trim(config%parallel_decomposition) == "spatial_ohhelp"
-  end function is_spatial_decomposition
-
-  logical function is_ohhelp_decomposition(config) result(ohhelp)
-    type(t_DriftConfig), intent(in) :: config
-
-    ohhelp = trim(config%parallel_decomposition) == "spatial_ohhelp"
-  end function is_ohhelp_decomposition
-
   subroutine prepare_ohhelp_flux_for_output(regions, flux)
     type(t_OhhelpRegionSet), intent(inout) :: regions
     type(t_FluxAccumulator), intent(inout) :: flux
@@ -517,10 +506,10 @@ contains
     call read_finbound_primitives_hdf5(trim(path), finbound_geometry)
   end subroutine read_finbound_primitives_if_available
 
-  subroutine flush_hdf5_record_if_requested(config, output_directory, mpi_split_enabled, mpi_io_enabled, spatial_enabled, global_field_grid, flux, step)
+  subroutine flush_hdf5_record_if_requested(config, output_directory, rank_directory_enabled, mpi_io_enabled, spatial_enabled, global_field_grid, flux, step)
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
-    logical, intent(in) :: mpi_split_enabled
+    logical, intent(in) :: rank_directory_enabled
     logical, intent(in) :: mpi_io_enabled
     logical, intent(in) :: spatial_enabled
     type(t_FieldGrid), intent(in) :: global_field_grid
@@ -535,7 +524,7 @@ contains
     if (spatial_enabled .and. global_field_grid%enabled .and. hdf5_parallel_is_enabled()) then
       output_path = resolved_hdf5_output_path(config, config%output_directory, .false., .true.)
     else
-      output_path = resolved_hdf5_output_path(config, output_directory, mpi_split_enabled, mpi_io_enabled)
+      output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled, mpi_io_enabled)
     end if
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
@@ -552,14 +541,14 @@ contains
   end subroutine flush_hdf5_record_if_requested
 
   subroutine write_hdf5_output_if_requested( &
-    config, output_directory, mpi_split_enabled, mpi_io_enabled, particles, particle_count, history, flux, &
+    config, output_directory, rank_directory_enabled, mpi_io_enabled, particles, particle_count, history, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
     escape_boundary_count, escape_boundary_charge &
   )
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
-    logical, intent(in) :: mpi_split_enabled
+    logical, intent(in) :: rank_directory_enabled
     logical, intent(in) :: mpi_io_enabled
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
@@ -579,7 +568,7 @@ contains
     character(len=512) :: output_path
     character(len=512) :: output_parent
 
-    output_path = resolved_hdf5_output_path(config, output_directory, mpi_split_enabled, mpi_io_enabled)
+    output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled, mpi_io_enabled)
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
     if (mpi_io_enabled .and. hdf5_parallel_is_enabled()) then
@@ -599,10 +588,10 @@ contains
     end if
   end subroutine write_hdf5_output_if_requested
 
-  pure function resolved_hdf5_output_path(config, output_directory, mpi_split_enabled, mpi_io_enabled) result(output_path)
+  pure function resolved_hdf5_output_path(config, output_directory, rank_directory_enabled, mpi_io_enabled) result(output_path)
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
-    logical, intent(in) :: mpi_split_enabled
+    logical, intent(in) :: rank_directory_enabled
     logical, intent(in) :: mpi_io_enabled
     character(len=512) :: output_path
 
@@ -612,7 +601,7 @@ contains
       else
         output_path = trim(output_directory)//"/dust_output.h5"
       end if
-    else if (mpi_split_enabled .and. .not. mpi_io_enabled) then
+    else if (rank_directory_enabled .and. .not. mpi_io_enabled) then
       output_path = trim(output_directory)//"/"//trim(basename(config%output_hdf5))
     else
       output_path = trim(config%output_hdf5)

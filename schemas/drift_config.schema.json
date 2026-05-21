@@ -582,18 +582,9 @@
           "type": "boolean",
           "description": "Enable OpenMP particle-loop parallelism."
         },
-        "decomposition": {
-          "type": "string",
-          "enum": ["particle_split", "spatial_ohhelp"],
-          "description": "MPI decomposition mode. particle_split splits macro-particle ranges; spatial_ohhelp uses OhHelp spatial domain decomposition with primary/secondary load-balance regions."
-        },
-        "mpi_particle_split": {
-          "type": "boolean",
-          "description": "Split macro-particle ranges across launcher-detected ranks in particle_split mode."
-        },
         "nodes": {
           "$ref": "#/definitions/integerVector3",
-          "description": "Cartesian MPI process grid for spatial_ohhelp mode. The product must match MPI world size."
+          "description": "Cartesian MPI process grid for the spatial OhHelp mode. The product must match MPI world size."
         },
         "rank": {
           "type": "integer",

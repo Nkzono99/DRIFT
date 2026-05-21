@@ -345,9 +345,9 @@ MPIEMSES 由来の field grid に自動で合わせます。粗く出したい�
 release/impact/sticking の蓄積は grid へ 1 次 CIC で入れます。可視化で surface 表示が
 必要な場合は、解析側で任意の mesh を作り `/grid_accumulation` から補間します。
 
-MPI particle split 実行では、MPI 対応 HDF5 が有効なビルドなら ranks が
-`<output.directory>/dust_output.h5` へ collective に粒子 data を書き、grid/diagnostics は集約して
-同じファイルへ置きます。MPI-HDF5 が無い場合は rank-local HDF5 へ fallback します。
+MPI 実行は OhHelp 空間分割を使います。streaming `/records` は MPI 対応 HDF5 が有効なビルドで
+`<output.directory>/dust_output.h5` へ rank-local hyperslab として逐次 flush します。
+final output は MPI-HDF5 が無い場合と同様、rank-local HDF5 へ fallback します。
 
 ## 8. Analysis
 

@@ -172,7 +172,6 @@ def prepare_phase(
     grid_vdist = vdist_paths(output, "grid")
     surface_vdist = vdist_paths(output, "surface")
     vdist_runner = vdist_runner_paths(output)
-    default_vdist = grid_vdist if vdist_target_mode == "grid" else surface_vdist
     for directory in (
         vdist_runner["workdir"],
         grid_vdist["root"],
@@ -207,8 +206,6 @@ def prepare_phase(
         "outputs": {
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
             "release_kernels": str(generated_release if release_kernel is None else release_kernel),
-            "vdist_jobs": str(default_vdist["jobs"]),
-            "vdist_runlist": str(default_vdist["runlist"]),
             "vdist_grid_jobs": str(grid_vdist["jobs"]),
             "vdist_grid_runlist": str(grid_vdist["runlist"]),
             "vdist_surface_jobs": str(surface_vdist["jobs"]),
@@ -216,11 +213,8 @@ def prepare_phase(
             "vdist_runner": str(vdist_runner["job"]),
             "vdist_runner_script": str(vdist_runner["script"]),
             "vdist_runner_workdir": str(vdist_runner["workdir"]),
-            "vdist_workdir": str(default_vdist["workdir"]),
-            "vdist_execution": str(default_vdist["execution"]),
             "vdist_grid_execution": str(grid_vdist["execution"]),
             "vdist_surface_execution": str(surface_vdist["execution"]),
-            "vdist_currents": str(default_vdist["currents"]),
             "vdist_grid_currents": str(grid_vdist["currents"]),
             "vdist_surface_currents": str(surface_vdist["currents"]),
             "beach_case_plan": str(release_dir / "beach_case_plan.csv"),

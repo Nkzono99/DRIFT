@@ -85,7 +85,6 @@ def _external_job_counts(outputs: object) -> dict[str, int]:
     if not isinstance(outputs, dict):
         return {}
     keys = (
-        "vdist_runlist",
         "vdist_grid_runlist",
         "vdist_surface_runlist",
         "beach_case_plan",

@@ -1,3 +1,5 @@
+#:schema https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json
+
 [run]
 n_particles = 100000
 random_seed = 12345

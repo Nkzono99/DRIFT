@@ -15,7 +15,8 @@
 | `inputs/plasma.toml` | import / scaffold | MPIEMSES3D の geometry、周期境界、finbound、surface 情報の入力。DRIFT 側で直接編集する対象ではない。 |
 | `configs/example_drift.toml` | 利用者 / テスト | 本線の飛翔シミュレーション、prepare phase、Fortran runner の設定例。 |
 | `configs/example_release_kernel.toml` | 利用者 / テスト | BEACH charge history から `release_kernels.h5` を作る設定例。 |
-| `schemas/*.schema.yaml` | validation / 開発者 | canonical HDF5 product の draft schema。TOML 設定 schema ではない。 |
+| `schemas/drift_config.schema.json` | editor / 利用者 | `drift.toml` 用 JSON Schema。`drift init` が生成する `drift.toml` は GitHub raw の `#:schema` コメントでこれを参照する。 |
+| `schemas/*.schema.yaml` | validation / 開発者 | canonical HDF5 product の draft schema。 |
 
 `drift-sim drift.toml` は Fortran runner を直接起動する入口です。Python CLI の
 `drift` と名前が衝突するため、シミュレーション実行ファイル名は `drift-sim` です。

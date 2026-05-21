@@ -1,0 +1,605 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json",
+  "title": "DRIFT simulation configuration",
+  "description": "Configuration file for DRIFT dust release, charging, flight, collision, prepare, and output workflows.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "run": {
+      "type": "object",
+      "description": "Top-level particle simulation controls.",
+      "additionalProperties": true,
+      "properties": {
+        "n_particles": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total number of dust macro-particles to sample for a batch run."
+        },
+        "random_seed": {
+          "type": "integer",
+          "description": "Seed for deterministic stochastic sampling."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["steady_source", "batch"],
+          "description": "Runner mode. steady_source continuously injects macro-particles according to [source]."
+        }
+      }
+    },
+    "time": {
+      "type": "object",
+      "description": "Time integration and output cadence.",
+      "additionalProperties": true,
+      "properties": {
+        "dt": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Simulation time step in seconds."
+        },
+        "max_time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Maximum physical integration time in seconds."
+        },
+        "max_steps": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum number of integration steps."
+        },
+        "output_interval": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Write summary output every this many steps."
+        },
+        "surface_detection_substep": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional maximum internal step width for surface collision detection."
+        }
+      }
+    },
+    "fields": {
+      "type": "object",
+      "description": "Electric and magnetic field input selection.",
+      "additionalProperties": true,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["uniform", "grid"],
+          "description": "Field source. uniform uses constant vectors; grid reads field_snapshot.h5."
+        },
+        "field_snapshot": {
+          "type": "string",
+          "description": "Path to canonical field_snapshot.h5 used by HDF5-enabled drift-sim."
+        },
+        "plasma_toml": {
+          "type": "string",
+          "description": "Path to the imported MPIEMSES3D plasma.toml for prepare and raycast geometry."
+        },
+        "emses_output_directory": {
+          "type": "string",
+          "description": "Original MPIEMSES3D output directory used by import-mpiemses."
+        },
+        "electric": {
+          "$ref": "#/definitions/vector3",
+          "description": "Uniform electric field vector in SI units."
+        },
+        "magnetic": {
+          "$ref": "#/definitions/vector3",
+          "description": "Uniform magnetic field vector in SI units."
+        }
+      }
+    },
+    "dust": {
+      "type": "object",
+      "description": "Dust radius distribution and material density.",
+      "additionalProperties": true,
+      "properties": {
+        "size_bins": {
+          "$ref": "#/definitions/numberArray",
+          "description": "Representative dust radii in meters."
+        },
+        "radius_edges": {
+          "$ref": "#/definitions/numberArray",
+          "description": "Dust radius bin edges used by continuous radius sampling."
+        },
+        "size_weights": {
+          "$ref": "#/definitions/numberArray",
+          "description": "Relative sampling weights for size_bins or radius bins."
+        },
+        "radius_sampling": {
+          "type": "string",
+          "enum": ["bin_center", "uniform", "log_uniform"],
+          "description": "Radius sampling rule."
+        },
+        "density": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Dust material mass density in kg/m3."
+        }
+      }
+    },
+    "charging": {
+      "type": "object",
+      "description": "Dust charging model and lookup-table inputs.",
+      "additionalProperties": true,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["fixed", "equilibrium", "relaxation", "explicit"],
+          "description": "Charging update mode used by prepare and the Fortran runner."
+        },
+        "charging_lut": {
+          "type": "string",
+          "description": "Path to canonical charging_lut.h5 for grid charging."
+        },
+        "lut": {
+          "type": "string",
+          "description": "Alias for charging_lut."
+        },
+        "surface_charging_lut": {
+          "type": "string",
+          "description": "Path to surface charging LUT used for BEACH release gating."
+        },
+        "capacitance": {
+          "type": "string",
+          "enum": ["isolated_sphere"],
+          "description": "Capacitance model used to convert equilibrium potential to charge."
+        },
+        "use_photoemission": {
+          "type": "boolean",
+          "description": "Enable photoemission contributions in prepare or explicit charging."
+        }
+      }
+    },
+    "photoemission": {
+      "type": "object",
+      "description": "Photoelectron charging and MPIEMSES3D raycast illumination settings.",
+      "additionalProperties": true,
+      "properties": {
+        "Jph0": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Nominal photoelectron current density in A/m2."
+        },
+        "current_density": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Raycast explicit charging current density in A/m2."
+        },
+        "Eph": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Positive-potential escape scale for the exponential photoemission model."
+        },
+        "model": {
+          "type": "string",
+          "enum": ["exponential_escape"],
+          "description": "Photoemission current model."
+        },
+        "explicit_charging": {
+          "type": "boolean",
+          "description": "Apply explicit dQ from raycast illumination during time integration."
+        },
+        "plasma_toml": {
+          "type": "string",
+          "description": "MPIEMSES3D plasma.toml used for raycast surface geometry."
+        },
+        "species_index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "MPIEMSES3D species index selected from nflag_emit = 2."
+        },
+        "ray_zenith_angle_deg": {
+          "type": "number",
+          "description": "Solar ray zenith angle in degrees. import-mpiemses reads [emissn] ray_zenith_angle_deg or falls back to vdthz(1)."
+        },
+        "ray_azimuth_angle_deg": {
+          "type": "number",
+          "description": "Solar ray azimuth angle in degrees. import-mpiemses reads [emissn] ray_azimuth_angle_deg or falls back to vdthxy(1)-180."
+        },
+        "decrease_current_according_to_incident_angle": {
+          "type": "boolean",
+          "description": "Scale photoelectron current by projected area using the solar incidence angle."
+        },
+        "periodic_raycast": {
+          "type": "boolean",
+          "description": "Use periodic copies of the surface geometry when checking illumination."
+        },
+        "max_periodic_shift": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Maximum periodic image shift in grid units for periodic raycast."
+        }
+      }
+    },
+    "forces": {
+      "type": "object",
+      "description": "Force terms enabled in the Fortran runner.",
+      "additionalProperties": true,
+      "properties": {
+        "electrostatic": {
+          "type": "boolean",
+          "description": "Enable the Q E force."
+        },
+        "gravity": {
+          "oneOf": [{"type": "boolean"}, {"$ref": "#/definitions/vector3"}],
+          "description": "Enable default gravity, disable gravity, or set an explicit acceleration vector in m/s2."
+        },
+        "polarization": {
+          "type": "boolean",
+          "description": "Enable conducting-sphere polarization force."
+        },
+        "polarization_factor": {
+          "type": "number",
+          "description": "Multiplier for the polarization force."
+        },
+        "polarization_step": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Finite-difference step for polarization force evaluation."
+        },
+        "image_force": {
+          "type": "boolean",
+          "description": "Enable grounded-plane image-force approximation against the nearest surface triangle."
+        },
+        "image_force_factor": {
+          "type": "number",
+          "description": "Multiplier for the image force."
+        },
+        "image_force_min_distance": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Minimum distance used to regularize image-force evaluation."
+        },
+        "ion_drag": {
+          "type": "boolean",
+          "description": "Enable uniform ion-flow drag."
+        },
+        "near_surface": {
+          "type": "boolean",
+          "description": "Enable near-surface force correction from surface charge density."
+        }
+      }
+    },
+    "ion_drag": {
+      "type": "object",
+      "description": "Uniform ion-flow drag parameters.",
+      "additionalProperties": true,
+      "properties": {
+        "ion_density": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Ion number density in m-3."
+        },
+        "ion_velocity": {
+          "$ref": "#/definitions/vector3",
+          "description": "Ion bulk velocity vector in m/s."
+        },
+        "ion_mass_amu": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Ion mass in atomic mass units."
+        },
+        "coefficient": {
+          "type": "number",
+          "description": "Dimensionless ion drag coefficient."
+        },
+        "thermal_speed": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Ion thermal speed in m/s."
+        }
+      }
+    },
+    "near_surface": {
+      "type": "object",
+      "description": "Near-surface electric force correction parameters.",
+      "additionalProperties": true,
+      "properties": {
+        "debye_length": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Debye length in meters."
+        },
+        "cutoff_distance": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Optional cutoff distance in meters."
+        },
+        "factor": {
+          "type": "number",
+          "description": "Multiplier for the near-surface correction."
+        }
+      }
+    },
+    "collision": {
+      "type": "object",
+      "description": "Surface collision behavior.",
+      "additionalProperties": true,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["stick", "pass"],
+          "description": "Collision handling mode."
+        },
+        "record_impact_velocity": {
+          "type": "boolean",
+          "description": "Record particle impact velocity at collision."
+        },
+        "surface_detection_substep": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Collision-local maximum internal step width."
+        }
+      }
+    },
+    "domain": {
+      "type": "object",
+      "description": "Simulation bounds and periodic wrapping.",
+      "additionalProperties": true,
+      "properties": {
+        "lower": {
+          "$ref": "#/definitions/vector3",
+          "description": "Lower simulation bounds in SI coordinates."
+        },
+        "upper": {
+          "$ref": "#/definitions/vector3",
+          "description": "Upper simulation bounds in SI coordinates."
+        },
+        "periodic_axes": {
+          "$ref": "#/definitions/booleanVector3",
+          "description": "Periodic wrapping flags for x, y, and z."
+        },
+        "grid_shape": {
+          "$ref": "#/definitions/integerVector3",
+          "description": "Fallback grid shape when no field_snapshot grid is available."
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "description": "Dust source and release-kernel controls.",
+      "additionalProperties": true,
+      "properties": {
+        "normalization": {
+          "type": "string",
+          "enum": ["absolute"],
+          "description": "Source flux normalization convention."
+        },
+        "flux": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Dust source flux used for macro-particle weights."
+        },
+        "macro_particles_per_step": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of macro-particles emitted each time step in steady_source mode."
+        },
+        "start_step": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "First step that emits source particles."
+        },
+        "end_step": {
+          "type": "integer",
+          "description": "Last emitting step, or a negative value for no explicit end."
+        },
+        "position": {
+          "$ref": "#/definitions/vector3",
+          "description": "Point-source position in SI coordinates."
+        },
+        "velocity": {
+          "$ref": "#/definitions/vector3",
+          "description": "Initial dust velocity in m/s."
+        },
+        "release_kernels": {
+          "type": "string",
+          "description": "Path to canonical release_kernels.h5."
+        }
+      }
+    },
+    "vdist": {
+      "type": "object",
+      "description": "Velocity-distribution and current-table prepare workflow settings.",
+      "additionalProperties": true,
+      "properties": {
+        "psi_grid": {
+          "$ref": "#/definitions/numberArray",
+          "description": "Dust surface-potential grid in volts for current sampling."
+        },
+        "command_template": {
+          "type": "string",
+          "description": "External vdist command template. Placeholders include {input_json_q} and {output_csv_q}."
+        },
+        "workdir": {
+          "type": "string",
+          "description": "Optional vdist work directory override."
+        },
+        "input_unit_system": {
+          "type": "string",
+          "enum": ["si", "emses"],
+          "description": "Unit system used for generated vdist input JSON."
+        },
+        "output_unit_system": {
+          "type": "string",
+          "enum": ["si", "emses"],
+          "description": "Unit system expected from vdist output."
+        }
+      }
+    },
+    "vdist_velocity_range": {
+      "type": "object",
+      "description": "Optional automatic velocity-range hints for vdist jobs.",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable velocity-range hint generation."
+        },
+        "reference": {
+          "type": "string",
+          "description": "Reference boundary or location used for energy-conservation mapping."
+        },
+        "reference_phi_mode": {
+          "type": "string",
+          "description": "Potential selection rule at the reference location."
+        },
+        "margin_fraction": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Fractional speed margin applied to the estimated bound."
+        },
+        "margin_speed": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Absolute speed margin in m/s."
+        },
+        "species": {
+          "type": "array",
+          "description": "Species-specific reference speed quantiles.",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "name": {"type": "string", "description": "Species name."},
+              "charge": {"type": "number", "description": "Species charge in coulombs."},
+              "mass": {"type": "number", "exclusiveMinimum": 0, "description": "Species mass in kg."},
+              "speed_quantile": {"type": "number", "minimum": 0, "description": "Reference speed quantile in m/s."}
+            }
+          }
+        }
+      }
+    },
+    "beach_cases": {
+      "type": "object",
+      "description": "Representative BEACH case selection for release-kernel construction.",
+      "additionalProperties": true,
+      "properties": {
+        "representative_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of expensive representative surface cases selected by prepare."
+        },
+        "velocity_distribution": {
+          "type": "string",
+          "description": "Optional full surface velocity distribution product."
+        },
+        "velocity_distance_metric": {
+          "type": "string",
+          "enum": ["hellinger", "jensen_shannon", "l2"],
+          "description": "Metric used to compare axisymmetric velocity distributions."
+        },
+        "velocity_weight": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Weight applied to velocity-distribution distance."
+        },
+        "feature_weight": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Weight applied to geometric or plasma features."
+        },
+        "velocity_radial_bins": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of radial bins used for velocity features."
+        },
+        "assignment_neighbors": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of representative neighbors used for non-representative assignment."
+        },
+        "assignment_sigma": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Distance scale for assignment weights. Zero disables exponential smoothing."
+        },
+        "command_template": {
+          "type": "string",
+          "description": "External BEACH representative-case command template."
+        },
+        "workdir": {
+          "type": "string",
+          "description": "Optional BEACH work directory override."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "Simulation output layout and detail level.",
+      "additionalProperties": true,
+      "properties": {
+        "layout": {
+          "type": "string",
+          "enum": ["combined", "split"],
+          "description": "Output HDF5 layout."
+        },
+        "directory": {
+          "type": "string",
+          "description": "Output directory path."
+        },
+        "raw_csv": {
+          "type": "boolean",
+          "description": "Write debug raw CSV output."
+        },
+        "particle_records": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum number of detailed particle trajectory records to retain."
+        }
+      }
+    },
+    "parallel": {
+      "type": "object",
+      "description": "Shared-memory and launcher-detected rank splitting controls.",
+      "additionalProperties": true,
+      "properties": {
+        "particle_parallel": {
+          "type": "boolean",
+          "description": "Enable OpenMP particle-loop parallelism."
+        },
+        "mpi_particle_split": {
+          "type": "boolean",
+          "description": "Split macro-particle ranges across launcher-detected ranks without linking libmpi."
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Manual rank override."
+        },
+        "world_size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Manual world-size override."
+        }
+      }
+    }
+  },
+  "definitions": {
+    "vector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {"type": "number"}
+    },
+    "booleanVector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {"type": "boolean"}
+    },
+    "integerVector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {"type": "integer", "minimum": 0}
+    },
+    "numberArray": {
+      "type": "array",
+      "items": {"type": "number"}
+    }
+  }
+}

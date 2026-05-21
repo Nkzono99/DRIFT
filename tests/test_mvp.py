@@ -1454,6 +1454,12 @@ max_periodic_shift = 12.0
             root = Path(tmp) / "drift_case"
             init_workspace(root=root)
             self.assertTrue((root / "drift.toml").exists())
+            drift_config = (root / "drift.toml").read_text(encoding="utf-8")
+            self.assertTrue(
+                drift_config.startswith(
+                    "#:schema https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json"
+                )
+            )
             self.assertTrue((root / "release_kernel.toml").exists())
             self.assertTrue((root / "inputs").is_dir())
             self.assertTrue((root / "prepare").is_dir())
@@ -1465,6 +1471,13 @@ max_periodic_shift = 12.0
             self.assertTrue((root / "run" / "staging").is_dir())
             self.assertTrue((root / "output").is_dir())
             self.assertTrue((root / "analysis").is_dir())
+
+    def test_drift_config_json_schema_has_descriptions(self) -> None:
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "drift_config.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        self.assertEqual(schema["$id"], "https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json")
+        self.assertIn("description", schema["properties"]["fields"])
+        self.assertIn("description", schema["properties"]["photoemission"]["properties"]["ray_zenith_angle_deg"])
 
     def test_import_plasma_toml_v2_boundary_groups_with_plane_circle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

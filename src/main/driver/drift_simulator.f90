@@ -160,7 +160,7 @@ contains
         generated_volume = generated_volume + step_generated_volume
         do iparticle = old_particle_count + 1, particle_count
           call accumulate_generation(generation, particles(iparticle))
-          call accumulate_grid_generation_cic(flux, particles(iparticle))
+          call accumulate_grid_generation_cic(flux, particles(iparticle), use_atomic=.false.)
         end do
       end if
 

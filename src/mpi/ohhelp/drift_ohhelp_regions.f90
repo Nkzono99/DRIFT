@@ -11,16 +11,25 @@ module drift_ohhelp_regions
   implicit none
   private
 
+  integer, parameter :: OHHELP_REGION_COUNT = 2
+  integer, parameter :: OHHELP_PRIMARY = 1
+  integer, parameter :: OHHELP_SECONDARY = 2
+
   type :: t_OhhelpRegionSet
-    logical :: active(2) = [.false., .false.]
-    integer :: sdid(2) = [-1, -1]
-    type(t_SpatialDecomposition) :: decomp(2)
-    type(t_FieldGrid) :: field_grid(2)
-    type(t_ChargingTable) :: charging_table(2)
-    type(t_FluxAccumulator) :: flux(2)
-    type(t_FinboundCollisionGeometry) :: finbound_geometry(2)
+    ! Slot 1 is this rank's primary subdomain; slot 2 is the secondary
+    ! subdomain this rank may help when OhHelp balances particle load.
+    logical :: active(OHHELP_REGION_COUNT) = [.false., .false.]
+    integer :: sdid(OHHELP_REGION_COUNT) = [-1, -1]
+    type(t_SpatialDecomposition) :: decomp(OHHELP_REGION_COUNT)
+    type(t_FieldGrid) :: field_grid(OHHELP_REGION_COUNT)
+    type(t_ChargingTable) :: charging_table(OHHELP_REGION_COUNT)
+    type(t_FluxAccumulator) :: flux(OHHELP_REGION_COUNT)
+    type(t_FinboundCollisionGeometry) :: finbound_geometry(OHHELP_REGION_COUNT)
   end type t_OhhelpRegionSet
 
+  public :: OHHELP_PRIMARY
+  public :: OHHELP_REGION_COUNT
+  public :: OHHELP_SECONDARY
   public :: t_OhhelpRegionSet
   public :: broadcast_ohhelp_region_grid_state
   public :: configure_ohhelp_region_decompositions
@@ -48,7 +57,7 @@ contains
     regions%active = .false.
     regions%sdid = sdid
 
-    do ps = 1, 2
+    do ps = 1, OHHELP_REGION_COUNT
       subdomain_id = sdid(ps)
       if (subdomain_id < 0) cycle
       if (subdomain_id + 1 > size(sdoms, 3)) error stop "OhHelp sdid outside sdoms"
@@ -64,26 +73,26 @@ contains
   subroutine configure_ohhelp_region_particle_ranges(regions, pbase, region_active, region_first, region_last)
     type(t_OhhelpRegionSet), intent(in) :: regions
     integer, intent(in) :: pbase(3)
-    logical, intent(out) :: region_active(2)
-    integer, intent(out) :: region_first(2)
-    integer, intent(out) :: region_last(2)
+    logical, intent(out) :: region_active(OHHELP_REGION_COUNT)
+    integer, intent(out) :: region_first(OHHELP_REGION_COUNT)
+    integer, intent(out) :: region_last(OHHELP_REGION_COUNT)
 
     region_active = regions%active
     region_first = 1
     region_last = 0
 
     if (pbase(2) > 0) then
-      region_first(1) = 1
-      region_last(1) = pbase(2)
+      region_first(OHHELP_PRIMARY) = 1
+      region_last(OHHELP_PRIMARY) = pbase(2)
     else
-      region_active(1) = .false.
+      region_active(OHHELP_PRIMARY) = .false.
     end if
 
-    if (regions%active(2) .and. pbase(3) > pbase(2)) then
-      region_first(2) = pbase(2) + 1
-      region_last(2) = pbase(3)
+    if (regions%active(OHHELP_SECONDARY) .and. pbase(3) > pbase(2)) then
+      region_first(OHHELP_SECONDARY) = pbase(2) + 1
+      region_last(OHHELP_SECONDARY) = pbase(3)
     else
-      region_active(2) = .false.
+      region_active(OHHELP_SECONDARY) = .false.
     end if
   end subroutine configure_ohhelp_region_particle_ranges
 
@@ -103,7 +112,7 @@ contains
     logical, intent(in), optional :: include_ghost
     integer :: ps
 
-    do ps = 1, 2
+    do ps = 1, OHHELP_REGION_COUNT
       call clear_region_inputs(regions, ps)
     end do
     call configure_ohhelp_region_decompositions(regions, global_shape, nodes, sdid, sdoms, ghost_width=ghost_width)
@@ -125,7 +134,7 @@ contains
     with_ghost = .true.
     if (present(include_ghost)) with_ghost = include_ghost
 
-    do ps = 1, 2
+    do ps = 1, OHHELP_REGION_COUNT
       if (.not. regions%active(ps)) cycle
       if (field_grid%enabled) then
         call slice_field_grid_spatial(field_grid, regions%decomp(ps), regions%field_grid(ps), include_ghost=with_ghost)
@@ -143,39 +152,77 @@ contains
   subroutine broadcast_ohhelp_region_grid_state(regions)
     type(t_OhhelpRegionSet), intent(inout) :: regions
 
-    if (.not. regions%active(1)) return
-    call broadcast_region_array(regions%field_grid(1)%electric_x, regions%field_grid(2)%electric_x)
-    call broadcast_region_array(regions%field_grid(1)%electric_y, regions%field_grid(2)%electric_y)
-    call broadcast_region_array(regions%field_grid(1)%electric_z, regions%field_grid(2)%electric_z)
-    call broadcast_region_array(regions%charging_table(1)%psi_eq, regions%charging_table(2)%psi_eq)
-    call broadcast_region_array(regions%charging_table(1)%tau_q, regions%charging_table(2)%tau_q)
+    if (.not. regions%active(OHHELP_PRIMARY)) return
+    call broadcast_region_array( &
+      regions%field_grid(OHHELP_PRIMARY)%electric_x, regions%field_grid(OHHELP_SECONDARY)%electric_x &
+    )
+    call broadcast_region_array( &
+      regions%field_grid(OHHELP_PRIMARY)%electric_y, regions%field_grid(OHHELP_SECONDARY)%electric_y &
+    )
+    call broadcast_region_array( &
+      regions%field_grid(OHHELP_PRIMARY)%electric_z, regions%field_grid(OHHELP_SECONDARY)%electric_z &
+    )
+    call broadcast_region_array( &
+      regions%charging_table(OHHELP_PRIMARY)%psi_eq, regions%charging_table(OHHELP_SECONDARY)%psi_eq &
+    )
+    call broadcast_region_array( &
+      regions%charging_table(OHHELP_PRIMARY)%tau_q, regions%charging_table(OHHELP_SECONDARY)%tau_q &
+    )
   end subroutine broadcast_ohhelp_region_grid_state
 
   subroutine reduce_ohhelp_region_flux(regions)
     type(t_OhhelpRegionSet), intent(inout) :: regions
 
-    if (.not. regions%active(1)) return
-    if (.not. regions%flux(1)%enabled) return
+    if (.not. regions%active(OHHELP_PRIMARY)) return
+    if (.not. regions%flux(OHHELP_PRIMARY)%enabled) return
 
-    call reduce_region_flux_array(regions%flux(1)%n_d, regions%flux(2)%n_d)
-    call reduce_region_flux_array(regions%flux(1)%rho_q, regions%flux(2)%rho_q)
-    call reduce_region_flux_array(regions%flux(1)%solid_volume_fraction, regions%flux(2)%solid_volume_fraction)
-    call reduce_region_flux_array(regions%flux(1)%gamma_x, regions%flux(2)%gamma_x)
-    call reduce_region_flux_array(regions%flux(1)%gamma_y, regions%flux(2)%gamma_y)
-    call reduce_region_flux_array(regions%flux(1)%gamma_z, regions%flux(2)%gamma_z)
-    call reduce_region_flux_array(regions%flux(1)%charge_gamma_x, regions%flux(2)%charge_gamma_x)
-    call reduce_region_flux_array(regions%flux(1)%charge_gamma_y, regions%flux(2)%charge_gamma_y)
-    call reduce_region_flux_array(regions%flux(1)%charge_gamma_z, regions%flux(2)%charge_gamma_z)
-    call reduce_region_flux_array(regions%flux(1)%volume_gamma_x, regions%flux(2)%volume_gamma_x)
-    call reduce_region_flux_array(regions%flux(1)%volume_gamma_y, regions%flux(2)%volume_gamma_y)
-    call reduce_region_flux_array(regions%flux(1)%volume_gamma_z, regions%flux(2)%volume_gamma_z)
-    call reduce_region_flux_array(regions%flux(1)%generated_count, regions%flux(2)%generated_count)
-    call reduce_region_flux_array(regions%flux(1)%generated_charge, regions%flux(2)%generated_charge)
-    call reduce_region_flux_array(regions%flux(1)%generated_volume, regions%flux(2)%generated_volume)
-    call reduce_region_flux_array(regions%flux(1)%impact_count, regions%flux(2)%impact_count)
-    call reduce_region_flux_array(regions%flux(1)%impact_charge, regions%flux(2)%impact_charge)
-    call reduce_region_flux_array(regions%flux(1)%impact_volume, regions%flux(2)%impact_volume)
-    call reduce_region_flux_array(regions%flux(1)%impact_speed, regions%flux(2)%impact_speed)
+    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%n_d, regions%flux(OHHELP_SECONDARY)%n_d)
+    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%rho_q, regions%flux(OHHELP_SECONDARY)%rho_q)
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%solid_volume_fraction, regions%flux(OHHELP_SECONDARY)%solid_volume_fraction &
+    )
+    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%gamma_x, regions%flux(OHHELP_SECONDARY)%gamma_x)
+    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%gamma_y, regions%flux(OHHELP_SECONDARY)%gamma_y)
+    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%gamma_z, regions%flux(OHHELP_SECONDARY)%gamma_z)
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%charge_gamma_x, regions%flux(OHHELP_SECONDARY)%charge_gamma_x &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%charge_gamma_y, regions%flux(OHHELP_SECONDARY)%charge_gamma_y &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%charge_gamma_z, regions%flux(OHHELP_SECONDARY)%charge_gamma_z &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%volume_gamma_x, regions%flux(OHHELP_SECONDARY)%volume_gamma_x &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%volume_gamma_y, regions%flux(OHHELP_SECONDARY)%volume_gamma_y &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%volume_gamma_z, regions%flux(OHHELP_SECONDARY)%volume_gamma_z &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%generated_count, regions%flux(OHHELP_SECONDARY)%generated_count &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%generated_charge, regions%flux(OHHELP_SECONDARY)%generated_charge &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%generated_volume, regions%flux(OHHELP_SECONDARY)%generated_volume &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%impact_count, regions%flux(OHHELP_SECONDARY)%impact_count &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%impact_charge, regions%flux(OHHELP_SECONDARY)%impact_charge &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%impact_volume, regions%flux(OHHELP_SECONDARY)%impact_volume &
+    )
+    call reduce_region_flux_array( &
+      regions%flux(OHHELP_PRIMARY)%impact_speed, regions%flux(OHHELP_SECONDARY)%impact_speed &
+    )
   end subroutine reduce_ohhelp_region_flux
 
   subroutine scatter_ohhelp_region_flux(regions, target, include_ghost)
@@ -198,7 +245,7 @@ contains
     with_ghost = .false.
     if (present(include_ghost)) with_ghost = include_ghost
 
-    do region = 1, 2
+    do region = 1, OHHELP_REGION_COUNT
       if (.not. regions%active(region)) cycle
       associate (source => regions%flux(region))
         if (.not. source%enabled) cycle

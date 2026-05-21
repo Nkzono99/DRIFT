@@ -151,7 +151,7 @@ contains
       error stop "charging.mode equilibrium/relaxation requires charging_lut, release_kernels, and field_snapshot"
     end if
     if (charging_table%enabled) global_charging_table = charging_table
-    size_bin_count = configured_size_bin_count(config, launch_table)
+    size_bin_count = configured_size_bin_count(launch_table)
     if (config%force_image .or. config%force_near_surface .or. config%photoemission_explicit_charging) then
       call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh, size_bin_count)
     end if
@@ -672,13 +672,10 @@ contains
     record = step == 0 .or. step == max_steps .or. mod(step, max(1, interval)) == 0
   end function should_record_particle_step
 
-  integer function configured_size_bin_count(config, launch_table) result(nsize)
-    type(t_DriftConfig), intent(in) :: config
+  integer function configured_size_bin_count(launch_table) result(nsize)
     type(t_LaunchTable), intent(in) :: launch_table
 
     nsize = 1
-    if (allocated(config%dust_radius_bins)) nsize = max(nsize, size(config%dust_radius_bins))
-    if (allocated(config%dust_size_weights)) nsize = max(nsize, size(config%dust_size_weights))
     if (launch_table%enabled .and. launch_table%nsize > 0) then
       nsize = max(nsize, maxval(launch_table%size_bin(1:launch_table%nsize)) + 1)
     end if

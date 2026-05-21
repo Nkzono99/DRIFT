@@ -31,7 +31,6 @@ def _load_toml(path: Union[str, Path]) -> dict:
 @dataclass(frozen=True)
 class MpiemsesBoundaryImport:
     surface: SurfaceMesh
-    boundary_type: str
     boundary_types: tuple[str, ...]
     field_boundary_mode: Optional[np.ndarray] = None
     particle_boundary_mode: Optional[np.ndarray] = None
@@ -103,6 +102,13 @@ class _CircleParams:
     axis: str
 
 
+@dataclass(frozen=True)
+class _PlasmaBoundaryConfig:
+    data: dict
+    ptcond: dict
+    domain: tuple[float, float, float]
+
+
 def load_mpiemses_field_snapshot(
     *,
     output_directory: Union[str, Path],
@@ -140,61 +146,54 @@ def load_mpiemses_field_snapshot(
     y = np.arange(shape[1], dtype=np.float64) * units.length
     z = np.arange(shape[2], dtype=np.float64) * units.length
 
-    surface = SurfaceMesh.empty()
-    field_boundary_mode = None
-    particle_boundary_mode = None
-    potential_boundary_mode = None
-    periodic_axes = np.zeros(3, dtype=np.int8)
-    finbound_primitives: tuple[FinboundPrimitive, ...] = ()
-    if plasma_toml is not None:
-        _progress(progress, "importing surface boundary metadata")
-        imported = import_plasma_toml_boundaries(
-            plasma_toml,
-            domain_shape=shape,
-            mesh_target_length=surface_mesh_target_length,
-        )
-        surface = _scale_surface(imported.surface, units)
-        _progress(progress, f"imported surface mesh with {surface.nfaces} faces")
-        _progress(progress, "importing finbound primitives")
-        finbound_primitives = tuple(
-            _scale_finbound_primitive(primitive, units)
-            for primitive in import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=shape)
-        )
-        field_boundary_mode = imported.field_boundary_mode
-        particle_boundary_mode = imported.particle_boundary_mode
-        potential_boundary_mode = imported.potential_boundary_mode
-        periodic_axes = np.asarray(imported.periodic_axes, dtype=np.int8)
-        try:
-            raycast = PhotoelectronRaycastModel.from_plasma_toml(plasma_toml)
-        except Exception:
-            raycast = None
-        if raycast is not None and surface.nfaces:
-            if surface.nfaces > _DIRECT_ILLUMINATION_FACE_LIMIT:
-                _progress(
-                    progress,
-                    f"computing illumination for {surface.nfaces} surface faces with coarse shadow mesh",
-                )
-                shadow_imported = import_plasma_toml_boundaries(
-                    plasma_toml,
-                    domain_shape=shape,
-                    mesh_target_length=None,
-                )
-                shadow_surface = _scale_surface(shadow_imported.surface, units)
-                flags, angles = _surface_illumination_from_shadow_mesh(raycast, surface, shadow_surface)
-            else:
-                _progress(progress, f"computing illumination for {surface.nfaces} surface faces")
-                flags, angles = raycast.surface_illumination(surface)
-            surface = SurfaceMesh.from_arrays(
-                vertices=surface.vertices,
-                faces=surface.faces,
-                face_center=surface.face_center,
-                face_area=surface.face_area,
-                face_normal=surface.face_normal,
-                surface_phi=surface.surface_phi,
-                surface_charge_density=surface.surface_charge_density,
-                illumination_flag=flags,
-                solar_incidence_angle=angles,
+    _progress(progress, "importing surface boundary metadata")
+    imported = import_plasma_toml_boundaries(
+        plasma_toml,
+        domain_shape=shape,
+        mesh_target_length=surface_mesh_target_length,
+    )
+    surface = _scale_surface(imported.surface, units)
+    _progress(progress, f"imported surface mesh with {surface.nfaces} faces")
+    _progress(progress, "importing finbound primitives")
+    finbound_primitives = tuple(
+        _scale_finbound_primitive(primitive, units)
+        for primitive in import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=shape)
+    )
+    field_boundary_mode = imported.field_boundary_mode
+    particle_boundary_mode = imported.particle_boundary_mode
+    potential_boundary_mode = imported.potential_boundary_mode
+    periodic_axes = np.asarray(imported.periodic_axes, dtype=np.int8)
+    try:
+        raycast = PhotoelectronRaycastModel.from_plasma_toml(plasma_toml)
+    except Exception:
+        raycast = None
+    if raycast is not None and surface.nfaces:
+        if surface.nfaces > _DIRECT_ILLUMINATION_FACE_LIMIT:
+            _progress(
+                progress,
+                f"computing illumination for {surface.nfaces} surface faces with coarse shadow mesh",
             )
+            shadow_imported = import_plasma_toml_boundaries(
+                plasma_toml,
+                domain_shape=shape,
+                mesh_target_length=None,
+            )
+            shadow_surface = _scale_surface(shadow_imported.surface, units)
+            flags, angles = _surface_illumination_from_shadow_mesh(raycast, surface, shadow_surface)
+        else:
+            _progress(progress, f"computing illumination for {surface.nfaces} surface faces")
+            flags, angles = raycast.surface_illumination(surface)
+        surface = SurfaceMesh.from_arrays(
+            vertices=surface.vertices,
+            faces=surface.faces,
+            face_center=surface.face_center,
+            face_area=surface.face_area,
+            face_normal=surface.face_normal,
+            surface_phi=surface.surface_phi,
+            surface_charge_density=surface.surface_charge_density,
+            illumination_flag=flags,
+            solar_incidence_angle=angles,
+        )
 
     space_charge = None
     accumulated = None
@@ -317,25 +316,19 @@ def import_plasma_toml_boundaries(
     domain_shape: Optional[tuple[int, int, int]] = None,
     mesh_target_length: float | None = None,
 ) -> MpiemsesBoundaryImport:
-    data = _load_toml(path)
-    ptcond = data.get("ptcond", {})
-    if not isinstance(ptcond, dict):
-        ptcond = {}
-
+    plasma = _load_boundary_config(path, domain_shape=domain_shape)
+    data = plasma.data
+    ptcond = plasma.ptcond
+    domain = plasma.domain
     boundary_modes = _boundary_modes(data)
-    tmgrid = data.get("tmgrid", {}) if isinstance(data.get("tmgrid", {}), dict) else {}
-    nx = int(tmgrid.get("nx", domain_shape[0] - 1 if domain_shape else 1))
-    ny = int(tmgrid.get("ny", domain_shape[1] - 1 if domain_shape else 1))
-    nz = int(tmgrid.get("nz", domain_shape[2] - 1 if domain_shape else 1))
-    domain = (float(nx), float(ny), float(nz))
     resolution = _mesh_resolution(mesh_target_length)
 
-    entries, boundary_type = _boundary_entries(ptcond)
+    entries = _boundary_entries(ptcond)
     meshes: list[SurfaceMesh] = []
     unsupported: list[str] = []
     boundary_types: list[str] = []
     for index, entry in enumerate(entries):
-        btype = _normalize_boundary_type(entry.get("type", entry.get("boundary_type", "none")))
+        btype = _normalize_boundary_type(entry.get("type", "none"))
         if not btype or btype == "none":
             continue
         boundary_types.append(btype)
@@ -357,7 +350,6 @@ def import_plasma_toml_boundaries(
 
     return MpiemsesBoundaryImport(
         surface=_combine_meshes(meshes),
-        boundary_type=boundary_type,
         boundary_types=tuple(boundary_types),
         field_boundary_mode=boundary_modes[0],
         particle_boundary_mode=boundary_modes[1],
@@ -372,21 +364,14 @@ def import_plasma_toml_finbound_primitives(
     *,
     domain_shape: Optional[tuple[int, int, int]] = None,
 ) -> tuple[FinboundPrimitive, ...]:
-    data = _load_toml(path)
-    ptcond = data.get("ptcond", {})
-    if not isinstance(ptcond, dict):
-        ptcond = {}
+    plasma = _load_boundary_config(path, domain_shape=domain_shape)
+    ptcond = plasma.ptcond
+    domain = plasma.domain
 
-    tmgrid = data.get("tmgrid", {}) if isinstance(data.get("tmgrid", {}), dict) else {}
-    nx = int(tmgrid.get("nx", domain_shape[0] - 1 if domain_shape else 1))
-    ny = int(tmgrid.get("ny", domain_shape[1] - 1 if domain_shape else 1))
-    nz = int(tmgrid.get("nz", domain_shape[2] - 1 if domain_shape else 1))
-    domain = (float(nx), float(ny), float(nz))
-
-    entries, _ = _boundary_entries(ptcond)
+    entries = _boundary_entries(ptcond)
     primitives: list[FinboundPrimitive] = []
     for index, entry in enumerate(entries):
-        btype = _normalize_boundary_type(entry.get("type", entry.get("boundary_type", "none")))
+        btype = _normalize_boundary_type(entry.get("type", "none"))
         if not btype or btype == "none":
             continue
         primitives.extend(_finbound_primitives_for_boundary(btype, entry, ptcond, index, domain))
@@ -396,6 +381,23 @@ def import_plasma_toml_finbound_primitives(
             primitives.extend(_finbound_primitives_for_object(entry))
 
     return tuple(primitives)
+
+
+def _load_boundary_config(
+    path: Union[str, Path],
+    *,
+    domain_shape: Optional[tuple[int, int, int]] = None,
+) -> _PlasmaBoundaryConfig:
+    data = _load_toml(path)
+    ptcond = data.get("ptcond", {})
+    if not isinstance(ptcond, dict):
+        ptcond = {}
+    tmgrid = data.get("tmgrid", {}) if isinstance(data.get("tmgrid", {}), dict) else {}
+    nx = int(tmgrid.get("nx", domain_shape[0] - 1 if domain_shape else 1))
+    ny = int(tmgrid.get("ny", domain_shape[1] - 1 if domain_shape else 1))
+    nz = int(tmgrid.get("nz", domain_shape[2] - 1 if domain_shape else 1))
+    domain = (float(nx), float(ny), float(nz))
+    return _PlasmaBoundaryConfig(data=data, ptcond=ptcond, domain=domain)
 
 
 def _scale_surface(surface: SurfaceMesh, units: EmsesUnitSystem) -> SurfaceMesh:
@@ -450,7 +452,7 @@ def _first_three_ints(value: object) -> Optional[np.ndarray]:
     return np.ascontiguousarray(array[:3])
 
 
-def _boundary_entries(ptcond: dict) -> tuple[list[dict], str]:
+def _boundary_entries(ptcond: dict) -> list[dict]:
     if isinstance(ptcond.get("boundaries"), list):
         groups = ptcond.get("boundary_groups", {})
         entries = []
@@ -464,19 +466,8 @@ def _boundary_entries(ptcond: dict) -> tuple[list[dict], str]:
             merged.update(raw)
             merged.pop("group_id", None)
             entries.append(merged)
-        return entries, "complex"
-
-    boundary_type = _normalize_boundary_type(
-        ptcond.get("boundary_type", "complex" if "boundary_types" in ptcond else "none")
-    )
-    if boundary_type == "complex":
-        boundary_types = ptcond.get("boundary_types", [])
-        if isinstance(boundary_types, str):
-            boundary_types = [boundary_types]
-        return [{"type": btype} for btype in boundary_types], boundary_type
-    if boundary_type == "none":
-        return [], boundary_type
-    return [{"type": boundary_type}], boundary_type
+        return entries
+    return []
 
 
 def _normalize_boundary_type(raw: object) -> str:

@@ -94,8 +94,8 @@ charging LUT の `psi_eq` と `tau_Q` も dust 位置で空間 trilinear 補間�
 抽出します。surface geometry の座標は MPIEMSES3D と同じ grid coordinate で、
 `nx/ny/nz` が `0..nx`, `0..ny`, `0..nz` の domain を定義します。
 
-対応する `plasma.toml` geometry は、MPIEMSES3D の現行 `boundary_type` と
-`boundary_types(*)` で定義されている形状を対象にします。未知の型や必要パラメータが
+対応する `plasma.toml` geometry は、MPIEMSES3D の現行 `[[ptcond.boundaries]]`
+で定義されている形状を対象にします。未知の型や必要パラメータが
 不足した型は `unsupported` として import 結果に残します。
 
 | 種類 | DRIFT での扱い |

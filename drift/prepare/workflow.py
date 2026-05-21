@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
@@ -13,6 +12,10 @@ from drift.prepare.beach_case_plan import build_beach_case_plan
 from drift.prepare.beach_case_work import build_beach_case_work
 from drift.prepare.collect_vdist_currents import collect_vdist_currents
 from drift.prepare.import_vdist_currents import import_vdist_currents
+from drift.prepare.manifest import last_step
+from drift.prepare.manifest import record_step
+from drift.prepare.manifest import run_status
+from drift.prepare.manifest import write_manifest
 from drift.prepare.paths import target_names, vdist_paths, vdist_runner_paths
 from drift.prepare.release_kernel import build_simple_release_kernel
 from drift.prepare.run_vdist_runlist import run_vdist_runlist
@@ -215,10 +218,10 @@ def prepare_phase(
         raise ValueError("beach representative count must be non-negative")
 
     if emses_dir is not None:
-        _record_step(
+        record_step(
             manifest,
             name="import_mpiemses_field_snapshot",
-            status=_run_if(execute),
+            status=run_status(execute),
             inputs={"output_directory": emses_dir, "plasma_toml": plasma},
             outputs={"field_snapshot": generated_field},
         )
@@ -228,10 +231,10 @@ def prepare_phase(
             _progress(progress, f"writing imported field snapshot {generated_field}")
             snapshot.write(generated_field)
             field_for_tables = generated_field
-            _last_step(manifest)["status"] = "done"
+            last_step(manifest)["status"] = "done"
 
     if field_for_tables is None:
-        _record_step(
+        record_step(
             manifest,
             name="provide_field_snapshot",
             status="missing_input",
@@ -288,7 +291,7 @@ def prepare_phase(
                 pending_outputs["charging_lut"] = grid_vdist["lut"]
             if needs_surface_vdist:
                 pending_outputs["surface_charging_lut"] = surface_vdist["lut"]
-            _record_step(
+            record_step(
                 manifest,
                 name="build_vdist_luts",
                 status="pending_external",
@@ -298,7 +301,7 @@ def prepare_phase(
             )
 
     if execute and field_for_tables is not None and runner_targets:
-        _record_step(
+        record_step(
             manifest,
             name="build_vdist_runner",
             status="running",
@@ -315,7 +318,7 @@ def prepare_phase(
             notes="Writes the aggregate vdist job entry point for scheduler submission.",
         )
         _write_vdist_runner(output, targets=runner_targets, progress=progress)
-        _last_step(manifest)["status"] = "done"
+        last_step(manifest)["status"] = "done"
 
     if beach_representative_count is not None and int(beach_representative_count) > 0:
         _prepare_beach_case_plan(
@@ -345,10 +348,10 @@ def prepare_phase(
         and release_config is not None
     )
     if can_build_release_from_beach:
-        _record_step(
+        record_step(
             manifest,
             name="build_release_kernel_from_beach",
-            status=_run_if(execute),
+            status=run_status(execute),
             inputs={
                 "field_snapshot": field_for_tables,
                 "charging_lut": charging_lut,
@@ -373,9 +376,9 @@ def prepare_phase(
             )
             release_kernel = generated_release
             manifest["inputs"]["release_kernels"] = str(release_kernel)
-            _last_step(manifest)["status"] = "done"
+            last_step(manifest)["status"] = "done"
     elif release_kernel is None:
-        _record_step(
+        record_step(
             manifest,
             name="build_release_kernel_from_beach",
             status="pending_external",
@@ -391,7 +394,7 @@ def prepare_phase(
         )
 
     _progress(progress, f"writing prepare manifest {output / 'prepare_manifest.json'}")
-    _write_manifest(output / "prepare_manifest.json", manifest)
+    write_manifest(output / "prepare_manifest.json", manifest)
     return manifest
 
 
@@ -553,7 +556,7 @@ def _prepare_beach_case_plan(
         "release_kernel_workdir": case_workdir,
     }
     if field_for_tables is None:
-        _record_step(
+        record_step(
             manifest,
             name="build_beach_case_plan",
             status="missing_input",
@@ -567,10 +570,10 @@ def _prepare_beach_case_plan(
             notes="Provide a field snapshot before selecting BEACH representative surface cases.",
         )
         return
-    _record_step(
+    record_step(
         manifest,
         name="build_beach_case_plan",
-        status=_run_if(execute),
+        status=run_status(execute),
         inputs={
             "field_snapshot": field_for_tables,
             "representative_count": representative_count,
@@ -618,7 +621,7 @@ def _prepare_beach_case_plan(
             release_config_path=release_config,
             assignment_path=assignment_path,
         )
-        _last_step(manifest)["status"] = "done"
+        last_step(manifest)["status"] = "done"
 
 
 def _prepare_vdist_target(
@@ -648,10 +651,10 @@ def _prepare_vdist_target(
     target_workdir = _target_vdist_workdir(vdist_workdir, target)
     target_workdir_path = _runlist_workdir_for_manifest(runlist_path, target_workdir)
     lut_output_key = "charging_lut" if target == "grid" else "surface_charging_lut"
-    _record_step(
+    record_step(
         manifest,
         name=f"build_{target}_vdist_jobs",
-        status=_run_if(execute),
+        status=run_status(execute),
         inputs={
             "field_snapshot": field_for_tables,
             "targets": target,
@@ -674,12 +677,12 @@ def _prepare_vdist_target(
             max_grid_targets=vdist_max_grid_targets if target == "grid" else None,
             grid_selection=vdist_grid_selection,
         )
-        _last_step(manifest)["status"] = "done"
+        last_step(manifest)["status"] = "done"
 
-    _record_step(
+    record_step(
         manifest,
         name=f"build_{target}_vdist_runlist",
-        status=_run_if(execute),
+        status=run_status(execute),
         inputs={
             "vdist_jobs": jobs_path,
             "command_template": vdist_command_template,
@@ -705,12 +708,12 @@ def _prepare_vdist_target(
             input_unit_system=vdist_input_units,
             plasma_toml=None if plasma is None else str(plasma),
         )
-        _last_step(manifest)["status"] = "done"
+        last_step(manifest)["status"] = "done"
 
     if execute and run_vdist:
         if vdist_command_template is None or str(vdist_command_template).strip() == "":
             raise ValueError("running vdist requires [vdist] command_template or --vdist-command-template")
-        _record_step(
+        record_step(
             manifest,
             name=f"run_{target}_vdist_runlist",
             status="running",
@@ -720,9 +723,9 @@ def _prepare_vdist_target(
         )
         _progress(progress, f"running {target} vdist runlist {runlist_path}")
         run_vdist_runlist(runlist_path=str(runlist_path), log_path=str(execution_path))
-        _last_step(manifest)["status"] = "done"
+        last_step(manifest)["status"] = "done"
 
-        _record_step(
+        record_step(
             manifest,
             name=f"collect_{target}_vdist_currents",
             status="running",
@@ -732,9 +735,9 @@ def _prepare_vdist_target(
         )
         _progress(progress, f"collecting {target} vdist currents {currents_path}")
         collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
-        _last_step(manifest)["status"] = "done"
+        last_step(manifest)["status"] = "done"
 
-        _record_step(
+        record_step(
             manifest,
             name=f"import_{target}_vdist_currents",
             status="running",
@@ -751,9 +754,9 @@ def _prepare_vdist_target(
             field_path=str(field_for_tables) if target == "grid" else None,
             interpolation_neighbors=vdist_interpolation_neighbors,
         )
-        _last_step(manifest)["status"] = "done"
+        last_step(manifest)["status"] = "done"
     else:
-        _record_step(
+        record_step(
             manifest,
             name=f"build_{target}_charging_lut_with_vdist_solver",
             status="pending_external",
@@ -766,47 +769,9 @@ def _prepare_vdist_target(
         )
 
 
-def _run_if(execute: bool) -> str:
-    return "pending" if not execute else "running"
-
-
 def _progress(progress: Callable[[str], None] | None, message: str) -> None:
     if progress is not None:
         progress(message)
-
-
-def _record_step(
-    manifest: dict[str, Any],
-    *,
-    name: str,
-    status: str,
-    inputs: dict[str, object],
-    outputs: dict[str, object],
-    notes: str | None = None,
-) -> None:
-    step = {
-        "name": name,
-        "status": status,
-        "inputs": {key: _manifest_value(value) for key, value in inputs.items()},
-        "outputs": {key: _manifest_value(value) for key, value in outputs.items()},
-    }
-    if notes is not None:
-        step["notes"] = notes
-    manifest["steps"].append(step)
-
-
-def _last_step(manifest: dict[str, Any]) -> dict[str, Any]:
-    return manifest["steps"][-1]
-
-
-def _manifest_value(value: object) -> object:
-    if isinstance(value, Path):
-        return str(value)
-    return value
-
-
-def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def run_prepare_command(args: Any, *, label: str, execute: bool, run_vdist: bool) -> int:

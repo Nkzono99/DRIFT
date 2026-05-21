@@ -893,8 +893,8 @@ nx = 2
 ny = 2
 nz = 2
 
-[ptcond]
-boundary_type = "flat-surface"
+[[ptcond.boundaries]]
+type = "flat-surface"
 zssurf = 0.0
 """,
                 encoding="utf-8",
@@ -1538,9 +1538,6 @@ class MpiemsesImportTests(unittest.TestCase):
 geotype = 3
 bdyradius = 2.0
 
-[ptcond]
-boundary_type = "none"
-
 [[ptcond.objects]]
 group_id = "probe"
 bdycoord = [1.0, 2.0, 3.0]
@@ -1584,8 +1581,8 @@ field_boundary_mode = [0, 0, 1]
 particle_boundary_mode = [0, 0, 2]
 potential_boundary_mode = [0, 0, 1]
 
-[ptcond]
-boundary_type = "flat-surface"
+[[ptcond.boundaries]]
+type = "flat-surface"
 zssurf = 0.0
 
 [emissn]

@@ -1266,6 +1266,45 @@ assignment_neighbors = 1
         self.assertEqual(int(prepare_face1_assignment[2]), 0)
         self.assertEqual(float(prepare_face1_assignment[4]), 0.0)
 
+    def test_beach_case_plan_rejects_velocity_distribution_compat_aliases(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            velocity_path = tmp_path / "surface_velocity_distribution.h5"
+            field.write(field_path)
+            with h5py.File(velocity_path, "w") as handle:
+                group = handle.create_group("surface_velocity_distribution")
+                group.create_dataset("face_id", data=[0, 1])
+                group.create_dataset("axisymmetric_pdf", data=np.ones((2, 1, 2), dtype=np.float64))
+
+            with self.assertRaisesRegex(ValueError, "velocity distance metric"):
+                build_beach_case_plan(
+                    field_path=str(field_path),
+                    output_path=str(tmp_path / "beach_case_plan.csv"),
+                    representative_count=1,
+                    velocity_distribution_path=str(velocity_path),
+                    velocity_distance_metric="axisymmetric_hellinger",
+                    feature_weight=0.0,
+                    velocity_weight=1.0,
+                )
+
+            legacy_velocity_path = tmp_path / "legacy_surface_velocity_distribution.h5"
+            with h5py.File(legacy_velocity_path, "w") as handle:
+                group = handle.create_group("surface_velocity_distribution")
+                group.create_dataset("face_id", data=[0, 1])
+                group.create_dataset("pdf_axisymmetric", data=np.ones((2, 1, 2), dtype=np.float64))
+
+            with self.assertRaisesRegex(KeyError, "pdf or axisymmetric_pdf"):
+                build_beach_case_plan(
+                    field_path=str(field_path),
+                    output_path=str(tmp_path / "legacy_beach_case_plan.csv"),
+                    representative_count=1,
+                    velocity_distribution_path=str(legacy_velocity_path),
+                    feature_weight=0.0,
+                    velocity_weight=1.0,
+                )
+
     def test_prepare_phase_splits_grid_and_surface_vdist_luts_for_beach_release(self) -> None:
         field = make_field(surface=make_surface())
         history = BeachChargeHistory.from_arrays(

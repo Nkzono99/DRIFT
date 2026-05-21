@@ -31,7 +31,7 @@
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
 | Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
-| Release kernel builder | `drift build-release-kernels --config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
+| Release kernel builder | `drift build-release-kernels --release-config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
 
 時間発展、力、衝突、蓄積のシミュレーション本体は Fortran runner が担当します。
 

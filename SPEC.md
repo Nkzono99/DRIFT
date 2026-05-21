@@ -1194,7 +1194,7 @@ drift build-release-kernels \
   --field field_snapshot.h5 \
   --beach beach_charge_history.h5 \
   --charging-lut charging_lut.h5 \
-  --config release_kernel.toml \
+  --release-config release_kernel.toml \
   --output release_kernels.h5
 
 drift inspect-release-kernels \
@@ -1274,7 +1274,6 @@ BEACH 代表 case を使う場合、`drift scaffold` は
 ```bash
 drift analyze \
   --input dust_output.h5 \
-  --field field_snapshot.h5 \
   --output analysis/ \
   --source-scale 0.5 \
   --source-scale 2.0

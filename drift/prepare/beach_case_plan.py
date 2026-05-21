@@ -317,12 +317,10 @@ def _read_axisymmetric_velocity_features(
         group = handle["surface_velocity_distribution"] if "surface_velocity_distribution" in handle else handle
         if "axisymmetric_pdf" in group:
             pdf = np.asarray(group["axisymmetric_pdf"], dtype=np.float64)
-        elif "pdf_axisymmetric" in group:
-            pdf = np.asarray(group["pdf_axisymmetric"], dtype=np.float64)
         elif "pdf" in group:
             pdf = _axisymmetrize_pdf(np.asarray(group["pdf"], dtype=np.float64), group, radial_bins)
         else:
-            raise KeyError("surface velocity distribution requires pdf, axisymmetric_pdf, or pdf_axisymmetric")
+            raise KeyError("surface velocity distribution requires pdf or axisymmetric_pdf")
         face_id = (
             np.asarray(group["face_id"], dtype=np.int64)
             if "face_id" in group
@@ -351,7 +349,7 @@ def _axisymmetrize_pdf(pdf: np.ndarray, group: object, radial_bins: int | None) 
         return pdf
     if pdf.ndim != 4:
         raise ValueError("velocity pdf must have shape (face, bin...), with 2 to 4 dimensions")
-    coordinate = str(group.attrs.get("coordinate_system", group.attrs.get("coordinates", ""))).lower()
+    coordinate = str(group.attrs.get("coordinate_system", "")).lower()
     has_phi_axis = any(name in group for name in ("phi_bin_edges", "azimuth_bin_edges"))
     if "polar" in coordinate or "phi" in coordinate or has_phi_axis:
         return np.sum(pdf, axis=-1)
@@ -525,13 +523,13 @@ def _distribution_pairwise_distances(left: np.ndarray, right: np.ndarray, metric
 
 def _distribution_distance_to(values: np.ndarray, vector: np.ndarray, metric: str) -> np.ndarray:
     name = str(metric).lower()
-    if name in {"hellinger", "axisymmetric_hellinger"}:
+    if name == "hellinger":
         diff = np.sqrt(values) - np.sqrt(vector[None, :])
         return np.sqrt(0.5 * np.sum(diff * diff, axis=1))
-    if name in {"jensen_shannon", "js", "axisymmetric_jensen_shannon"}:
+    if name in {"jensen_shannon", "js"}:
         midpoint = 0.5 * (values + vector[None, :])
         return np.sqrt(0.5 * _kl_divergence(values, midpoint) + 0.5 * _kl_divergence(vector[None, :], midpoint))
-    if name in {"l2", "euclidean", "axisymmetric_l2"}:
+    if name in {"l2", "euclidean"}:
         diff = values - vector[None, :]
         return np.sqrt(np.sum(diff * diff, axis=1))
     raise ValueError("velocity distance metric must be hellinger, jensen_shannon, or l2")

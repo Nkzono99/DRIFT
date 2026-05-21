@@ -36,6 +36,9 @@ contains
     field_grid%shape = [0, 0, 0]
     field_grid%lower = 0.0_dp
     field_grid%spacing = 1.0_dp
+    field_grid%electric_x_offset = 0.0_dp
+    field_grid%electric_y_offset = 0.0_dp
+    field_grid%electric_z_offset = 0.0_dp
     if (allocated(field_grid%electric_x)) deallocate (field_grid%electric_x)
     if (allocated(field_grid%electric_y)) deallocate (field_grid%electric_y)
     if (allocated(field_grid%electric_z)) deallocate (field_grid%electric_z)
@@ -191,6 +194,10 @@ contains
     real(dp), allocatable :: ex(:, :, :)
     real(dp), allocatable :: ey(:, :, :)
     real(dp), allocatable :: ez(:, :, :)
+    real(dp) :: ex_offset(3)
+    real(dp) :: ey_offset(3)
+    real(dp) :: ez_offset(3)
+    integer(HID_T) :: grid_id
 
     call reset_field_grid(field_grid)
     call h5open_f(hdferr)
@@ -203,12 +210,19 @@ contains
     call read_real64_3d_dataset(file_id, "/grid/Ex", ex)
     call read_real64_3d_dataset(file_id, "/grid/Ey", ey)
     call read_real64_3d_dataset(file_id, "/grid/Ez", ez)
+    call h5gopen_f(file_id, "/grid", grid_id, hdferr)
+    call require_ok(hdferr, "h5gopen_f(/grid)")
+    call read_optional_real64_attribute(grid_id, "Ex_offset", [0.0_dp, 0.0_dp, 0.0_dp], ex_offset)
+    call read_optional_real64_attribute(grid_id, "Ey_offset", [0.0_dp, 0.0_dp, 0.0_dp], ey_offset)
+    call read_optional_real64_attribute(grid_id, "Ez_offset", [0.0_dp, 0.0_dp, 0.0_dp], ez_offset)
+    call h5gclose_f(grid_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/grid)")
     call h5fclose_f(file_id, hdferr)
     call require_ok(hdferr, "h5fclose_f")
     call h5close_f(hdferr)
     call require_ok(hdferr, "h5close_f")
 
-    call assign_field_grid(x, y, z, ex, ey, ez, field_grid)
+    call assign_field_grid(x, y, z, ex, ey, ez, ex_offset, ey_offset, ez_offset, field_grid)
   end subroutine read_field_snapshot_hdf5
 
   subroutine read_surface_mesh_hdf5(path, surface, nsize)
@@ -2216,6 +2230,44 @@ contains
     end if
   end subroutine read_node_size_dataset
 
+  subroutine read_optional_real64_attribute(object_id, name, default_value, value)
+    use HDF5
+    integer(HID_T), intent(in) :: object_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: default_value(:)
+    real(dp), intent(out) :: value(:)
+    integer(HID_T) :: attr_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer :: hdferr
+    integer :: rank
+    logical :: exists
+
+    if (size(value) /= size(default_value)) error stop "HDF5 attribute default size mismatch"
+    value = default_value
+    call h5aexists_f(object_id, trim(name), exists, hdferr)
+    call require_ok(hdferr, "h5aexists_f("//trim(name)//")")
+    if (.not. exists) return
+
+    call h5aopen_f(object_id, trim(name), attr_id, hdferr)
+    call require_ok(hdferr, "h5aopen_f("//trim(name)//")")
+    call h5aget_space_f(attr_id, space_id, hdferr)
+    call require_ok(hdferr, "h5aget_space_f("//trim(name)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(name)//")")
+    if (rank /= 1) error stop "HDF5 attribute rank mismatch"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(name)//")")
+    if (int(dims(1)) /= size(value)) error stop "HDF5 attribute length mismatch"
+    call h5aread_f(attr_id, H5T_NATIVE_DOUBLE, value, dims, hdferr)
+    call require_ok(hdferr, "h5aread_f("//trim(name)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f(attribute)")
+    call h5aclose_f(attr_id, hdferr)
+    call require_ok(hdferr, "h5aclose_f")
+  end subroutine read_optional_real64_attribute
+
   integer function dataset_rank(file_id, dataset) result(rank)
     use HDF5
     integer(HID_T), intent(in) :: file_id
@@ -2342,13 +2394,16 @@ contains
     end do
   end function equilibrium_psi_from_currents
 
-  subroutine assign_field_grid(x, y, z, ex, ey, ez, field_grid)
+  subroutine assign_field_grid(x, y, z, ex, ey, ez, ex_offset, ey_offset, ez_offset, field_grid)
     real(dp), intent(in) :: x(:)
     real(dp), intent(in) :: y(:)
     real(dp), intent(in) :: z(:)
     real(dp), intent(in) :: ex(:, :, :)
     real(dp), intent(in) :: ey(:, :, :)
     real(dp), intent(in) :: ez(:, :, :)
+    real(dp), intent(in) :: ex_offset(3)
+    real(dp), intent(in) :: ey_offset(3)
+    real(dp), intent(in) :: ez_offset(3)
     type(t_FieldGrid), intent(inout) :: field_grid
     integer :: i
     integer :: j
@@ -2368,6 +2423,9 @@ contains
     if (size(x) > 1) field_grid%spacing(1) = x(2) - x(1)
     if (size(y) > 1) field_grid%spacing(2) = y(2) - y(1)
     if (size(z) > 1) field_grid%spacing(3) = z(2) - z(1)
+    field_grid%electric_x_offset = ex_offset
+    field_grid%electric_y_offset = ey_offset
+    field_grid%electric_z_offset = ez_offset
     allocate ( &
       field_grid%electric_x(product(field_grid%shape)), &
       field_grid%electric_y(product(field_grid%shape)), &

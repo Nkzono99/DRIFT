@@ -71,6 +71,9 @@ module drift_simulation_types
     integer :: shape(3) = [0, 0, 0]
     real(dp) :: lower(3) = 0.0_dp
     real(dp) :: spacing(3) = 1.0_dp
+    real(dp) :: electric_x_offset(3) = 0.0_dp
+    real(dp) :: electric_y_offset(3) = 0.0_dp
+    real(dp) :: electric_z_offset(3) = 0.0_dp
     real(dp), allocatable :: electric_x(:)
     real(dp), allocatable :: electric_y(:)
     real(dp), allocatable :: electric_z(:)

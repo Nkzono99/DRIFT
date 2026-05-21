@@ -72,8 +72,9 @@ cell center 座標を保存します。`[output] grid_shape` で field grid よ�
 
 ## `/dust_flux`, `/dust_charge_flux`, `/dust_volume_flux`
 
-3D grid 上の flux 場です。各 step 線分の midpoint が入る cell に、変位を cell volume で
-割った累積量を入れます。
+3D grid 上の flux 場です。各 step 線分を grid spacing に応じて分割し、各 subsegment の
+midpoint から 1 次 CIC で周辺 cell へ配分します。各寄与は subsegment 変位を cell volume
+で割った累積量です。
 
 | group/dataset | shape | 単位 | 内容 |
 |---|---:|---|---|

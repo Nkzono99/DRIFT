@@ -91,7 +91,9 @@ accumulated_charge_density = sum(rhobkac*)
 ```
 
 として分けます。Yee 格子の成分配置は `Ex/Ey/Ez` の各軸 `+0.5 dx` offset として
-metadata に保存します。`plasma.toml` から `periodic_axes` と surface geometry も
+metadata に保存し、Fortran runner も成分ごとの offset を使って trilinear 補間します。
+charging LUT の `psi_eq` と `tau_Q` も dust 位置で空間 trilinear 補間します。
+`plasma.toml` から `periodic_axes` と surface geometry も
 抽出します。surface geometry の座標は MPIEMSES3D と同じ grid coordinate で、
 `nx/ny/nz` が `0..nx`, `0..ny`, `0..nz` の domain を定義します。
 

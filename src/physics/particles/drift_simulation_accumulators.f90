@@ -334,52 +334,126 @@ contains
     logical, intent(in) :: periodic_axes(3)
     real(dp) :: midpoint(3)
     real(dp) :: displacement(3)
-    real(dp) :: solid_volume
-    integer :: cell
-    integer :: slot
+    real(dp) :: segment_displacement(3)
+    real(dp) :: segment_dt
+    integer :: segment
+    integer :: segment_count
 
     if (.not. flux%enabled) return
-    midpoint = 0.5_dp * (old_position + particle%position)
     displacement = particle%position - old_position
-    call wrap_periodic_point(midpoint, flux%lower, flux%upper, periodic_axes)
     call minimum_image_displacement(displacement, flux%lower, flux%upper, periodic_axes)
-    if (.not. point_inside_domain(midpoint, flux%lower, flux%upper)) return
-    cell = flux_cell_index(flux, midpoint)
-    slot = flux_size_slot(flux, cell, particle%size_bin)
-    solid_volume = particle_solid_volume(particle%radius)
+    segment_count = flux_segment_count(flux, displacement)
+    segment_dt = dt / real(segment_count, dp)
+    segment_displacement = displacement / real(segment_count, dp)
 
-    !$omp atomic update
-    flux%n_d(slot) = flux%n_d(slot) + particle%weight * dt / flux%cell_volume
-    !$omp atomic update
-    flux%rho_q(slot) = flux%rho_q(slot) + particle%weight * particle%charge * dt / flux%cell_volume
-    !$omp atomic update
-    flux%solid_volume_fraction(slot) = flux%solid_volume_fraction(slot) + &
-      particle%weight * solid_volume * dt / flux%cell_volume
-    !$omp atomic update
-    flux%gamma_x(slot) = flux%gamma_x(slot) + particle%weight * displacement(1) / flux%cell_volume
-    !$omp atomic update
-    flux%gamma_y(slot) = flux%gamma_y(slot) + particle%weight * displacement(2) / flux%cell_volume
-    !$omp atomic update
-    flux%gamma_z(slot) = flux%gamma_z(slot) + particle%weight * displacement(3) / flux%cell_volume
-    !$omp atomic update
-    flux%charge_gamma_x(slot) = flux%charge_gamma_x(slot) + &
-      particle%weight * particle%charge * displacement(1) / flux%cell_volume
-    !$omp atomic update
-    flux%charge_gamma_y(slot) = flux%charge_gamma_y(slot) + &
-      particle%weight * particle%charge * displacement(2) / flux%cell_volume
-    !$omp atomic update
-    flux%charge_gamma_z(slot) = flux%charge_gamma_z(slot) + &
-      particle%weight * particle%charge * displacement(3) / flux%cell_volume
-    !$omp atomic update
-    flux%volume_gamma_x(slot) = flux%volume_gamma_x(slot) + &
-      particle%weight * solid_volume * displacement(1) / flux%cell_volume
-    !$omp atomic update
-    flux%volume_gamma_y(slot) = flux%volume_gamma_y(slot) + &
-      particle%weight * solid_volume * displacement(2) / flux%cell_volume
-    !$omp atomic update
-    flux%volume_gamma_z(slot) = flux%volume_gamma_z(slot) + &
-      particle%weight * solid_volume * displacement(3) / flux%cell_volume
+    do segment = 1, segment_count
+      midpoint = old_position + (real(segment, dp) - 0.5_dp) * segment_displacement
+      call wrap_periodic_point(midpoint, flux%lower, flux%upper, periodic_axes)
+      if (.not. point_inside_domain(midpoint, flux%lower, flux%upper)) cycle
+      call accumulate_flux_midpoint_cic(flux, midpoint, particle, segment_dt, segment_displacement)
+    end do
   end subroutine accumulate_flux_segment
+
+  integer function flux_segment_count(flux, displacement) result(count)
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), intent(in) :: displacement(3)
+    integer :: axis
+
+    count = 1
+    do axis = 1, 3
+      if (flux%spacing(axis) > 0.0_dp) then
+        count = max(count, ceiling(abs(displacement(axis)) / flux%spacing(axis)))
+      end if
+    end do
+  end function flux_segment_count
+
+  subroutine accumulate_flux_midpoint_cic(flux, midpoint, particle, dt, displacement)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in) :: midpoint(3)
+    type(t_DustParticle), intent(in) :: particle
+    real(dp), intent(in) :: dt
+    real(dp), intent(in) :: displacement(3)
+    integer :: i0(3)
+    integer :: i1(3)
+    integer :: axis
+    integer :: ix
+    integer :: iy
+    integer :: iz
+    integer :: cell
+    integer :: slot
+    integer :: size_index
+    real(dp) :: coord
+    real(dp) :: frac(3)
+    real(dp) :: wx
+    real(dp) :: wy
+    real(dp) :: wz
+    real(dp) :: weight
+    real(dp) :: solid_volume
+    real(dp) :: weighted_cell_volume
+
+    do axis = 1, 3
+      if (flux%grid_shape(axis) <= 1 .or. flux%spacing(axis) <= 0.0_dp) then
+        i0(axis) = 1
+        i1(axis) = 1
+        frac(axis) = 0.0_dp
+      else
+        coord = (midpoint(axis) - flux%lower(axis)) / flux%spacing(axis) + 0.5_dp
+        coord = max(1.0_dp, min(real(flux%grid_shape(axis), dp), coord))
+        i0(axis) = max(1, min(flux%grid_shape(axis), int(floor(coord))))
+        i1(axis) = min(flux%grid_shape(axis), i0(axis) + 1)
+        frac(axis) = max(0.0_dp, min(1.0_dp, coord - real(i0(axis), dp)))
+      end if
+    end do
+
+    size_index = max(1, min(flux%nsize, particle%size_bin + 1))
+    solid_volume = particle_solid_volume(particle%radius)
+    do iz = 0, 1
+      wz = merge(frac(3), 1.0_dp - frac(3), iz == 1)
+      do iy = 0, 1
+        wy = merge(frac(2), 1.0_dp - frac(2), iy == 1)
+        do ix = 0, 1
+          wx = merge(frac(1), 1.0_dp - frac(1), ix == 1)
+          weight = wx * wy * wz
+          if (weight <= 0.0_dp) cycle
+          weighted_cell_volume = weight / flux%cell_volume
+          cell = merge(i1(1), i0(1), ix == 1) + (merge(i1(2), i0(2), iy == 1) - 1) * flux%grid_shape(1) + &
+            (merge(i1(3), i0(3), iz == 1) - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+          slot = cell + (size_index - 1) * product(flux%grid_shape)
+          !$omp atomic update
+          flux%n_d(slot) = flux%n_d(slot) + particle%weight * dt * weighted_cell_volume
+          !$omp atomic update
+          flux%rho_q(slot) = flux%rho_q(slot) + particle%weight * particle%charge * dt * weighted_cell_volume
+          !$omp atomic update
+          flux%solid_volume_fraction(slot) = flux%solid_volume_fraction(slot) + &
+            particle%weight * solid_volume * dt * weighted_cell_volume
+          !$omp atomic update
+          flux%gamma_x(slot) = flux%gamma_x(slot) + particle%weight * displacement(1) * weighted_cell_volume
+          !$omp atomic update
+          flux%gamma_y(slot) = flux%gamma_y(slot) + particle%weight * displacement(2) * weighted_cell_volume
+          !$omp atomic update
+          flux%gamma_z(slot) = flux%gamma_z(slot) + particle%weight * displacement(3) * weighted_cell_volume
+          !$omp atomic update
+          flux%charge_gamma_x(slot) = flux%charge_gamma_x(slot) + &
+            particle%weight * particle%charge * displacement(1) * weighted_cell_volume
+          !$omp atomic update
+          flux%charge_gamma_y(slot) = flux%charge_gamma_y(slot) + &
+            particle%weight * particle%charge * displacement(2) * weighted_cell_volume
+          !$omp atomic update
+          flux%charge_gamma_z(slot) = flux%charge_gamma_z(slot) + &
+            particle%weight * particle%charge * displacement(3) * weighted_cell_volume
+          !$omp atomic update
+          flux%volume_gamma_x(slot) = flux%volume_gamma_x(slot) + &
+            particle%weight * solid_volume * displacement(1) * weighted_cell_volume
+          !$omp atomic update
+          flux%volume_gamma_y(slot) = flux%volume_gamma_y(slot) + &
+            particle%weight * solid_volume * displacement(2) * weighted_cell_volume
+          !$omp atomic update
+          flux%volume_gamma_z(slot) = flux%volume_gamma_z(slot) + &
+            particle%weight * solid_volume * displacement(3) * weighted_cell_volume
+        end do
+      end do
+    end do
+  end subroutine accumulate_flux_midpoint_cic
 
   integer function flux_size_slot(flux, cell, size_bin) result(slot)
     type(t_FluxAccumulator), intent(in) :: flux

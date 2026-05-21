@@ -28,7 +28,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `surface_charging_lut.h5` または `charging_lut.h5` |
 | Fortran runner | 実装済み | `drift-sim` |
-| Fortran HDF5 field input | 実装済み | HDF5 有効ビルドの `field_snapshot.h5`, trilinear `Ex/Ey/Ez`, uniform `B` |
+| Fortran HDF5 field input | 実装済み | HDF5 有効ビルドの `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source geometry から direct sampling |
 | Fortran HDF5 charging input | 実装済み | `charging_lut.h5`, fixed/equilibrium/relaxation/photoemission |
 | Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
@@ -64,7 +64,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |
 | `drift_simulation_source` | 粒子注入、粒径 sampling、質量計算 |
 | `drift_simulation_particles` | active 粒子ループ |
-| `drift_simulation_fields` | 格子電場補間と charging LUT lookup |
+| `drift_simulation_fields` | component offset 付き格子電場補間と charging LUT の空間 trilinear lookup |
 | `drift_simulation_forces` | Lorentz、重力、polarization、image、ion drag、near-surface、photoemission |
 | `drift_simulation_geometry` | surface/domain 幾何、周期境界、交差判定 |
 | `drift_simulation_accumulators` | flux、生成量、衝突量、統計量 |

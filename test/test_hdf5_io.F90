@@ -191,6 +191,9 @@ contains
     call assert_equal_int("field nz", field_grid%shape(3), size(z))
     call assert_close_vec("field lower", field_grid%lower, [x(1), y(1), z(1)])
     call assert_close_vec("field spacing", field_grid%spacing, [x(2) - x(1), y(2) - y(1), z(2) - z(1)])
+    call assert_close_vec("field Ex default offset", field_grid%electric_x_offset, [0.0_dp, 0.0_dp, 0.0_dp])
+    call assert_close_vec("field Ey default offset", field_grid%electric_y_offset, [0.0_dp, 0.0_dp, 0.0_dp])
+    call assert_close_vec("field Ez default offset", field_grid%electric_z_offset, [0.0_dp, 0.0_dp, 0.0_dp])
 
     i = 2
     j = 3
@@ -237,6 +240,9 @@ contains
     write (unit, "(A)") "    g.create_dataset('Ex', data=ex)"
     write (unit, "(A)") "    g.create_dataset('Ey', data=ey)"
     write (unit, "(A)") "    g.create_dataset('Ez', data=ez)"
+    write (unit, "(A)") "    g.attrs['Ex_offset'] = np.array([0.5, 0.0, 0.0], dtype=np.float64)"
+    write (unit, "(A)") "    g.attrs['Ey_offset'] = np.array([0.0, 5.0, 0.0], dtype=np.float64)"
+    write (unit, "(A)") "    g.attrs['Ez_offset'] = np.array([0.0, 0.0, 0.5], dtype=np.float64)"
     close (unit)
 
     if (len_trim(python_executable()) == 0) then
@@ -257,6 +263,9 @@ contains
     call assert_equal_int("python field nz", field_grid%shape(3), 4)
     call assert_close_vec("python field lower", field_grid%lower, [0.0_dp, 10.0_dp, -1.0_dp])
     call assert_close_vec("python field spacing", field_grid%spacing, [1.0_dp, 10.0_dp, 1.0_dp])
+    call assert_close_vec("python field Ex offset", field_grid%electric_x_offset, [0.5_dp, 0.0_dp, 0.0_dp])
+    call assert_close_vec("python field Ey offset", field_grid%electric_y_offset, [0.0_dp, 5.0_dp, 0.0_dp])
+    call assert_close_vec("python field Ez offset", field_grid%electric_z_offset, [0.0_dp, 0.0_dp, 0.5_dp])
 
     i = 2
     j = 3

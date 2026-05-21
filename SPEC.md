@@ -480,7 +480,8 @@ n_d
 ### 6.3 `accumulation_map.h5`
 
 grid への release・再衝突・蓄積分布。衝突判定は finbound primitive で行い、
-蓄積は dust output grid へ 1 次 CIC で入れる。
+蓄積は dust output grid へ 1 次 CIC で入れる。flight 中の density/flux も
+step 線分を grid spacing に応じて分割し、各 subsegment midpoint から CIC で配分する。
 
 ```text
 /grid_accumulation

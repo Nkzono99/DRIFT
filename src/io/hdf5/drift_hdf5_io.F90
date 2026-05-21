@@ -1543,26 +1543,9 @@ contains
     integer(HID_T) :: dataset_id
     integer(HSIZE_T) :: dims(4)
     integer :: hdferr
-    integer :: i
-    integer :: j
-    integer :: k
-    integer :: size_slot
-    integer :: cell
-    integer :: slot
 
     if (flux%enabled .and. allocated(values)) then
-      allocate (raw(flux%nsize, flux%grid_shape(3), flux%grid_shape(2), flux%grid_shape(1)))
-      do i = 1, flux%grid_shape(1)
-        do j = 1, flux%grid_shape(2)
-          do k = 1, flux%grid_shape(3)
-            cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
-            do size_slot = 1, flux%nsize
-              slot = cell + (size_slot - 1) * product(flux%grid_shape)
-              raw(size_slot, k, j, i) = values(slot)
-            end do
-          end do
-        end do
-      end do
+      call pack_flux_flat_values(flux, values, raw)
     else
       allocate (raw(1, 1, 1, 1))
       raw = 0.0_dp
@@ -1580,6 +1563,31 @@ contains
     call h5sclose_f(space_id, hdferr)
     call require_ok(hdferr, "h5sclose_f")
   end subroutine write_flux_flat_dataset
+
+  subroutine pack_flux_flat_values(flux, values, raw)
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), allocatable, intent(in) :: values(:)
+    real(dp), allocatable, intent(out) :: raw(:, :, :, :)
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: size_slot
+    integer :: cell
+    integer :: slot
+
+    allocate (raw(flux%nsize, flux%grid_shape(3), flux%grid_shape(2), flux%grid_shape(1)))
+    do i = 1, flux%grid_shape(1)
+      do j = 1, flux%grid_shape(2)
+        do k = 1, flux%grid_shape(3)
+          cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+          do size_slot = 1, flux%nsize
+            slot = cell + (size_slot - 1) * product(flux%grid_shape)
+            raw(size_slot, k, j, i) = values(slot)
+          end do
+        end do
+      end do
+    end do
+  end subroutine pack_flux_flat_values
 
 #ifdef DRIFT_ENABLE_MPI_HDF5
   subroutine write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, global_shape, global_lower, global_spacing)
@@ -1601,28 +1609,11 @@ contains
     integer(HSIZE_T) :: start(4)
     integer(HSIZE_T) :: count(4)
     integer :: hdferr
-    integer :: i
-    integer :: j
-    integer :: k
-    integer :: size_slot
-    integer :: cell
-    integer :: slot
     integer :: local_start(3)
 
     if (.not. flux%enabled .or. .not. allocated(values)) error stop "spatial MPI flux dataset requires allocated values"
     call spatial_flux_start(flux, global_lower, global_spacing, local_start)
-    allocate (raw(flux%nsize, flux%grid_shape(3), flux%grid_shape(2), flux%grid_shape(1)))
-    do i = 1, flux%grid_shape(1)
-      do j = 1, flux%grid_shape(2)
-        do k = 1, flux%grid_shape(3)
-          cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
-          do size_slot = 1, flux%nsize
-            slot = cell + (size_slot - 1) * product(flux%grid_shape)
-            raw(size_slot, k, j, i) = values(slot)
-          end do
-        end do
-      end do
-    end do
+    call pack_flux_flat_values(flux, values, raw)
 
     file_dims = [int(flux%nsize, HSIZE_T), int(global_shape(3), HSIZE_T), &
       int(global_shape(2), HSIZE_T), int(global_shape(1), HSIZE_T)]

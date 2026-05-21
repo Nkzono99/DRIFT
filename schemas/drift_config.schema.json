@@ -378,11 +378,6 @@
           "minimum": 0,
           "description": "Number of macro-particles emitted each time step in steady_source mode."
         },
-        "max_active_particles": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Optional active-particle buffer cap. Inactive particles are compacted when particle trajectory records are disabled; if the active buffer is full, new particles are skipped until slots are available."
-        },
         "start_step": {
           "type": "integer",
           "minimum": 0,
@@ -589,8 +584,8 @@
         },
         "decomposition": {
           "type": "string",
-          "enum": ["particle_split", "spatial_ohhelp", "spatial"],
-          "description": "MPI decomposition mode. particle_split is the current production path; spatial_ohhelp is the planned OhHelp domain decomposition path."
+          "enum": ["particle_split", "spatial_ohhelp"],
+          "description": "MPI decomposition mode. particle_split splits macro-particle ranges; spatial_ohhelp uses OhHelp spatial domain decomposition with primary/secondary load-balance regions."
         },
         "mpi_particle_split": {
           "type": "boolean",

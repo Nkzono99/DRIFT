@@ -42,8 +42,7 @@ contains
         character(len=32) :: "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS", "MV2_COMM_WORLD_SIZE" &
       ], size_from_env)
     end if
-    spatial_requested = trim(config%parallel_decomposition) == "spatial_ohhelp" .or. &
-      trim(config%parallel_decomposition) == "spatial"
+    spatial_requested = trim(config%parallel_decomposition) == "spatial_ohhelp"
     node_product = product(config%parallel_nodes)
     mpi_requested = (config%mpi_particle_split .or. spatial_requested) .and. mpi_runtime_is_enabled() .and. &
       (rank_from_env .or. size_from_env .or. config%parallel_world_size > 1)

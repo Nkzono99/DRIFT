@@ -308,9 +308,6 @@ contains
           )
         end if
       end if
-      if (config%max_active_particles > 0 .and. .not. particle_records_enabled .and. .not. ohhelp_enabled) then
-        call compact_inactive_particles(particles, particle_count)
-      end if
     end do
 
     if (write_raw_csv) then
@@ -383,8 +380,7 @@ contains
   logical function is_spatial_decomposition(config) result(spatial)
     type(t_DriftConfig), intent(in) :: config
 
-    spatial = trim(config%parallel_decomposition) == "spatial_ohhelp" .or. &
-      trim(config%parallel_decomposition) == "spatial"
+    spatial = trim(config%parallel_decomposition) == "spatial_ohhelp"
   end function is_spatial_decomposition
 
   logical function is_ohhelp_decomposition(config) result(ohhelp)
@@ -521,22 +517,6 @@ contains
     call read_finbound_primitives_hdf5(trim(path), finbound_geometry)
   end subroutine read_finbound_primitives_if_available
 
-  subroutine compact_inactive_particles(particles, particle_count)
-    type(t_DustParticle), intent(inout) :: particles(:)
-    integer, intent(inout) :: particle_count
-    integer :: read_slot
-    integer :: write_slot
-
-    write_slot = 0
-    do read_slot = 1, particle_count
-      if (particles(read_slot)%status == 0) then
-        write_slot = write_slot + 1
-        if (write_slot /= read_slot) particles(write_slot) = particles(read_slot)
-      end if
-    end do
-    particle_count = write_slot
-  end subroutine compact_inactive_particles
-
   subroutine flush_hdf5_record_if_requested(config, output_directory, mpi_split_enabled, mpi_io_enabled, spatial_enabled, global_field_grid, flux, step)
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
@@ -650,7 +630,6 @@ contains
     if (end_step < 0) end_step = config%max_steps
     source_steps = max(0, end_step - config%source_start_step + 1)
     max_particles = max(1, local_macro_particles_per_step * source_steps)
-    if (config%max_active_particles > 0) max_particles = max(1, config%max_active_particles)
   end function configured_max_particles
 
   integer function configured_particle_id_stride(config, local_macro_particles_per_step) result(stride)

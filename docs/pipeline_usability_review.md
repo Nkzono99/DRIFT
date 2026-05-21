@@ -37,9 +37,9 @@
 5. `output_shape` / output grid coarse-graining がまだ workflow の第一級設定になっていない。
    - EMSES grid をそのまま dust output grid にすると HDF5 record size と memory が大きい。
    - `drift import-mpiemses` または `drift init` で dust output grid を別設定できるようにする。
-6. OhHelp 空間分割前は rank ごとの full grid copy が残る。
-   - 大規模 dust-sim では memory と final reduction が先に問題になる。
-   - `docs/parallelization.md` の順に、rank-local field/charging/accumulation slab へ移行する。
+6. OhHelp 空間分割後も field/charging input の global read が残る。
+   - 各 rank が global product を読んでから region-local slice を作るため、大規模 dust-sim では memory が先に問題になる。
+   - 初期 primary は HDF5 hyperslab read、secondary は OhHelp `oh3_bcast_field` に寄せる。
 
 ## 次に直す順
 
@@ -48,5 +48,5 @@
    build/test の混乱を減らす。
 3. `output_shape` / `output_spacing` を `drift.toml` と schema に入れ、dust output grid を
    EMSES field grid から明示的に切り離す。
-4. OhHelp static spatial decomposition の domain state を追加する。
+4. field/charging input を HDF5 hyperslab initial read と OhHelp secondary broadcast へ移す。
 5. `scaffold` と `prepare` の help と docs を整理し、通常使う入口を一つに寄せる。

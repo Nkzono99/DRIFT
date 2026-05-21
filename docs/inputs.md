@@ -94,7 +94,6 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[dust] charge` | real | `0` | pipeline / Fortran | C | 初期電荷。 |
 | `[source] flux` | real | `0` | pipeline / Fortran | 1/s または相対値 | 連続 source 強度。 |
 | `[source] macro_particles_per_step` | integer | `0` | Fortran | count/step | step ごとに生成する macro particle 数。 |
-| `[source] max_active_particles` | integer | `0` | Fortran | count | 正なら active 粒子 buffer 上限。inactive compact 後に空きがない場合、その step の新規注入を抑制する。 |
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
 | `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source の初期半ステップ速度。 |

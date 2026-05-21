@@ -72,7 +72,6 @@ module drift_config
     integer :: flux_grid_shape(3) = [1, 1, 1]
     logical :: flux_grid_shape_configured = .false.
     character(len=256) :: collision_mode = "stick"
-    integer :: max_active_particles = 0
     logical :: particle_parallel = .true.
     logical :: mpi_particle_split = .true.
     character(len=256) :: parallel_decomposition = "particle_split"
@@ -252,8 +251,6 @@ contains
       call parse_integer(value, config%source_start_step)
     case ("source.end_step")
       call parse_integer(value, config%source_end_step)
-    case ("source.max_active_particles")
-      call parse_integer(value, config%max_active_particles)
     case ("source.position")
       call parse_real_vector3(value, config%source_position)
     case ("source.velocity")
@@ -316,7 +313,7 @@ contains
       error stop "near_surface length scale must be positive when forces.near_surface=true"
     end if
     select case (trim(config%parallel_decomposition))
-    case ("particle_split", "spatial_ohhelp", "spatial")
+    case ("particle_split", "spatial_ohhelp")
     case default
       error stop "parallel.decomposition must be particle_split or spatial_ohhelp"
     end select

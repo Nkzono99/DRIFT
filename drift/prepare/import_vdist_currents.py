@@ -8,6 +8,7 @@ import numpy as np
 
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.charging_lut import ChargingLUT
+from drift.prepare.vdist_units import resolve_vdist_units
 
 REQUIRED_COLUMNS = ("node", "target_kind", "target_id", "psi", "j_e", "j_i")
 METADATA_COLUMNS = ("job_id",)
@@ -27,7 +28,11 @@ def import_vdist_currents(
     rows = _read_rows(Path(input_path))
     if not rows:
         raise ValueError("vdist current table has no rows")
-    units = _vdist_units(input_unit_system=input_unit_system, plasma_toml=plasma_toml)
+    units = resolve_vdist_units(
+        input_unit_system=input_unit_system,
+        plasma_toml=plasma_toml,
+        operation="importing",
+    )
     if units is not None:
         rows = [_convert_vdist_row_to_si(row, units) for row in rows]
     node_ids = sorted({row["node"] for row in rows})
@@ -164,17 +169,6 @@ def _required(value: str | None, name: str) -> str:
     if value is None or value.strip() == "":
         raise ValueError(f"vdist current table is missing required column: {name}")
     return value
-
-
-def _vdist_units(*, input_unit_system: str, plasma_toml: str | None) -> EmsesUnitSystem | None:
-    name = str(input_unit_system).lower()
-    if name == "si":
-        return None
-    if name != "emses":
-        raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
-    if plasma_toml is None:
-        raise ValueError("plasma_toml is required when importing EMSES-unit vdist currents")
-    return EmsesUnitSystem.from_toml_file(plasma_toml)
 
 
 def _convert_vdist_row_to_si(row: dict[str, object], units: EmsesUnitSystem) -> dict[str, object]:

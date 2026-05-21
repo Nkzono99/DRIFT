@@ -11,6 +11,7 @@ import numpy as np
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
 from drift.prepare.vdist_sampling import select_grid_target_ids
+from drift.prepare.vdist_units import resolve_vdist_units
 
 
 HEADER = [
@@ -142,13 +143,12 @@ def _vdist_input_unit_converter(
     plasma_toml: str | None,
 ) -> _VdistInputUnitConverter:
     name = str(input_unit_system).lower()
-    if name == "si":
-        return _VdistInputUnitConverter(name="si", units=None)
-    if name != "emses":
-        raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
-    if plasma_toml is None:
-        raise ValueError("plasma_toml is required when writing EMSES-unit vdist jobs")
-    return _VdistInputUnitConverter(name="emses", units=EmsesUnitSystem.from_toml_file(plasma_toml))
+    units = resolve_vdist_units(
+        input_unit_system=input_unit_system,
+        plasma_toml=plasma_toml,
+        operation="writing",
+    )
+    return _VdistInputUnitConverter(name=name, units=units)
 
 
 def velocity_range_config_from_mapping(mapping: dict[str, object] | None) -> VdistVelocityRangeConfig | None:

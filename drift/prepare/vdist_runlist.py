@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from drift.io.emses_units import EmsesUnitSystem
+from drift.prepare.vdist_units import resolve_vdist_units, vdist_unit_system_name
 
 
 RUNLIST_HEADER = [
@@ -42,8 +43,12 @@ def build_vdist_runlist(
     root = _workdir(output, workdir)
     root.mkdir(parents=True, exist_ok=True)
     command = "" if command_template is None else str(command_template)
-    units = _vdist_units(input_unit_system=input_unit_system, plasma_toml=plasma_toml)
-    unit_system = "emses" if units is not None else "si"
+    units = resolve_vdist_units(
+        input_unit_system=input_unit_system,
+        plasma_toml=plasma_toml,
+        operation="writing",
+    )
+    unit_system = vdist_unit_system_name(units)
     psi = [] if psi_grid is None else [_convert_psi_to_input_units(float(value), units) for value in psi_grid]
     with output.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
@@ -93,17 +98,6 @@ def _workdir(output: Path, workdir: str | None) -> Path:
     if not root.is_absolute():
         root = output.parent / root
     return root
-
-
-def _vdist_units(*, input_unit_system: str, plasma_toml: str | None) -> EmsesUnitSystem | None:
-    name = str(input_unit_system).lower()
-    if name == "si":
-        return None
-    if name != "emses":
-        raise ValueError("vdist input_unit_system must be 'si' or 'emses'")
-    if plasma_toml is None:
-        raise ValueError("plasma_toml is required when writing EMSES-unit vdist runlists")
-    return EmsesUnitSystem.from_toml_file(plasma_toml)
 
 
 def _convert_psi_to_input_units(value: float, units: EmsesUnitSystem | None) -> float:

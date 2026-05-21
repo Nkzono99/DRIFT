@@ -79,18 +79,34 @@ contains
     integer, intent(in) :: pbase(3)
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_DustParticle), intent(inout) :: particles(:)
-    integer, intent(out) :: particle_count
+    integer, intent(inout) :: particle_count
     real(dp), intent(in), optional :: dt
+    type(t_DustParticle), allocatable :: inactive_particles(:)
+    integer :: active_count
+    integer :: inactive_count
     integer :: iparticle
 
     if (any(pbase < 0) .or. pbase(2) > pbase(3)) error stop "invalid OhHelp particle bases"
     if (pbase(3) > size(pbuf)) error stop "OhHelp particle count outside buffer"
-    if (pbase(3) > size(particles)) error stop "particle array is too small for OhHelp buffer"
+    if (particle_count < 0 .or. particle_count > size(particles)) error stop "particle_count outside particle array"
 
-    particle_count = pbase(3)
+    active_count = pbase(3)
+    inactive_count = 0
+    allocate (inactive_particles(max(0, particle_count)))
     do iparticle = 1, particle_count
+      if (particles(iparticle)%status == 0) cycle
+      inactive_count = inactive_count + 1
+      inactive_particles(inactive_count) = particles(iparticle)
+    end do
+    if (active_count + inactive_count > size(particles)) error stop "particle array is too small for OhHelp restore"
+
+    do iparticle = 1, active_count
       call restore_dust_particle_payload_from_ohhelp(pbuf(iparticle), field_grid, particles(iparticle), dt=dt)
     end do
+    do iparticle = 1, inactive_count
+      particles(active_count + iparticle) = inactive_particles(iparticle)
+    end do
+    particle_count = active_count + inactive_count
   end subroutine restore_particles_from_ohhelp_buffer
 
   pure function ohhelp_grid_coordinate(field_grid, position) result(coordinate)

@@ -158,10 +158,14 @@ contains
 
     pbase = [0, 1, 2]
     pbuf(2)%x = pbuf(2)%x + 0.5_dp
+    restored = particles
+    particle_count = 3
     call restore_particles_from_ohhelp_buffer(pbuf, pbase, field_grid, restored, particle_count, dt=0.5_dp)
-    call assert_equal_int("OhHelp restore count", particle_count, 2)
+    call assert_equal_int("OhHelp restore count preserves inactive", particle_count, 3)
     call assert_equal_int("OhHelp restore primary pid", restored(1)%id, 101)
     call assert_equal_int("OhHelp restore secondary pid", restored(2)%id, 103)
+    call assert_equal_int("OhHelp restore inactive pid", restored(3)%id, 102)
+    call assert_equal_int("OhHelp restore inactive status", restored(3)%status, 2)
     call assert_close_vec("OhHelp restore secondary position", restored(2)%position, [16.0_dp, 25.0_dp, 0.0_dp])
   end subroutine test_ohhelp_buffer_sync
 

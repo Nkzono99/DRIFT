@@ -17,6 +17,7 @@ contains
     type(t_FieldGrid) :: field_grid
     type(t_UniformField) :: uniform_field
     real(dp) :: electric(3)
+    real(dp) :: value
     integer :: i
     integer :: j
     integer :: k
@@ -26,25 +27,26 @@ contains
     field_grid%shape = [2, 2, 2]
     field_grid%lower = [0.0_dp, 0.0_dp, 0.0_dp]
     field_grid%spacing = [1.0_dp, 1.0_dp, 1.0_dp]
-    field_grid%electric_x_offset = [0.5_dp, 0.0_dp, 0.0_dp]
-    field_grid%electric_y_offset = [0.0_dp, 0.25_dp, 0.0_dp]
-    field_grid%electric_z_offset = [0.0_dp, 0.0_dp, 0.75_dp]
+    field_grid%electric_x_offset = [0.50_dp, 0.10_dp, 0.20_dp]
+    field_grid%electric_y_offset = [0.25_dp, 0.50_dp, 0.30_dp]
+    field_grid%electric_z_offset = [0.15_dp, 0.35_dp, 0.50_dp]
     allocate (field_grid%electric_x(8), field_grid%electric_y(8), field_grid%electric_z(8))
     do k = 1, 2
       do j = 1, 2
         do i = 1, 2
           cell = i + (j - 1) * 2 + (k - 1) * 4
-          field_grid%electric_x(cell) = 10.0_dp * real(i, dp)
-          field_grid%electric_y(cell) = 100.0_dp * real(j, dp)
-          field_grid%electric_z(cell) = 1000.0_dp * real(k, dp)
+          value = real((i - 1) + 2 * (j - 1) + 4 * (k - 1), dp)
+          field_grid%electric_x(cell) = value
+          field_grid%electric_y(cell) = 10.0_dp * value
+          field_grid%electric_z(cell) = 100.0_dp * value
         end do
       end do
     end do
 
     uniform_field%electric = [9.0_dp, 9.0_dp, 9.0_dp]
-    electric = electric_at(uniform_field, field_grid, [0.5_dp, 0.25_dp, 0.75_dp])
+    electric = electric_at(uniform_field, field_grid, [1.0_dp, 0.6_dp, 0.7_dp])
 
-    call assert_close_vec("component-offset electric interpolation", electric, [10.0_dp, 100.0_dp, 1000.0_dp])
+    call assert_close_vec("component-offset electric interpolation", electric, [3.5_dp, 25.5_dp, 215.0_dp])
   end subroutine test_electric_component_offsets
 
   subroutine test_charging_table_trilinear()

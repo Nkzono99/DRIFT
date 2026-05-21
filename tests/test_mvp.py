@@ -306,22 +306,25 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(loaded.finbound_primitives[0].params[0], 0.0)
 
     def test_electric_component_offsets(self) -> None:
+        i, j, k = np.indices((2, 2, 2), dtype=np.float64)
+        base = i + 2.0 * j + 4.0 * k
         field = FieldSnapshot.from_arrays(
             x=[0.0, 1.0],
-            y=[0.0],
-            z=[0.0],
-            phi=np.zeros((2, 1, 1), dtype=np.float64),
-            electric_x=np.array([[[10.0]], [[20.0]]], dtype=np.float64),
-            electric_y=np.zeros((2, 1, 1), dtype=np.float64),
-            electric_z=np.zeros((2, 1, 1), dtype=np.float64),
+            y=[0.0, 1.0],
+            z=[0.0, 1.0],
+            phi=np.zeros((2, 2, 2), dtype=np.float64),
+            electric_x=base,
+            electric_y=10.0 * base,
+            electric_z=100.0 * base,
             surface=SurfaceMesh.empty(),
-            electric_x_offset=[0.5, 0.0, 0.0],
+            electric_x_offset=[0.50, 0.10, 0.20],
+            electric_y_offset=[0.25, 0.50, 0.30],
+            electric_z_offset=[0.15, 0.35, 0.50],
         )
-        np.testing.assert_allclose(field.electric_field_at([0.5, 0.0, 0.0]), [10.0, 0.0, 0.0])
-        np.testing.assert_allclose(field.electric_field_at([1.0, 0.0, 0.0]), [15.0, 0.0, 0.0])
+        np.testing.assert_allclose(field.electric_field_at([1.0, 0.6, 0.7]), [3.5, 25.5, 215.0])
         np.testing.assert_allclose(
-            field.electric_field_at_many([[0.5, 0.0, 0.0], [1.0, 0.0, 0.0]]),
-            [[10.0, 0.0, 0.0], [15.0, 0.0, 0.0]],
+            field.electric_field_at_many([[1.0, 0.6, 0.7], [1.0, 0.6, 0.7]]),
+            [[3.5, 25.5, 215.0], [3.5, 25.5, 215.0]],
         )
 
     def test_grid_node_ids_use_x_fast_order(self) -> None:

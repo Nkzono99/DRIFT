@@ -179,6 +179,7 @@ def load_mpiemses_field_snapshot(
             accumulated = accumulated * units.charge_density
 
     _progress(progress, "assembling field snapshot")
+    dx, dy, dz = _axis_spacings(x, y, z)
     return FieldSnapshot.from_arrays(
         x=x,
         y=y,
@@ -190,9 +191,9 @@ def load_mpiemses_field_snapshot(
         surface=surface,
         space_charge_density=space_charge,
         accumulated_charge_density=accumulated,
-        electric_x_offset=[0.5 * units.length, 0.0, 0.0],
-        electric_y_offset=[0.0, 0.5 * units.length, 0.0],
-        electric_z_offset=[0.0, 0.0, 0.5 * units.length],
+        electric_x_offset=[0.5 * dx, 0.0, 0.0],
+        electric_y_offset=[0.0, 0.5 * dy, 0.0],
+        electric_z_offset=[0.0, 0.0, 0.5 * dz],
         field_boundary_mode=field_boundary_mode,
         particle_boundary_mode=particle_boundary_mode,
         potential_boundary_mode=potential_boundary_mode,
@@ -204,6 +205,16 @@ def load_mpiemses_field_snapshot(
 def _progress(callback: Callable[[str], None] | None, message: str) -> None:
     if callback is not None:
         callback(message)
+
+
+def _axis_spacings(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> tuple[float, float, float]:
+    return (_axis_spacing(x), _axis_spacing(y), _axis_spacing(z))
+
+
+def _axis_spacing(axis: np.ndarray) -> float:
+    if axis.size <= 1:
+        return 0.0
+    return float(axis[1] - axis[0])
 
 
 def _mesh_resolution(target_length: float | None) -> float | None:

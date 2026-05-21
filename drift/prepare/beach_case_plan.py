@@ -102,18 +102,13 @@ def build_beach_case_plan(
         velocity_weight=resolved_velocity_weight,
         velocity_metric=velocity_distance_metric,
     )
-    distances = _combined_pairwise_distances(
-        features,
-        features[representative_indices],
-        left_velocity=velocity_features,
-        right_velocity=None if velocity_features is None else velocity_features[representative_indices],
+    assignment_rows = _assignment_rows_chunked(
+        features=features,
+        representative_indices=representative_indices,
+        velocity_features=velocity_features,
         feature_weight=resolved_feature_weight,
         velocity_weight=resolved_velocity_weight,
         velocity_metric=velocity_distance_metric,
-    )
-    assignment_rows = _assignment_rows(
-        distances=distances,
-        representative_indices=representative_indices,
         neighbors=max_neighbors,
         sigma=sigma,
     )
@@ -425,27 +420,60 @@ def _select_representatives(
     )
 
 
-def _assignment_rows(
+def _assignment_rows_chunked(
     *,
-    distances: np.ndarray,
+    features: np.ndarray,
     representative_indices: np.ndarray,
+    velocity_features: np.ndarray | None,
+    feature_weight: float,
+    velocity_weight: float,
+    velocity_metric: str,
     neighbors: int,
     sigma: float | None,
 ) -> list[dict[str, float]]:
-    rows: list[dict[str, float]] = []
-    finite = distances[np.isfinite(distances)]
+    face_count = features.shape[0]
+    neighbor_count = max(1, min(int(neighbors), representative_indices.size))
+    top_indices = np.zeros((face_count, neighbor_count), dtype=np.int64)
+    top_distances = np.zeros((face_count, neighbor_count), dtype=np.float64)
+    rep_features = features[representative_indices]
+    rep_velocity = None if velocity_features is None else velocity_features[representative_indices]
+    chunk_size = 1024
+    for start in range(0, face_count, chunk_size):
+        stop = min(start + chunk_size, face_count)
+        distances = _combined_pairwise_distances(
+            features[start:stop],
+            rep_features,
+            left_velocity=None if velocity_features is None else velocity_features[start:stop],
+            right_velocity=rep_velocity,
+            feature_weight=feature_weight,
+            velocity_weight=velocity_weight,
+            velocity_metric=velocity_metric,
+        )
+        if neighbor_count < distances.shape[1]:
+            order = np.argpartition(distances, neighbor_count - 1, axis=1)[:, :neighbor_count]
+        else:
+            order = np.tile(np.arange(distances.shape[1], dtype=np.int64), (distances.shape[0], 1))
+        local = np.take_along_axis(distances, order, axis=1)
+        sort_order = np.argsort(local, axis=1)
+        order = np.take_along_axis(order, sort_order, axis=1)
+        local = np.take_along_axis(local, sort_order, axis=1)
+        top_indices[start:stop] = order
+        top_distances[start:stop] = local
+
     if sigma is None or float(sigma) <= 0.0:
+        finite = top_distances[np.isfinite(top_distances)]
         positive = finite[finite > 0.0]
         scale = float(np.median(positive)) if positive.size else 0.0
     else:
         scale = float(sigma)
-    for face in range(distances.shape[0]):
-        order = np.argsort(distances[face])[:neighbors]
-        local_distances = distances[face, order]
+    rows: list[dict[str, float]] = []
+    for face in range(face_count):
+        order = top_indices[face]
+        local_distances = top_distances[face]
         if scale > 0.0:
             raw_weights = np.exp(-((local_distances / scale) ** 2))
             total = float(np.sum(raw_weights))
-            weights = raw_weights / total if total > 0.0 else np.eye(1, neighbors, 0).ravel()
+            weights = raw_weights / total if total > 0.0 else np.eye(1, neighbor_count, 0).ravel()
         else:
             weights = np.zeros(order.size, dtype=np.float64)
             weights[0] = 1.0

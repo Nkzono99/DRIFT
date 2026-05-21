@@ -11,7 +11,7 @@ DRIFT は forward のテスト粒子手法を基本にします。ダスト粒�
 
 | 項目 | Python layer | Fortran runner | 主な実装 |
 | --- | --- | --- | --- |
-| 軌道積分 | prepare/解析のみ | semi-implicit Euler | `src/physics/particles/drift_simulation_particles.f90` |
+| 軌道積分 | prepare/解析のみ | leapfrog + Boris pusher | `src/physics/particles/drift_simulation_particles.f90`, `src/core/utils/drift_integrator.f90` |
 | 格子電磁場 | HDF5 `field_snapshot.h5` を生成・検査 | HDF5 有効ビルドで `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
 | 表面衝突 | finbound primitives と surface mesh を `field_snapshot.h5` に保存 | `field_snapshot.h5` の finbound primitives で `finbound%check_collision`、surface mesh も同 product から読む | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
 | 帯電 | charging LUT を生成・検査 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/io/charging_lut.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/forces/drift_simulation_forces.f90` |
@@ -42,13 +42,18 @@ Canonical `/particles/status` は SPEC の語彙
 ## 軌道積分
 
 Fortran runner は連続 source を扱う実行経路で、各 active 粒子に対して
+`x_n` と半ステップ速度を状態として持つ leapfrog 型の更新を使います。
+step `n` の入口では保存速度を `v_{n-1/2}` として扱い、Boris 更新後の
+`v_{n+1/2}` で位置を進めます。
+Lorentz force の磁場回転は Boris pusher で進め、電場と gravity/image/ion drag などの
+追加加速度は現在位置・現在速度で評価した kick として扱います。
 
 ```text
-v_{n+1} = v_n + a_n dt
-x_{n+1} = x_n + v_{n+1} dt
+v_{n+1/2} = Boris(v_{n-1/2}, E_n, B_n, a_extra,n, dt)
+x_{n+1} = x_n + v_{n+1/2} dt
 ```
 
-を使う semi-implicit Euler です。Fortran では step 内の軌道が線分なので
+Fortran では step 内の軌道が線分なので
 `surface_detection_substep` は同じ線分を分割して最初の hit を返す検出用パラメータです。
 Fortran runner の出力間隔は `output_interval` で、dust density/flux と surface
 accumulation の累積 record を HDF5 の `/records` に保存します。粒子軌道は重いので

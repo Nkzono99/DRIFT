@@ -1,6 +1,6 @@
 module drift_simulation_forces
   use drift_field, only: t_UniformField
-  use drift_integrator, only: cross_product
+  use drift_integrator, only: boris_leapfrog_velocity_update
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_fields, only: charging_values_at, electric_at
@@ -115,39 +115,42 @@ contains
     real(dp), intent(in) :: near_surface_debye_length
     real(dp), intent(in) :: near_surface_cutoff_distance
     real(dp) :: electric(3)
-    real(dp) :: acceleration(3)
+    real(dp) :: extra_acceleration(3)
 
     electric = electric_at(uniform_field, field_grid, particle%position)
 
     if (particle%mass <= 0.0_dp) then
-      acceleration = gravity
+      particle%velocity = particle%velocity + dt * gravity
+      particle%position = particle%position + dt * particle%velocity
+      return
     else
-      acceleration = &
-        (particle%charge / particle%mass) * cross_product(particle%velocity, uniform_field%magnetic) + gravity
-      if (electrostatic_enabled) acceleration = acceleration + (particle%charge / particle%mass) * electric
+      extra_acceleration = gravity
       if (polarization_enabled) then
-        acceleration = acceleration + polarization_acceleration( &
+        extra_acceleration = extra_acceleration + polarization_acceleration( &
           particle, uniform_field, field_grid, polarization_factor, polarization_step &
         )
       end if
       if (image_enabled) then
-        acceleration = acceleration + image_force_acceleration( &
+        extra_acceleration = extra_acceleration + image_force_acceleration( &
           surface_mesh, particle, image_factor, image_min_distance &
         )
       end if
       if (ion_drag_enabled) then
-        acceleration = acceleration + ion_drag_acceleration( &
+        extra_acceleration = extra_acceleration + ion_drag_acceleration( &
           particle, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
           ion_drag_coefficient, ion_drag_thermal_speed &
         )
       end if
       if (near_surface_enabled) then
-        acceleration = acceleration + near_surface_acceleration( &
+        extra_acceleration = extra_acceleration + near_surface_acceleration( &
           surface_mesh, particle, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance &
         )
       end if
     end if
-    particle%velocity = particle%velocity + dt * acceleration
+    if (.not. electrostatic_enabled) electric = 0.0_dp
+    particle%velocity = boris_leapfrog_velocity_update( &
+      particle%velocity, particle%charge, particle%mass, electric, uniform_field%magnetic, extra_acceleration, dt &
+    )
     particle%position = particle%position + dt * particle%velocity
   end subroutine advance_particle_with_runtime_field
 

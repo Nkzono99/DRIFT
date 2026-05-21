@@ -1131,13 +1131,14 @@ MVP では以下のどちらかを実装する。
 
 ```text
 default:
-  semi-implicit Euler in the Fortran runner
+  leapfrog state x_n plus half-step velocity
+  Boris pusher for Lorentz E/B updates in the Fortran runner
 
 optional:
-  velocity Verlet / leapfrog / RK4
+  velocity Verlet / RK4 for non-Lorentz comparison runs
 ```
 
-背景場が固定で、力が位置依存の場合は将来的に leapfrog などへ置き換えやすい。
+背景場が固定で、磁場が効く場合も速度ノルムを壊しにくい Boris 更新を標準とする。
 
 時間刻みは、
 

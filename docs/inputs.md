@@ -97,7 +97,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[source] max_active_particles` | integer | `0` | Fortran | count | 正なら active 粒子 buffer 上限。inactive compact 後に空きがない場合、その step の新規注入を抑制する。 |
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
 | `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
-| `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source 速度。 |
+| `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source の初期半ステップ速度。 |
 | `[source] release_kernels` / `[release] kernels` | path | - | prepare/pipeline / HDF5 有効 Fortran | - | `release_kernels.h5`。未指定時は `inputs/release_kernels.h5` と `prepare/release_kernels/release_kernels.h5` を探す。Fortran runner が直接 sample する。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
 | `[domain] periodic_axes` | logical[3] | `[false,false,false]` | prepare/pipeline / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |

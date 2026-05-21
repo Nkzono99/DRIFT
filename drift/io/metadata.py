@@ -42,6 +42,10 @@ FIELD_SNAPSHOT_UNITS = {
     "/surface/solar_incidence_angle": "rad",
     "/charge/space_charge_density": "C/m^3",
     "/charge/accumulated_charge_density": "C/m^3",
+    "/geometry/finbound/primitive_id": "1",
+    "/geometry/finbound/kind": "1",
+    "/geometry/finbound/tag": "1",
+    "/geometry/finbound/params": "m",
 }
 
 CHARGING_LUT_UNITS = {

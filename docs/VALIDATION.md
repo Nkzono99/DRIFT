@@ -9,7 +9,7 @@ Initial targets:
 - Charging equilibrium from analytic OML-like lookup tables.
 - Release-kernel face, velocity, direction, and charge sampling probabilities.
 - Fortran flux, accumulation, diagnostics, and source-to-sink output consistency
-  through the Fortran test suite and finbound bridge smoke tests.
+  through the Fortran test suite and HDF5 input smoke tests.
 - BEACH charge-history postprocess into a release kernel with charging-time weights
   and Monte Carlo velocity diagnostics.
 - Prepare-phase smoke test covering split grid/surface vdist LUTs and BEACH

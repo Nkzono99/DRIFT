@@ -12,6 +12,8 @@ requires-python = ">=3.11"
 description = "DRIFT: Dust Release, Impact, and Flight Tracker"
 readme = "README.md"
 dependencies = [
+  "beach-bem",
+  "emout",
   "h5py",
   "matplotlib",
   "numpy",

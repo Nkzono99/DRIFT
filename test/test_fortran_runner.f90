@@ -18,7 +18,6 @@ program test_fortran_runner
   logical :: found_source_time
   logical :: found_flux_header
   logical :: found_generated_header
-  logical :: found_finbound_collision
   logical :: found_photoelectron_charge
   logical :: found_accumulation_header
   logical :: found_impact_rate
@@ -54,7 +53,6 @@ program test_fortran_runner
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
   character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
   character(len=*), parameter :: ion_drag_path = "build/test_fortran_runner_ion_drag.toml"
-  character(len=*), parameter :: finbound_path = "build/test_fortran_runner_finbound.toml"
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
   character(len=*), parameter :: mpi_path = "build/test_fortran_runner_mpi.toml"
 
@@ -389,52 +387,6 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_close("ion drag accelerates Fortran particle", ion_drag_vx, acos(-1.0_dp))
-
-  open (newunit=unit, file="build/finbound_table.csv", status="replace", action="write")
-  write (unit, "(A)") "primitive_id,type,tag,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11"
-  write (unit, "(A)") "0,plane_z,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0"
-  close (unit)
-
-  open (newunit=unit, file=finbound_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 0.0"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, -2.0]"
-  write (unit, "(A)") "[collision]"
-  write (unit, "(A)") "mode = ""stick"""
-  write (unit, "(A)") "finbound_table = ""build/finbound_table.csv"""
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-finbound-output"""
-  write (unit, "(A)") "raw_csv = true"
-  close (unit)
-
-  call read_drift_config(finbound_path, config)
-  call run_configured_simulation(config)
-
-  open (newunit=unit, file="build/drift-finbound-output/drift_diagnostics.txt", status="old", action="read")
-  found_finbound_collision = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "total_impact_rate=") == 1 .and. index(line, "1.0000000000000000E+00") > 0) then
-      found_finbound_collision = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("finbound table collision impact", found_finbound_collision)
 
   open (newunit=unit, file=photo_path, status="replace", action="write")
   write (unit, "(A)") "[time]"

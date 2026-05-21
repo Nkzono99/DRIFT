@@ -74,6 +74,20 @@ def validate_field_snapshot_schema(path: Union[str, Path]) -> None:
                 if name in charge and charge[name].shape != shape:
                     raise ValueError(f"/charge/{name} must have shape {shape}; got {charge[name].shape}")
 
+        if "geometry" in handle and "finbound" in handle["geometry"]:
+            finbound = handle["geometry/finbound"]
+            for name in ["kind", "tag", "params"]:
+                _require_dataset(finbound, name)
+            nprimitive = finbound["kind"].shape[0]
+            if finbound["tag"].shape != (nprimitive,):
+                raise ValueError("/geometry/finbound/tag must match kind shape")
+            if finbound["params"].shape != (nprimitive, 12):
+                raise ValueError(
+                    f"/geometry/finbound/params must have shape ({nprimitive}, 12); got {finbound['params'].shape}"
+                )
+            if "primitive_id" in finbound and finbound["primitive_id"].shape != (nprimitive,):
+                raise ValueError("/geometry/finbound/primitive_id must match kind shape")
+
 
 def validate_charging_lut_schema(path: Union[str, Path]) -> None:
     h5py = _require_h5py()

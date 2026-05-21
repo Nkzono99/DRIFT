@@ -25,11 +25,6 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--release-config-template", required=False)
     init.add_argument("--force", action="store_true")
 
-    finbound_table = subparsers.add_parser("build-finbound-table")
-    finbound_table.add_argument("--plasma-toml", required=True)
-    finbound_table.add_argument("--field", required=False)
-    finbound_table.add_argument("--output", required=True)
-
     vdist_jobs = subparsers.add_parser("build-vdist-jobs")
     vdist_jobs.add_argument("--field", required=True)
     vdist_jobs.add_argument("--output", required=True)
@@ -242,8 +237,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "init":
         from .init import main as command_main
-    elif args.command == "build-finbound-table":
-        from drift.bridge.fortran.finbound_table import main as command_main
     elif args.command == "build-vdist-jobs":
         from drift.prepare.vdist_jobs import main as command_main
     elif args.command == "build-vdist-runlist":

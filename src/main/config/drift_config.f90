@@ -71,7 +71,6 @@ module drift_config
     logical :: periodic_axes(3) = [.false., .false., .false.]
     integer :: flux_grid_shape(3) = [1, 1, 1]
     character(len=256) :: collision_mode = "stick"
-    character(len=256) :: collision_finbound_table = ""
     logical :: particle_parallel = .true.
     logical :: mpi_particle_split = .true.
     integer :: parallel_rank = -1
@@ -261,8 +260,6 @@ contains
       call parse_integer_vector3(value, config%flux_grid_shape)
     case ("collision.mode")
       call parse_string(value, config%collision_mode)
-    case ("collision.finbound_table")
-      call parse_string(value, config%collision_finbound_table)
     case ("parallel.particle_parallel")
       call parse_logical(value, config%particle_parallel)
     case ("parallel.mpi_particle_split")

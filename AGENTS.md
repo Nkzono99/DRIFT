@@ -13,7 +13,7 @@
   対応を崩さない。
 - 主要構成:
   - Fortran コア/runner: `src/core/`, `src/main/`, `src/physics/`, `src/io/`, `src/mpi/`, `app/`
-  - Python prepare/bridge/解析層: `drift/`
+  - Python prepare/解析/出力変換層: `drift/`
   - 入出力 schema と設定例: `schemas/`, `configs/`
   - テスト: `test/test_*.f90`
   - ビルド: `fpm.toml`, `Makefile`, `pyproject.toml`
@@ -63,8 +63,8 @@
    - 仮実装は `docs/` に「暫定」と明記する。
    - 物理モデルの仮定は `docs/physics.md` と `SPEC.md` のどちらに属するか
      判断して残す。
-2. Python と Fortran の file bridge 整合を最優先する。
-   - `drift/bridge/fortran/` の CSV 列、dtype、単位、配列次元を変える場合は、
+2. Python と Fortran の HDF5 product 整合を最優先する。
+   - canonical HDF5 の dataset、dtype、単位、配列次元を変える場合は、
      対応する Fortran reader/writer 側も同時に確認する。
 3. forward シミュレーターとしての責務を保つ。
    - `vdist-solver-fortran` は backtrace/確率評価が中心だが、DRIFT は release
@@ -77,7 +77,7 @@
 
 - Fortran のみ:
   - `fpm test`
-- Fortran または bridge の変更:
+- Fortran または Python/Fortran HDF5 interface の変更:
   - `fpm test`
   - `python -m drift.cli validate --case all`
 - ドキュメントや agent harness の変更:

@@ -8,7 +8,7 @@ import numpy as np
 
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.io.emses_units import EmsesUnitSystem
-from drift.io.field_snapshot import FieldSnapshot
+from drift.io.field_snapshot import FieldSnapshot, FinboundPrimitive
 from drift.surface.geometry import SurfaceMesh
 
 
@@ -39,22 +39,6 @@ class MpiemsesBoundaryImport:
     potential_boundary_mode: Optional[np.ndarray] = None
     periodic_axes: tuple[bool, bool, bool] = (False, False, False)
     unsupported: tuple[str, ...] = ()
-
-
-FINBOUND_TABLE_HEADER = "primitive_id,type,tag," + ",".join(f"p{index}" for index in range(12))
-
-
-@dataclass(frozen=True)
-class FinboundPrimitive:
-    kind: str
-    tag: int
-    params: tuple[float, ...]
-
-    def row(self, primitive_id: int) -> str:
-        values = list(self.params[:12])
-        values.extend([0.0] * (12 - len(values)))
-        payload = ",".join(f"{value:.17g}" for value in values)
-        return f"{primitive_id},{self.kind},{self.tag},{payload}"
 
 
 def load_mpiemses_field_snapshot(
@@ -88,9 +72,14 @@ def load_mpiemses_field_snapshot(
     particle_boundary_mode = None
     potential_boundary_mode = None
     periodic_axes = np.zeros(3, dtype=np.int8)
+    finbound_primitives: tuple[FinboundPrimitive, ...] = ()
     if plasma_toml is not None:
         imported = import_plasma_toml_boundaries(plasma_toml, domain_shape=shape)
         surface = _scale_surface(imported.surface, units)
+        finbound_primitives = tuple(
+            _scale_finbound_primitive(primitive, units)
+            for primitive in import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=shape)
+        )
         field_boundary_mode = imported.field_boundary_mode
         particle_boundary_mode = imported.particle_boundary_mode
         potential_boundary_mode = imported.potential_boundary_mode
@@ -143,6 +132,7 @@ def load_mpiemses_field_snapshot(
         particle_boundary_mode=particle_boundary_mode,
         potential_boundary_mode=potential_boundary_mode,
         periodic_axes=periodic_axes,
+        finbound_primitives=finbound_primitives,
     )
 
 
@@ -229,26 +219,6 @@ def import_plasma_toml_finbound_primitives(
             primitives.extend(_finbound_primitives_for_object(entry))
 
     return tuple(primitives)
-
-
-def write_finbound_table(
-    path: Union[str, Path],
-    plasma_toml: Union[str, Path],
-    *,
-    domain_shape: Optional[tuple[int, int, int]] = None,
-) -> int:
-    units = EmsesUnitSystem.from_toml_file(plasma_toml)
-    primitives = tuple(
-        _scale_finbound_primitive(primitive, units)
-        for primitive in import_plasma_toml_finbound_primitives(plasma_toml, domain_shape=domain_shape)
-    )
-    output = Path(path)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", encoding="utf-8", newline="") as handle:
-        handle.write(FINBOUND_TABLE_HEADER + "\n")
-        for primitive_id, primitive in enumerate(primitives):
-            handle.write(primitive.row(primitive_id) + "\n")
-    return len(primitives)
 
 
 def _scale_surface(surface: SurfaceMesh, units: EmsesUnitSystem) -> SurfaceMesh:
@@ -1709,7 +1679,6 @@ def _combine_meshes(meshes: list[SurfaceMesh]) -> SurfaceMesh:
 
 
 __all__ = [
-    "FINBOUND_TABLE_HEADER",
     "FinboundPrimitive",
     "MpiemsesBoundaryImport",
     "discover_mpiemses_output_directory",
@@ -1717,5 +1686,4 @@ __all__ = [
     "import_plasma_toml_finbound_primitives",
     "import_plasma_toml_boundaries",
     "load_mpiemses_field_snapshot",
-    "write_finbound_table",
 ]

@@ -17,7 +17,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- | --- |
 | canonical HDF5 schema validation | 実装済み | `drift.io.hdf5_schema`, `drift validate --case hdf5_schema` |
 | MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
-| `plasma.toml` finbound/surface/periodic import | 実装済み | SI 座標へ変換済みの `finbound_table.csv` と派生 surface mesh |
+| `plasma.toml` finbound/surface/periodic import | 実装済み | SI 座標へ変換済みの finbound primitives と派生 surface mesh を `field_snapshot.h5` へ格納 |
 | DRIFT root setup | 実装済み | `drift init <drift-root>` |
 | vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid` |
 | vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface` |
@@ -30,7 +30,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran HDF5 field input | 実装済み | HDF5 有効ビルドの `field_snapshot.h5`, trilinear `Ex/Ey/Ez`, uniform `B` |
 | Fortran HDF5 release input | 実装済み | `release_kernels.h5` の direct sampling |
 | Fortran HDF5 charging input | 実装済み | `charging_lut.h5`, fixed/equilibrium/relaxation/photoemission |
-| Fortran finbound collision bridge | 実装済み | `finbound_table.csv`, `finbound%check_collision` |
+| Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh, accumulation/source-to-sink/near-surface |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran parallel controls | 実装済み | OpenMP particle loop, MPI runtime startup, rank/world-size based particle split |
@@ -60,7 +60,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_simulation_types` | runner 内部型 |
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き |
-| `drift_finbound_collision` | `finbound_table.csv` の読み込みと `finbound%check_collision` |
+| `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |
 | `drift_simulation_source` | 粒子注入、粒径 sampling、質量計算 |
 | `drift_simulation_particles` | active 粒子ループ |
 | `drift_simulation_fields` | 格子電場補間と charging LUT lookup |

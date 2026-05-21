@@ -1,7 +1,7 @@
 # 入力・パラメータ仕様
 
 この文書は DRIFT simulation root で管理する入力ファイル、`drift.toml`、
-`release_kernel.toml`、prepare phase、Fortran runner、finbound bridge のキー仕様をまとめた
+`release_kernel.toml`、prepare phase、Fortran runner、canonical HDF5 入力のキー仕様をまとめた
 唯一の入力リファレンスです。`SPEC.md` は要求仕様の一次ドラフト、この文書は現時点の
 実装に合わせて保守する運用リファレンスです。新しい公開キーを追加した場合は、実装と
 同じ変更でこの文書も更新します。
@@ -25,7 +25,7 @@
 | 読み手 | 主な入力 | 備考 |
 |---|---|---|
 | Workspace setup | `drift init <drift-root>` | 標準 directory と `drift.toml`, `release_kernel.toml` を配置する。 |
-| Scaffold | `drift scaffold` | CLI 引数が TOML より優先。標準では grid/surface の vdist job、BEACH 代表 case、finbound bridge など DRIFT 内部生成物を作る。 |
+| Scaffold | `drift scaffold` | CLI 引数が TOML より優先。標準では grid/surface の vdist job、BEACH 代表 case など DRIFT 内部生成物を作る。 |
 | Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
@@ -77,7 +77,7 @@
 | `[mpiemses] output_directory` | path | `""` | prepare | - | `field_snapshot.h5` import 元。 |
 | `[mpiemses] plasma_toml` | path | `""` | prepare | - | `[fields] plasma_toml` と同じ用途。CLI が最優先。 |
 
-MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。`finbound_table.csv` は mesh 近似ではなく、Fortran runner が `finbound%check_collision` を直接使う一次衝突 product です。surface mesh、表面電位、表面電荷密度は `field_snapshot.h5` に入り、HDF5 有効 Fortran が直接読みます。
+MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。
 
 ## ダスト・source・domain
 
@@ -151,7 +151,6 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
 | `[collision] record_impact_velocity` | logical | `true` | pipeline | impact velocity を出力へ保存。 |
 | `[collision] surface_detection_substep` | real | `0` | pipeline / Fortran | `[time]` と同義。 |
-| `[collision] finbound_table` | path | `""` | Fortran | `finbound%check_collision` 用の一次衝突 product。 |
 | `[output] layout` | string | `"combined"` | Python pipeline | `"combined"` または `"split"`。 |
 | `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。MPI-HDF5 有効時は shared `dust_output.h5`、無効時の rank split では `rank_000000` 形式を作る。 |
 | `[output] hdf5` / `file` / `path` | path | `""` | pipeline / HDF5 有効 Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
@@ -254,19 +253,18 @@ release when W_elec(t, a) >= W_barrier(a)
 
 最初に barrier を越えた時刻を線形補間し、`Q_crit_mean`, `t_charge_mean`, `launch_probability`, `J_emit_charging_weight` を `release_kernels.h5` の diagnostics に保存します。
 
-## 生成物と bridge table
+## 生成物
 
-| Product / CSV | 生成 CLI | 消費側 | 内容 |
+| Product | 生成 CLI | 消費側 | 内容 |
 |---|---|---|---|
-| `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare | SI 単位へ変換済みの場、surface、metadata。 |
+| `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare / Fortran | SI 単位へ変換済みの場、surface、finbound primitives、metadata。 |
 | `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, `psi_eq`, `tau_Q`。 |
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
 | `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline | face, size bin ごとの release rate と launch distribution。 |
 | `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
-| `finbound_table.csv` | `drift build-finbound-table` | Fortran | SI 座標へ変換済みの finbound primitive。 |
 | `dust_output.h5` | `drift-sim`, `drift convert-fortran-output` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
 
 Fortran core は HDF5 有効ビルドで `field_snapshot.h5` の格子電場と surface mesh、
-`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
-Python は import、scaffold、pre-simulation、解析、可視化、finbound CSV bridge と
+finbound primitives、`release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
+Python は import、scaffold、pre-simulation、解析、可視化、
 raw 出力変換を担当します。

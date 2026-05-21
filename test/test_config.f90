@@ -73,7 +73,6 @@ program test_config
   write (unit, "(A)") "grid_shape = [4, 5, 6]"
   write (unit, "(A)") "[collision]"
   write (unit, "(A)") "mode = ""stick"""
-  write (unit, "(A)") "finbound_table = ""finbound_table.csv"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-config-output"""
   write (unit, "(A)") "raw_csv = true"

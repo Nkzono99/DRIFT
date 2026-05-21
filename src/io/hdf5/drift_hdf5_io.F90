@@ -1,4 +1,5 @@
 module drift_hdf5_io
+  use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_particle, only: particle_potential, t_DustParticle
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, &
@@ -8,6 +9,7 @@ module drift_hdf5_io
   public :: hdf5_is_enabled
   public :: hdf5_parallel_is_enabled
   public :: read_field_snapshot_hdf5
+  public :: read_finbound_primitives_hdf5
   public :: read_charging_lut_table_hdf5
   public :: read_release_kernel_launch_table_hdf5
   public :: read_surface_mesh_hdf5
@@ -205,6 +207,40 @@ contains
     surface%source_to_sink = 0.0_dp
     surface%enabled = surface%nfaces > 0
   end subroutine read_surface_mesh_hdf5
+
+  subroutine read_finbound_primitives_hdf5(path, geometry)
+    use HDF5
+    character(len=*), intent(in) :: path
+    type(t_FinboundCollisionGeometry), intent(inout) :: geometry
+    integer(HID_T) :: file_id
+    integer :: hdferr
+    logical :: exists
+    integer, allocatable :: kind_code(:)
+    integer, allocatable :: tag(:)
+    real(dp), allocatable :: params(:, :)
+
+    if (geometry%enabled) call destroy_finbound_geometry(geometry)
+    if (len_trim(path) == 0) return
+    inquire (file=trim(path), exist=exists)
+    if (.not. exists) return
+
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5fopen_f(trim(path), H5F_ACC_RDONLY_F, file_id, hdferr)
+    call require_ok(hdferr, "h5fopen_f(field_snapshot finbound)")
+    if (dataset_exists(file_id, "/geometry/finbound/kind") .and. &
+        dataset_exists(file_id, "/geometry/finbound/tag") .and. &
+        dataset_exists(file_id, "/geometry/finbound/params")) then
+      call read_int32_1d_dataset(file_id, "/geometry/finbound/kind", kind_code)
+      call read_int32_1d_dataset(file_id, "/geometry/finbound/tag", tag)
+      call read_real64_2d_dataset(file_id, "/geometry/finbound/params", params)
+      call configure_finbound_geometry(geometry, kind_code, tag, params)
+    end if
+    call h5fclose_f(file_id, hdferr)
+    call require_ok(hdferr, "h5fclose_f(field_snapshot finbound)")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f")
+  end subroutine read_finbound_primitives_hdf5
 
   subroutine read_release_kernel_launch_table_hdf5( &
     release_path, field_path, dust_density, fallback_mass, n_launches, source_scale, table &
@@ -2513,6 +2549,13 @@ contains
 
     call reset_surface_mesh(surface, nsize)
   end subroutine read_surface_mesh_hdf5
+
+  subroutine read_finbound_primitives_hdf5(path, geometry)
+    character(len=*), intent(in) :: path
+    type(t_FinboundCollisionGeometry), intent(inout) :: geometry
+
+    if (geometry%enabled) call destroy_finbound_geometry(geometry)
+  end subroutine read_finbound_primitives_hdf5
 
   subroutine read_release_kernel_launch_table_hdf5( &
     release_path, field_path, dust_density, fallback_mass, n_launches, source_scale, table &

@@ -93,8 +93,8 @@ surface face id と対応します。
 
 ## `/surface_accumulation`
 
-surface mesh face 上の release と impact/sticking の累積量です。`collision.finbound_table`
-と `fields.field_snapshot` の surface mesh を併用する場合、衝突判定は
+surface mesh face 上の release と impact/sticking の累積量です。`fields.field_snapshot`
+に finbound primitives と surface mesh がある場合、衝突判定は
 finbound primitive を優先し、蓄積先と surface physics は mesh face を使います。
 
 | dataset | shape | 単位 | 内容 |

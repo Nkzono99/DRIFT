@@ -580,7 +580,6 @@ drift/
 
 	    bridge/
 	      fortran/
-	        finbound_table.py
 	        output.py
 
     charging/

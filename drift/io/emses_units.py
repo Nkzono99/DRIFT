@@ -39,12 +39,32 @@ class EmsesUnitSystem:
 
     @classmethod
     def from_toml_file(cls, path: Union[str, Path]) -> "EmsesUnitSystem":
+        emout_units = _from_emout_toml_file(path)
+        if emout_units is not None:
+            return emout_units
         try:
             import tomllib
         except ImportError:
             import tomli as tomllib
         with open(path, "rb") as handle:
             return cls.from_toml(tomllib.load(handle))
+
+    @classmethod
+    def from_emout_unit(cls, unit: object) -> "EmsesUnitSystem":
+        """Build DRIFT SI scales from ``emout.Emout(...).unit`` translators."""
+
+        return cls(
+            length=_translator_scale(unit, "length"),
+            time=_translator_scale(unit, "t"),
+            velocity=_translator_scale(unit, "v"),
+            mass=_translator_scale(unit, "m"),
+            charge=_translator_scale(unit, "q"),
+            electric_field=_translator_scale(unit, "E"),
+            magnetic_field=_translator_scale(unit, "B"),
+            potential=_translator_scale(unit, "phi"),
+            charge_density=_translator_scale(unit, "rho"),
+            current_density=_translator_scale(unit, "J"),
+        )
 
     @classmethod
     def from_dx_to_c(cls, dx: float, to_c: float) -> "EmsesUnitSystem":
@@ -80,6 +100,35 @@ def _scalar(value: object) -> float | None:
             return None
         return float(value[0])
     return float(value)
+
+
+def _from_emout_toml_file(path: Union[str, Path]) -> EmsesUnitSystem | None:
+    try:
+        import emout
+    except ImportError:
+        return None
+
+    toml_path = Path(path)
+    try:
+        data = emout.Emout(
+            toml_path.parent,
+            input_path=toml_path,
+            output_directory=toml_path.parent,
+        )
+    except (AttributeError, TypeError, OSError, ValueError):
+        return None
+    unit = getattr(data, "unit", None)
+    if unit is None:
+        return None
+    try:
+        return EmsesUnitSystem.from_emout_unit(unit)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _translator_scale(unit: object, name: str) -> float:
+    translator = getattr(unit, name)
+    return float(translator.reverse(1.0))
 
 
 __all__ = ["EmsesUnitSystem"]

@@ -96,9 +96,8 @@ mode = "stick"
 record_impact_velocity = true
 # Equivalent location for surface_detection_substep if you prefer collision-local settings.
 # surface_detection_substep = 1.0e-5
-# Primary EMSES-grid collision bridge for the Fortran runner:
-# drift build-finbound-table --plasma-toml inputs/plasma.toml --field inputs/field_snapshot.h5 --output prepare/bridge/finbound_table.csv
-# finbound_table = "finbound_table.csv"
+# HDF5-enabled drift-sim reads finbound collision primitives from
+# inputs/field_snapshot.h5 when the MPIEMSES3D import includes them.
 
 [domain]
 # Fortran runner uses this for periodic wrapping and escaped-particle counts.

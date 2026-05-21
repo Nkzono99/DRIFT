@@ -14,7 +14,6 @@ import h5py
 import numpy as np
 
 from drift import Drift
-from drift.bridge.fortran.finbound_table import build_finbound_table
 from drift.bridge.fortran.output import convert_fortran_output
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.cli import build_parser
@@ -31,7 +30,7 @@ from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.emses_units import EmsesUnitSystem
-from drift.io.field_snapshot import FieldSnapshot
+from drift.io.field_snapshot import FieldSnapshot, FinboundPrimitive
 from drift.io.hdf5_schema import (
     validate_beach_charge_history_schema,
     validate_charging_lut_schema,
@@ -222,10 +221,12 @@ class FieldSnapshotTests(unittest.TestCase):
             surface=make_surface(),
             space_charge_density=np.full((3, 3, 3), 4.0, dtype=np.float64),
             accumulated_charge_density=np.full((3, 3, 3), 1.0, dtype=np.float64),
+            finbound_primitives=(FinboundPrimitive(kind="plane_z", tag=7, params=(0.0,)),),
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "field_snapshot.h5"
             field.write(path)
+            validate_field_snapshot_schema(path)
             loaded = FieldSnapshot.read(path)
 
         np.testing.assert_allclose(loaded.electric_field_at([0.25, -0.25, 0.5]), [1.0, 2.0, 3.0])
@@ -233,6 +234,9 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(loaded.surface.nfaces, 2)
         np.testing.assert_allclose(loaded.space_charge_density, 4.0)
         np.testing.assert_allclose(loaded.accumulated_charge_density, 1.0)
+        self.assertEqual(loaded.finbound_primitives[0].kind, "plane_z")
+        self.assertEqual(loaded.finbound_primitives[0].tag, 7)
+        np.testing.assert_allclose(loaded.finbound_primitives[0].params[0], 0.0)
 
     def test_electric_component_offsets(self) -> None:
         field = FieldSnapshot.from_arrays(
@@ -631,7 +635,7 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(built, [prepare_dir / "vdist" / "grid" / "charging_lut.h5"])
         self.assertEqual(lut.node_count, int(np.prod(field.shape)))
 
-    def test_prepare_phase_writes_manifest_and_bridge_tables(self) -> None:
+    def test_prepare_phase_writes_manifest(self) -> None:
         field = make_field(surface=make_surface())
         lut = make_zero_charge_lut(field)
         kernel = ReleaseKernels.from_arrays(
@@ -681,16 +685,12 @@ zssurf = 0.0
                 n_particles=8,
             )
             self.assertTrue((output_path / "prepare_manifest.json").exists())
-            self.assertTrue((output_path / "bridge" / "finbound_table.csv").exists())
-            self.assertEqual(manifest["steps"][-1]["status"], "done")
-            self.assertIn("build_finbound_table", [step["name"] for step in manifest["steps"]])
             summary_path = tmp_path / "prepare_summary.json"
             summary = inspect_prepare(
                 input_path=str(output_path / "prepare_manifest.json"),
                 output_path=str(summary_path),
             )
-            self.assertEqual(summary["status_counts"]["done"], len(manifest["steps"]))
-            self.assertTrue(summary["outputs"]["finbound_table"]["exists"])
+            self.assertEqual(sum(summary["status_counts"].values()), len(manifest["steps"]))
             self.assertTrue(summary_path.exists())
 
     def test_prepare_phase_writes_vdist_jobs_without_charging_lut(self) -> None:
@@ -1123,6 +1123,54 @@ peel_factor = 0.25
 
 
 class MpiemsesImportTests(unittest.TestCase):
+    def test_emses_units_prefers_emout_unit_translators(self) -> None:
+        class FakeTranslator:
+            def __init__(self, scale: float) -> None:
+                self.scale = scale
+
+            def reverse(self, value: float) -> float:
+                return float(value) * self.scale
+
+        class FakeUnit:
+            length = FakeTranslator(1.0)
+            t = FakeTranslator(2.0)
+            v = FakeTranslator(3.0)
+            m = FakeTranslator(4.0)
+            q = FakeTranslator(5.0)
+            E = FakeTranslator(6.0)
+            B = FakeTranslator(7.0)
+            phi = FakeTranslator(8.0)
+            rho = FakeTranslator(9.0)
+            J = FakeTranslator(10.0)
+
+        class FakeEmout:
+            calls: list[tuple[Path, Path, Path]] = []
+
+            def __init__(self, directory: Path, *, input_path: Path, output_directory: Path) -> None:
+                self.calls.append((Path(directory), Path(input_path), Path(output_directory)))
+                self.unit = FakeUnit()
+
+        fake_emout = type(sys)("emout")
+        fake_emout.Emout = FakeEmout
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plasma_toml = tmp_path / "plasma.toml"
+            plasma_toml.write_text("[meta.unit_conversion]\ndx = 0.5\nto_c = 1000.0\n", encoding="utf-8")
+            with mock.patch.dict(sys.modules, {"emout": fake_emout}):
+                units = EmsesUnitSystem.from_toml_file(plasma_toml)
+
+        self.assertEqual(FakeEmout.calls, [(tmp_path, plasma_toml, tmp_path)])
+        self.assertEqual(units.length, 1.0)
+        self.assertEqual(units.time, 2.0)
+        self.assertEqual(units.velocity, 3.0)
+        self.assertEqual(units.mass, 4.0)
+        self.assertEqual(units.charge, 5.0)
+        self.assertEqual(units.electric_field, 6.0)
+        self.assertEqual(units.magnetic_field, 7.0)
+        self.assertEqual(units.potential, 8.0)
+        self.assertEqual(units.charge_density, 9.0)
+        self.assertEqual(units.current_density, 10.0)
+
     def test_import_plasma_toml_objects_when_no_finbound_boundaries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -1401,11 +1449,10 @@ plane_with_circle_hole_radius = 1.0
         assert cap_hit is not None
         self.assertAlmostEqual(float(cap_hit.position[2]), 3.0)
 
-    def test_build_finbound_table_writes_si_primitives(self) -> None:
+    def test_imported_field_snapshot_embeds_si_finbound_primitives(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             plasma_toml = tmp_path / "plasma.toml"
-            table_path = tmp_path / "finbound_table.csv"
             plasma_toml.write_text(
                 """
 [meta.unit_conversion]
@@ -1432,15 +1479,36 @@ type = "cylinder-hole"
             )
 
             primitives = import_plasma_toml_finbound_primitives(plasma_toml)
-            count = build_finbound_table(plasma_toml=str(plasma_toml), output_path=str(table_path))
-            table_text = table_path.read_text(encoding="utf-8")
+            units = EmsesUnitSystem.from_toml_file(plasma_toml)
+            field = make_field(
+                surface=make_surface(),
+            )
+            field = FieldSnapshot.from_arrays(
+                x=field.x,
+                y=field.y,
+                z=field.z,
+                phi=field.phi,
+                electric_x=field.electric_x,
+                electric_y=field.electric_y,
+                electric_z=field.electric_z,
+                surface=field.surface,
+                finbound_primitives=(
+                    FinboundPrimitive(
+                        kind=primitive.kind,
+                        tag=primitive.tag,
+                        params=tuple(value * units.length for value in primitive.params),
+                    )
+                    for primitive in primitives
+                ),
+            )
+            field_path = tmp_path / "field_snapshot.h5"
+            field.write(field_path)
+            loaded = FieldSnapshot.read(field_path)
 
-        self.assertEqual(count, len(primitives))
         self.assertEqual([primitive.kind for primitive in primitives], ["plane_circle_hole_z", "cylinder_z", "circle_z"])
-        self.assertIn("primitive_id,type,tag,p0", table_text)
-        self.assertIn("cylinder_z", table_text)
         np.testing.assert_allclose(primitives[1].params[:5], [5.0, 5.0, 1.0, 1.0, 2.0])
-        self.assertIn("2.5,2.5,0.5,0.5,1", table_text)
+        self.assertEqual([primitive.kind for primitive in loaded.finbound_primitives], ["plane_circle_hole_z", "cylinder_z", "circle_z"])
+        np.testing.assert_allclose(loaded.finbound_primitives[1].params[:5], [2.5, 2.5, 0.5, 0.5, 1.0])
 
     def test_import_plasma_toml_finbound_objects(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

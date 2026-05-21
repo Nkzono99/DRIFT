@@ -32,6 +32,8 @@ required_datasets:
     - solar_incidence_angle
 optional_groups:
   - /charge
+  - /geometry
+  - /geometry/finbound
 optional_datasets:
   /grid:
     - Bx
@@ -40,6 +42,11 @@ optional_datasets:
   /charge:
     - space_charge_density
     - accumulated_charge_density
+  /geometry/finbound:
+    - primitive_id
+    - kind
+    - tag
+    - params
 required_shapes:
   /grid/x: [nx]
   /grid/y: [ny]
@@ -60,6 +67,10 @@ required_shapes:
   /surface/surface_charge_density: [n_face]
   /surface/illumination_flag: [n_face]
   /surface/solar_incidence_angle: [n_face]
+  /geometry/finbound/primitive_id: [n_primitive]
+  /geometry/finbound/kind: [n_primitive]
+  /geometry/finbound/tag: [n_primitive]
+  /geometry/finbound/params: [n_primitive, 12]
 optional_attrs:
   /grid:
     - Ex_offset

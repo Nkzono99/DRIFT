@@ -19,7 +19,6 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - Python workflow layer:
   - `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` の読み書き
   - release kernel sampling
-  - Fortran runner 用の finbound CSV bridge 生成
   - Fortran raw CSV/text 出力から `dust_output.h5` または SPEC 名の分割 HDF5 への変換
   - `beach_charge_history.h5` の読み込みと target 総電荷計算
   - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` の
@@ -31,8 +30,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - Fortran runner での polarization / image force / ion drag / near-surface correction
   - `drift init`, `drift scaffold`, `drift build-kernels`,
     `drift build-charging-kernels`, `drift build-release-kernels`, `drift pre-sim`,
-    `drift build-release-kernels`, `drift build-finbound-table`,
-    `drift build-vdist-jobs`, `drift build-beach-case-work`,
+    `drift build-release-kernels`, `drift build-vdist-jobs`, `drift build-beach-case-work`,
     `drift build-vdist-runlist`, `drift collect-vdist-currents`,
     `drift run-vdist-runlist`, `drift convert-fortran-output`,
     `drift import-mpiemses`, `drift inspect-field`, `drift import-vdist-currents`,
@@ -68,7 +66,7 @@ python -m drift.cli validate --case all
 | [使用方法](docs/usage.md) | 現在の最小 API と将来の実行フロー |
 | [実装状況](docs/implementation_status.md) | 実装済み、未実装、検証済みコマンドの一覧 |
 | [仕様ドラフト](SPEC.md) | DRIFT の目的、入出力、物理モデル、CLI、検証項目 |
-| [入力・パラメータ仕様](docs/inputs.md) | `drift.toml`、prepare、BEACH release kernel、finbound bridge のキー仕様 |
+| [入力・パラメータ仕様](docs/inputs.md) | `drift.toml`、prepare、BEACH release kernel、canonical HDF5 入力のキー仕様 |
 | [物理モデル](docs/physics.md) | テスト粒子法、帯電、境界、衝突、BEACH 付着モデル、実装済みモデル |
 | [アーキテクチャ](docs/architecture.md) | Fortran / Python レイアウトと拡張ポイント |
 | [開発ガイド](docs/development.md) | ビルド、テスト、貢献手順 |

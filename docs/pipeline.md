@@ -1,7 +1,7 @@
 # DRIFT Pipeline Design
 
 この文書は、MPIEMSES3D、vdist-solver-fortran、BEACH、DRIFT をつなぐ
-運用 pipeline の設計メモです。実装済みの scaffold / pre-simulation / finbound bridge と、今後
+運用 pipeline の設計メモです。実装済みの scaffold / pre-simulation と、今後
 DRIFTLINK 側に持たせる campaign 管理を分けて記述します。
 
 ## 基本方針
@@ -20,10 +20,8 @@ case-A/
     plasma.toml
     charging_lut.h5
     release_kernels.h5
-	  prepare/
-	    bridge/
-	      finbound_table.csv
-	    vdist/
+  prepare/
+    vdist/
       grid/
         jobs.csv
         runlist.csv
@@ -50,7 +48,7 @@ case-A/
   analysis/
 ```
 
-DRIFT 本体は canonical HDF5 product と finbound CSV bridge を扱います。大規模な
+DRIFT 本体は canonical HDF5 product を扱います。大規模な
 job 分割、再実行、代表 case 選定、HPC scheduler script 生成は DRIFTLINK 側の
 責務に寄せます。
 
@@ -61,7 +59,6 @@ job 分割、再実行、代表 case 選定、HPC scheduler script 生成は DRI
 ```text
 MPIEMSES3D plasma.toml + output
   -> field_snapshot.h5
-  -> finbound_table.csv
   -> target_catalog.h5
 
 target_catalog.h5 + vdist-solver-fortran
@@ -77,15 +74,14 @@ surface_velocity_distribution.h5 + local field/geometry diagnostics
   -> release_kernel_assignment.h5
   -> release_kernels.h5
 
-field_snapshot.h5 + charging_lut.h5 + release_kernels.h5 + finbound_table.csv
+field_snapshot.h5 + charging_lut.h5 + release_kernels.h5
   -> Fortran runner
   -> dust_output.h5
 ```
 
 `field_snapshot.h5`、current 場、release kernel は SI 単位の canonical product ですが、
 MPIEMSES grid の node/face 対応は保持します。Fortran runner は field、charging、
-release、surface を HDF5 から直接読み、finbound collision product だけ
-`finbound_table.csv` へ bridge します。
+release、surface、finbound primitives を HDF5 から直接読みます。
 
 現実装の `drift scaffold` は、`drift.toml` の次の設定で代表 case plan を作ります。
 
@@ -271,9 +267,9 @@ w_k(face) = exp(-(d_rot(face, rep_k) / sigma)^2)
 
 ## 実装ステータス
 
-現状の DRIFT repository には、MPIEMSES3D import、`plasma.toml` 由来の
-`finbound_table.csv`、surface/grid vdist prepare、BEACH charge-history
-postprocess、BEACH 代表 case plan、Fortran runner bridge が入っています。
+現状の DRIFT repository には、MPIEMSES3D import、field/surface/finbound を含む
+`field_snapshot.h5`、surface/grid vdist prepare、BEACH charge-history
+postprocess、BEACH 代表 case plan、Fortran runner が入っています。
 
 次の項目は運用設計中です。
 

@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from drift.bridge.fortran.finbound_table import build_finbound_table
 from drift.config import load_toml as _load_toml
 from drift.config import section as _section
 from drift.prepare.beach_case_plan import build_beach_case_plan
@@ -170,13 +169,11 @@ def prepare_phase(
     if vdist_target_mode not in {"grid", "surface", "both"}:
         raise ValueError("vdist_targets must be 'grid', 'surface', or 'both'")
 
-    bridge_dir = output / "bridge"
     release_dir = output / "release_kernels"
     grid_vdist = _vdist_paths(output, "grid")
     surface_vdist = _vdist_paths(output, "surface")
     default_vdist = grid_vdist if vdist_target_mode == "grid" else surface_vdist
     for directory in (
-        bridge_dir,
         grid_vdist["root"],
         grid_vdist["workdir"],
         surface_vdist["root"],
@@ -208,7 +205,6 @@ def prepare_phase(
         "outputs": {
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
             "release_kernels": str(generated_release if release_kernel is None else release_kernel),
-            "finbound_table": str(bridge_dir / "finbound_table.csv"),
             "vdist_jobs": str(default_vdist["jobs"]),
             "vdist_runlist": str(default_vdist["runlist"]),
             "vdist_grid_jobs": str(grid_vdist["jobs"]),
@@ -261,23 +257,6 @@ def prepare_phase(
             inputs={"field_snapshot": None, "mpiemses_output": emses_dir},
             outputs={"field_snapshot": generated_field},
         )
-
-    if plasma is not None:
-        _record_step(
-            manifest,
-            name="build_finbound_table",
-            status=_run_if(execute),
-            inputs={"plasma_toml": plasma, "field_snapshot": field_for_tables},
-            outputs={"finbound_table": bridge_dir / "finbound_table.csv"},
-            notes="Finbound collision product converted to SI coordinates.",
-        )
-        if execute:
-            build_finbound_table(
-                plasma_toml=str(plasma),
-                field_path=None if field_for_tables is None else str(field_for_tables),
-                output_path=str(bridge_dir / "finbound_table.csv"),
-            )
-            _last_step(manifest)["status"] = "done"
 
     needs_surface_vdist = surface_charging_lut is None and release_kernel is None
     if vdist_target_mode == "both" and (charging_lut is None or needs_surface_vdist):

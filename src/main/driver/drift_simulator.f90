@@ -1,9 +1,9 @@
 module drift_simulator
   use drift_config, only: t_DriftConfig
   use drift_field, only: t_UniformField
-  use drift_finbound_collision, only: destroy_finbound_geometry, read_finbound_table, t_FinboundCollisionGeometry
+  use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: hdf5_is_enabled, read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
-    hdf5_parallel_is_enabled, read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, &
+    hdf5_parallel_is_enabled, read_finbound_primitives_hdf5, read_release_kernel_launch_table_hdf5, read_surface_mesh_hdf5, &
     write_dust_output_hdf5, write_dust_output_hdf5_mpi
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
@@ -112,7 +112,7 @@ contains
     call read_charging_lut_if_available(config, field_grid, charging_table)
     size_bin_count = configured_size_bin_count(config, launch_table)
     call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh, size_bin_count)
-    call read_finbound_table(trim(config%collision_finbound_table), finbound_geometry)
+    call read_finbound_primitives_if_available(trim(config%field_snapshot), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
     max_output_records = configured_output_record_count(config)
     call initialize_flux_records(flux, max_output_records)
@@ -318,6 +318,20 @@ contains
 
     call read_surface_mesh_hdf5(trim(path), surface_mesh, size_bin_count)
   end subroutine read_surface_mesh_if_available
+
+  subroutine read_finbound_primitives_if_available(path, finbound_geometry)
+    character(len=*), intent(in) :: path
+    type(t_FinboundCollisionGeometry), intent(inout) :: finbound_geometry
+    logical :: exists
+
+    if (finbound_geometry%enabled) return
+    if (len_trim(path) == 0) return
+    if (.not. hdf5_is_enabled()) return
+    inquire (file=trim(path), exist=exists)
+    if (.not. exists) return
+
+    call read_finbound_primitives_hdf5(trim(path), finbound_geometry)
+  end subroutine read_finbound_primitives_if_available
 
   subroutine write_hdf5_output_if_requested( &
     config, output_directory, mpi_split_enabled, mpi_io_enabled, particles, particle_count, history, flux, surface, generation, &

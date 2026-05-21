@@ -6,8 +6,7 @@ module drift_parallel_runtime
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   implicit none
   private
-  public :: resolve_parallel_runtime, effective_output_directory, &
-    configure_launch_table_spatial, is_spatial_source_owner
+  public :: resolve_parallel_runtime, effective_output_directory, configure_launch_table_spatial
 
 contains
 
@@ -124,26 +123,6 @@ contains
       table%cursor = 1
     end if
   end subroutine configure_launch_table_spatial
-
-  logical function is_spatial_source_owner(source_position, field_grid, rank, nodes) result(is_owner)
-    real(dp), intent(in) :: source_position(3)
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: rank
-    integer, intent(in) :: nodes(3)
-    integer :: owner
-
-    if (.not. field_grid%enabled) then
-      is_owner = .true.
-      return
-    end if
-    if (any(field_grid%shape <= 0) .or. any(field_grid%spacing <= 0.0_dp)) then
-      is_owner = .true.
-      return
-    end if
-    if (any(nodes <= 0)) error stop "parallel.nodes entries must be positive for spatial source ownership"
-    owner = ohhelp_owner_rank_for_position(field_grid, source_position, nodes)
-    is_owner = owner == rank
-  end function is_spatial_source_owner
 
   subroutine copy_launch_row(table, source, target)
     type(t_LaunchTable), intent(inout) :: table

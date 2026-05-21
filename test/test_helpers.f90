@@ -8,6 +8,7 @@ module test_helpers
   public :: assert_equal_int
   public :: assert_true
   public :: ensure_directory
+  public :: write_minimal_release_kernel
 
 contains
 
@@ -94,6 +95,193 @@ contains
       error stop 1
     end if
   end subroutine ensure_directory
+
+  subroutine write_minimal_release_kernel(path, source_position, source_normal, speed, charge, radius, source_area)
+    use HDF5
+    character(len=*), intent(in) :: path
+    real(dp), intent(in) :: source_position(3)
+    real(dp), intent(in) :: source_normal(3)
+    real(dp), intent(in) :: speed
+    real(dp), intent(in) :: charge
+    real(dp), intent(in), optional :: radius
+    real(dp), intent(in), optional :: source_area
+    integer(HID_T) :: file_id
+    integer(HID_T) :: release_id
+    integer(HID_T) :: reps_id
+    integer(HID_T) :: velocity_id
+    integer(HID_T) :: charge_id
+    integer(HID_T) :: direction_id
+    integer(HID_T) :: assignment_id
+    integer :: hdferr
+    real(dp) :: position_data(1, 3)
+    real(dp) :: normal_data(1, 3)
+    real(dp) :: scalar_data(1)
+    real(dp) :: matrix_data(1, 1)
+    integer :: int_data(1)
+    integer :: column
+
+    do column = 1, 3
+      position_data(1, column) = source_position(column)
+      normal_data(1, column) = source_normal(column)
+    end do
+
+    call h5open_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5open_f")
+    call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fcreate_f("//trim(path)//")")
+
+    call h5gcreate_f(file_id, "release", release_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(release)")
+    int_data = [0]
+    call write_int32_1d_dataset(release_id, "face_id", int_data)
+    call write_real64_2d_dataset(release_id, "source_position", position_data)
+    call write_real64_2d_dataset(release_id, "source_normal", normal_data)
+    scalar_data = [1.0_dp]
+    if (present(source_area)) scalar_data = [source_area]
+    call write_real64_1d_dataset(release_id, "source_area", scalar_data)
+    int_data = [0]
+    call write_int32_1d_dataset(release_id, "size_bin", int_data)
+    matrix_data = reshape([1.0_dp], [1, 1])
+    call write_real64_2d_dataset(release_id, "J_emit", matrix_data)
+    call write_real64_2d_dataset(release_id, "source_weight", matrix_data)
+    matrix_data = reshape([0.0_dp], [1, 1])
+    call write_real64_2d_dataset(release_id, "launch_height", matrix_data)
+    scalar_data = [1.0e-6_dp]
+    if (present(radius)) scalar_data = [radius]
+    call write_real64_1d_dataset(release_id, "radius", scalar_data)
+    call h5gclose_f(release_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(release)")
+
+    call h5gcreate_f(file_id, "representatives", reps_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(representatives)")
+    int_data = [0]
+    call write_int32_1d_dataset(reps_id, "representative_id", int_data)
+    call write_int32_1d_dataset(reps_id, "face_id", int_data)
+    call h5gcreate_f(reps_id, "velocity", velocity_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(velocity)")
+    matrix_data = reshape([speed], [1, 1])
+    call write_real64_2d_dataset(velocity_id, "value", matrix_data)
+    call h5gclose_f(velocity_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(velocity)")
+    call h5gcreate_f(reps_id, "charge", charge_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(charge)")
+    matrix_data = reshape([charge], [1, 1])
+    call write_real64_2d_dataset(charge_id, "value", matrix_data)
+    call h5gclose_f(charge_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(charge)")
+    call h5gcreate_f(reps_id, "direction", direction_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(direction)")
+    call h5gclose_f(direction_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(direction)")
+    call h5gclose_f(reps_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(representatives)")
+
+    call h5gcreate_f(file_id, "assignment", assignment_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(assignment)")
+    int_data = [0]
+    call write_int32_1d_dataset(assignment_id, "face_id", int_data)
+    call write_int32_1d_dataset(assignment_id, "representative_id", int_data)
+    call write_int32_1d_dataset(assignment_id, "rank", int_data)
+    scalar_data = [1.0_dp]
+    call write_real64_1d_dataset(assignment_id, "weight", scalar_data)
+    scalar_data = [0.0_dp]
+    call write_real64_1d_dataset(assignment_id, "distance", scalar_data)
+    call h5gclose_f(assignment_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(assignment)")
+
+    call h5fclose_f(file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5close_f")
+  end subroutine write_minimal_release_kernel
+
+  subroutine write_real64_1d_dataset(group_id, name, values)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: values(:)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(values), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, values, dims, hdferr)
+    call require_hdf5_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dclose_f("//trim(name)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5sclose_f("//trim(name)//")")
+  end subroutine write_real64_1d_dataset
+
+  subroutine write_real64_2d_dataset(group_id, name, values)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: values(:, :)
+    real(dp), allocatable :: raw(:, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(2)
+    integer :: hdferr
+    integer :: row
+    integer :: column
+
+    allocate (raw(size(values, 2), size(values, 1)))
+    do column = 1, size(values, 2)
+      do row = 1, size(values, 1)
+        raw(column, row) = values(row, column)
+      end do
+    end do
+    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T)]
+    call h5screate_simple_f(2, dims, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+    call require_hdf5_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dclose_f("//trim(name)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5sclose_f("//trim(name)//")")
+  end subroutine write_real64_2d_dataset
+
+  subroutine write_int32_1d_dataset(group_id, name, values)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: values(:)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(values), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, values, dims, hdferr)
+    call require_hdf5_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dclose_f("//trim(name)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5sclose_f("//trim(name)//")")
+  end subroutine write_int32_1d_dataset
+
+  subroutine require_hdf5_ok(status, context)
+    integer, intent(in) :: status
+    character(len=*), intent(in) :: context
+
+    if (status /= 0) then
+      print *, "HDF5 error: ", trim(context)
+      error stop 1
+    end if
+  end subroutine require_hdf5_ok
 
   logical function is_windows()
     character(len=64) :: os_name

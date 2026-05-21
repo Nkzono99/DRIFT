@@ -16,8 +16,7 @@ module drift_simulator
     transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
   use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
-  use drift_parallel_runtime, only: configure_launch_table_spatial, &
-    effective_output_directory, is_spatial_source_owner, resolve_parallel_runtime
+  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
@@ -145,10 +144,6 @@ contains
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
       if (mpi_world_size > 1 .and. launch_table%enabled) then
         if (launch_table%count <= 0) local_macro_particles_per_step = 0
-      else if (mpi_world_size > 1) then
-        if (.not. is_spatial_source_owner(config%source_position, field_grid, mpi_rank, config%parallel_nodes)) then
-          local_macro_particles_per_step = 0
-        end if
       end if
     end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
@@ -377,7 +372,8 @@ contains
     real(dp) :: source_scale
 
     if (launch_table%enabled) return
-    if (len_trim(config%source_release_kernel) == 0) return
+    if (config%macro_particles_per_step <= 0) return
+    if (len_trim(config%source_release_kernel) == 0) error stop "source.release_kernels is required for dust release"
     inquire (file=trim(config%source_release_kernel), exist=release_exists)
     if (.not. release_exists) error stop "source.release_kernels was configured but the file does not exist"
 

@@ -2,7 +2,7 @@ program test_fortran_runner
   use drift_config, only: read_drift_config, t_DriftConfig
   use drift_kinds, only: dp
   use drift_simulator, only: run_configured_simulation
-  use test_helpers, only: assert_close, assert_equal_int, assert_true, ensure_directory
+  use test_helpers, only: assert_close, assert_equal_int, assert_true, ensure_directory, write_minimal_release_kernel
   implicit none
 
   type(t_DriftConfig) :: config
@@ -52,8 +52,14 @@ program test_fortran_runner
   character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
   character(len=*), parameter :: ion_drag_path = "build/test_fortran_runner_ion_drag.toml"
   character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
+  character(len=*), parameter :: release_path = "build/test_fortran_runner_release.h5"
+  character(len=*), parameter :: impact_release_path = "build/test_fortran_runner_impact_release.h5"
+  character(len=*), parameter :: electrostatic_release_path = "build/test_fortran_runner_no_electrostatic_release.h5"
+  character(len=*), parameter :: ion_drag_release_path = "build/test_fortran_runner_ion_drag_release.h5"
+  character(len=*), parameter :: photo_release_path = "build/test_fortran_runner_photo_release.h5"
 
   call ensure_directory("build")
+  call write_minimal_release_kernel(release_path, [0.0_dp, 0.0_dp, 0.0_dp], [1.0_dp, 0.0_dp, 0.0_dp], 1.0_dp, 0.0_dp)
   open (newunit=unit, file=path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 0.5"
@@ -69,8 +75,7 @@ program test_fortran_runner
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 4.0"
   write (unit, "(A)") "macro_particles_per_step = 2"
-  write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "velocity = [1.0, 0.0, 0.0]"
+  write (unit, "(A)") "release_kernels = """//release_path//""""
   write (unit, "(A)") "[domain]"
   write (unit, "(A)") "lower = [0.0, -1.0, -1.0]"
   write (unit, "(A)") "upper = [0.75, 1.0, 1.0]"
@@ -178,6 +183,9 @@ program test_fortran_runner
   close (unit)
   call assert_true("accumulation csv header", found_accumulation_header)
 
+  call write_minimal_release_kernel( &
+    impact_release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, -1.0_dp], 3.0_dp, 2.0_dp &
+  )
   open (newunit=unit, file=impact_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 0.5"
@@ -193,8 +201,7 @@ program test_fortran_runner
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 10.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, -3.0]"
+  write (unit, "(A)") "release_kernels = """//impact_release_path//""""
   write (unit, "(A)") "[domain]"
   write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
   write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
@@ -245,6 +252,9 @@ program test_fortran_runner
   close (unit)
   call assert_true("z_min sticking accumulation", found_sticking_boundary)
 
+  call write_minimal_release_kernel( &
+    electrostatic_release_path, [0.25_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 1.0_dp &
+  )
   open (newunit=unit, file=electrostatic_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 1.0"
@@ -263,8 +273,7 @@ program test_fortran_runner
   write (unit, "(A)") "flux = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
   write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.25, 0.0, 0.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "release_kernels = """//electrostatic_release_path//""""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-no-electrostatic-output"""
   write (unit, "(A)") "raw_csv = true"
@@ -292,6 +301,9 @@ program test_fortran_runner
   call assert_close("electrostatic false keeps x position", disabled_electrostatic_x, 0.25_dp)
   call assert_close("electrostatic false keeps x velocity", disabled_electrostatic_vx, 0.0_dp)
 
+  call write_minimal_release_kernel( &
+    ion_drag_release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp, radius=1.0_dp &
+  )
   open (newunit=unit, file=ion_drag_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 1.0"
@@ -317,8 +329,7 @@ program test_fortran_runner
   write (unit, "(A)") "flux = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
   write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "release_kernels = """//ion_drag_release_path//""""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-ion-drag-output"""
   write (unit, "(A)") "raw_csv = true"
@@ -341,6 +352,9 @@ program test_fortran_runner
   close (unit)
   call assert_close("ion drag accelerates Fortran particle", ion_drag_vx, acos(-1.0_dp))
 
+  call write_minimal_release_kernel( &
+    photo_release_path, [0.0_dp, 0.0_dp, 1.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp, radius=1.0_dp &
+  )
   open (newunit=unit, file=photo_path, status="replace", action="write")
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 1.0"
@@ -361,8 +375,7 @@ program test_fortran_runner
   write (unit, "(A)") "flux = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
   write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "position = [0.0, 0.0, 1.0]"
-  write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+  write (unit, "(A)") "release_kernels = """//photo_release_path//""""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-photo-output"""
   write (unit, "(A)") "raw_csv = true"

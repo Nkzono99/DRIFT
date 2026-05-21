@@ -89,9 +89,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[source] flux` | real | `0` | pipeline / Fortran | 1/s または相対値 | 連続 source 強度。 |
 | `[source] macro_particles_per_step` | integer | `0` | Fortran | count/step | step ごとに生成する macro particle 数。 |
 | `[source] start_step`, `end_step` | integer | `0`, `-1` | Fortran | step | source 有効 step 範囲。`end_step < 0` は最後まで。 |
-| `[source] position` | real[3] | `[0,0,0]` | Fortran | m | fallback source 位置。 |
-| `[source] velocity` | real[3] | `[0,0,0]` | Fortran | m/s | fallback source の初期 `v_{n+1/2}`。 |
-| `[source] release_kernels` | path | - | prepare/pipeline / Fortran | - | `release_kernels.h5`。Fortran runner はこの明示パスが存在する場合に直接 sample する。 |
+| `[source] release_kernels` | path | - | prepare/pipeline / Fortran | - | `release_kernels.h5`。`macro_particles_per_step > 0` の dust release では必須。 |
 | `[domain] lower`, `upper` | real[3] | 未設定 | pipeline / Fortran | m | domain bounds。非周期軸から出ると escape。 |
 | `[domain] periodic_axes` | logical[3] | `[false,false,false]` | prepare/pipeline / Fortran | - | true 軸は wrap。MPIEMSES3D import でも補完。 |
 

@@ -107,9 +107,7 @@ flux = 1.0
 macro_particles_per_step = 10
 start_step = 0
 end_step = -1
-position = [0.0, 0.0, 1.0]
-velocity = [0.0, 0.0, 0.0]
-# release_kernels = "inputs/release_kernels.h5"
+release_kernels = "inputs/release_kernels.h5"
 
 [vdist]
 # drift scaffold creates prepare/vdist/job.sh, prepare/vdist/work, target

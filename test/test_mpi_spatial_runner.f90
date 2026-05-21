@@ -5,6 +5,7 @@ program test_mpi_spatial_runner
   use drift_kinds, only: dp
   use drift_mpi_runtime, only: finalize_mpi_runtime, start_mpi_runtime
   use drift_simulator, only: run_configured_simulation
+  use test_helpers, only: write_minimal_release_kernel
   use mpi
   implicit none
 
@@ -31,6 +32,10 @@ program test_mpi_spatial_runner
     call execute_command_line("rm -rf build/test-mpi-spatial-runner")
     call execute_command_line("mkdir -p build/test-mpi-spatial-runner")
     call write_field_snapshot("build/test-mpi-spatial-runner/field_snapshot.h5")
+    call write_minimal_release_kernel( &
+      "build/test-mpi-spatial-runner/release_kernels.h5", &
+      [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp &
+    )
     call write_config("build/test-mpi-spatial-runner/drift.toml")
   end if
   call MPI_Barrier(MPI_COMM_WORLD, ierr)
@@ -73,6 +78,7 @@ contains
     write (unit, "(A)") "[source]"
     write (unit, "(A)") "flux = 1.0"
     write (unit, "(A)") "macro_particles_per_step = 2"
+    write (unit, "(A)") "release_kernels = ""build/test-mpi-spatial-runner/release_kernels.h5"""
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-mpi-spatial-runner/output"""
     write (unit, "(A)") "raw_csv = false"

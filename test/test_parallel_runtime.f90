@@ -1,8 +1,7 @@
 program test_parallel_runtime
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
-  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, &
-    is_spatial_source_owner, resolve_parallel_runtime
+  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
   use drift_particle, only: t_DustParticle
   use drift_simulation_source, only: inject_particles
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
@@ -12,7 +11,6 @@ program test_parallel_runtime
   call test_spatial_launch_table_filtering()
   call test_spatial_launch_table_empty_rank_keeps_table_configured()
   call test_empty_launch_table_does_not_emit_scalar_source()
-  call test_spatial_scalar_source_owner()
   call test_rank_local_output_directory()
   call test_serial_parallel_runtime_resolution()
 
@@ -94,25 +92,6 @@ contains
     call assert_equal_int("empty launch table particle count", particle_count, 0)
     call assert_equal_int("empty launch table generated count", generated_count, 0)
   end subroutine test_empty_launch_table_does_not_emit_scalar_source
-
-  subroutine test_spatial_scalar_source_owner()
-    type(t_FieldGrid) :: field_grid
-    real(dp) :: source_position(3)
-    integer :: nodes(3)
-
-    call initialize_field_grid(field_grid)
-    source_position = [1.25_dp, 0.25_dp, 0.25_dp]
-    nodes = [2, 2, 1]
-
-    call assert_true( &
-      "scalar source owner accepted", &
-      is_spatial_source_owner(source_position, field_grid, rank=1, nodes=nodes) &
-    )
-    call assert_true( &
-      "scalar source non-owner rejected", &
-      .not. is_spatial_source_owner(source_position, field_grid, rank=0, nodes=nodes) &
-    )
-  end subroutine test_spatial_scalar_source_owner
 
   subroutine test_rank_local_output_directory()
     character(len=128) :: output_directory

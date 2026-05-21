@@ -30,9 +30,6 @@ contains
     integer :: i
     integer :: emit_count
     integer :: end_step
-    real(dp) :: radius
-    real(dp) :: mass
-    real(dp) :: base_weight
 
     generated_count = 0
     particle_weight = 0.0_dp
@@ -40,7 +37,7 @@ contains
     generated_charge = 0.0_dp
     generated_volume = 0.0_dp
     if (config%macro_particles_per_step <= 0 .or. local_macro_particles_per_step <= 0) return
-    if (config%source_flux <= 0.0_dp .and. .not. launch_table%enabled) return
+    if (.not. launch_table%enabled) error stop "source.release_kernels is required for dust release"
     if (launch_table%enabled .and. launch_table%count <= 0) return
     if (step < config%source_start_step) return
     end_step = config%source_end_step
@@ -49,28 +46,12 @@ contains
 
     emit_count = min(local_macro_particles_per_step, size(particles) - particle_count)
     if (emit_count <= 0) return
-    base_weight = config%source_flux * config%dt / real(config%macro_particles_per_step, dp)
-    particle_weight = base_weight
     do i = 1, emit_count
       particle_count = particle_count + 1
-      if (launch_table%enabled) then
-        call fill_particle_from_launch_table(config, launch_table, particles(particle_count), particle_weight)
-        if (particle_weight < 0.0_dp) then
-          particle_count = particle_count - 1
-          exit
-        end if
-      else
-        radius = sample_particle_radius(config)
-        mass = particle_mass_for_radius(config, radius)
-        particles(particle_count)%position = config%source_position
-        particles(particle_count)%velocity = config%source_velocity
-        particles(particle_count)%radius = radius
-        particles(particle_count)%mass = mass
-        particles(particle_count)%charge = config%dust_charge
-        particles(particle_count)%source_area = 1.0_dp
-        particles(particle_count)%source_face = 0
-        particles(particle_count)%size_bin = 0
-        particle_weight = base_weight
+      call fill_particle_from_launch_table(config, launch_table, particles(particle_count), particle_weight)
+      if (particle_weight < 0.0_dp) then
+        particle_count = particle_count - 1
+        exit
       end if
       particles(particle_count)%id = next_particle_id
       particles(particle_count)%weight = particle_weight

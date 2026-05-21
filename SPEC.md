@@ -1351,6 +1351,7 @@ mode = "stick"
 
 [source]
 flux = 1.0
+release_kernels = "inputs/release_kernels.h5"
 ```
 
 ---

@@ -346,17 +346,9 @@
           "type": "integer",
           "description": "Last emitting step, or a negative value for no explicit end."
         },
-        "position": {
-          "$ref": "#/definitions/vector3",
-          "description": "Point-source position in SI coordinates."
-        },
-        "velocity": {
-          "$ref": "#/definitions/vector3",
-          "description": "Initial dust velocity in m/s."
-        },
         "release_kernels": {
           "type": "string",
-          "description": "Path to canonical release_kernels.h5."
+          "description": "Path to canonical release_kernels.h5. Required when source.macro_particles_per_step is positive."
         }
       }
     },

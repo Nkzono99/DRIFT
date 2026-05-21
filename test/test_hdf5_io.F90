@@ -6,7 +6,8 @@ program test_hdf5_io
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulator, only: run_configured_simulation
   use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_TrajectoryHistory
-  use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory
+  use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory, &
+    write_minimal_release_kernel
   use HDF5
   implicit none
 
@@ -142,6 +143,7 @@ contains
     character(len=*), parameter :: config_path = "build/test_hdf5_default_output.toml"
     character(len=*), parameter :: output_hdf5 = "build/test-hdf5-default-output/dust_output.h5"
     character(len=*), parameter :: output_csv = "build/test-hdf5-default-output/dust_trajectories.csv"
+    character(len=*), parameter :: release_path = "build/test_hdf5_default_release.h5"
     type(t_DriftConfig) :: config
     integer :: unit
     integer :: hdferr
@@ -153,6 +155,7 @@ contains
     logical :: exists
 
     call execute_command_line("rm -rf build/test-hdf5-default-output")
+    call write_minimal_release_kernel(release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp)
     open (newunit=unit, file=config_path, status="replace", action="write")
     write (unit, "(A)") "[time]"
     write (unit, "(A)") "dt = 0.1"
@@ -167,8 +170,7 @@ contains
     write (unit, "(A)") "flux = 1.0"
     write (unit, "(A)") "macro_particles_per_step = 1"
     write (unit, "(A)") "end_step = 0"
-    write (unit, "(A)") "position = [0.0, 0.0, 0.0]"
-    write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+    write (unit, "(A)") "release_kernels = """//release_path//""""
     write (unit, "(A)") "[domain]"
     write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
     write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
@@ -354,6 +356,7 @@ contains
     character(len=*), intent(in) :: field_snapshot
     character(len=*), parameter :: config_path = "build/test_hdf5_io_runner.toml"
     character(len=*), parameter :: output_path = "build/test-hdf5-runner-output/dust_trajectories.csv"
+    character(len=*), parameter :: release_path = "build/test_hdf5_io_runner_release.h5"
     type(t_DriftConfig) :: config
     integer :: unit
     integer :: ios
@@ -379,6 +382,9 @@ contains
     character(len=1024) :: line
     logical :: found_step
 
+    call write_minimal_release_kernel( &
+      release_path, [0.0_dp, 10.0_dp, -1.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 1.0_dp &
+    )
     open (newunit=unit, file=config_path, status="replace", action="write")
     write (unit, "(A)") "[time]"
     write (unit, "(A)") "dt = 1.0"
@@ -396,8 +402,7 @@ contains
     write (unit, "(A)") "flux = 1.0"
     write (unit, "(A)") "macro_particles_per_step = 1"
     write (unit, "(A)") "end_step = 0"
-    write (unit, "(A)") "position = [0.0, 10.0, -1.0]"
-    write (unit, "(A)") "velocity = [0.0, 0.0, 0.0]"
+    write (unit, "(A)") "release_kernels = """//release_path//""""
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-hdf5-runner-output"""
     write (unit, "(A)") "raw_csv = true"

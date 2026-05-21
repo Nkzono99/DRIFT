@@ -59,8 +59,6 @@ module drift_config
     integer :: macro_particles_per_step = 0
     integer :: source_start_step = 0
     integer :: source_end_step = -1
-    real(dp) :: source_position(3) = 0.0_dp
-    real(dp) :: source_velocity(3) = 0.0_dp
     character(len=256) :: source_release_kernel = ""
     logical :: domain_configured = .false.
     real(dp) :: domain_lower(3) = 0.0_dp
@@ -233,10 +231,6 @@ contains
       call parse_integer(value, config%source_start_step)
     case ("source.end_step")
       call parse_integer(value, config%source_end_step)
-    case ("source.position")
-      call parse_real_vector3(value, config%source_position)
-    case ("source.velocity")
-      call parse_real_vector3(value, config%source_velocity)
     case ("source.release_kernels")
       call parse_string(value, config%source_release_kernel)
     case ("domain.lower")

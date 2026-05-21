@@ -4,14 +4,12 @@ module drift_parallel_runtime
   use drift_mpi_runtime, only: mpi_runtime_is_enabled, start_mpi_runtime
   use drift_ohhelp_spatial, only: ohhelp_owner_rank_for_position
   use drift_particle, only: t_DustParticle
-  use drift_particle_migration, only: append_migrated_particles, build_particle_send_plan, &
-    exchange_particle_payload_mpi, unpack_particle_payload
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
   implicit none
   private
   public :: resolve_parallel_runtime, effective_output_directory, &
     configure_launch_table_spatial, &
-    migrate_particles_spatial, particle_owner_rank_spatial, partition_particles_spatial
+    particle_owner_rank_spatial, partition_particles_spatial
 
 contains
 
@@ -192,31 +190,6 @@ contains
     end do
     particle_count = write_slot
   end subroutine partition_particles_spatial
-
-  subroutine migrate_particles_spatial(particles, particle_count, field_grid, rank, world_size, nodes)
-    type(t_DustParticle), intent(inout) :: particles(:)
-    integer, intent(inout) :: particle_count
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: rank
-    integer, intent(in) :: world_size
-    integer, intent(in) :: nodes(3)
-    type(t_DustParticle), allocatable :: outbound(:)
-    type(t_DustParticle), allocatable :: incoming(:)
-    integer, allocatable :: outbound_owner(:)
-    real(dp), allocatable :: real_send(:, :)
-    real(dp), allocatable :: real_recv(:, :)
-    integer, allocatable :: int_send(:, :)
-    integer, allocatable :: int_recv(:, :)
-    integer, allocatable :: send_counts(:)
-    integer, allocatable :: send_displs(:)
-
-    if (world_size <= 1) return
-    call partition_particles_spatial(particles, particle_count, field_grid, rank, nodes, outbound, outbound_owner)
-    call build_particle_send_plan(outbound, outbound_owner, world_size, real_send, int_send, send_counts, send_displs)
-    call exchange_particle_payload_mpi(real_send, int_send, send_counts, send_displs, real_recv, int_recv)
-    call unpack_particle_payload(real_recv, int_recv, incoming)
-    call append_migrated_particles(particles, particle_count, incoming)
-  end subroutine migrate_particles_spatial
 
   subroutine copy_launch_row(table, source, target)
     type(t_LaunchTable), intent(inout) :: table

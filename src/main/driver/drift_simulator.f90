@@ -16,7 +16,7 @@ module drift_simulator
   use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_spatial, &
-    effective_output_directory, migrate_particles_spatial, resolve_parallel_runtime
+    effective_output_directory, resolve_parallel_runtime
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
@@ -288,23 +288,17 @@ contains
           trim(config%collision_mode), flux &
         )
       end if
-      if (spatial_enabled) then
-        if (ohhelp_enabled) then
-          call transbound_particles_ohhelp( &
-            ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
-            ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, ohhelp_mode, ohhelp_refresh_required &
+      if (ohhelp_enabled) then
+        call transbound_particles_ohhelp( &
+          ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
+          ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, ohhelp_mode, ohhelp_refresh_required &
+        )
+        if (ohhelp_refresh_required) then
+          call refresh_ohhelp_region_inputs( &
+            ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
+            global_field_grid, global_charging_table, flux_template, finbound_geometry, ghost_width=1, include_ghost=.true. &
           )
-          if (ohhelp_refresh_required) then
-            call refresh_ohhelp_region_inputs( &
-              ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
-              global_field_grid, global_charging_table, flux_template, finbound_geometry, ghost_width=1, include_ghost=.true. &
-            )
-            ohhelp_regions%flux(OHHELP_PRIMARY) = flux
-          end if
-        else
-          call migrate_particles_spatial( &
-            particles, particle_count, ownership_field_grid, mpi_rank, mpi_world_size, config%parallel_nodes &
-          )
+          ohhelp_regions%flux(OHHELP_PRIMARY) = flux
         end if
       end if
     end do

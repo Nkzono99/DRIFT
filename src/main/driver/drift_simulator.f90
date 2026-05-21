@@ -126,8 +126,8 @@ contains
     if (mpi_world_size > 1 .and. .not. field_grid%enabled) then
       error stop "spatial_ohhelp MPI execution requires fields.field_snapshot"
     end if
-    spatial_enabled = field_grid%enabled
-    ohhelp_enabled = spatial_enabled .and. mpi_world_size > 1
+    spatial_enabled = field_grid%enabled .and. mpi_world_size > 1
+    ohhelp_enabled = spatial_enabled
     rank_directory_enabled = mpi_world_size > 1
     call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, rank_directory_enabled, output_directory)
     if (spatial_enabled) then

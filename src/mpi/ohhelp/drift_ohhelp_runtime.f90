@@ -5,6 +5,9 @@ module drift_ohhelp_runtime
 
   integer, parameter :: OHHELP_REGION_COUNT = 2
   integer, parameter :: OHHELP_MAXFRAC_DEFAULT = 10
+  integer, parameter :: OHHELP_PERIODIC_BOUNDARY = 1
+  integer, parameter :: OHHELP_OPEN_BOUNDARY = 2
+  integer, parameter :: OHHELP_BOUNDARY_KIND_COUNT = 2
   integer, parameter :: OHH_PRIMARY_MODE = 0
   integer, parameter :: OHH_SECONDARY_MODE = 1
   integer, parameter :: OHH_REQUIRES_BCAST = -1
@@ -19,8 +22,8 @@ module drift_ohhelp_runtime
     integer :: pbase(3) = [0, 0, 0]
     integer :: pcoord(3) = [1, 1, 1]
     integer :: scoord(2, 3) = 0
-    integer :: nbound = 1
-    integer :: bcond(2, 3) = 1
+    integer :: nbound = OHHELP_BOUNDARY_KIND_COUNT
+    integer :: bcond(2, 3) = OHHELP_OPEN_BOUNDARY
     integer :: nbor(3, 3, 3) = 0
     type(oh_mycomm) :: mycomm
     type(oh_particle), allocatable :: pbuf(:)
@@ -75,11 +78,13 @@ contains
     state%maxlocalp = max_particles
     state%pcoord = nodes
     state%pbase = [0, 0, 0]
+    state%nbound = OHHELP_BOUNDARY_KIND_COUNT
 
     do axis = 1, 3
       state%scoord(:, axis) = [0, global_shape(axis)]
+      state%bcond(:, axis) = OHHELP_OPEN_BOUNDARY
+      if (periodic_axes(axis)) state%bcond(:, axis) = OHHELP_PERIODIC_BOUNDARY
     end do
-    state%bcond = 1
 
     nnode = product(nodes)
     allocate (state%pbuf(state%maxlocalp))
@@ -116,8 +121,8 @@ contains
     state%pbase = [0, 0, 0]
     state%pcoord = [1, 1, 1]
     state%scoord = 0
-    state%nbound = 1
-    state%bcond = 1
+    state%nbound = OHHELP_BOUNDARY_KIND_COUNT
+    state%bcond = OHHELP_OPEN_BOUNDARY
     state%nbor = 0
     if (allocated(state%pbuf)) deallocate (state%pbuf)
     if (allocated(state%nphgram)) deallocate (state%nphgram)

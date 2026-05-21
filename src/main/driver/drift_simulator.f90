@@ -21,8 +21,8 @@ module drift_simulator
   use drift_simulation_source, only: inject_particles, initialize_random_seed
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
-  use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
-    slice_flux_accumulator_spatial
+  use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_charging_table_spatial, &
+    slice_field_grid_spatial, slice_flux_accumulator_spatial
   implicit none
   private
 
@@ -87,6 +87,7 @@ contains
     type(t_LaunchTable) :: launch_table
     type(t_FieldGrid) :: field_grid
     type(t_FieldGrid) :: local_field_grid
+    type(t_FieldGrid) :: ownership_field_grid
     type(t_ChargingTable) :: charging_table
     type(t_ChargingTable) :: local_charging_table
     type(t_SurfaceMesh) :: surface_mesh
@@ -118,6 +119,7 @@ contains
     spatial_enabled = is_spatial_decomposition(config) .and. field_grid%enabled
     if (spatial_enabled) then
       call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
+      call copy_field_grid_geometry(field_grid, ownership_field_grid)
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
     end if
     call read_charging_lut_if_available(config, field_grid, charging_table)
@@ -219,7 +221,7 @@ contains
         trim(config%collision_mode), flux &
       )
       if (spatial_enabled) then
-        call migrate_particles_spatial(particles, particle_count, field_grid, mpi_rank, mpi_world_size, config%parallel_nodes)
+        call migrate_particles_spatial(particles, particle_count, ownership_field_grid, mpi_rank, mpi_world_size, config%parallel_nodes)
       end if
       if (config%max_active_particles > 0 .and. .not. particle_records_enabled) then
         call compact_inactive_particles(particles, particle_count)

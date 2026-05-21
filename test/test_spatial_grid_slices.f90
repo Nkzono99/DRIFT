@@ -1,7 +1,7 @@
 program test_spatial_grid_slices
   use drift_domain_decomposition, only: initialize_spatial_decomposition, t_SpatialDecomposition
   use drift_kinds, only: dp
-  use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
+  use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_charging_table_spatial, slice_field_grid_spatial, &
                                       slice_flux_accumulator_spatial
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
@@ -10,6 +10,7 @@ program test_spatial_grid_slices
   type(t_SpatialDecomposition) :: decomp
 
   call initialize_spatial_decomposition([4, 3, 2], [2, 1, 1], 1, decomp, ghost_width=1)
+  call test_field_grid_geometry_copy()
   call test_field_grid_slice(decomp)
   call test_charging_table_slice(decomp)
   call test_flux_accumulator_slice(decomp)
@@ -17,6 +18,25 @@ program test_spatial_grid_slices
   print *, "test_spatial_grid_slices: all tests passed."
 
 contains
+
+  subroutine test_field_grid_geometry_copy()
+    type(t_FieldGrid) :: global_grid
+    type(t_FieldGrid) :: geometry
+
+    call initialize_field_grid(global_grid)
+    call copy_field_grid_geometry(global_grid, geometry)
+
+    call assert_true("geometry field enabled", geometry%enabled)
+    call assert_equal_int("geometry nx", geometry%shape(1), 4)
+    call assert_equal_int("geometry ny", geometry%shape(2), 3)
+    call assert_equal_int("geometry nz", geometry%shape(3), 2)
+    call assert_close_vec("geometry lower", geometry%lower, global_grid%lower)
+    call assert_close_vec("geometry spacing", geometry%spacing, global_grid%spacing)
+    call assert_close_vec("geometry Ex offset", geometry%electric_x_offset, global_grid%electric_x_offset)
+    call assert_true("geometry does not duplicate Ex", .not. allocated(geometry%electric_x))
+    call assert_true("geometry does not duplicate Ey", .not. allocated(geometry%electric_y))
+    call assert_true("geometry does not duplicate Ez", .not. allocated(geometry%electric_z))
+  end subroutine test_field_grid_geometry_copy
 
   subroutine test_field_grid_slice(decomp)
     type(t_SpatialDecomposition), intent(in) :: decomp

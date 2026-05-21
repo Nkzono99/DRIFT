@@ -10,6 +10,7 @@ program test_parallel_runtime
   call test_spatial_launch_table_compaction()
   call test_spatial_launch_table_empty_rank_disables_table()
   call test_particle_owner_rank_spatial()
+  call test_particle_owner_rank_uses_geometry_only()
   call test_partition_particles_spatial()
   call test_migrate_particles_spatial_single_rank_noop()
 
@@ -65,6 +66,20 @@ contains
 
     call assert_equal_int("particle spatial owner", particle_owner_rank_spatial(particle, field_grid, [2, 2, 1]), 3)
   end subroutine test_particle_owner_rank_spatial
+
+  subroutine test_particle_owner_rank_uses_geometry_only()
+    type(t_FieldGrid) :: field_grid
+    type(t_DustParticle) :: particle
+
+    field_grid%enabled = .true.
+    field_grid%shape = [4, 2, 1]
+    field_grid%lower = [0.0_dp, 0.0_dp, 0.0_dp]
+    field_grid%spacing = [1.0_dp, 1.0_dp, 1.0_dp]
+    particle%position = [2.25_dp, 0.25_dp, 0.0_dp]
+
+    call assert_true("owner geometry has no Ex allocation", .not. allocated(field_grid%electric_x))
+    call assert_equal_int("geometry-only spatial owner", particle_owner_rank_spatial(particle, field_grid, [2, 1, 1]), 1)
+  end subroutine test_particle_owner_rank_uses_geometry_only
 
   subroutine test_partition_particles_spatial()
     type(t_FieldGrid) :: field_grid

@@ -7,10 +7,26 @@ module drift_spatial_grid_slices
   private
 
   public :: slice_charging_table_spatial
+  public :: copy_field_grid_geometry
   public :: slice_field_grid_spatial
   public :: slice_flux_accumulator_spatial
 
 contains
+
+  subroutine copy_field_grid_geometry(source, target)
+    type(t_FieldGrid), intent(in) :: source
+    type(t_FieldGrid), intent(inout) :: target
+
+    call reset_field_grid(target)
+    if (.not. source%enabled) return
+    target%enabled = .true.
+    target%shape = source%shape
+    target%lower = source%lower
+    target%spacing = source%spacing
+    target%electric_x_offset = source%electric_x_offset
+    target%electric_y_offset = source%electric_y_offset
+    target%electric_z_offset = source%electric_z_offset
+  end subroutine copy_field_grid_geometry
 
   subroutine slice_field_grid_spatial(source, decomp, target, include_ghost)
     type(t_FieldGrid), intent(in) :: source

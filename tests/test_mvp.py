@@ -1141,6 +1141,36 @@ assignment_neighbors = 1
         self.assertEqual(case_payload["expected_output"], str(case_input.with_name("beach_charge_history.h5")))
         self.assertIn("--output", case_script_text)
 
+    def test_prepare_phase_does_not_pass_grid_currents_to_beach_case_plan(self) -> None:
+        field = make_field(electric=(1.0, 0.0, 2.0), surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[run]
+n_particles = 8
+
+[beach_cases]
+representative_count = 1
+assignment_neighbors = 1
+""",
+                encoding="utf-8",
+            )
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                execute=True,
+                vdist_targets="grid",
+            )
+            beach_step = next(step for step in manifest["steps"] if step["name"] == "build_beach_case_plan")
+
+        self.assertIsNone(beach_step["inputs"]["vdist_surface_currents"])
+
     def test_beach_case_plan_uses_rotation_invariant_velocity_distribution(self) -> None:
         vertices = np.array(
             [

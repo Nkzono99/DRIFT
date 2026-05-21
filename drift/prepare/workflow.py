@@ -460,10 +460,10 @@ def _runlist_workdir_for_manifest(runlist_path: Path, workdir: str) -> Path:
     return runlist_path.parent / path
 
 
-def _surface_vdist_currents_for_plan(output: Path, target_mode: str) -> Path:
-    if target_mode == "both":
+def _surface_vdist_currents_for_plan(output: Path, target_mode: str) -> Path | None:
+    if target_mode in {"both", "surface"}:
         return vdist_paths(output, "surface")["currents"]
-    return vdist_paths(output, target_mode if target_mode in {"grid", "surface"} else "surface")["currents"]
+    return None
 
 
 def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Path:
@@ -533,7 +533,7 @@ def _prepare_beach_case_plan(
     field_for_tables: Path | None,
     output: Path,
     representative_count: int,
-    currents_path: Path,
+    currents_path: Path | None,
     velocity_distribution_path: Path | None,
     velocity_metric: str,
     velocity_weight: float | None,
@@ -600,7 +600,7 @@ def _prepare_beach_case_plan(
             output_path=str(plan_path),
             assignment_path=str(assignment_path),
             representative_count=representative_count,
-            currents_path=str(currents_path) if currents_path.exists() else None,
+            currents_path=str(currents_path) if currents_path is not None and currents_path.exists() else None,
             velocity_distribution_path=(
                 str(velocity_distribution_path)
                 if velocity_distribution_path is not None and velocity_distribution_path.exists()

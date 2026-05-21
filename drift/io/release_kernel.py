@@ -4,18 +4,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
 
+import h5py
 import numpy as np
 
-from drift.io.field_snapshot import FieldSnapshot
 from drift.io.metadata import RELEASE_KERNEL_UNITS, annotate_units, write_product_metadata
-
-
-def _require_h5py():
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for DRIFT HDF5 products") from exc
-    return h5py
 
 
 def _optional(group: object, name: str):
@@ -225,7 +217,6 @@ class ReleaseKernels:
 
     @classmethod
     def read(cls, path: Union[str, Path]) -> "ReleaseKernels":
-        h5py = _require_h5py()
         with h5py.File(path, "r") as handle:
             release = handle["release"]
             representatives = handle["representatives"]
@@ -261,7 +252,6 @@ class ReleaseKernels:
             )
 
     def write(self, path: Union[str, Path]) -> None:
-        h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
             write_product_metadata(handle, schema="drift.release_kernels", product="release_kernels.h5")
             release = handle.create_group("release")
@@ -304,15 +294,14 @@ class ReleaseKernels:
     def total_source_strength(self) -> float:
         return float(np.sum(self.j_emit * self.source_weight))
 
-    def source_rate_weights(self, field: FieldSnapshot | None = None) -> np.ndarray:
+    def source_rate_weights(self) -> np.ndarray:
         return self.j_emit * self.source_weight * self.source_area[:, None]
 
-    def total_source_rate(self, field: FieldSnapshot | None = None, *, source_scale: float = 1.0) -> float:
-        return float(np.sum(self.source_rate_weights(field)) * float(source_scale))
+    def total_source_rate(self, *, source_scale: float = 1.0) -> float:
+        return float(np.sum(self.source_rate_weights()) * float(source_scale))
 
     def sample_launches(
         self,
-        field: FieldSnapshot | None = None,
         *,
         n_particles: int,
         rng: np.random.Generator,
@@ -322,7 +311,7 @@ class ReleaseKernels:
         if n_particles <= 0:
             raise ValueError("n_particles must be positive")
 
-        weights = self.source_rate_weights(field)
+        weights = self.source_rate_weights()
         total_rate = float(np.sum(weights) * float(source_scale))
         if total_rate <= 0.0:
             raise ValueError("release kernel has zero total source strength")

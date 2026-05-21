@@ -10,7 +10,16 @@ module drift_flux_accumulator_ops
   public :: copy_flux_slot_values
   public :: copy_flux_storage
   public :: deallocate_flux_storage
+  public :: reduce_flux_storage
   public :: zero_flux_storage
+
+  abstract interface
+    subroutine flux_array_reducer(primary, secondary)
+      import :: dp
+      real(dp), allocatable, intent(inout) :: primary(:)
+      real(dp), allocatable, intent(in) :: secondary(:)
+    end subroutine flux_array_reducer
+  end interface
 
 contains
 
@@ -126,6 +135,32 @@ contains
     call copy_flux_array(source%impact_volume, target%impact_volume)
     call copy_flux_array(source%impact_speed, target%impact_speed)
   end subroutine copy_flux_storage
+
+  subroutine reduce_flux_storage(primary, secondary, reduce_array)
+    type(t_FluxAccumulator), intent(inout) :: primary
+    type(t_FluxAccumulator), intent(in) :: secondary
+    procedure(flux_array_reducer) :: reduce_array
+
+    call reduce_array(primary%n_d, secondary%n_d)
+    call reduce_array(primary%rho_q, secondary%rho_q)
+    call reduce_array(primary%solid_volume_fraction, secondary%solid_volume_fraction)
+    call reduce_array(primary%gamma_x, secondary%gamma_x)
+    call reduce_array(primary%gamma_y, secondary%gamma_y)
+    call reduce_array(primary%gamma_z, secondary%gamma_z)
+    call reduce_array(primary%charge_gamma_x, secondary%charge_gamma_x)
+    call reduce_array(primary%charge_gamma_y, secondary%charge_gamma_y)
+    call reduce_array(primary%charge_gamma_z, secondary%charge_gamma_z)
+    call reduce_array(primary%volume_gamma_x, secondary%volume_gamma_x)
+    call reduce_array(primary%volume_gamma_y, secondary%volume_gamma_y)
+    call reduce_array(primary%volume_gamma_z, secondary%volume_gamma_z)
+    call reduce_array(primary%generated_count, secondary%generated_count)
+    call reduce_array(primary%generated_charge, secondary%generated_charge)
+    call reduce_array(primary%generated_volume, secondary%generated_volume)
+    call reduce_array(primary%impact_count, secondary%impact_count)
+    call reduce_array(primary%impact_charge, secondary%impact_charge)
+    call reduce_array(primary%impact_volume, secondary%impact_volume)
+    call reduce_array(primary%impact_speed, secondary%impact_speed)
+  end subroutine reduce_flux_storage
 
   subroutine copy_flux_slot_values(source, source_slot, target, target_slot)
     type(t_FluxAccumulator), intent(in) :: source

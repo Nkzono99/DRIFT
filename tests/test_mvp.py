@@ -2619,7 +2619,6 @@ class ReleaseKernelsTests(unittest.TestCase):
             charge=DistributionSpec.constant(0.0),
         )
         batch = kernel.sample_launches(
-            field,
             n_particles=4000,
             rng=np.random.default_rng(123),
             dust_density=3000.0,
@@ -2731,7 +2730,6 @@ direction_theta_rms_deg = 5.0
             charge=DistributionSpec.constant(0.0),
         )
         batch = kernel.sample_launches(
-            field,
             n_particles=1000,
             rng=np.random.default_rng(456),
             dust_density=3000.0,
@@ -2761,7 +2759,6 @@ direction_theta_rms_deg = 5.0
             charge=DistributionSpec.constant(0.0),
         )
         batch = kernel.sample_launches(
-            field,
             n_particles=200,
             rng=np.random.default_rng(321),
             dust_density=3000.0,

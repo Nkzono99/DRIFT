@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional, Tuple, Union
 
+import h5py
 import numpy as np
 
 from drift.io.metadata import FIELD_SNAPSHOT_UNITS, annotate_units, write_product_metadata
@@ -34,14 +35,6 @@ FINBOUND_KIND_CODES: dict[str, int] = {
     "triangle": 22,
 }
 FINBOUND_KIND_NAMES: dict[int, str] = {code: name for name, code in FINBOUND_KIND_CODES.items()}
-
-
-def _require_h5py():
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for DRIFT HDF5 products") from exc
-    return h5py
 
 
 def _dataset(group: object, name: str) -> np.ndarray:
@@ -322,7 +315,6 @@ class FieldSnapshot:
 
     @classmethod
     def read(cls, path: Union[str, Path]) -> "FieldSnapshot":
-        h5py = _require_h5py()
         with h5py.File(path, "r") as handle:
             grid = handle["grid"]
             surface_group = handle["surface"]
@@ -374,7 +366,6 @@ class FieldSnapshot:
             )
 
     def write(self, path: Union[str, Path]) -> None:
-        h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
             write_product_metadata(handle, schema="drift.field_snapshot", product="field_snapshot.h5")
             grid = handle.create_group("grid")

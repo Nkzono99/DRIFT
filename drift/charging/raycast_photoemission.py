@@ -319,7 +319,6 @@ class PhotoelectronRaycastModel:
     def _is_illuminated_with_index(
         self,
         position: np.ndarray,
-        surface: SurfaceMesh,
         index: _ProjectedRayIndex,
         *,
         ignore_face: Optional[int] = None,
@@ -378,7 +377,6 @@ class PhotoelectronRaycastModel:
             illuminated = (
                 self._is_illuminated_with_index(
                     point,
-                    surface,
                     index,
                     ignore_face=face,
                     ray_length=float(ray_length),

@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 from typing import Any
 
+import h5py
 import numpy as np
 
 from drift.analysis import Drift
@@ -11,11 +12,6 @@ from drift.analysis.dataset import linear_cell_id
 
 
 def main(args: Any) -> int:
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for `drift analyze`") from exc
-
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     summary_path = output / "summary.txt"

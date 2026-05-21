@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Union
 
+import h5py
 import numpy as np
 
 from drift.io.metadata import SCHEMA_STATUS, SCHEMA_VERSION, UNIT_SYSTEM
@@ -19,16 +20,7 @@ GRID_ACCUMULATION_DATASETS = [
 ]
 
 
-def _require_h5py():
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for DRIFT HDF5 products") from exc
-    return h5py
-
-
 def validate_field_snapshot_schema(path: Union[str, Path]) -> None:
-    h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
         _validate_product_metadata(handle, "drift.field_snapshot", "field_snapshot.h5")
         _require_group(handle, "grid")
@@ -99,7 +91,6 @@ def validate_field_snapshot_schema(path: Union[str, Path]) -> None:
 
 
 def validate_charging_lut_schema(path: Union[str, Path]) -> None:
-    h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
         _validate_product_metadata(handle, "drift.charging_lut", "charging_lut.h5")
         _require_group(handle, "charging_lut")
@@ -129,7 +120,6 @@ def validate_charging_lut_schema(path: Union[str, Path]) -> None:
 
 
 def validate_release_kernels_schema(path: Union[str, Path]) -> None:
-    h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
         _validate_product_metadata(handle, "drift.release_kernels", "release_kernels.h5")
         _require_group(handle, "release")
@@ -214,7 +204,6 @@ def validate_release_kernels_schema(path: Union[str, Path]) -> None:
 
 
 def validate_beach_charge_history_schema(path: Union[str, Path]) -> None:
-    h5py = _require_h5py()
     with h5py.File(path, "r") as handle:
         _validate_product_metadata(handle, "drift.beach_charge_history", "beach_charge_history.h5")
         _require_group(handle, "time")
@@ -259,7 +248,6 @@ def validate_beach_charge_history_schema(path: Union[str, Path]) -> None:
 
 def validate_dust_output_schema(path: Union[str, Path]) -> None:
     path = Path(path)
-    h5py = _require_h5py()
     if path.is_dir():
         with h5py.File(path / "dust_trajectories.h5", "r") as handle:
             _validate_product_metadata(handle, "drift.dust_output", "dust_trajectories.h5")

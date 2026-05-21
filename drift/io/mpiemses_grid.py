@@ -3,15 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable, Optional, Union
 
+import h5py
 import numpy as np
-
-
-def _require_h5py():
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for MPIEMSES3D HDF5 imports") from exc
-    return h5py
 
 
 def read_optional_grid(output_dir: Path, names: Iterable[str], *, timestep: int) -> Optional[np.ndarray]:
@@ -45,7 +38,6 @@ def read_accumulated_charge_density(output_dir: Path, *, timestep: int) -> Optio
 
 
 def read_mpiemses_grid(output_dir: Path, name: str, *, timestep: int) -> np.ndarray:
-    h5py = _require_h5py()
     path = find_grid_file(output_dir, name)
     with h5py.File(path, "r") as handle:
         group = handle[name] if name in handle else handle[list(handle.keys())[0]]

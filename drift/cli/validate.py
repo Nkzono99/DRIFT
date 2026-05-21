@@ -94,7 +94,6 @@ def validate_release_sampling() -> None:
         assignment_distance=[0.0, 0.0],
     )
     batch = kernel.sample_launches(
-        field,
         n_particles=8000,
         rng=np.random.default_rng(123),
         dust_density=3000.0,
@@ -160,7 +159,6 @@ def validate_charging_equilibrium() -> None:
 
 
 def validate_source_scaling() -> None:
-    field = _surface_field()
     kernel = ReleaseKernels.from_arrays(
         face_id=[0],
         size_bin=[0],
@@ -169,14 +167,12 @@ def validate_source_scaling() -> None:
         radius=[1.0e-6],
     )
     batch1 = kernel.sample_launches(
-        field,
         n_particles=32,
         rng=np.random.default_rng(1),
         dust_density=3000.0,
         source_scale=1.0,
     )
     batch5 = kernel.sample_launches(
-        field,
         n_particles=32,
         rng=np.random.default_rng(1),
         dust_density=3000.0,

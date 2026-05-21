@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import h5py
 import numpy as np
 
 from drift.io.field_snapshot import FieldSnapshot
@@ -311,10 +312,6 @@ def _read_axisymmetric_velocity_features(
     velocity_path = Path(path)
     if not velocity_path.exists():
         raise FileNotFoundError(f"surface velocity distribution not found: {velocity_path}")
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for surface velocity distribution products") from exc
 
     with h5py.File(velocity_path, "r") as handle:
         group = handle["surface_velocity_distribution"] if "surface_velocity_distribution" in handle else handle

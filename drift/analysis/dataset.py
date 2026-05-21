@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import h5py
 import numpy as np
 
 
@@ -30,14 +31,6 @@ LINEAR_GRID_ACCUMULATION_NAMES = [
     "impact_volume",
     "impact_speed_moment",
 ]
-
-
-def _require_h5py():
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required to read DRIFT HDF5 products") from exc
-    return h5py
 
 
 class Drift:
@@ -73,7 +66,6 @@ class Drift:
         particle_id: int | None = None,
         trim: bool = True,
     ) -> dict[str, Any]:
-        h5py = _require_h5py()
         with h5py.File(self.product_path("dust_trajectories.h5"), "r") as handle:
             trajectory = handle["trajectory"]
             if particle_index is None and particle_id is not None:
@@ -97,14 +89,12 @@ class Drift:
             return out
 
     def flux(self, group: str = "dust_flux", name: str | None = None) -> Any:
-        h5py = _require_h5py()
         with h5py.File(self.product_path("dust_flux.h5"), "r") as handle:
             if name is None:
                 return _read_group(handle[group])
             return _read_dataset(handle[group][name])
 
     def flux_totals(self) -> dict[str, float]:
-        h5py = _require_h5py()
         totals: dict[str, float] = {}
         with h5py.File(self.product_path("dust_flux.h5"), "r") as handle:
             for group_name in ["dust_density", "dust_flux", "dust_charge_flux", "dust_volume_flux"]:
@@ -116,7 +106,6 @@ class Drift:
         return totals
 
     def grid_accumulation(self, name: str | None = None) -> Any:
-        h5py = _require_h5py()
         with h5py.File(self.product_path("accumulation_map.h5"), "r") as handle:
             group = handle["grid_accumulation"]
             if name is None:
@@ -231,12 +220,10 @@ class Drift:
         )
 
     def _read_group(self, split_name: str, group_name: str) -> dict[str, Any]:
-        h5py = _require_h5py()
         with h5py.File(self.product_path(split_name), "r") as handle:
             return _read_group(handle[group_name])
 
     def _grid_rows(self, names: list[str], *, nonzero: bool) -> np.ndarray:
-        h5py = _require_h5py()
         with h5py.File(self.product_path("accumulation_map.h5"), "r") as handle:
             group = handle["grid_accumulation"]
             available = [name for name in names if name in group]

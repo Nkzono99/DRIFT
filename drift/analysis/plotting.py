@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
+import h5py
 import numpy as np
 
 from drift.analysis.dataset import Drift
@@ -105,11 +106,6 @@ def _output_grid_axes(
 
 
 def _read_output_grid_axes(output_path: str | Path) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
-    try:
-        import h5py
-    except ImportError:
-        return None
-
     path = Path(output_path)
     product = path / "dust_output.h5" if path.is_dir() else path
     if not product.exists():

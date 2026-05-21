@@ -4,17 +4,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Union
 
+import h5py
 import numpy as np
 
 from drift.io.metadata import BEACH_CHARGE_HISTORY_UNITS, annotate_units, write_product_metadata
-
-
-def _require_h5py():
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for DRIFT HDF5 products") from exc
-    return h5py
 
 
 def _optional(group: object, name: str):
@@ -97,7 +90,6 @@ class BeachChargeHistory:
         path = Path(path)
         if path.is_dir():
             return read_beach_output_directory(path)
-        h5py = _require_h5py()
         with h5py.File(path, "r") as handle:
             mesh = handle["mesh"]
             charge = handle["charge_history"]
@@ -119,7 +111,6 @@ class BeachChargeHistory:
             )
 
     def write(self, path: Union[str, Path]) -> None:
-        h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
             write_product_metadata(
                 handle,

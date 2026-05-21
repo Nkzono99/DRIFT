@@ -4,19 +4,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Union
 
+import h5py
 import numpy as np
 
 from drift.io.metadata import CHARGING_LUT_UNITS, annotate_units, write_product_metadata
 
 EPSILON_0 = 8.8541878128e-12
-
-
-def _require_h5py():
-    try:
-        import h5py
-    except ImportError as exc:
-        raise RuntimeError("h5py is required for DRIFT HDF5 products") from exc
-    return h5py
 
 
 def _optional(group: object, name: str):
@@ -138,7 +131,6 @@ class ChargingLUT:
 
     @classmethod
     def read(cls, path: Union[str, Path]) -> "ChargingLUT":
-        h5py = _require_h5py()
         with h5py.File(path, "r") as handle:
             group = handle["charging_lut"]
             return cls.from_arrays(
@@ -154,7 +146,6 @@ class ChargingLUT:
             )
 
     def write(self, path: Union[str, Path]) -> None:
-        h5py = _require_h5py()
         with h5py.File(path, "w") as handle:
             write_product_metadata(handle, schema="drift.charging_lut", product="charging_lut.h5")
             group = handle.create_group("charging_lut")

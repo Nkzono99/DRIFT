@@ -2,7 +2,7 @@ module drift_ohhelp_regions
   use drift_domain_decomposition, only: cell_from_linear_index, cell_is_local, initialize_spatial_decomposition_from_bounds, &
     linear_cell_index, t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
-  use drift_flux_accumulator_ops, only: add_flux_slot_values, copy_flux_storage, zero_flux_storage
+  use drift_flux_accumulator_ops, only: add_flux_slot_values, copy_flux_storage, reduce_flux_storage, zero_flux_storage
   use drift_kinds, only: dp
   use drift_ohhelp, only: ohhelp_reduce_real_sum
   use drift_simulation_accumulators, only: destroy_flux_accumulator
@@ -156,53 +156,7 @@ contains
     if (.not. regions%active(OHHELP_PRIMARY)) return
     if (.not. regions%flux(OHHELP_PRIMARY)%enabled) return
 
-    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%n_d, regions%flux(OHHELP_SECONDARY)%n_d)
-    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%rho_q, regions%flux(OHHELP_SECONDARY)%rho_q)
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%solid_volume_fraction, regions%flux(OHHELP_SECONDARY)%solid_volume_fraction &
-    )
-    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%gamma_x, regions%flux(OHHELP_SECONDARY)%gamma_x)
-    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%gamma_y, regions%flux(OHHELP_SECONDARY)%gamma_y)
-    call reduce_region_flux_array(regions%flux(OHHELP_PRIMARY)%gamma_z, regions%flux(OHHELP_SECONDARY)%gamma_z)
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%charge_gamma_x, regions%flux(OHHELP_SECONDARY)%charge_gamma_x &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%charge_gamma_y, regions%flux(OHHELP_SECONDARY)%charge_gamma_y &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%charge_gamma_z, regions%flux(OHHELP_SECONDARY)%charge_gamma_z &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%volume_gamma_x, regions%flux(OHHELP_SECONDARY)%volume_gamma_x &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%volume_gamma_y, regions%flux(OHHELP_SECONDARY)%volume_gamma_y &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%volume_gamma_z, regions%flux(OHHELP_SECONDARY)%volume_gamma_z &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%generated_count, regions%flux(OHHELP_SECONDARY)%generated_count &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%generated_charge, regions%flux(OHHELP_SECONDARY)%generated_charge &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%generated_volume, regions%flux(OHHELP_SECONDARY)%generated_volume &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%impact_count, regions%flux(OHHELP_SECONDARY)%impact_count &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%impact_charge, regions%flux(OHHELP_SECONDARY)%impact_charge &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%impact_volume, regions%flux(OHHELP_SECONDARY)%impact_volume &
-    )
-    call reduce_region_flux_array( &
-      regions%flux(OHHELP_PRIMARY)%impact_speed, regions%flux(OHHELP_SECONDARY)%impact_speed &
-    )
+    call reduce_flux_storage(regions%flux(OHHELP_PRIMARY), regions%flux(OHHELP_SECONDARY), reduce_region_flux_array)
     call zero_flux_storage(regions%flux(OHHELP_SECONDARY))
   end subroutine reduce_ohhelp_region_flux
 

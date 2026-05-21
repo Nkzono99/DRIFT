@@ -20,8 +20,8 @@ module drift_simulator
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
-  use drift_simulation_output, only: ensure_output_directory, write_accumulation_csv, write_escape_diagnostics, &
-    write_flux_csv, write_generated_csv, write_trajectory_snapshot
+  use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics, write_flux_csv, &
+    write_generated_csv, write_trajectory_snapshot
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions
   use drift_simulation_source, only: inject_particles, initialize_random_seed
@@ -110,7 +110,6 @@ contains
     character(len=512) :: diagnostics_path
     character(len=512) :: flux_path
     character(len=512) :: generated_path
-    character(len=512) :: accumulation_path
     character(len=512) :: output_directory
     logical :: rank_directory_enabled
     logical :: particle_records_enabled
@@ -207,7 +206,6 @@ contains
     diagnostics_path = trim(output_directory)//"/drift_diagnostics.txt"
     flux_path = trim(output_directory)//"/dust_flux.csv"
     generated_path = trim(output_directory)//"/generated_dust.csv"
-    accumulation_path = trim(output_directory)//"/accumulation_map.csv"
     write_raw_csv = config%output_raw_csv
     if (write_raw_csv) then
       open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
@@ -322,12 +320,6 @@ contains
       close (trajectory_unit)
       if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
       call write_generated_csv(trim(generated_path), generation)
-      if (config%domain_configured) then
-        call write_accumulation_csv( &
-          trim(accumulation_path), config%domain_lower, config%domain_upper, &
-          impact_boundary_count, impact_boundary_charge, impact_boundary_volume &
-        )
-      end if
     end if
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     call particle_weighted_means( &

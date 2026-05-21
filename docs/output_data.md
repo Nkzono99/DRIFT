@@ -144,7 +144,6 @@ run 全体の summary です。
 | `dust_trajectories.csv` | particle snapshot。debug 用。 |
 | `dust_flux.csv` | final grid density/flux。 |
 | `generated_dust.csv` | source face/size bin ごとの生成量。`source_area` を denominator とする flux も含む。 |
-| `accumulation_map.csv` | surface または domain boundary ごとの蓄積量。 |
 | `drift_diagnostics.txt` | human-readable diagnostics。 |
 
 解析・可視化では HDF5 product を優先してください。

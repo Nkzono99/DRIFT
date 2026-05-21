@@ -19,9 +19,7 @@ program test_fortran_runner
   logical :: found_flux_header
   logical :: found_generated_header
   logical :: found_photoelectron_charge
-  logical :: found_accumulation_header
   logical :: found_impact_rate
-  logical :: found_sticking_boundary
   logical :: found_sticking_boundary_position
   integer :: flux_lines
   integer :: row_particle_id
@@ -170,19 +168,6 @@ program test_fortran_runner
   close (unit)
   call assert_true("generated csv header", found_generated_header)
 
-  open (newunit=unit, file="build/drift-runner-output/accumulation_map.csv", status="old", action="read")
-  found_accumulation_header = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "size_bin") > 0 .and. index(line, "sticking_volume_flux") > 0 .and. &
-        index(line, "mean_impact_velocity") > 0) then
-      found_accumulation_header = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("accumulation csv header", found_accumulation_header)
-
   call write_minimal_release_kernel( &
     impact_release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, -1.0_dp], 3.0_dp, 2.0_dp &
   )
@@ -239,18 +224,6 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("impact rate diagnostic", found_impact_rate)
-
-  open (newunit=unit, file="build/drift-impact-output/accumulation_map.csv", status="old", action="read")
-  found_sticking_boundary = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "z_min") > 0 .and. index(line, "5.0000000000000000E+00") > 0) then
-      found_sticking_boundary = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("z_min sticking accumulation", found_sticking_boundary)
 
   call write_minimal_release_kernel( &
     electrostatic_release_path, [0.25_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 1.0_dp &

@@ -6,8 +6,8 @@ module drift_simulation_output
   use drift_simulation_types, only: t_FluxAccumulator, t_GenerationAccumulator
   implicit none
   private
-  public :: write_escape_diagnostics, write_flux_csv, write_generated_csv, write_accumulation_csv, &
-    write_trajectory_snapshot, ensure_output_directory
+  public :: write_escape_diagnostics, write_flux_csv, write_generated_csv, write_trajectory_snapshot, &
+    ensure_output_directory
 
 contains
 
@@ -74,84 +74,6 @@ contains
     end do
     close (unit)
   end subroutine write_generated_csv
-
-  subroutine write_accumulation_csv(path, domain_lower, domain_upper, impact_count, impact_charge, impact_volume)
-    character(len=*), intent(in) :: path
-    real(dp), intent(in) :: domain_lower(3)
-    real(dp), intent(in) :: domain_upper(3)
-    real(dp), intent(in) :: impact_count(6)
-    real(dp), intent(in) :: impact_charge(6)
-    real(dp), intent(in) :: impact_volume(6)
-    integer :: unit
-    integer :: face
-    real(dp) :: area
-
-    open (newunit=unit, file=path, status="replace", action="write")
-    write (unit, "(A)") "face_id,size_bin,face_name,impact_count,impact_flux,impact_charge,"// &
-      "impact_charge_flux,impact_volume,impact_volume_flux,sticking_count,sticking_flux,"// &
-      "sticking_charge,sticking_charge_flux,sticking_volume,sticking_volume_flux,"// &
-      "mean_impact_velocity,mean_impact_charge"
-    do face = 1, 6
-      area = boundary_area(domain_lower, domain_upper, face)
-      write (unit, "(I0,',',I0,',',A,14(',',ES24.16))") &
-        face - 1, 0, boundary_name(face), &
-        impact_count(face), impact_count(face) / area, &
-        impact_charge(face), impact_charge(face) / area, &
-        impact_volume(face), impact_volume(face) / area, &
-        impact_count(face), impact_count(face) / area, &
-        impact_charge(face), impact_charge(face) / area, &
-        impact_volume(face), impact_volume(face) / area, &
-        0.0_dp, safe_mean(impact_charge(face), impact_count(face))
-    end do
-    close (unit)
-  end subroutine write_accumulation_csv
-
-  real(dp) function safe_mean(total, weight) result(mean)
-    real(dp), intent(in) :: total
-    real(dp), intent(in) :: weight
-
-    if (weight > 0.0_dp) then
-      mean = total / weight
-    else
-      mean = 0.0_dp
-    end if
-  end function safe_mean
-
-  real(dp) function boundary_area(domain_lower, domain_upper, face) result(area)
-    real(dp), intent(in) :: domain_lower(3)
-    real(dp), intent(in) :: domain_upper(3)
-    integer, intent(in) :: face
-    real(dp) :: span(3)
-
-    span = max(domain_upper - domain_lower, tiny(1.0_dp))
-    select case (face)
-    case (1, 2)
-      area = span(2) * span(3)
-    case (3, 4)
-      area = span(1) * span(3)
-    case default
-      area = span(1) * span(2)
-    end select
-  end function boundary_area
-
-  character(len=5) function boundary_name(face) result(name)
-    integer, intent(in) :: face
-
-    select case (face)
-    case (1)
-      name = "x_min"
-    case (2)
-      name = "x_max"
-    case (3)
-      name = "y_min"
-    case (4)
-      name = "y_max"
-    case (5)
-      name = "z_min"
-    case default
-      name = "z_max"
-    end select
-  end function boundary_name
 
   subroutine write_trajectory_snapshot(unit, particles, particle_count, step, time, flux)
     integer, intent(in) :: unit

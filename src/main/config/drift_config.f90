@@ -364,21 +364,6 @@ contains
     if (ios /= 0) error stop "failed to parse real value in drift.toml"
   end subroutine parse_real
 
-  subroutine parse_first_real(value, output)
-    character(len=*), intent(in) :: value
-    real(dp), intent(out) :: output
-    character(len=384) :: text
-    integer :: ios
-    integer :: i
-
-    text = trim(adjustl(value))
-    do i = 1, len_trim(text)
-      if (text(i:i) == "[" .or. text(i:i) == "]" .or. text(i:i) == ",") text(i:i) = " "
-    end do
-    read (text, *, iostat=ios) output
-    if (ios /= 0) error stop "failed to parse first real value in drift.toml"
-  end subroutine parse_first_real
-
   subroutine parse_real_array(value, output)
     character(len=*), intent(in) :: value
     real(dp), allocatable, intent(inout) :: output(:)

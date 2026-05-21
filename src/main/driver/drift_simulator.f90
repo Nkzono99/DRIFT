@@ -17,15 +17,15 @@ module drift_simulator
   use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
-  use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
-    accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
+  use drift_simulation_accumulators, only: append_flux_record, accumulate_grid_generation_cic, &
+    initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions
   use drift_simulation_source, only: inject_particles, initialize_random_seed
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
-    t_GenerationAccumulator, t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
+    t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_charging_table_spatial, &
     slice_field_grid_spatial, slice_flux_accumulator_spatial
   implicit none
@@ -99,7 +99,6 @@ contains
     type(t_ChargingTable) :: local_charging_table
     type(t_SurfaceMesh) :: surface_mesh
     type(t_FinboundCollisionGeometry) :: finbound_geometry
-    type(t_GenerationAccumulator) :: generation
     type(t_TrajectoryHistory) :: trajectory_history
     type(t_SpatialDecomposition) :: spatial_decomp
     type(t_OhhelpRuntimeState) :: ohhelp_state
@@ -209,7 +208,6 @@ contains
         generated_charge = generated_charge + step_generated_charge
         generated_volume = generated_volume + step_generated_volume
         do iparticle = old_particle_count + 1, particle_count
-          call accumulate_generation(generation, particles(iparticle))
           if (ohhelp_enabled) then
             call accumulate_grid_generation_cic(ohhelp_regions%flux(OHHELP_PRIMARY), particles(iparticle), use_atomic=.false.)
           else

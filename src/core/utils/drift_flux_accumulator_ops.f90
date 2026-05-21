@@ -4,7 +4,6 @@ module drift_flux_accumulator_ops
   implicit none
   private
 
-  public :: add_flux_slot_values
   public :: add_flux_storage
   public :: allocate_flux_storage
   public :: copy_flux_slot_values
@@ -189,33 +188,6 @@ contains
     call copy_flux_slot_value(source%impact_speed, source_slot, target%impact_speed, target_slot)
   end subroutine copy_flux_slot_values
 
-  subroutine add_flux_slot_values(target, target_slot, source, source_slot)
-    type(t_FluxAccumulator), intent(inout) :: target
-    integer, intent(in) :: target_slot
-    type(t_FluxAccumulator), intent(in) :: source
-    integer, intent(in) :: source_slot
-
-    call add_flux_slot_value(target%n_d, target_slot, source%n_d, source_slot)
-    call add_flux_slot_value(target%rho_q, target_slot, source%rho_q, source_slot)
-    call add_flux_slot_value(target%solid_volume_fraction, target_slot, source%solid_volume_fraction, source_slot)
-    call add_flux_slot_value(target%gamma_x, target_slot, source%gamma_x, source_slot)
-    call add_flux_slot_value(target%gamma_y, target_slot, source%gamma_y, source_slot)
-    call add_flux_slot_value(target%gamma_z, target_slot, source%gamma_z, source_slot)
-    call add_flux_slot_value(target%charge_gamma_x, target_slot, source%charge_gamma_x, source_slot)
-    call add_flux_slot_value(target%charge_gamma_y, target_slot, source%charge_gamma_y, source_slot)
-    call add_flux_slot_value(target%charge_gamma_z, target_slot, source%charge_gamma_z, source_slot)
-    call add_flux_slot_value(target%volume_gamma_x, target_slot, source%volume_gamma_x, source_slot)
-    call add_flux_slot_value(target%volume_gamma_y, target_slot, source%volume_gamma_y, source_slot)
-    call add_flux_slot_value(target%volume_gamma_z, target_slot, source%volume_gamma_z, source_slot)
-    call add_flux_slot_value(target%generated_count, target_slot, source%generated_count, source_slot)
-    call add_flux_slot_value(target%generated_charge, target_slot, source%generated_charge, source_slot)
-    call add_flux_slot_value(target%generated_volume, target_slot, source%generated_volume, source_slot)
-    call add_flux_slot_value(target%impact_count, target_slot, source%impact_count, source_slot)
-    call add_flux_slot_value(target%impact_charge, target_slot, source%impact_charge, source_slot)
-    call add_flux_slot_value(target%impact_volume, target_slot, source%impact_volume, source_slot)
-    call add_flux_slot_value(target%impact_speed, target_slot, source%impact_speed, source_slot)
-  end subroutine add_flux_slot_values
-
   subroutine add_flux_array(target, source)
     real(dp), allocatable, intent(inout) :: target(:)
     real(dp), allocatable, intent(in) :: source(:)
@@ -239,12 +211,4 @@ contains
     if (allocated(target) .and. allocated(source)) target(target_slot) = source(source_slot)
   end subroutine copy_flux_slot_value
 
-  subroutine add_flux_slot_value(target, target_slot, source, source_slot)
-    real(dp), allocatable, intent(inout) :: target(:)
-    integer, intent(in) :: target_slot
-    real(dp), allocatable, intent(in) :: source(:)
-    integer, intent(in) :: source_slot
-
-    if (allocated(target) .and. allocated(source)) target(target_slot) = target(target_slot) + source(source_slot)
-  end subroutine add_flux_slot_value
 end module drift_flux_accumulator_ops

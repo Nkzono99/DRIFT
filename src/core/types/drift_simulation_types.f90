@@ -10,7 +10,6 @@ module drift_simulation_types
   public :: t_FieldGrid
   public :: t_ChargingTable
   public :: t_SurfaceMesh
-  public :: t_GenerationAccumulator
   public :: t_TrajectoryHistory
 
   type :: t_DriftSimulation
@@ -109,17 +108,6 @@ module drift_simulation_types
     integer, allocatable :: illumination_flag(:)
     real(dp), allocatable :: solar_incidence_angle(:)
   end type t_SurfaceMesh
-
-  type :: t_GenerationAccumulator
-    integer :: count = 0
-    integer :: capacity = 0
-    integer, allocatable :: source_face(:)
-    integer, allocatable :: size_bin(:)
-    real(dp), allocatable :: source_area(:)
-    real(dp), allocatable :: generated_count(:)
-    real(dp), allocatable :: generated_charge(:)
-    real(dp), allocatable :: generated_volume(:)
-  end type t_GenerationAccumulator
 
   type :: t_TrajectoryHistory
     integer :: max_particles = 0

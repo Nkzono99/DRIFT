@@ -5,14 +5,14 @@ module drift_simulation_accumulators
   use drift_particle, only: t_DustParticle
   use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, vector_norm, &
     wrap_periodic_point
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_GenerationAccumulator, t_LaunchTable
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_LaunchTable
   implicit none
   private
   public :: initialize_flux_accumulator, initialize_flux_records, &
     initialize_flux_accumulator_like, merge_flux_accumulator, destroy_flux_accumulator, &
-    append_flux_record, accumulate_generation, &
+    append_flux_record, &
     accumulate_flux_segment, accumulate_grid_generation_cic, accumulate_grid_impact_cic, &
-    flux_cell_index, particle_solid_volume, particle_weight_by_status, &
+    particle_solid_volume, particle_weight_by_status, &
     particle_weighted_means
 
 contains
@@ -124,18 +124,6 @@ contains
     flux%record_step(record) = step
   end subroutine append_flux_record
 
-  subroutine accumulate_generation(generation, particle)
-    type(t_GenerationAccumulator), intent(inout) :: generation
-    type(t_DustParticle), intent(in) :: particle
-    integer :: entry
-
-    entry = generation_entry(generation, particle%source_face, particle%size_bin, particle%source_area)
-    generation%generated_count(entry) = generation%generated_count(entry) + particle%weight
-    generation%generated_charge(entry) = generation%generated_charge(entry) + particle%weight * particle%charge
-    generation%generated_volume(entry) = generation%generated_volume(entry) + &
-      particle%weight * particle_solid_volume(particle%radius)
-  end subroutine accumulate_generation
-
   subroutine accumulate_grid_generation_cic(flux, particle, use_atomic)
     type(t_FluxAccumulator), intent(inout) :: flux
     type(t_DustParticle), intent(in) :: particle
@@ -146,66 +134,6 @@ contains
       flux%generated_volume, use_atomic &
     )
   end subroutine accumulate_grid_generation_cic
-
-  integer function generation_entry(generation, source_face, size_bin, source_area) result(entry)
-    type(t_GenerationAccumulator), intent(inout) :: generation
-    integer, intent(in) :: source_face
-    integer, intent(in) :: size_bin
-    real(dp), intent(in) :: source_area
-    integer :: i
-
-    do i = 1, generation%count
-      if (generation%source_face(i) == source_face .and. generation%size_bin(i) == size_bin) then
-        entry = i
-        return
-      end if
-    end do
-
-    if (generation%count >= generation%capacity) call grow_generation(generation)
-    generation%count = generation%count + 1
-    entry = generation%count
-    generation%source_face(entry) = source_face
-    generation%size_bin(entry) = size_bin
-    generation%source_area(entry) = max(source_area, tiny(1.0_dp))
-    generation%generated_count(entry) = 0.0_dp
-    generation%generated_charge(entry) = 0.0_dp
-    generation%generated_volume(entry) = 0.0_dp
-  end function generation_entry
-
-  subroutine grow_generation(generation)
-    type(t_GenerationAccumulator), intent(inout) :: generation
-    type(t_GenerationAccumulator) :: old
-    integer :: new_capacity
-
-    old = generation
-    new_capacity = max(4, 2 * generation%capacity)
-    if (allocated(generation%source_face)) deallocate ( &
-      generation%source_face, generation%size_bin, generation%source_area, generation%generated_count, &
-      generation%generated_charge, generation%generated_volume &
-    )
-    allocate ( &
-      generation%source_face(new_capacity), generation%size_bin(new_capacity), &
-      generation%source_area(new_capacity), &
-      generation%generated_count(new_capacity), generation%generated_charge(new_capacity), &
-      generation%generated_volume(new_capacity) &
-    )
-    generation%source_face = 0
-    generation%size_bin = 0
-    generation%source_area = 1.0_dp
-    generation%generated_count = 0.0_dp
-    generation%generated_charge = 0.0_dp
-    generation%generated_volume = 0.0_dp
-    if (old%count > 0) then
-      generation%source_face(1:old%count) = old%source_face(1:old%count)
-      generation%size_bin(1:old%count) = old%size_bin(1:old%count)
-      generation%source_area(1:old%count) = old%source_area(1:old%count)
-      generation%generated_count(1:old%count) = old%generated_count(1:old%count)
-      generation%generated_charge(1:old%count) = old%generated_charge(1:old%count)
-      generation%generated_volume(1:old%count) = old%generated_volume(1:old%count)
-    end if
-    generation%count = old%count
-    generation%capacity = new_capacity
-  end subroutine grow_generation
 
   subroutine accumulate_grid_impact_cic(flux, position, particle, total_impact_weight, use_atomic)
     type(t_FluxAccumulator), intent(inout) :: flux
@@ -468,20 +396,6 @@ contains
     size_index = max(1, min(flux%nsize, size_bin + 1))
     slot = cell + (size_index - 1) * ncell
   end function flux_size_slot
-
-  integer function flux_cell_index(flux, position) result(cell)
-    type(t_FluxAccumulator), intent(in) :: flux
-    real(dp), intent(in) :: position(3)
-    integer :: ijk(3)
-    integer :: axis
-
-    do axis = 1, 3
-      ijk(axis) = int(floor((position(axis) - flux%lower(axis)) / flux%spacing(axis))) + 1
-      ijk(axis) = max(1, min(flux%grid_shape(axis), ijk(axis)))
-    end do
-    cell = ijk(1) + (ijk(2) - 1) * flux%grid_shape(1) + &
-      (ijk(3) - 1) * flux%grid_shape(1) * flux%grid_shape(2)
-  end function flux_cell_index
 
   real(dp) function particle_solid_volume(radius) result(volume)
     real(dp), intent(in) :: radius

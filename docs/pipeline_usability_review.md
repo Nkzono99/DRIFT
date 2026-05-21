@@ -8,7 +8,9 @@
 - `drift init` と `drift import-mpiemses` は進捗 log を出し、`drift.toml` の
   `plasma_toml` / `emses_output_directory` / `field_snapshot` を自動更新できる。
 - `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5`, `dust_output.h5` に
-  canonical product を寄せたため、CSV bridge や互換 fallback を考えずに済む。
+  canonical product を寄せたため、Python/Fortran の内部境界では CSV bridge や
+  互換 fallback を考えずに済む。外部 vdist wrapper との受け渡しだけは
+  `jobs.csv` / `runlist.csv` / `currents.csv` を使う。
 - dense surface mesh は release source から切り離され、grid accumulation + finbound
   collision が本線になっている。
 - vdist grid LUT は全 grid 直接計算ではなく、代表 grid 点 vdist + feature kNN 補間を

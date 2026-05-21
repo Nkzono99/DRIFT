@@ -1673,6 +1673,17 @@ peel_factor = 0.25
                 validate_field_snapshot_schema(broken_path)
 
 
+class DriftAnalysisTests(unittest.TestCase):
+    def test_trajectory_reports_when_not_recorded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "dust_output.h5"
+            with h5py.File(path, "w") as handle:
+                particles = handle.create_group("particles")
+                particles.create_dataset("particle_id", data=np.array([1], dtype=np.int64))
+            with self.assertRaisesRegex(KeyError, "trajectory not recorded"):
+                Drift(path).trajectory()
+
+
 class MpiemsesImportTests(unittest.TestCase):
     def test_emses_units_prefers_emout_unit_translators(self) -> None:
         class FakeTranslator:

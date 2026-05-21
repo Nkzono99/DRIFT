@@ -61,6 +61,8 @@ class Drift:
         trim: bool = True,
     ) -> dict[str, Any]:
         with h5py.File(self.product_path(), "r") as handle:
+            if "trajectory" not in handle:
+                raise KeyError("trajectory not recorded; set [output] particle_records > 0")
             trajectory = handle["trajectory"]
             if particle_index is None and particle_id is not None:
                 ids = np.asarray(handle["particles/particle_id"])

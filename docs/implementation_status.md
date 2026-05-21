@@ -17,7 +17,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- | --- |
 | canonical HDF5 schema validation | 実装済み | `drift.io.hdf5_schema`, `drift validate --case hdf5_schema` |
 | MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
-| `plasma.toml` finbound/surface/periodic import | 実装済み | SI 座標へ変換済みの finbound primitives と派生 surface mesh を `field_snapshot.h5` へ格納 |
+| `plasma.toml` finbound/surface/periodic import | 実装済み | `drift.io.mpiemses_geometry` が SI 変換前の finbound primitives と派生 surface mesh を構築し、`drift.io.mpiemses` が SI 座標へ変換して `field_snapshot.h5` へ格納 |
 | DRIFT root setup | 実装済み | `drift init <drift-root>` |
 | vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid`。`max_grid_targets` による代表点 vdist と feature-kNN dense 補間に対応 |
 | vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface` |

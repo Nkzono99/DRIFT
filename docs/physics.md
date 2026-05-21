@@ -13,7 +13,7 @@ DRIFT は forward のテスト粒子手法を基本にします。ダスト粒�
 | --- | --- | --- | --- |
 | 軌道積分 | prepare/解析のみ | leapfrog + Boris pusher | `src/physics/particles/drift_simulation_particles.f90`, `src/core/utils/drift_integrator.f90` |
 | 格子電磁場 | HDF5 `field_snapshot.h5` を生成・検査 | `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
-| 表面衝突 | finbound primitives と surface mesh を `field_snapshot.h5` に保存 | `field_snapshot.h5` の finbound primitives で `finbound%check_collision`、surface mesh も同 product から読む | `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
+| 表面衝突 | `drift.io.mpiemses_geometry` で finbound primitives と surface mesh を作り、`field_snapshot.h5` に保存 | `field_snapshot.h5` の finbound primitives で `finbound%check_collision`、surface mesh も同 product から読む | `drift/io/mpiemses_geometry.py`, `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
 | 帯電 | charging LUT を生成・検査 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/io/charging_lut.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/forces/drift_simulation_forces.f90` |
 | 追加力 | パラメータと surface mesh を準備 | polarization, image, ion drag, near-surface | `src/physics/forces/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | 代表 kernel と assignment を Fortran が sampling | `drift/release/`, `drift/prepare/release_kernel.py` |

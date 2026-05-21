@@ -178,6 +178,7 @@ __all__ = [
     "AXES",
     "HOLE_BOUNDARY_TYPES",
     "MpiemsesBoundaryImport",
+    "PlasmaBoundaryConfig",
     "SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES",
     "boundary_entries",
     "boundary_modes",

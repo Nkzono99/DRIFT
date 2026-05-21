@@ -39,11 +39,11 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
     validate_release_kernels_schema,
 )
-from drift.io.mpiemses import (
+from drift.io.mpiemses import load_mpiemses_field_snapshot
+from drift.io.mpiemses_geometry import (
     SUPPORTED_MPIEMSES_BOUNDARY_MESH_TYPES,
     import_plasma_toml_boundaries,
     import_plasma_toml_finbound_primitives,
-    load_mpiemses_field_snapshot,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.prepare.beach_case_plan import build_beach_case_plan

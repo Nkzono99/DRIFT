@@ -6,11 +6,11 @@ from typing import Any
 
 from drift.config import load_toml
 from drift.io.emses_units import EmsesUnitSystem
-from drift.io.mpiemses import (
+from drift.io.mpiemses import load_mpiemses_field_snapshot
+from drift.io.mpiemses_grid import (
     discover_mpiemses_output_directory,
     discover_mpiemses_plasma_inp,
     discover_mpiemses_plasma_toml,
-    load_mpiemses_field_snapshot,
 )
 from drift.progress import create_progress_reporter
 from drift.workspace import FIELD_SNAPSHOT, PLASMA_TOML

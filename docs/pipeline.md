@@ -200,14 +200,14 @@ surface face 全体
 回転不変な速度分布距離を使います。`pdf(face, v_n, v_t, phi)` は phi 方向を集約し、
 `pdf(face, v_n, v_t1, v_t2)` は `v_t = sqrt(v_t1^2 + v_t2^2)` の radial bin に集約します。
 その後、正規化した axisymmetric distribution に Hellinger 距離
-または Jensen-Shannon 距離を適用します。
+または Jensen-Shannon 距離を適用します。`drift build-release-kernels --beach`
+は代表 case の BEACH 結果を assignment に従って release source へ展開します。
 
 `surface_velocity_distribution.h5` が無い場合は、surface face の `phi`, `E_n`,
 `|E_t|`, face area, normal, surface charge, illumination, solar incidence と、
 利用可能なら surface vdist current summary を使います。標準化した feature 空間で
 deterministic farthest-point selection を行い、非代表 face は近傍代表 case へ
-`exp(-(d/sigma)^2)` で割り当てます。これは BEACH 本体を実行する前の case plan であり、
-BEACH 結果を混ぜ込む後処理は次段で実装します。
+`exp(-(d/sigma)^2)` で割り当てます。
 
 ## 回転方向の扱い
 

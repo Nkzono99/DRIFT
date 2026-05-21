@@ -85,7 +85,8 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 - `fpm.toml` は `ohhelp-for-fpm` を直接依存に持つ。
 - `src/mpi/ohhelp/drift_ohhelp.F90` は MPIEMSES3D と同じく `ohhelp3` を re-export する。
 - `src/mpi/ohhelp/drift_ohhelp_spatial.f90` は DRIFT 粒子を OhHelp の grid coordinate と
-  `oh_particle%nid` へ写像し、spatial owner 判定の実経路から使う。
+  `oh_particle%nid` へ写像し、spatial owner 判定の実経路から使う。`oh_particle` に入らない
+  radius、charge、weight、source metadata などは pid-keyed sidecar で復元できる。
 - `src/mpi/domain/drift_domain_decomposition.f90` は静的 Cartesian process grid から
   rank-local cell range、ghost range、cell owner rank を計算する。
 - `parallel.decomposition = "particle_split"` が現行本線で、
@@ -94,7 +95,7 @@ DRIFT でそのまま使うには、次を rank-local 化する必要があり�
 
 接続済みの部分は release source の spatial compact、rank-local field/charging/accumulation
 allocation、step 後の particle migration、rank-local HDF5 output fallback です。未接続の
-大きな部分は OhHelp `oh3_init`/`oh3_transbound` の native particle buffer への移行と、
+大きな部分は OhHelp `oh3_init`/`oh3_transbound` を runner step に接続することと、
 shared MPI-HDF5 での spatial `/records` hyperslab 集約です。
 
 ## 近い上限見積もり

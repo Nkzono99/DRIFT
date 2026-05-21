@@ -183,11 +183,7 @@ def validate_release_kernels_schema(path: Union[str, Path]) -> None:
             if group["value"].shape != (nrep, nsize):
                 raise ValueError(f"/representatives/{group_name}/value must have shape ({nrep}, {nsize})")
         _require_group(representatives, "direction")
-        _validate_distribution(
-            representatives["direction"],
-            "/representatives/direction",
-            {"surface_normal", "cone", "histogram"},
-        )
+        _validate_direction_distribution(representatives["direction"], "/representatives/direction")
 
         _require_group(handle, "assignment")
         assignment = handle["assignment"]
@@ -507,51 +503,37 @@ def _validate_product_metadata(handle: object, schema: str, product: str) -> Non
             raise ValueError(f"/ attr {name} must be {value!r}; got {observed!r}")
 
 
-def _validate_distribution(group: object, path: str, allowed: set[str]) -> None:
+def _validate_direction_distribution(group: object, path: str) -> None:
     representation = _decode_attr(group.attrs.get("representation"), "")
-    if representation not in allowed:
+    if representation not in {"surface_normal", "cone", "histogram"}:
         raise ValueError(f"{path} has unsupported distribution representation: {representation}")
-    if representation == "constant":
-        _require_dataset(group, "value")
-    elif representation == "histogram":
-        if path.endswith("/direction"):
-            _require_dataset(group, "theta_bin_edges")
-            _require_dataset(group, "phi_bin_edges")
-            _require_dataset(group, "pdf")
-            theta = group["theta_bin_edges"]
-            phi = group["phi_bin_edges"]
-            pdf = group["pdf"]
-            _require_rank(theta, 1, f"{path}/theta_bin_edges")
-            _require_rank(phi, 1, f"{path}/phi_bin_edges")
-            if theta.shape[0] < 2 or phi.shape[0] < 2:
-                raise ValueError(f"{path} histogram requires at least one theta and phi bin")
-            theta_values = np.asarray(theta, dtype=np.float64)
-            phi_values = np.asarray(phi, dtype=np.float64)
-            pdf_values = np.asarray(pdf, dtype=np.float64)
-            if np.any(np.diff(theta_values) <= 0.0) or np.any(np.diff(phi_values) <= 0.0):
-                raise ValueError(f"{path} histogram edges must be strictly increasing")
-            if pdf.shape != (theta.shape[0] - 1, phi.shape[0] - 1):
-                raise ValueError(f"{path}/pdf must match theta and phi bin edges")
-            if np.any(pdf_values < 0.0) or float(np.sum(pdf_values)) <= 0.0:
-                raise ValueError(f"{path}/pdf must be non-negative with positive sum")
-            return
-        _require_dataset(group, "bin_edges")
-        _require_dataset(group, "pdf")
-        edges = group["bin_edges"]
-        pdf = group["pdf"]
-        _require_rank(edges, 1, f"{path}/bin_edges")
-        _require_rank(pdf, 1, f"{path}/pdf")
-        if edges.shape[0] != pdf.shape[0] + 1:
-            raise ValueError(f"{path} histogram bin_edges must have one more item than pdf")
-    elif representation == "surface_normal":
+    if representation == "surface_normal":
         return
-    elif representation == "cone":
+    if representation == "cone":
         if "theta_rms" not in group.attrs:
             raise ValueError(f"{path} cone distribution requires theta_rms attr")
         if float(group.attrs["theta_rms"]) < 0.0:
             raise ValueError(f"{path} cone theta_rms must be non-negative")
-    elif representation in {"lognormal", "normal"}:
         return
+    _require_dataset(group, "theta_bin_edges")
+    _require_dataset(group, "phi_bin_edges")
+    _require_dataset(group, "pdf")
+    theta = group["theta_bin_edges"]
+    phi = group["phi_bin_edges"]
+    pdf = group["pdf"]
+    _require_rank(theta, 1, f"{path}/theta_bin_edges")
+    _require_rank(phi, 1, f"{path}/phi_bin_edges")
+    if theta.shape[0] < 2 or phi.shape[0] < 2:
+        raise ValueError(f"{path} histogram requires at least one theta and phi bin")
+    theta_values = np.asarray(theta, dtype=np.float64)
+    phi_values = np.asarray(phi, dtype=np.float64)
+    pdf_values = np.asarray(pdf, dtype=np.float64)
+    if np.any(np.diff(theta_values) <= 0.0) or np.any(np.diff(phi_values) <= 0.0):
+        raise ValueError(f"{path} histogram edges must be strictly increasing")
+    if pdf.shape != (theta.shape[0] - 1, phi.shape[0] - 1):
+        raise ValueError(f"{path}/pdf must match theta and phi bin edges")
+    if np.any(pdf_values < 0.0) or float(np.sum(pdf_values)) <= 0.0:
+        raise ValueError(f"{path}/pdf must be non-negative with positive sum")
 
 
 def _validate_release_diagnostics(group: object, nface: int, nsize: int) -> None:

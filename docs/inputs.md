@@ -234,7 +234,7 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[launch] speed_mean`, `speed_sigma_ln` | real | - | m/s, - | lognormal speed parameter。 |
 | `[launch] charge_distribution` | string | - | - | `"normal"` 等の charge 分布。 |
 | `[launch] charge_mean`, `charge_std` | real | - | C | charge distribution parameter。 |
-| `[launch] direction` | string | `"normal"` | - | launch direction model。 |
+| `[launch] direction` | string | `"surface_normal"` | - | launch direction model。 |
 | `[launch] direction_theta_rms_deg` | real | `0` | degree | cone direction の角度幅。 |
 | `[launch] direction_theta_bin_edges`, `direction_phi_bin_edges`, `direction_pdf` | arrays | - | rad, rad, - | histogram direction model の bin edges と PDF。 |
 | `[adhesion] model` | string | `"vdw_work"` | - | BEACH postprocess 用付着モデル。 |

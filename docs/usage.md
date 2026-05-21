@@ -374,6 +374,8 @@ drift analyze \
   --source-scale 2.0
 ```
 
+`generated_grid.csv` と `impact_grid.csv` は非ゼロ cell のみを書きます。
+
 surface 上の量を画像にする場合:
 
 ```bash
@@ -411,7 +413,6 @@ cp /path/to/release_kernels.h5 inputs/release_kernels.h5
 drift-sim drift.toml
 drift analyze \
   --input output/dust_output.h5 \
-  --field inputs/field_snapshot.h5 \
   --output analysis/
 ```
 

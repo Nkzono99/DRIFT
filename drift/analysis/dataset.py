@@ -227,38 +227,36 @@ class Drift:
                 raise ValueError("grid accumulation datasets must have shape (x, y, z, size_bin)")
             same_shape = [name for name in available if group[name].shape == shape]
             nx, ny, nz, nsize = shape
-            ncell = nx * ny * nz
-            rows = np.zeros(
-                ncell * nsize,
-                dtype=[
-                    ("cell_id", np.int64),
-                    ("i", np.int64),
-                    ("j", np.int64),
-                    ("k", np.int64),
-                    ("size_bin", np.int64),
-                    *[(name, np.float64) for name in same_shape],
-                ],
-            )
-            row = 0
-            for i in range(nx):
-                for j in range(ny):
-                    for k in range(nz):
-                        cell_id = linear_cell_id(i, j, k, nx, ny)
-                        for size in range(nsize):
-                            rows["cell_id"][row] = cell_id
-                            rows["i"][row] = i
-                            rows["j"][row] = j
-                            rows["k"][row] = k
-                            rows["size_bin"][row] = size
-                            row += 1
-            for name in same_shape:
-                rows[name] = np.asarray(group[name], dtype=np.float64).reshape(-1)
-        if not nonzero or not same_shape:
+            arrays = {name: np.asarray(group[name], dtype=np.float64) for name in same_shape}
+        if nonzero and arrays:
+            mask = np.zeros(shape, dtype=bool)
+            for array in arrays.values():
+                mask |= array != 0.0
+            flat = np.flatnonzero(mask.reshape(-1))
+        else:
+            flat = np.arange(nx * ny * nz * nsize, dtype=np.int64)
+        rows = np.zeros(
+            flat.size,
+            dtype=[
+                ("cell_id", np.int64),
+                ("i", np.int64),
+                ("j", np.int64),
+                ("k", np.int64),
+                ("size_bin", np.int64),
+                *[(name, np.float64) for name in same_shape],
+            ],
+        )
+        if flat.size == 0:
             return rows
-        mask = np.zeros(rows.shape, dtype=bool)
+        i, j, k, size = np.unravel_index(flat, shape)
+        rows["cell_id"] = i + j * nx + k * nx * ny
+        rows["i"] = i
+        rows["j"] = j
+        rows["k"] = k
+        rows["size_bin"] = size
         for name in same_shape:
-            mask |= rows[name] != 0.0
-        return rows[mask]
+            rows[name] = arrays[name].reshape(-1)[flat]
+        return rows
 
 
 def _read_group(group: object) -> dict[str, Any]:

@@ -13,15 +13,23 @@ Use this skill to validate the Fortran side of DRIFT.
    ```bash
    rg --files test
    ```
-2. For broad validation, run:
+2. For broad validation, prefer a Kyoto University supercomputer compute node
+   via `$run-on-compute-node`:
+   ```bash
+   tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:30:0 --rsc p=1:t=4:c=4:m=8G \
+     bash -lc 'cd <work>/Github/DRIFT && fpm test'
+   ```
+3. If the user explicitly wants a local quick check, or the environment is not
+   on the supercomputer, run:
    ```bash
    fpm test
    ```
-3. For a focused check, run a single fpm target, for example:
+4. For a focused check, run a single fpm target, preferably through `tssrun`
+   when on the supercomputer:
    ```bash
    fpm test --target test_integrator
    ```
-4. If output is long, summarize the important failure lines and rerun the
+5. If output is long, summarize the important failure lines and rerun the
    failing target without truncation when the first error is unclear.
 
 ## Failure Triage

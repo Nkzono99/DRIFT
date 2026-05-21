@@ -21,8 +21,12 @@
 
 ## スキルの使い分け
 
+- `$run-on-compute-node`: 京大スパコン上で `make test`, `fpm test`,
+  `drift import-mpiemses`, `drift-sim` などをログインノードではなく
+  `tssrun`/batch 経由の計算ノードで実行する。
 - `$run-fortran-tests`: `fpm test` または `fpm test --target ...` で
-  Fortran 回帰を確認する。
+  Fortran 回帰を確認する。スパコン上では原則 `$run-on-compute-node` を
+  経由する。
 - `$improve-agent-harness`: `AGENTS.md` と `.agents/skills/` 自体を更新する。
 
 ## 重要ファイル
@@ -54,6 +58,9 @@
   ```bash
   python -m drift.cli validate --case all
   ```
+- スパコン上でコンパイル、Fortran test、大きな HDF5 入出力、`drift-sim` を
+  実行する場合はログインノードを避け、`$run-on-compute-node` の手順で
+  `tssrun` または batch を使う。
 
 ## 変更時のルール
 

@@ -6,6 +6,8 @@ module drift_domain_decomposition
   public :: cell_from_linear_index
   public :: cell_is_local
   public :: initialize_spatial_decomposition
+  public :: global_cell_from_local_index
+  public :: local_linear_cell_index
   public :: linear_cell_index
   public :: local_cell_count
   public :: owner_rank_from_cell
@@ -151,6 +153,69 @@ contains
     end if
     count = product(extent)
   end function local_cell_count
+
+  pure integer function local_linear_cell_index(cell, decomp, include_ghost) result(index)
+    integer, intent(in) :: cell(3)
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    logical, intent(in), optional :: include_ghost
+    integer :: lower(3)
+    integer :: upper(3)
+    integer :: extent(3)
+    logical :: with_ghost
+
+    with_ghost = .false.
+    if (present(include_ghost)) with_ghost = include_ghost
+    if (with_ghost) then
+      lower = decomp%ghost_lower
+      upper = decomp%ghost_upper
+    else
+      lower = decomp%lower
+      upper = decomp%upper
+    end if
+    if (any(cell < lower) .or. any(cell > upper)) then
+      index = 0
+      return
+    end if
+    extent = max(0, upper - lower + 1)
+    if (any(extent <= 0)) then
+      index = 0
+      return
+    end if
+    index = (cell(1) - lower(1) + 1) + (cell(2) - lower(2)) * extent(1) + &
+      (cell(3) - lower(3)) * extent(1) * extent(2)
+  end function local_linear_cell_index
+
+  pure function global_cell_from_local_index(index, decomp, include_ghost) result(cell)
+    integer, intent(in) :: index
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    logical, intent(in), optional :: include_ghost
+    integer :: cell(3)
+    integer :: lower(3)
+    integer :: upper(3)
+    integer :: extent(3)
+    integer :: zero_based
+    integer :: plane
+    logical :: with_ghost
+
+    cell = 0
+    with_ghost = .false.
+    if (present(include_ghost)) with_ghost = include_ghost
+    if (with_ghost) then
+      lower = decomp%ghost_lower
+      upper = decomp%ghost_upper
+    else
+      lower = decomp%lower
+      upper = decomp%upper
+    end if
+    extent = max(0, upper - lower + 1)
+    if (any(extent <= 0) .or. index < 1 .or. index > product(extent)) return
+    zero_based = index - 1
+    plane = extent(1) * extent(2)
+    cell(3) = lower(3) + zero_based / plane
+    zero_based = mod(zero_based, plane)
+    cell(2) = lower(2) + zero_based / extent(1)
+    cell(1) = lower(1) + mod(zero_based, extent(1))
+  end function global_cell_from_local_index
 
   integer function owner_axis_coord(index, count, parts) result(coord)
     integer, intent(in) :: index

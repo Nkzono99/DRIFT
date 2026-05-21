@@ -1,7 +1,7 @@
 program test_domain_decomposition
   use drift_domain_decomposition, only: cell_from_linear_index, cell_is_local, initialize_spatial_decomposition, &
-                                        linear_cell_index, local_cell_count, owner_rank_from_cell, split_axis_range, &
-                                        t_SpatialDecomposition
+                                        global_cell_from_local_index, linear_cell_index, local_cell_count, &
+                                        local_linear_cell_index, owner_rank_from_cell, split_axis_range, t_SpatialDecomposition
   use test_helpers, only: assert_equal_int, assert_true
   implicit none
 
@@ -46,6 +46,17 @@ program test_domain_decomposition
   call assert_equal_int("linear inverse x", cell(1), 2)
   call assert_equal_int("linear inverse y", cell(2), 3)
   call assert_equal_int("linear inverse z", cell(3), 4)
+  call assert_equal_int("local linear x-fast", local_linear_cell_index([2, 6, 2], decomp), 27)
+  call assert_equal_int("local linear outside owned", local_linear_cell_index([3, 4, 2], decomp), 0)
+  call assert_equal_int("local ghost linear x-fast", local_linear_cell_index([3, 4, 2], decomp, include_ghost=.true.), 33)
+  cell = global_cell_from_local_index(27, decomp)
+  call assert_equal_int("local inverse x", cell(1), 2)
+  call assert_equal_int("local inverse y", cell(2), 6)
+  call assert_equal_int("local inverse z", cell(3), 2)
+  cell = global_cell_from_local_index(33, decomp, include_ghost=.true.)
+  call assert_equal_int("local ghost inverse x", cell(1), 3)
+  call assert_equal_int("local ghost inverse y", cell(2), 4)
+  call assert_equal_int("local ghost inverse z", cell(3), 2)
 
   print *, "test_domain_decomposition: all tests passed."
 end program test_domain_decomposition

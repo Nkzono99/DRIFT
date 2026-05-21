@@ -8,42 +8,15 @@ program test_fortran_runner
   type(t_DriftConfig) :: config
   integer :: unit
   integer :: ios
-  integer :: nlines
   logical :: found_escape_rate
   logical :: found_active_rate
   logical :: found_escape_boundary
   logical :: found_mean_flight_time
   logical :: found_mean_velocity
-  logical :: found_trajectory_header
-  logical :: found_source_time
-  logical :: found_flux_header
-  logical :: found_generated_header
   logical :: found_photoelectron_charge
   logical :: found_impact_rate
-  logical :: found_sticking_boundary_position
-  integer :: flux_lines
-  integer :: row_particle_id
-  integer :: row_step
-  integer :: row_cell_id
-  integer :: row_source_face
-  integer :: row_size_bin
-  integer :: row_status
-  real(dp) :: row_time
-  real(dp) :: row_x
-  real(dp) :: row_y
-  real(dp) :: row_z
-  real(dp) :: row_vx
-  real(dp) :: row_vy
-  real(dp) :: row_vz
-  real(dp) :: row_charge
-  real(dp) :: row_psi
-  real(dp) :: row_weight
-  real(dp) :: row_radius
-  real(dp) :: row_mass
-  real(dp) :: row_source_time
-  real(dp) :: disabled_electrostatic_x
-  real(dp) :: disabled_electrostatic_vx
-  real(dp) :: ion_drag_vx
+  logical :: found_electrostatic_disabled
+  logical :: found_ion_drag_velocity
   character(len=512) :: line
   character(len=*), parameter :: path = "build/test_fortran_runner.toml"
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
@@ -69,7 +42,6 @@ program test_fortran_runner
   write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 0.0"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 4.0"
   write (unit, "(A)") "macro_particles_per_step = 2"
@@ -80,30 +52,12 @@ program test_fortran_runner
   write (unit, "(A)") "periodic_axes = [false, false, false]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-runner-output"""
-  write (unit, "(A)") "raw_csv = true"
   write (unit, "(A)") "grid_shape = [2, 1, 1]"
   close (unit)
 
   call read_drift_config(path, config)
   call run_configured_simulation(config)
 
-  open (newunit=unit, file="build/drift-runner-output/dust_trajectories.csv", status="old", action="read")
-  nlines = 0
-  found_trajectory_header = .false.
-  found_source_time = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    nlines = nlines + 1
-    if (index(line, "psi") > 0 .and. index(line, "cell_id") > 0 .and. &
-        index(line, "source_time") > 0) found_trajectory_header = .true.
-    if (index(line, "5.0000000000000000E-01") > 0) found_source_time = .true.
-  end do
-  close (unit)
-
-  call assert_equal_int("trajectory csv line count", nlines, 13)
-  call assert_true("trajectory csv psi, cell id, and source time header", found_trajectory_header)
-  call assert_true("trajectory csv source time", found_source_time)
   call assert_equal_int("particle count", config%macro_particles_per_step * (config%max_steps + 1), 6)
   call assert_close("particle weight", config%source_flux * config%dt / real(config%macro_particles_per_step, dp), 1.0_dp)
 
@@ -139,35 +93,6 @@ program test_fortran_runner
   call assert_true("mean flight time diagnostic", found_mean_flight_time)
   call assert_true("mean velocity diagnostic", found_mean_velocity)
 
-  open (newunit=unit, file="build/drift-runner-output/dust_flux.csv", status="old", action="read")
-  flux_lines = 0
-  found_flux_header = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    flux_lines = flux_lines + 1
-    if (index(line, "size_bin") > 0 .and. index(line, "solid_volume_fraction") > 0 .and. &
-        index(line, "Jx") > 0 .and. index(line, "Vx") > 0) then
-      found_flux_header = .true.
-    end if
-  end do
-  close (unit)
-  call assert_equal_int("flux csv line count", flux_lines, 3)
-  call assert_true("flux csv header", found_flux_header)
-
-  open (newunit=unit, file="build/drift-runner-output/generated_dust.csv", status="old", action="read")
-  found_generated_header = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "source_face") > 0 .and. index(line, "size_bin") > 0 .and. &
-        index(line, "source_area") > 0 .and. index(line, "generated_volume_flux") > 0) then
-      found_generated_header = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("generated csv header", found_generated_header)
-
   call write_minimal_release_kernel( &
     impact_release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, -1.0_dp], 3.0_dp, 2.0_dp &
   )
@@ -182,7 +107,6 @@ program test_fortran_runner
   write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 2.0"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 10.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
@@ -194,24 +118,11 @@ program test_fortran_runner
   write (unit, "(A)") "mode = ""stick"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-impact-output"""
-  write (unit, "(A)") "raw_csv = true"
   write (unit, "(A)") "grid_shape = [1, 1, 1]"
   close (unit)
 
   call read_drift_config(impact_path, config)
   call run_configured_simulation(config)
-
-  open (newunit=unit, file="build/drift-impact-output/dust_trajectories.csv", status="old", action="read")
-  found_sticking_boundary_position = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, " -1.0000000000000000E+00") > 0 .and. index(line, ",0,0,2") > 0) then
-      found_sticking_boundary_position = .true.
-    end if
-  end do
-  close (unit)
-  call assert_true("domain sticking trajectory is truncated to boundary", found_sticking_boundary_position)
 
   open (newunit=unit, file="build/drift-impact-output/drift_diagnostics.txt", status="old", action="read")
   found_impact_rate = .false.
@@ -241,7 +152,6 @@ program test_fortran_runner
   write (unit, "(A)") "electrostatic = false"
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 1.0"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
@@ -249,30 +159,21 @@ program test_fortran_runner
   write (unit, "(A)") "release_kernels = """//electrostatic_release_path//""""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-no-electrostatic-output"""
-  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(electrostatic_path, config)
   call run_configured_simulation(config)
 
-  disabled_electrostatic_x = -1.0_dp
-  disabled_electrostatic_vx = -1.0_dp
-  open (newunit=unit, file="build/drift-no-electrostatic-output/dust_trajectories.csv", status="old", action="read")
+  open (newunit=unit, file="build/drift-no-electrostatic-output/drift_diagnostics.txt", status="old", action="read")
+  found_electrostatic_disabled = .false.
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
-    if (index(line, "particle_id") > 0) cycle
-    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
-      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
-      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
-    if (ios == 0 .and. row_step == 1) then
-      disabled_electrostatic_x = row_x
-      disabled_electrostatic_vx = row_vx
-    end if
+    if (index(line, "mean_velocity=") == 1 .and. index(line, "0.0000000000000000E+00") > 0) &
+      found_electrostatic_disabled = .true.
   end do
   close (unit)
-  call assert_close("electrostatic false keeps x position", disabled_electrostatic_x, 0.25_dp)
-  call assert_close("electrostatic false keeps x velocity", disabled_electrostatic_vx, 0.0_dp)
+  call assert_true("electrostatic false keeps velocity zero", found_electrostatic_disabled)
 
   call write_minimal_release_kernel( &
     ion_drag_release_path, [0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp, radius=1.0_dp &
@@ -297,7 +198,6 @@ program test_fortran_runner
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "radius = 1.0"
   write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 0.0"
   write (unit, "(A)") "[source]"
   write (unit, "(A)") "flux = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
@@ -305,25 +205,21 @@ program test_fortran_runner
   write (unit, "(A)") "release_kernels = """//ion_drag_release_path//""""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-ion-drag-output"""
-  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(ion_drag_path, config)
   call run_configured_simulation(config)
 
-  ion_drag_vx = -1.0_dp
-  open (newunit=unit, file="build/drift-ion-drag-output/dust_trajectories.csv", status="old", action="read")
+  found_ion_drag_velocity = .false.
+  open (newunit=unit, file="build/drift-ion-drag-output/drift_diagnostics.txt", status="old", action="read")
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
-    if (index(line, "particle_id") > 0) cycle
-    read (line, *, iostat=ios) row_particle_id, row_step, row_time, &
-      row_x, row_y, row_z, row_vx, row_vy, row_vz, row_charge, row_psi, row_cell_id, &
-      row_weight, row_radius, row_mass, row_source_time, row_source_face, row_size_bin, row_status
-    if (ios == 0 .and. row_step == 1) ion_drag_vx = row_vx
+    if (index(line, "mean_velocity=") == 1 .and. index(line, "3.1415926535897931E+00") > 0) &
+      found_ion_drag_velocity = .true.
   end do
   close (unit)
-  call assert_close("ion drag accelerates Fortran particle", ion_drag_vx, acos(-1.0_dp))
+  call assert_true("ion drag accelerates Fortran particle", found_ion_drag_velocity)
 
   call write_minimal_release_kernel( &
     photo_release_path, [0.0_dp, 0.0_dp, 1.0_dp], [0.0_dp, 0.0_dp, 1.0_dp], 0.0_dp, 0.0_dp, radius=1.0_dp &
@@ -340,7 +236,6 @@ program test_fortran_runner
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "radius = 1.0"
   write (unit, "(A)") "mass = 1.0"
-  write (unit, "(A)") "charge = 0.0"
   write (unit, "(A)") "[photoemission]"
   write (unit, "(A)") "explicit_charging = true"
   write (unit, "(A)") "current_density = 2.0"
@@ -351,18 +246,18 @@ program test_fortran_runner
   write (unit, "(A)") "release_kernels = """//photo_release_path//""""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-photo-output"""
-  write (unit, "(A)") "raw_csv = true"
   close (unit)
 
   call read_drift_config(photo_path, config)
   call run_configured_simulation(config)
 
-  open (newunit=unit, file="build/drift-photo-output/dust_trajectories.csv", status="old", action="read")
+  open (newunit=unit, file="build/drift-photo-output/drift_diagnostics.txt", status="old", action="read")
   found_photoelectron_charge = .false.
   do
     read (unit, "(A)", iostat=ios) line
     if (ios /= 0) exit
-    if (index(line, "6.2831853071795862E+00") > 0) found_photoelectron_charge = .true.
+    if (index(line, "mean_charge=") == 1 .and. index(line, "6.2831853071795862E+00") > 0) &
+      found_photoelectron_charge = .true.
   end do
   close (unit)
   call assert_true("explicit photoelectron charge increment", found_photoelectron_charge)

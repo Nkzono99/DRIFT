@@ -10,7 +10,6 @@ module drift_config
   public :: parse_real_vector3
 
   type :: t_DriftConfig
-    integer :: run_n_particles = 0
     integer :: random_seed = 0
     real(dp) :: dt = 0.0_dp
     real(dp) :: max_time = -1.0_dp
@@ -18,7 +17,6 @@ module drift_config
     integer :: output_interval = 1
     character(len=256) :: output_directory = "drift_output"
     character(len=256) :: output_hdf5 = ""
-    logical :: output_raw_csv = .false.
     integer :: output_particle_records = 0
     character(len=256) :: field_snapshot = ""
     real(dp) :: electric_field(3) = 0.0_dp
@@ -49,7 +47,6 @@ module drift_config
     character(len=256) :: dust_radius_sampling = "bin_center"
     real(dp) :: dust_density = 0.0_dp
     real(dp) :: dust_mass = 1.0_dp
-    real(dp) :: dust_charge = 0.0_dp
     character(len=256) :: charging_mode = "fixed"
     character(len=256) :: charging_lut = ""
     logical :: photoemission_explicit_charging = .false.
@@ -122,8 +119,6 @@ contains
     character(len=*), intent(in) :: value
 
     select case (trim(section)//"."//trim(key))
-    case ("run.n_particles")
-      call parse_integer(value, config%run_n_particles)
     case ("run.random_seed")
       call parse_integer(value, config%random_seed)
     case ("time.dt")
@@ -138,8 +133,6 @@ contains
       call parse_string(value, config%output_directory)
     case ("output.hdf5")
       call parse_string(value, config%output_hdf5)
-    case ("output.raw_csv")
-      call parse_logical(value, config%output_raw_csv)
     case ("output.particle_records")
       call parse_integer(value, config%output_particle_records)
     case ("output.grid_shape")
@@ -211,8 +204,6 @@ contains
     case ("dust.mass")
       call parse_real(value, config%dust_mass)
       config%dust_mass_configured = .true.
-    case ("dust.charge")
-      call parse_real(value, config%dust_charge)
     case ("charging.mode")
       call parse_string(value, config%charging_mode)
     case ("charging.charging_lut")

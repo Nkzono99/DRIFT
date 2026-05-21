@@ -342,7 +342,8 @@ MPIEMSES 由来の field grid に自動で合わせます。粗く出したい�
 粒子軌道は重いため、標準では `/particles` と `/trajectory` は空です。必要なときだけ
 `[output] particle_records = N` を指定します。この場合、最大 `N` 個の step record に間引いて
 `/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存します。CSV が必要なデバッグ実行だけ
-`[output] raw_csv = true` を指定します。
+詳細な粒子軌道を確認する場合は `[output] particle_records` を指定し、
+`dust_output.h5` の `/trajectory` を読みます。
 
 `fields.field_snapshot` に finbound primitives がある場合、衝突判定は finbound を使い、
 release/impact/sticking の蓄積は grid へ 1 次 CIC で入れます。可視化で surface 表示が

@@ -12,7 +12,6 @@ program test_config
   call ensure_directory("build")
   open (newunit=unit, file=path, status="replace", action="write")
   write (unit, "(A)") "[run]"
-  write (unit, "(A)") "n_particles = 10"
   write (unit, "(A)") "random_seed = 42"
   write (unit, "(A)") "[time]"
   write (unit, "(A)") "dt = 0.25"
@@ -51,7 +50,6 @@ program test_config
   write (unit, "(A)") "radius_sampling = ""log_uniform"""
   write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "mass = 4.0"
-  write (unit, "(A)") "charge = 5.0"
   write (unit, "(A)") "[charging]"
   write (unit, "(A)") "mode = ""relaxation"""
   write (unit, "(A)") "charging_lut = ""charging_lut.h5"""
@@ -71,7 +69,6 @@ program test_config
   write (unit, "(A)") "mode = ""stick"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-config-output"""
-  write (unit, "(A)") "raw_csv = true"
   write (unit, "(A)") "hdf5 = ""output/dust_output.h5"""
   write (unit, "(A)") "grid_shape = [4, 5, 6]"
   write (unit, "(A)") "[parallel]"
@@ -81,7 +78,6 @@ program test_config
 
   call read_drift_config(path, config)
 
-  call assert_equal_int("run particles", config%run_n_particles, 10)
   call assert_equal_int("random seed", config%random_seed, 42)
   call assert_close("dt", config%dt, 0.25_dp)
   call assert_close("max_time", config%max_time, 0.75_dp)
@@ -97,7 +93,6 @@ program test_config
   call assert_true("radius sampling parsed", trim(config%dust_radius_sampling) == "log_uniform")
   call assert_close("dust size weight", config%dust_size_weights(2), 3.0_dp)
   call assert_close("dust mass", config%dust_mass, 4.0_dp)
-  call assert_close("dust charge", config%dust_charge, 5.0_dp)
   call assert_true("charging mode parsed", trim(config%charging_mode) == "relaxation")
   call assert_true("charging lut parsed", trim(config%charging_lut) == "charging_lut.h5")
   call assert_true("explicit photoemission parsed", config%photoemission_explicit_charging)
@@ -136,7 +131,6 @@ program test_config
   call assert_close("near surface cutoff distance parsed", config%near_surface_cutoff_distance, 3.0_dp)
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
   call assert_true("output hdf5 parsed", trim(config%output_hdf5) == "output/dust_output.h5")
-  call assert_true("output raw csv parsed", config%output_raw_csv)
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
   call assert_equal_int("parallel node x parsed", config%parallel_nodes(1), 1)
   call assert_equal_int("parallel node y parsed", config%parallel_nodes(2), 3)

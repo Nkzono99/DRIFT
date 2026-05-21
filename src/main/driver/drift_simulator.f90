@@ -20,8 +20,7 @@ module drift_simulator
   use drift_simulation_accumulators, only: accumulate_generation, append_flux_record, &
     accumulate_grid_generation_cic, initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
-  use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics, write_flux_csv, &
-    write_generated_csv, write_trajectory_snapshot
+  use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions
   use drift_simulation_source, only: inject_particles, initialize_random_seed
@@ -64,7 +63,6 @@ contains
     integer :: mpi_world_size
     integer :: local_macro_particles_per_step
     integer :: step
-    integer :: trajectory_unit
     integer :: diagnostics_unit
     integer :: generated_this_step
     integer :: old_particle_count
@@ -106,16 +104,12 @@ contains
     type(t_SpatialDecomposition) :: spatial_decomp
     type(t_OhhelpRuntimeState) :: ohhelp_state
     type(t_OhhelpRegionSet) :: ohhelp_regions
-    character(len=512) :: trajectory_path
     character(len=512) :: diagnostics_path
-    character(len=512) :: flux_path
-    character(len=512) :: generated_path
     character(len=512) :: output_directory
     logical :: rank_directory_enabled
     logical :: particle_records_enabled
     logical :: spatial_enabled
     logical :: ohhelp_enabled
-    logical :: write_raw_csv
     logical :: ohhelp_refresh_required
     logical :: ohhelp_region_active(OHHELP_REGION_COUNT)
     integer :: size_bin_count
@@ -202,16 +196,7 @@ contains
     impact_boundary_volume = 0.0_dp
 
     call ensure_output_directory(trim(output_directory))
-    trajectory_path = trim(output_directory)//"/dust_trajectories.csv"
     diagnostics_path = trim(output_directory)//"/drift_diagnostics.txt"
-    flux_path = trim(output_directory)//"/dust_flux.csv"
-    generated_path = trim(output_directory)//"/generated_dust.csv"
-    write_raw_csv = config%output_raw_csv
-    if (write_raw_csv) then
-      open (newunit=trajectory_unit, file=trim(trajectory_path), status="replace", action="write")
-      write (trajectory_unit, "(A)") "particle_id,step,t,x,y,z,vx,vy,vz,Q,psi,cell_id,weight,radius,mass,"// &
-        "source_time,source_face,size_bin,status"
-    end if
 
     do step = 0, config%max_steps
       old_particle_count = particle_count
@@ -247,9 +232,6 @@ contains
         call flush_hdf5_record_if_requested( &
           config, trim(output_directory), rank_directory_enabled, spatial_enabled, ownership_field_grid, flux, step &
         )
-        if (write_raw_csv) then
-          call write_trajectory_snapshot(trajectory_unit, particles, particle_count, step, real(step, dp) * config%dt, flux)
-        end if
       else if (step == config%max_steps) then
         call append_flux_record(flux, step)
         call flush_hdf5_record_if_requested( &
@@ -316,11 +298,6 @@ contains
       end if
     end do
 
-    if (write_raw_csv) then
-      close (trajectory_unit)
-      if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
-      call write_generated_csv(trim(generated_path), generation)
-    end if
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     call particle_weighted_means( &
       particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity &

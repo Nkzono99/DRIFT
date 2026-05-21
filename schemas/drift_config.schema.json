@@ -11,11 +11,6 @@
       "description": "Top-level particle simulation controls.",
       "additionalProperties": false,
       "properties": {
-        "n_particles": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Total number of dust macro-particles to sample for a batch run."
-        },
         "random_seed": {
           "type": "integer",
           "description": "Seed for deterministic stochastic sampling."
@@ -511,10 +506,6 @@
         "hdf5": {
           "type": "string",
           "description": "Direct path to combined dust_output.h5. When omitted, the runner writes dust_output.h5 under output.directory."
-        },
-        "raw_csv": {
-          "type": "boolean",
-          "description": "Write debug raw CSV output."
         },
         "particle_records": {
           "type": "integer",

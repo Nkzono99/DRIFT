@@ -62,8 +62,7 @@ Fortran 側では `drift-sim` が `drift.toml` のサブセットを読み、一
 格子電場中でダストを連続注入し、粒子並列の時間発展を行い、combined HDF5 と
 text diagnostics を書けます。OpenMP 粒子ループ、OhHelp MPI 空間分割、
 MPI runtime startup、MPI-HDF5 shared output に対応しています。MPI-HDF5 が使えない場合は
-rank 別 HDF5 出力を使います。raw CSV は `[output] raw_csv = true` の
-デバッグ実行だけ出します。
+rank 別 HDF5 出力を使います。combined HDF5 が標準出力です。
 HDF5 は常時有効で、`fields.field_snapshot`、`source.release_kernels`、
 `charging.charging_lut` を直接読み、combined `dust_output.h5` を直接書けます。
 大規模実行では OhHelp による MPI 空間領域分割と rank-local HDF5 hyperslab output を

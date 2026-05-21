@@ -1,7 +1,6 @@
 #:schema https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json
 
 [run]
-n_particles = 100000
 random_seed = 12345
 
 [time]
@@ -171,9 +170,7 @@ representative_count = 16
 
 [output]
 directory = "run"
-# raw_csv is for debugging. drift-sim writes
-# directory/dust_output.h5 by default.
-raw_csv = false
+# drift-sim writes directory/dust_output.h5 by default.
 # Particle trajectory records are heavy. Keep 0 for normal grid/surface output.
 # Set to a positive max record count only for detailed trajectory debugging.
 particle_records = 0

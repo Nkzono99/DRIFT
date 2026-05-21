@@ -14,7 +14,6 @@ run/raw/dust_output.h5
 
 `drift-sim` は `[output] hdf5` を省略した場合、
 `[output] directory/dust_output.h5` を直接書きます。
-`[output] raw_csv = true` の debug 実行では CSV/text も追加で出ます。
 
 ## 座標・shape の約束
 
@@ -135,15 +134,9 @@ run 全体の summary です。
 | `escape_boundary_count` | 1/s | escape boundary ごとの count rate。 |
 | `escape_boundary_charge` | C/s | escape boundary ごとの charge rate。 |
 
-## Debug CSV/text
+## Text Diagnostics
 
-`[output] raw_csv = true` では、Fortran runner が次の補助出力も作ります。
-
-| file | 内容 |
-|---|---|
-| `dust_trajectories.csv` | particle snapshot。debug 用。 |
-| `dust_flux.csv` | final grid density/flux。 |
-| `generated_dust.csv` | source face/size bin ごとの生成量。`source_area` を denominator とする flux も含む。 |
-| `drift_diagnostics.txt` | human-readable diagnostics。 |
+Fortran runner は combined HDF5 に加えて `drift_diagnostics.txt` を出します。
+粒子軌道、grid flux、生成量は canonical HDF5 product から読みます。
 
 解析・可視化では HDF5 product を優先してください。

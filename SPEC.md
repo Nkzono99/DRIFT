@@ -1307,7 +1307,6 @@ drift validate \
 
 ```toml
 [run]
-n_particles = 100000
 random_seed = 12345
 
 [time]

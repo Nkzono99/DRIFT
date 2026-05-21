@@ -56,8 +56,7 @@ v_{n+3/2} = Boris(v_{n+1/2}, E_{n+1}, B_{n+1}, a_extra,n+1, dt)
 Fortran runner の出力間隔は `output_interval` で、dust density/flux と surface
 accumulation の累積 record を HDF5 の `/records` に保存します。粒子軌道は重いので
 既定では出さず、`[output] particle_records = N` を指定した場合だけ最大 `N` record に
-間引いて `/trajectory` へ保存します。CSV snapshot は `[output] raw_csv = true` の
-デバッグ実行だけ出します。
+間引いて `/trajectory` へ保存します。
 
 主要パラメータ:
 
@@ -406,7 +405,6 @@ Fortran 出力:
 | --- | --- |
 | `dust_output.h5` | primary combined HDF5 product。grid/surface records は `/records`、粒子軌道は要求時のみ `/trajectory` に入る。 |
 | `drift_diagnostics.txt` | escape/impact count, charge, mean flight time など。 |
-| `dust_trajectories.csv` など | `[output] raw_csv = true` 時の debug 出力。 |
 
 ## 検証対応
 

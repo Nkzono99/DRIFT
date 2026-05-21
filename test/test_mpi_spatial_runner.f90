@@ -81,7 +81,6 @@ contains
     write (unit, "(A)") "release_kernels = ""build/test-mpi-spatial-runner/release_kernels.h5"""
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-mpi-spatial-runner/output"""
-    write (unit, "(A)") "raw_csv = false"
     write (unit, "(A)") "[parallel]"
     write (unit, "(A)") "nodes = [2, 1, 1]"
     close (unit)

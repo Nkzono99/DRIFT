@@ -3,7 +3,7 @@ module drift_ohhelp_regions
     linear_cell_index, t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_kinds, only: dp
-  use drift_ohhelp, only: ohhelp_broadcast_real, ohhelp_reduce_real_sum
+  use drift_ohhelp, only: ohhelp_reduce_real_sum
   use drift_simulation_accumulators, only: destroy_flux_accumulator
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
   use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
@@ -31,7 +31,6 @@ module drift_ohhelp_regions
   public :: OHHELP_REGION_COUNT
   public :: OHHELP_SECONDARY
   public :: t_OhhelpRegionSet
-  public :: broadcast_ohhelp_region_grid_state
   public :: configure_ohhelp_region_decompositions
   public :: configure_ohhelp_region_particle_ranges
   public :: copy_ohhelp_primary_flux_to_local
@@ -149,27 +148,6 @@ contains
       if (present(finbound_geometry)) call copy_finbound_geometry(finbound_geometry, regions%finbound_geometry(ps))
     end do
   end subroutine slice_ohhelp_region_inputs
-
-  subroutine broadcast_ohhelp_region_grid_state(regions)
-    type(t_OhhelpRegionSet), intent(inout) :: regions
-
-    if (.not. regions%active(OHHELP_PRIMARY)) return
-    call broadcast_region_array( &
-      regions%field_grid(OHHELP_PRIMARY)%electric_x, regions%field_grid(OHHELP_SECONDARY)%electric_x &
-    )
-    call broadcast_region_array( &
-      regions%field_grid(OHHELP_PRIMARY)%electric_y, regions%field_grid(OHHELP_SECONDARY)%electric_y &
-    )
-    call broadcast_region_array( &
-      regions%field_grid(OHHELP_PRIMARY)%electric_z, regions%field_grid(OHHELP_SECONDARY)%electric_z &
-    )
-    call broadcast_region_array( &
-      regions%charging_table(OHHELP_PRIMARY)%psi_eq, regions%charging_table(OHHELP_SECONDARY)%psi_eq &
-    )
-    call broadcast_region_array( &
-      regions%charging_table(OHHELP_PRIMARY)%tau_q, regions%charging_table(OHHELP_SECONDARY)%tau_q &
-    )
-  end subroutine broadcast_ohhelp_region_grid_state
 
   subroutine reduce_ohhelp_region_flux(regions)
     type(t_OhhelpRegionSet), intent(inout) :: regions
@@ -303,20 +281,6 @@ contains
     call destroy_flux_accumulator(regions%flux(ps))
     call destroy_finbound_geometry(regions%finbound_geometry(ps))
   end subroutine clear_region_inputs
-
-  subroutine broadcast_region_array(primary, secondary)
-    real(dp), allocatable, intent(inout) :: primary(:)
-    real(dp), allocatable, intent(inout) :: secondary(:)
-    real(dp) :: empty(0)
-
-    if (allocated(primary) .and. allocated(secondary)) then
-      call ohhelp_broadcast_real(primary, secondary)
-    else if (allocated(primary)) then
-      call ohhelp_broadcast_real(primary, empty)
-    else if (allocated(secondary)) then
-      call ohhelp_broadcast_real(empty, secondary)
-    end if
-  end subroutine broadcast_region_array
 
   subroutine reduce_region_flux_array(primary, secondary)
     real(dp), allocatable, intent(inout) :: primary(:)

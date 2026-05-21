@@ -1,7 +1,6 @@
 program test_ohhelp_build
   use drift_kinds, only: dp
-  use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle, ohhelp_allreduce_real_sum, ohhelp_broadcast_real, &
-    ohhelp_reduce_real_sum
+  use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle
   use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
     ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp, &
     restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer

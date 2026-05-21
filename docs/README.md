@@ -10,6 +10,8 @@
 - [実装状況](implementation_status.md)
 - [物理モデル・実装モデルリファレンス](physics.md)
 - [Pipeline 設計](pipeline.md)
+- [Pipeline 使い勝手レビュー](pipeline_usability_review.md)
+- [並列化方針](parallelization.md)
 - [アーキテクチャ](architecture.md)
 - [スキーマメモ](SCHEMA.md)
 - [検証計画](VALIDATION.md)

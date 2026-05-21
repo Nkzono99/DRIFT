@@ -58,9 +58,11 @@ def grid_features_for_target_ids(field: FieldSnapshot, target_ids: np.ndarray) -
     i = ids % nx
     j = (ids // nx) % ny
     k = ids // (nx * ny)
-    ex = field.electric_x[i, j, k]
-    ey = field.electric_y[i, j, k]
-    ez = field.electric_z[i, j, k]
+    position = np.column_stack([field.x[i], field.y[j], field.z[k]])
+    electric = field.electric_field_at_many(position)
+    ex = electric[:, 0]
+    ey = electric[:, 1]
+    ez = electric[:, 2]
     e_abs = np.sqrt(ex * ex + ey * ey + ez * ez)
     rho = _optional_grid_values(field.space_charge_density, i, j, k)
     acc = _optional_grid_values(field.accumulated_charge_density, i, j, k)

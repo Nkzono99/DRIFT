@@ -28,13 +28,6 @@ class EquilibriumChargingModel:
         size_bin: int = 0,
         source_face: Optional[int] = None,
     ) -> tuple[float, float]:
-        node = self.field.nearest_grid_node_index(position)
-        if self.lut.node_count != int(np.prod(self.field.shape)):
-            if source_face is None:
-                node = min(node, self.lut.node_count - 1)
-            else:
-                node = min(max(int(source_face), 0), self.lut.node_count - 1)
-
         photo_current = None
         if self.use_photoemission and self.jph0 > 0.0:
             cos_theta = 1.0
@@ -62,6 +55,17 @@ class EquilibriumChargingModel:
                     electron_volt_energy=self.electron_volt_energy,
                 )
 
+        if self._lut_matches_field_grid():
+            nodes, weights = self.field.grid_interpolation_weights(position)
+            return self.lut.equilibrium_charge_weighted(
+                nodes,
+                weights,
+                radius,
+                size_bin=size_bin,
+                photoemission_current=photo_current,
+            )
+
+        node = self._node_for(position, source_face=source_face)
         return self.lut.equilibrium_charge(
             node,
             radius,
@@ -76,6 +80,9 @@ class EquilibriumChargingModel:
         size_bin: int = 0,
         source_face: Optional[int] = None,
     ) -> float:
+        if self._lut_matches_field_grid():
+            nodes, weights = self.field.grid_interpolation_weights(position)
+            return self.lut.relaxation_time_weighted(nodes, weights, size_bin=size_bin)
         node = self._node_for(position, source_face=source_face)
         return self.lut.relaxation_time(node, size_bin=size_bin)
 
@@ -99,10 +106,13 @@ class EquilibriumChargingModel:
 
     def _node_for(self, position: np.ndarray, *, source_face: Optional[int] = None) -> int:
         node = self.field.nearest_grid_node_index(position)
-        if self.lut.node_count == int(np.prod(self.field.shape)):
+        if self._lut_matches_field_grid():
             return node
         if source_face is None:
             return min(node, self.lut.node_count - 1)
         return min(max(int(source_face), 0), self.lut.node_count - 1)
+
+    def _lut_matches_field_grid(self) -> bool:
+        return self.lut.node_count == int(np.prod(self.field.shape))
 
 __all__ = ["EquilibriumChargingModel"]

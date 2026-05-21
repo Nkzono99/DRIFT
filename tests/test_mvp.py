@@ -15,6 +15,7 @@ import h5py
 import numpy as np
 
 from drift import Drift
+from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel, sun_direction_from_angles
 from drift.cli import build_parser
 from drift.cli.build_kernels import build_charging_kernels
@@ -313,6 +314,27 @@ class FieldSnapshotTests(unittest.TestCase):
         )
         np.testing.assert_allclose(field.electric_field_at([0.5, 0.0, 0.0]), [10.0, 0.0, 0.0])
         np.testing.assert_allclose(field.electric_field_at([1.0, 0.0, 0.0]), [15.0, 0.0, 0.0])
+        np.testing.assert_allclose(
+            field.electric_field_at_many([[0.5, 0.0, 0.0], [1.0, 0.0, 0.0]]),
+            [[10.0, 0.0, 0.0], [15.0, 0.0, 0.0]],
+        )
+
+    def test_grid_node_ids_use_x_fast_order(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0, 1.0, 2.0],
+            z=[0.0, 1.0],
+            phi=np.zeros((2, 3, 2), dtype=np.float64),
+            electric_x=np.zeros((2, 3, 2), dtype=np.float64),
+            electric_y=np.zeros((2, 3, 2), dtype=np.float64),
+            electric_z=np.zeros((2, 3, 2), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+        )
+        self.assertEqual(field.linear_grid_node_index(1, 2, 1), 11)
+        self.assertEqual(field.nearest_grid_node_index([1.0, 2.0, 1.0]), 11)
+        nodes, weights = field.grid_interpolation_weights([0.5, 0.5, 0.0])
+        self.assertEqual(set(nodes.tolist()), {0, 1, 2, 3})
+        self.assertAlmostEqual(float(np.sum(weights)), 1.0)
 
     def test_inspect_field_reports_offsets_boundaries_and_charge_components(self) -> None:
         field = FieldSnapshot.from_arrays(
@@ -384,6 +406,31 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertEqual(len(lines), 1 + 2 + field.surface.nfaces)
         self.assertTrue(any(line.startswith("grid,0,") for line in lines[1:]))
         self.assertTrue(any(line.startswith("surface,0,") for line in lines[1:]))
+
+    def test_build_vdist_jobs_uses_offset_electric_interpolation(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0],
+            z=[0.0],
+            phi=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_x=np.array([[[10.0]], [[20.0]]], dtype=np.float64),
+            electric_y=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_z=np.zeros((2, 1, 1), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+            electric_x_offset=[0.5, 0.0, 0.0],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            field.write(field_path)
+            build_vdist_jobs(field_path=str(field_path), output_path=str(jobs_path), targets="grid")
+            with jobs_path.open("r", encoding="utf-8", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+
+        row_by_target = {int(row["target_id"]): row for row in rows}
+        self.assertEqual(float(row_by_target[0]["Ex"]), 10.0)
+        self.assertEqual(float(row_by_target[1]["Ex"]), 15.0)
 
     def test_import_vdist_currents_builds_charging_lut(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1881,6 +1928,63 @@ class ChargingTests(unittest.TestCase):
         charge, psi = lut.equilibrium_charge(0, 1.0e-6)
         self.assertAlmostEqual(psi, 0.0)
         self.assertAlmostEqual(charge, 0.0)
+
+    def test_equilibrium_model_interpolates_full_grid_lut(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0, 1.0],
+            z=[0.0, 1.0],
+            phi=np.zeros((2, 2, 2), dtype=np.float64),
+            electric_x=np.zeros((2, 2, 2), dtype=np.float64),
+            electric_y=np.zeros((2, 2, 2), dtype=np.float64),
+            electric_z=np.zeros((2, 2, 2), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+        )
+        psi_eq = np.zeros((8, 1), dtype=np.float64)
+        tau_q = np.zeros((8, 1), dtype=np.float64)
+        for k in range(2):
+            for j in range(2):
+                for i in range(2):
+                    node = field.linear_grid_node_index(i, j, k)
+                    psi_eq[node, 0] = float(i + j + k)
+                    tau_q[node, 0] = 10.0 * psi_eq[node, 0]
+        lut = ChargingLUT.from_arrays(
+            psi_grid=[0.0, 1.0],
+            j_e=np.zeros((8, 2), dtype=np.float64),
+            j_i=np.zeros((8, 2), dtype=np.float64),
+            psi_eq=psi_eq,
+            tau_q=tau_q,
+        )
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        charge, psi = model.charge_at(np.array([0.5, 0.5, 0.5], dtype=np.float64), 1.0e-6)
+        self.assertAlmostEqual(psi, 1.5)
+        np.testing.assert_allclose(charge, 4.0 * np.pi * EPSILON_0 * 1.0e-6 * 1.5)
+        self.assertAlmostEqual(
+            model.relaxation_time_at(np.array([0.5, 0.5, 0.5], dtype=np.float64)),
+            15.0,
+        )
+
+    def test_equilibrium_model_interpolates_current_density_before_root(self) -> None:
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 1.0],
+            y=[0.0],
+            z=[0.0],
+            phi=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_x=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_y=np.zeros((2, 1, 1), dtype=np.float64),
+            electric_z=np.zeros((2, 1, 1), dtype=np.float64),
+            surface=SurfaceMesh.empty(),
+        )
+        psi_grid = np.array([-1.0, 0.0, 1.0, 2.0], dtype=np.float64)
+        node_roots = np.array([0.0, 1.0], dtype=np.float64)
+        lut = ChargingLUT.from_arrays(
+            psi_grid=psi_grid,
+            j_e=psi_grid[None, :] - node_roots[:, None],
+            j_i=np.zeros((2, psi_grid.size), dtype=np.float64),
+        )
+        model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+        _charge, psi = model.charge_at(np.array([0.25, 0.0, 0.0], dtype=np.float64), 1.0e-6)
+        self.assertAlmostEqual(psi, 0.25)
 
     def test_raycast_photoelectron_shadowing(self) -> None:
         ground = make_surface()

@@ -208,7 +208,7 @@ def _write_grid_jobs(
         x = field.x[i]
         y = field.y[j]
         z = field.z[k]
-        electric = [field.electric_x[i, j, k], field.electric_y[i, j, k], field.electric_z[i, j, k]]
+        electric = field.electric_field_at([x, y, z])
         writer.writerow(
             _row(
                 target_kind="grid",

@@ -25,6 +25,62 @@ def _optional(group: object, name: str):
     return np.asarray(group[name])
 
 
+def _normalized_node_weights(node_indices: object, weights: object, node_count: int) -> tuple[np.ndarray, np.ndarray]:
+    nodes = np.asarray(node_indices, dtype=np.int64).reshape(-1)
+    raw_weights = np.asarray(weights, dtype=np.float64).reshape(-1)
+    if nodes.size != raw_weights.size:
+        raise ValueError("node_indices and weights must have the same size")
+    if nodes.size == 0:
+        raise ValueError("node_indices must not be empty")
+    nodes = np.clip(nodes, 0, max(0, node_count - 1))
+    raw_weights = np.maximum(raw_weights, 0.0)
+    total = float(np.sum(raw_weights))
+    if total <= 0.0:
+        raw_weights = np.full(nodes.size, 1.0 / nodes.size, dtype=np.float64)
+    else:
+        raw_weights = raw_weights / total
+    return nodes, raw_weights
+
+
+def _weighted_rows(values: np.ndarray, node_indices: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    return np.tensordot(weights, values[node_indices], axes=(0, 0))
+
+
+def _node_size_value(values: np.ndarray, node: int, size_bin: int) -> float:
+    if values.ndim == 1:
+        return float(values[node])
+    if values.ndim == 2:
+        return float(values[node, int(np.clip(size_bin, 0, values.shape[1] - 1))])
+    raise ValueError("size-dependent LUT values must have shape (node,) or (node, size_bin)")
+
+
+def _weighted_node_size_value(values: np.ndarray, node_indices: np.ndarray, weights: np.ndarray, size_bin: int) -> float:
+    if values.ndim == 1:
+        return float(np.dot(weights, values[node_indices]))
+    if values.ndim == 2:
+        slot = int(np.clip(size_bin, 0, values.shape[1] - 1))
+        return float(np.dot(weights, values[node_indices, slot]))
+    raise ValueError("size-dependent LUT values must have shape (node,) or (node, size_bin)")
+
+
+def _equilibrium_psi_from_current(psi_grid: np.ndarray, current: np.ndarray) -> float:
+    exact = np.where(current == 0.0)[0]
+    if exact.size:
+        return float(psi_grid[int(exact[0])])
+
+    signs = np.sign(current)
+    crossings = np.where(signs[:-1] * signs[1:] < 0.0)[0]
+    if crossings.size:
+        i = int(crossings[0])
+        x0 = psi_grid[i]
+        x1 = psi_grid[i + 1]
+        y0 = current[i]
+        y1 = current[i + 1]
+        return float(x0 - y0 * (x1 - x0) / (y1 - y0))
+
+    return float(psi_grid[int(np.argmin(np.abs(current)))])
+
+
 @dataclass(frozen=True)
 class ChargingLUT:
     psi_grid: np.ndarray
@@ -132,11 +188,8 @@ class ChargingLUT:
         photoemission_current: Optional[Callable[[np.ndarray], np.ndarray]] = None,
     ) -> float:
         node = int(np.clip(node_index, 0, self.node_count - 1))
-        if self.psi_eq is not None:
-            if self.psi_eq.ndim == 1:
-                return float(self.psi_eq[node])
-            if self.psi_eq.ndim == 2:
-                return float(self.psi_eq[node, int(np.clip(size_bin, 0, self.psi_eq.shape[1] - 1))])
+        if self.psi_eq is not None and photoemission_current is None:
+            return _node_size_value(self.psi_eq, node, size_bin)
 
         area = np.pi * float(radius) ** 2
         if self.total_current_density is not None:
@@ -149,21 +202,40 @@ class ChargingLUT:
         if photoemission_current is not None:
             current = current + photoemission_current(self.psi_grid)
 
-        exact = np.where(current == 0.0)[0]
-        if exact.size:
-            return float(self.psi_grid[int(exact[0])])
+        return _equilibrium_psi_from_current(self.psi_grid, current)
 
-        signs = np.sign(current)
-        crossings = np.where(signs[:-1] * signs[1:] < 0.0)[0]
-        if crossings.size:
-            i = int(crossings[0])
-            x0 = self.psi_grid[i]
-            x1 = self.psi_grid[i + 1]
-            y0 = current[i]
-            y1 = current[i + 1]
-            return float(x0 - y0 * (x1 - x0) / (y1 - y0))
+    def equilibrium_psi_weighted(
+        self,
+        node_indices: object,
+        weights: object,
+        radius: float,
+        *,
+        size_bin: int = 0,
+        photoemission_current: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+    ) -> float:
+        nodes, normalized = _normalized_node_weights(node_indices, weights, self.node_count)
+        if self.psi_eq is not None and photoemission_current is None:
+            return _weighted_node_size_value(self.psi_eq, nodes, normalized, size_bin)
 
-        return float(self.psi_grid[int(np.argmin(np.abs(current)))])
+        area = np.pi * float(radius) ** 2
+        if self.total_current_density is not None:
+            current_density = _weighted_rows(self.total_current_density, nodes, normalized)
+        else:
+            current_density = _weighted_rows(self.electron_current_density, nodes, normalized) + _weighted_rows(
+                self.ion_current_density,
+                nodes,
+                normalized,
+            )
+            if self.photoelectron_current_density is not None:
+                current_density = current_density + _weighted_rows(
+                    self.photoelectron_current_density,
+                    nodes,
+                    normalized,
+                )
+        current = area * current_density
+        if photoemission_current is not None:
+            current = current + photoemission_current(self.psi_grid)
+        return _equilibrium_psi_from_current(self.psi_grid, current)
 
     def equilibrium_charge(
         self,
@@ -181,15 +253,35 @@ class ChargingLUT:
         )
         return 4.0 * np.pi * EPSILON_0 * float(radius) * psi, psi
 
+    def equilibrium_charge_weighted(
+        self,
+        node_indices: object,
+        weights: object,
+        radius: float,
+        *,
+        size_bin: int = 0,
+        photoemission_current: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+    ) -> tuple[float, float]:
+        psi = self.equilibrium_psi_weighted(
+            node_indices,
+            weights,
+            radius,
+            size_bin=size_bin,
+            photoemission_current=photoemission_current,
+        )
+        return 4.0 * np.pi * EPSILON_0 * float(radius) * psi, psi
+
     def relaxation_time(self, node_index: int, *, size_bin: int = 0) -> float:
         if self.tau_q is None:
             return 0.0
         node = int(np.clip(node_index, 0, self.node_count - 1))
-        if self.tau_q.ndim == 1:
-            return float(self.tau_q[node])
-        if self.tau_q.ndim == 2:
-            return float(self.tau_q[node, int(np.clip(size_bin, 0, self.tau_q.shape[1] - 1))])
-        raise ValueError("tau_Q must have shape (node,) or (node, size_bin)")
+        return _node_size_value(self.tau_q, node, size_bin)
+
+    def relaxation_time_weighted(self, node_indices: object, weights: object, *, size_bin: int = 0) -> float:
+        if self.tau_q is None:
+            return 0.0
+        nodes, normalized = _normalized_node_weights(node_indices, weights, self.node_count)
+        return _weighted_node_size_value(self.tau_q, nodes, normalized, size_bin)
 
 
 __all__ = ["ChargingLUT", "EPSILON_0"]

@@ -73,6 +73,34 @@ def _axis_index(axis: np.ndarray, value: float) -> Tuple[int, int, float]:
     return lower, upper, fraction
 
 
+def _axis_indices(axis: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if axis.ndim != 1 or axis.size == 0:
+        raise ValueError("grid axes must be non-empty 1D arrays")
+    coordinate = np.asarray(values, dtype=np.float64)
+    if axis.size == 1:
+        zeros = np.zeros(coordinate.shape, dtype=np.int64)
+        return zeros, zeros, np.zeros(coordinate.shape, dtype=np.float64)
+
+    upper = np.searchsorted(axis, coordinate, side="right")
+    upper = np.clip(upper, 1, axis.size - 1).astype(np.int64, copy=False)
+    lower = upper - 1
+    fraction = (coordinate - axis[lower]) / (axis[upper] - axis[lower])
+
+    below = coordinate <= axis[0]
+    above = coordinate >= axis[-1]
+    lower = lower.copy()
+    upper = upper.copy()
+    fraction = fraction.astype(np.float64, copy=True)
+    lower[below] = 0
+    upper[below] = 0
+    fraction[below] = 0.0
+    last = axis.size - 1
+    lower[above] = last
+    upper[above] = last
+    fraction[above] = 0.0
+    return lower, upper, fraction
+
+
 def _interp3(values: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray, position: np.ndarray) -> float:
     i0, i1, tx = _axis_index(x, float(position[0]))
     j0, j1, ty = _axis_index(y, float(position[1]))
@@ -94,6 +122,32 @@ def _interp3(values: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray, po
     c0 = c00 * (1.0 - ty) + c10 * ty
     c1 = c01 * (1.0 - ty) + c11 * ty
     return float(c0 * (1.0 - tz) + c1 * tz)
+
+
+def _interp3_many(values: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray, positions: np.ndarray) -> np.ndarray:
+    p = np.asarray(positions, dtype=np.float64)
+    if p.ndim != 2 or p.shape[1] != 3:
+        raise ValueError("positions must have shape (n, 3)")
+    i0, i1, tx = _axis_indices(x, p[:, 0])
+    j0, j1, ty = _axis_indices(y, p[:, 1])
+    k0, k1, tz = _axis_indices(z, p[:, 2])
+
+    c000 = values[i0, j0, k0]
+    c100 = values[i1, j0, k0]
+    c010 = values[i0, j1, k0]
+    c110 = values[i1, j1, k0]
+    c001 = values[i0, j0, k1]
+    c101 = values[i1, j0, k1]
+    c011 = values[i0, j1, k1]
+    c111 = values[i1, j1, k1]
+
+    c00 = c000 * (1.0 - tx) + c100 * tx
+    c10 = c010 * (1.0 - tx) + c110 * tx
+    c01 = c001 * (1.0 - tx) + c101 * tx
+    c11 = c011 * (1.0 - tx) + c111 * tx
+    c0 = c00 * (1.0 - ty) + c10 * ty
+    c1 = c01 * (1.0 - ty) + c11 * ty
+    return np.asarray(c0 * (1.0 - tz) + c1 * tz, dtype=np.float64)
 
 
 @dataclass(frozen=True)
@@ -418,6 +472,18 @@ class FieldSnapshot:
                 p[axis] = lower[axis] + np.mod(p[axis] - lower[axis], span[axis])
         return p
 
+    def wrap_periodic_points(self, positions: object) -> np.ndarray:
+        p = np.asarray(positions, dtype=np.float64).copy()
+        if p.ndim != 2 or p.shape[1] != 3:
+            raise ValueError("positions must have shape (n, 3)")
+        lower, upper = self.bounds
+        span = upper - lower
+        periodic = np.asarray(self.periodic_axes, dtype=bool)
+        for axis in range(3):
+            if periodic[axis] and span[axis] > 0.0:
+                p[:, axis] = lower[axis] + np.mod(p[:, axis] - lower[axis], span[axis])
+        return p
+
     def phi_at(self, position: Iterable[float]) -> float:
         p = self.wrap_periodic(position)
         return _interp3(self.phi, self.x, self.y, self.z, p)
@@ -450,6 +516,34 @@ class FieldSnapshot:
             ],
             dtype=np.float64,
         )
+
+    def electric_field_at_many(self, positions: object) -> np.ndarray:
+        p = self.wrap_periodic_points(positions)
+        return np.column_stack(
+            [
+                _interp3_many(
+                    self.electric_x,
+                    self.x + self.electric_x_offset[0],
+                    self.y + self.electric_x_offset[1],
+                    self.z + self.electric_x_offset[2],
+                    p,
+                ),
+                _interp3_many(
+                    self.electric_y,
+                    self.x + self.electric_y_offset[0],
+                    self.y + self.electric_y_offset[1],
+                    self.z + self.electric_y_offset[2],
+                    p,
+                ),
+                _interp3_many(
+                    self.electric_z,
+                    self.x + self.electric_z_offset[0],
+                    self.y + self.electric_z_offset[1],
+                    self.z + self.electric_z_offset[2],
+                    p,
+                ),
+            ]
+        ).astype(np.float64, copy=False)
 
     def magnetic_field_at(self, position: Iterable[float]) -> np.ndarray:
         p = self.wrap_periodic(position)
@@ -485,7 +579,41 @@ class FieldSnapshot:
         i = int(np.argmin(np.abs(self.x - p[0])))
         j = int(np.argmin(np.abs(self.y - p[1])))
         k = int(np.argmin(np.abs(self.z - p[2])))
-        return int(np.ravel_multi_index((i, j, k), self.shape))
+        return self.linear_grid_node_index(i, j, k)
+
+    def grid_interpolation_weights(self, position: Iterable[float]) -> tuple[np.ndarray, np.ndarray]:
+        p = self.wrap_periodic(position)
+        bounds = [
+            _axis_index(self.x, float(p[0])),
+            _axis_index(self.y, float(p[1])),
+            _axis_index(self.z, float(p[2])),
+        ]
+        entries: dict[int, float] = {}
+        for iz in range(2):
+            k = bounds[2][iz]
+            wz = bounds[2][2] if iz == 1 else 1.0 - bounds[2][2]
+            for iy in range(2):
+                j = bounds[1][iy]
+                wy = bounds[1][2] if iy == 1 else 1.0 - bounds[1][2]
+                for ix in range(2):
+                    i = bounds[0][ix]
+                    wx = bounds[0][2] if ix == 1 else 1.0 - bounds[0][2]
+                    weight = float(wx * wy * wz)
+                    if weight == 0.0:
+                        continue
+                    node = self.linear_grid_node_index(i, j, k)
+                    entries[node] = entries.get(node, 0.0) + weight
+        if not entries:
+            node = self.nearest_grid_node_index(p)
+            return np.asarray([node], dtype=np.int64), np.asarray([1.0], dtype=np.float64)
+        nodes = np.fromiter(entries.keys(), dtype=np.int64)
+        weights = np.fromiter(entries.values(), dtype=np.float64)
+        weights = weights / np.sum(weights)
+        return nodes, weights
+
+    def linear_grid_node_index(self, i: int, j: int, k: int) -> int:
+        nx, ny, _nz = self.shape
+        return int(i + j * nx + k * nx * ny)
 
 
 def _read_finbound_primitives(handle: object) -> tuple[FinboundPrimitive, ...]:

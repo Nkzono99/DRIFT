@@ -985,6 +985,25 @@ speed_quantile = 2.0
             self.assertGreater(summary["external_job_counts"]["vdist_surface_runlist"], 0)
             self.assertTrue(any("vdist runner" in action for action in summary["next_actions"]))
 
+    def test_prepare_phase_rejects_release_kernel_sections_in_drift_toml(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            config_path.write_text(
+                """
+[run]
+n_particles = 4
+
+[beach_postprocess]
+charge_history = "beach_charge_history.h5"
+""",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "unsupported section.*beach_postprocess"):
+                prepare_phase(config_path=str(config_path), output_directory=str(output_path))
+
     def test_prepare_phase_does_not_reuse_stale_default_prepare_products_for_custom_output(self) -> None:
         field = make_field(surface=make_surface())
         stale_lut = make_zero_charge_lut(field)
@@ -1750,6 +1769,7 @@ max_periodic_shift = 12.0
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "drift_config.schema.json"
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         self.assertEqual(schema["$id"], "https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json")
+        self.assertFalse(schema["additionalProperties"])
         self.assertIn("description", schema["properties"]["fields"])
         self.assertIn("description", schema["properties"]["photoemission"]["properties"]["ray_zenith_angle_deg"])
         self.assertIs(schema["properties"]["mpiemses"], False)
@@ -1773,6 +1793,7 @@ max_periodic_shift = 12.0
             if not line.startswith("#:schema")
         )
         config = tomllib.loads(config_text)
+        self.assertEqual(set(config) - set(schema["properties"]), set())
         for section, values in config.items():
             definition = schema["properties"].get(section)
             if not isinstance(definition, dict) or definition.get("type") != "object":

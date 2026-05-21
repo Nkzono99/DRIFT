@@ -10,8 +10,8 @@
 
 | ファイル | 主な読み手 | 役割 |
 |---|---|---|
-| `drift.toml` | `drift scaffold`, `drift pre-sim`, `drift-sim` | ケース全体の標準設定。prepare 用設定と dust simulation 用設定を同じ root で管理する。 |
-| `release_kernel.toml` | `drift build-release-kernels`, `drift build-kernels` | BEACH charge history などから `release_kernels.h5` を作る後処理設定。 |
+| `drift.toml` | `drift scaffold`, `drift pre-sim`, `drift-sim` | ケース全体の標準設定。prepare 用 vdist/BEACH case plan 設定と dust simulation 用設定を同じ root で管理する。 |
+| `release_kernel.toml` | `drift build-release-kernels`, `drift build-kernels`, `drift prepare` | BEACH charge history などから `release_kernels.h5` を作る後処理設定。`drift.toml` には混ぜず、CLI の `--release-config` または標準 `release_kernel.toml` で渡す。 |
 | `inputs/plasma.toml` | import / scaffold | MPIEMSES3D の geometry、周期境界、finbound、surface 情報の入力。DRIFT 側で直接編集する対象ではない。 |
 | `configs/example_drift.toml` | 利用者 / テスト | 本線の飛翔シミュレーション、prepare phase、Fortran runner の設定例。 |
 | `configs/example_release_kernel.toml` | 利用者 / テスト | BEACH charge history から `release_kernels.h5` を作る設定例。 |
@@ -40,17 +40,16 @@
 | セクション | 読み手 | 役割 |
 |---|---|---|
 | `[run]` | pipeline / Fortran | 粒子数、乱数 seed、実行 mode。 |
-| `[time]` | pipeline / Fortran | 時間刻み、最大 step、出力間隔、衝突 substep。 |
+| `[time]` | pipeline / Fortran | 時間刻み、最大 step、出力間隔。 |
 | `[fields]` | prepare/pipeline / Fortran | 一様場、field snapshot、MPIEMSES3D 出力、plasma.toml。 |
 | `[dust]` | pipeline / Fortran | 半径 bin、密度、質量、初期電荷、半径 sampling。 |
 | `[charging]`, `[photoemission]` | prepare/pipeline / Fortran | LUT 帯電、relaxation、raycast photoemission。 |
 | `[forces]`, `[ion_drag]`, `[near_surface]` | pipeline / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
 | `[collision]`, `[domain]` | prepare/pipeline / Fortran | 衝突モデル、finbound、surface mesh、領域境界、周期軸。 |
-| `[source]`, `[release]` | prepare/pipeline / Fortran | 連続注入、release kernel。 |
+| `[source]` | prepare/pipeline / Fortran | 連続注入、release kernel。 |
 | `[vdist]`, `[vdist_velocity_range]` | prepare | vdist job/runlist、current-phi LUT、速度範囲 hint。 |
 | `[beach_cases]` | prepare | BEACH 代表 surface case と全 face への割当。 |
 | `[output]`, `[parallel]` | pipeline / Fortran | 出力先、HDF5/診断出力、OpenMP/MPI 空間分割。 |
-| `[beach_postprocess]`, `[launch]`, `[adhesion]`, `[peeling]`, `[energy_partition]`, `[overcharge]`, `[monte_carlo]` | release kernel builder | BEACH 由来 release kernel の後処理モデル。 |
 
 ## `drift.toml` 基本設定
 
@@ -209,7 +208,9 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 
 速度分布 product が `(face, v_n, v_t, phi)` のような極座標なら方位角を和で潰し、`(face, v_n, v_t1, v_t2)` の Cartesian tangent grid なら `sqrt(v_t1^2+v_t2^2)` の radial bin へ集約します。これにより、平らな周期粒子層で法線まわりの回転が物理的に等価な場合に、回転方向差を距離から外せます。
 
-## Release kernel 設定
+## `release_kernel.toml` 設定
+
+以下は `release_kernel.toml` 用です。`drift.toml` には入れません。
 
 | Key | 型 | 既定値 | 単位 | 説明 |
 |---|---|---:|---|---|
@@ -218,6 +219,12 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[beach_postprocess] launch_height_factor` | real | `10` | radius 倍 | 静電仕事 z-sweep の高さ。 |
 | `[beach_postprocess] z_sweep_points` | integer | `32` | count | z-sweep 分割数。 |
 | `[beach_postprocess] snapshot_selection` | string | `"all"` | - | charge history snapshot の間引き。 |
+| `[dust] size_bins` | real[] | `[1.0e-6]` | m | release kernel の size bin 代表半径。 |
+| `[dust] density` | real | `3000` | kg/m3 | release kernel launch particle mass の密度。 |
+| `[dust] radius_sampling`, `radius_edges` | string / real[] | `"bin_center"` / - | -, m | release kernel の半径 sampling。 |
+| `[source] flux` | real | `1` | relative or 1/s | release rate の全体 scale。 |
+| `[source] use_beach_charging_time` | logical | `true` | - | BEACH history から charging time / release probability を使う。 |
+| `[source] use_charging_lut_release_gate` | logical | `false` | - | `--charging-lut` 指定時に `Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
 | `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。`"area_stratified"` は面積重みの代表点に粗視化し、`"all"` は全 surface face を使う。 |
 | `[source_geometry] max_sources` | integer | `8192` | count | `"area_stratified"` 時の release source 上限。`0` 以下で cap なし。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |

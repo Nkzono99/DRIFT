@@ -144,7 +144,7 @@ drift import-mpiemses /path/to/MPIEMSES3D_CASE
 | `inputs/field_snapshot.h5` | DRIFT canonical field snapshot |
 | `inputs/plasma.toml` | import に使った `plasma.toml` のコピー |
 
-カレントに `drift.toml` があれば、`[fields] mode`, `field_snapshot`,
+カレントに `drift.toml` があれば、`[fields] field_snapshot`,
 `plasma_toml`, `emses_output_directory` も import 結果に合わせて更新します。
 更新したくない場合は `--no-update-config` を指定します。
 
@@ -297,16 +297,15 @@ drift build-kernels \
 drift-sim drift.toml
 ```
 
-`drift-sim` は標準では次を読みます。
+`drift-sim` は `drift.toml` に明示された path だけを読みます。標準 workspace では
+次の path を使う想定ですが、Fortran runner 側では自動 fallback 探索をしません。
 
-| input | fallback |
+| key | 標準 path |
 |---|---|
-| `inputs/field_snapshot.h5` | `prepare/field_snapshot.h5` |
-| `inputs/charging_lut.h5` | `prepare/vdist/grid/charging_lut.h5` |
-| `inputs/release_kernels.h5` | `prepare/release_kernels/release_kernels.h5` |
-| `inputs/plasma.toml` | config 指定があればそれを優先 |
+| `fields.field_snapshot` | `inputs/field_snapshot.h5` |
+| `charging.charging_lut` | `inputs/charging_lut.h5` |
+| `source.release_kernels` | `inputs/release_kernels.h5` |
 
-`drift-sim` は `drift.toml` に書かれた path をそのまま読みます。
 `fields.field_snapshot` から grid field、surface mesh、finbound primitives、
 `source.release_kernels` から launch 条件と source geometry、
 `charging.charging_lut` から平衡電位を読みます。launch sampling は

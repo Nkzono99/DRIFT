@@ -264,7 +264,7 @@ def _update_drift_config(path: Path, sections: dict[str, dict[str, Any]]) -> Non
 
 def _section_lines(section: str | None, values: dict[str, Any]) -> list[str]:
     order = {
-        "fields": ["mode", "field_snapshot", "plasma_toml", "emses_output_directory"],
+        "fields": ["field_snapshot", "plasma_toml", "emses_output_directory"],
         "domain": ["lower", "upper", "periodic_axes"],
         "photoemission": [
             "explicit_charging",

@@ -4,7 +4,7 @@
   "title": "DRIFT simulation configuration",
   "description": "Configuration file for DRIFT dust release, charging, flight, collision, prepare, and output workflows.",
   "type": "object",
-  "additionalProperties": true,
+  "additionalProperties": false,
   "properties": {
     "run": {
       "type": "object",

@@ -102,6 +102,7 @@ contains
 
       if (line(1:1) == "[") then
         call parse_section(line, section)
+        call validate_section(section)
         cycle
       end if
 
@@ -319,6 +320,22 @@ contains
       section = trim(adjustl(line(2:close_pos - 1)))
     end if
   end subroutine parse_section
+
+  subroutine validate_section(section)
+    character(len=*), intent(in) :: section
+
+    select case (trim(section))
+    case ("", "run", "time", "fields", "dust", "charging", "photoemission", "forces", "ion_drag", &
+        "near_surface", "collision", "domain", "source", "vdist", "vdist_velocity_range", "beach_cases", &
+        "output", "parallel")
+      continue
+    case ("release", "beach_postprocess", "source_geometry", "launch", "adhesion", "peeling", &
+        "energy_partition", "overcharge", "monte_carlo")
+      error stop "release_kernel.toml section found in drift.toml"
+    case default
+      error stop "unknown section in drift.toml"
+    end select
+  end subroutine validate_section
 
   subroutine parse_string(value, output)
     character(len=*), intent(in) :: value

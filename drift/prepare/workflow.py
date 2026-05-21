@@ -5,7 +5,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
 
+from drift.config import DRIFT_CONFIG_SECTIONS
 from drift.config import load_toml as _load_toml
+from drift.config import require_known_sections as _require_known_sections
 from drift.config import section as _section
 from drift.prepare.beach_case_plan import build_beach_case_plan
 from drift.prepare.beach_case_work import build_beach_case_work
@@ -52,6 +54,7 @@ def prepare_phase(
     config_file = Path(config_path).resolve()
     _progress(progress, f"loading config {config_file}")
     config = _load_toml(str(config_file))
+    _require_known_sections(config, DRIFT_CONFIG_SECTIONS, path=str(config_file))
     base_dir = config_file.parent
     workspace_dir = base_dir
     output = Path(output_directory).resolve()
@@ -61,8 +64,6 @@ def prepare_phase(
     fields = _section(config, "fields")
     charging = _section(config, "charging")
     source = _section(config, "source")
-    release = _section(config, "release")
-    beach = _section(config, "beach_postprocess")
     beach_cases = _section(config, "beach_cases")
     vdist = _section(config, "vdist")
     vdist_velocity_range = _section(config, "vdist_velocity_range")
@@ -96,13 +97,9 @@ def prepare_phase(
         release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernels"), base_dir))
     if release_kernel is None:
         release_kernel = _existing_output_path(output, "release_kernels/release_kernels.h5")
-    beach_history = (
-        _resolve_optional(beach_path, base_dir)
-        or _resolve_optional(beach.get("charge_history"), base_dir)
-    )
+    beach_history = _resolve_optional(beach_path, base_dir)
     release_config = (
         _resolve_optional(release_config_path, base_dir)
-        or _resolve_optional(release.get("config"), base_dir)
         or _existing_workspace_path(workspace_dir, RELEASE_CONFIG_FILE)
     )
     surface_velocity_distribution = (

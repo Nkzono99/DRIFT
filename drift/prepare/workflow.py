@@ -11,6 +11,14 @@ from drift.config import section as _section
 from drift.prepare.beach_case_plan import build_beach_case_plan
 from drift.prepare.beach_case_work import build_beach_case_work
 from drift.prepare.collect_vdist_currents import collect_vdist_currents
+from drift.prepare.config_values import existing_or_none
+from drift.prepare.config_values import existing_output_path
+from drift.prepare.config_values import existing_workspace_path
+from drift.prepare.config_values import float_list
+from drift.prepare.config_values import optional_float
+from drift.prepare.config_values import optional_int
+from drift.prepare.config_values import resolve_optional_path
+from drift.prepare.config_values import string_or_none
 from drift.prepare.import_vdist_currents import import_vdist_currents
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
@@ -72,68 +80,68 @@ def prepare_phase(
     vdist_velocity_range = _section(config, "vdist_velocity_range")
 
     emses_dir = (
-        _resolve_optional(mpiemses_output, base_dir)
-        or _resolve_optional(fields.get("emses_output_directory"), base_dir)
+        resolve_optional_path(mpiemses_output, base_dir)
+        or resolve_optional_path(fields.get("emses_output_directory"), base_dir)
     )
     plasma = (
-        _resolve_optional(plasma_toml, base_dir)
-        or _existing_or_none(_resolve_optional(fields.get("plasma_toml"), base_dir))
-        or _existing_workspace_path(workspace_dir, PLASMA_TOML)
+        resolve_optional_path(plasma_toml, base_dir)
+        or existing_or_none(resolve_optional_path(fields.get("plasma_toml"), base_dir))
+        or existing_workspace_path(workspace_dir, PLASMA_TOML)
     )
-    field = _resolve_optional(field_path, base_dir)
+    field = resolve_optional_path(field_path, base_dir)
     if field is None:
-        field = _existing_or_none(_resolve_optional(fields.get("field_snapshot"), base_dir))
+        field = existing_or_none(resolve_optional_path(fields.get("field_snapshot"), base_dir))
     if field is None:
-        field = _existing_output_path(output, "field_snapshot.h5")
-    charging_lut = _resolve_optional(charging_lut_path, base_dir)
+        field = existing_output_path(output, "field_snapshot.h5")
+    charging_lut = resolve_optional_path(charging_lut_path, base_dir)
     if charging_lut is None:
-        charging_lut = _existing_or_none(_resolve_optional(charging.get("charging_lut"), base_dir))
+        charging_lut = existing_or_none(resolve_optional_path(charging.get("charging_lut"), base_dir))
     if charging_lut is None:
-        charging_lut = _existing_output_path(output, "vdist/grid/charging_lut.h5")
-    surface_charging_lut = _resolve_optional(surface_charging_lut_path, base_dir)
+        charging_lut = existing_output_path(output, "vdist/grid/charging_lut.h5")
+    surface_charging_lut = resolve_optional_path(surface_charging_lut_path, base_dir)
     if surface_charging_lut is None:
-        surface_charging_lut = _existing_or_none(_resolve_optional(charging.get("surface_charging_lut"), base_dir))
+        surface_charging_lut = existing_or_none(resolve_optional_path(charging.get("surface_charging_lut"), base_dir))
     if surface_charging_lut is None:
-        surface_charging_lut = _existing_output_path(output, "vdist/surface/surface_charging_lut.h5")
-    release_kernel = _resolve_optional(release_kernel_path, base_dir)
+        surface_charging_lut = existing_output_path(output, "vdist/surface/surface_charging_lut.h5")
+    release_kernel = resolve_optional_path(release_kernel_path, base_dir)
     if release_kernel is None:
-        release_kernel = _existing_or_none(_resolve_optional(source.get("release_kernels"), base_dir))
+        release_kernel = existing_or_none(resolve_optional_path(source.get("release_kernels"), base_dir))
     if release_kernel is None:
-        release_kernel = _existing_output_path(output, "release_kernels/release_kernels.h5")
-    beach_history = _resolve_optional(beach_path, base_dir)
+        release_kernel = existing_output_path(output, "release_kernels/release_kernels.h5")
+    beach_history = resolve_optional_path(beach_path, base_dir)
     release_config = (
-        _resolve_optional(release_config_path, base_dir)
-        or _existing_workspace_path(workspace_dir, RELEASE_CONFIG_FILE)
+        resolve_optional_path(release_config_path, base_dir)
+        or existing_workspace_path(workspace_dir, RELEASE_CONFIG_FILE)
     )
     surface_velocity_distribution = (
-        _resolve_optional(beach_cases.get("velocity_distribution"), base_dir)
+        resolve_optional_path(beach_cases.get("velocity_distribution"), base_dir)
     )
     if vdist_command_template is None and vdist.get("command_template") is not None:
         vdist_command_template = str(vdist.get("command_template"))
     if vdist_workdir is None and vdist.get("workdir") is not None:
         vdist_workdir = str(vdist.get("workdir"))
     if vdist_psi_grid is None:
-        vdist_psi_grid = _float_list(vdist.get("psi_grid"))
+        vdist_psi_grid = float_list(vdist.get("psi_grid"))
     if vdist_input_units is None:
         vdist_input_units = str(vdist.get("input_unit_system", "emses" if plasma else "si"))
     vdist_output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
     if vdist_max_grid_targets is None:
-        vdist_max_grid_targets = _optional_int(vdist.get("max_grid_targets"))
+        vdist_max_grid_targets = optional_int(vdist.get("max_grid_targets"))
     vdist_grid_selection = str(vdist.get("grid_selection", "feature_stratified"))
-    vdist_interpolation_neighbors = _optional_int(vdist.get("interpolation_neighbors"))
+    vdist_interpolation_neighbors = optional_int(vdist.get("interpolation_neighbors"))
     if vdist_interpolation_neighbors is None:
         vdist_interpolation_neighbors = 4
     vdist_velocity_range_config = velocity_range_config_from_mapping(vdist_velocity_range)
     if beach_representative_count is None:
-        beach_representative_count = _optional_int(beach_cases.get("representative_count"))
-    beach_assignment_neighbors = _optional_int(beach_cases.get("assignment_neighbors"))
+        beach_representative_count = optional_int(beach_cases.get("representative_count"))
+    beach_assignment_neighbors = optional_int(beach_cases.get("assignment_neighbors"))
     if beach_assignment_neighbors is None:
         beach_assignment_neighbors = 3
-    beach_assignment_sigma = _optional_float(beach_cases.get("assignment_sigma"))
+    beach_assignment_sigma = optional_float(beach_cases.get("assignment_sigma"))
     beach_velocity_metric = str(beach_cases.get("velocity_distance_metric", "hellinger"))
-    beach_velocity_weight = _optional_float(beach_cases.get("velocity_weight"))
-    beach_feature_weight = _optional_float(beach_cases.get("feature_weight"))
-    beach_velocity_radial_bins = _optional_int(beach_cases.get("velocity_radial_bins"))
+    beach_velocity_weight = optional_float(beach_cases.get("velocity_weight"))
+    beach_feature_weight = optional_float(beach_cases.get("feature_weight"))
+    beach_velocity_radial_bins = optional_int(beach_cases.get("velocity_radial_bins"))
     if beach_command_template is None and beach_cases.get("command_template") is not None:
         beach_command_template = str(beach_cases.get("command_template"))
     if beach_workdir is None and beach_cases.get("workdir") is not None:
@@ -143,8 +151,8 @@ def prepare_phase(
     _progress(
         progress,
         "resolved inputs: "
-        f"field={_string_or_none(field)}, plasma={_string_or_none(plasma)}, "
-        f"charging_lut={_string_or_none(charging_lut)}, release_kernels={_string_or_none(release_kernel)}",
+        f"field={string_or_none(field)}, plasma={string_or_none(plasma)}, "
+        f"charging_lut={string_or_none(charging_lut)}, release_kernels={string_or_none(release_kernel)}",
     )
 
     release_dir = output / "release_kernels"
@@ -172,15 +180,15 @@ def prepare_phase(
         "execute": bool(execute),
         "run_vdist": bool(run_vdist),
         "inputs": {
-            "mpiemses_output": _string_or_none(emses_dir),
-            "plasma_toml": _string_or_none(plasma),
-            "field_snapshot": _string_or_none(field),
-            "charging_lut": _string_or_none(charging_lut),
-            "surface_charging_lut": _string_or_none(surface_charging_lut),
-            "release_kernels": _string_or_none(release_kernel),
-            "beach": _string_or_none(beach_history),
-            "release_config": _string_or_none(release_config),
-            "surface_velocity_distribution": _string_or_none(surface_velocity_distribution),
+            "mpiemses_output": string_or_none(emses_dir),
+            "plasma_toml": string_or_none(plasma),
+            "field_snapshot": string_or_none(field),
+            "charging_lut": string_or_none(charging_lut),
+            "surface_charging_lut": string_or_none(surface_charging_lut),
+            "release_kernels": string_or_none(release_kernel),
+            "beach": string_or_none(beach_history),
+            "release_config": string_or_none(release_config),
+            "surface_velocity_distribution": string_or_none(surface_velocity_distribution),
         },
         "outputs": {
             "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
@@ -202,12 +210,12 @@ def prepare_phase(
             "charging_lut": (
                 str(grid_vdist["lut"])
                 if charging_lut is None and vdist_target_mode in {"grid", "both"}
-                else _string_or_none(charging_lut)
+                else string_or_none(charging_lut)
             ),
             "surface_charging_lut": (
                 str(surface_vdist["lut"])
                 if surface_charging_lut is None and vdist_target_mode in {"surface", "both"}
-                else _string_or_none(surface_charging_lut)
+                else string_or_none(surface_charging_lut)
             ),
             "manifest": str(output / "prepare_manifest.json"),
         },
@@ -396,55 +404,6 @@ def prepare_phase(
     _progress(progress, f"writing prepare manifest {output / 'prepare_manifest.json'}")
     write_manifest(output / "prepare_manifest.json", manifest)
     return manifest
-
-
-def _resolve_optional(value: object, base_dir: Path) -> Path | None:
-    if value is None or str(value).strip() == "":
-        return None
-    path = Path(str(value))
-    if not path.is_absolute():
-        path = base_dir / path
-    return path.resolve()
-
-
-def _existing_workspace_path(workspace_dir: Path, path: Path) -> Path | None:
-    candidate = path if path.is_absolute() else workspace_dir / path
-    return candidate.resolve() if candidate.exists() else None
-
-
-def _existing_output_path(output: Path, relative_path: str) -> Path | None:
-    candidate = output / relative_path
-    return candidate.resolve() if candidate.exists() else None
-
-
-def _existing_or_none(path: Path | None) -> Path | None:
-    return path if path is not None and path.exists() else None
-
-
-def _string_or_none(path: Path | None) -> str | None:
-    return None if path is None else str(path)
-
-
-def _float_list(value: object) -> list[float] | None:
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return [float(value)]
-    if isinstance(value, str):
-        return [float(item) for item in value.split(",") if item.strip()]
-    return [float(item) for item in value]
-
-
-def _optional_int(value: object) -> int | None:
-    if value is None or str(value).strip() == "":
-        return None
-    return int(value)
-
-
-def _optional_float(value: object) -> float | None:
-    if value is None or str(value).strip() == "":
-        return None
-    return float(value)
 
 
 def _target_vdist_workdir(workdir: str | None, target: str) -> str:

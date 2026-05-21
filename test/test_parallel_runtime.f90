@@ -7,7 +7,7 @@ program test_parallel_runtime
   use test_helpers, only: assert_close_vec, assert_equal_int, assert_true
   implicit none
 
-  call test_spatial_launch_table_compaction()
+  call test_spatial_launch_table_filtering()
   call test_spatial_launch_table_empty_rank_disables_table()
   call test_particle_owner_rank_spatial()
   call test_particle_owner_rank_uses_geometry_only()
@@ -18,7 +18,7 @@ program test_parallel_runtime
 
 contains
 
-  subroutine test_spatial_launch_table_compaction()
+  subroutine test_spatial_launch_table_filtering()
     type(t_FieldGrid) :: field_grid
     type(t_LaunchTable) :: table
 
@@ -38,7 +38,7 @@ contains
     call assert_close_vec("spatial selected position", table%position(:, 1), [1.25_dp, 0.25_dp, 0.25_dp])
     call assert_equal_int("spatial selected face", table%source_face(1), 102)
     call assert_equal_int("spatial selected size", table%size_bin(1), 1)
-  end subroutine test_spatial_launch_table_compaction
+  end subroutine test_spatial_launch_table_filtering
 
   subroutine test_spatial_launch_table_empty_rank_disables_table()
     type(t_FieldGrid) :: field_grid

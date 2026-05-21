@@ -249,12 +249,14 @@ def _release_source_geometry(field: FieldSnapshot, config: dict[str, object]) ->
     surface = field.surface
     method = str(config.get("method", "area_stratified"))
     max_sources = int(config.get("max_sources", 8192))
-    if method not in {"area_stratified", "all"}:
-        raise ValueError("source_geometry.method must be 'area_stratified' or 'all'")
-    if method == "all" or max_sources <= 0 or surface.nfaces <= max_sources:
+    if method != "area_stratified":
+        raise ValueError("source_geometry.method must be 'area_stratified'")
+    if max_sources <= 0:
+        raise ValueError("source_geometry.max_sources must be positive")
+    if surface.nfaces <= max_sources:
         source_face = np.arange(surface.nfaces, dtype=np.int64)
         source_area = np.asarray(surface.face_area, dtype=np.float64)
-    elif method == "area_stratified":
+    else:
         source_face, source_area = _area_stratified_source_faces(surface.face_area, max_sources)
     return {
         "face_id": np.ascontiguousarray(source_face, dtype=np.int64),

@@ -276,8 +276,8 @@ DRIFT の `build-release-kernels` で生成される。
 Fortran runner は launch 位置・法線・代表面積をこの product から直接読み、
 `field_snapshot.h5` の dense surface mesh には依存しない。
 `build-release-kernels` は既定で surface face を面積 stratified sampling で
-`source_geometry.max_sources` 以下へ粗視化し、必要なら `method = "all"` で
-全 face を使える。
+`source_geometry.max_sources` 以下へ粗視化する。surface face 数が
+`source_geometry.max_sources` 以下の場合だけ全 face をそのまま使う。
 
 必須項目：
 

@@ -326,7 +326,7 @@ contains
     if (write_raw_csv) then
       close (trajectory_unit)
       if (flux%enabled) call write_flux_csv(trim(flux_path), flux)
-      call write_generated_csv(trim(generated_path), generation, surface_mesh)
+      call write_generated_csv(trim(generated_path), generation)
       if (config%domain_configured) then
         call write_accumulation_csv( &
           trim(accumulation_path), config%domain_lower, config%domain_upper, &
@@ -379,7 +379,7 @@ contains
     if (launch_table%enabled) return
     if (len_trim(config%source_release_kernel) == 0) return
     inquire (file=trim(config%source_release_kernel), exist=release_exists)
-    if (.not. release_exists) return
+    if (.not. release_exists) error stop "source.release_kernels was configured but the file does not exist"
 
     nlaunch = max(config%run_n_particles, config%macro_particles_per_step)
     if (nlaunch <= 0) nlaunch = 1

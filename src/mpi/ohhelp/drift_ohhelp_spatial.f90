@@ -170,6 +170,7 @@ contains
     oh_particle_out%source_time = particle%source_time
     oh_particle_out%flight_time = particle%flight_time
     oh_particle_out%flight_distance = particle%flight_distance
+    oh_particle_out%source_area = particle%source_area
     oh_particle_out%pid = particle%id
     oh_particle_out%preside = OH_PCL_ALIVE
     oh_particle_out%trace_id = int(max(0, particle%id), int64)
@@ -205,6 +206,7 @@ contains
     particle%source_time = oh_particle_in%source_time
     particle%flight_time = oh_particle_in%flight_time
     particle%flight_distance = oh_particle_in%flight_distance
+    particle%source_area = oh_particle_in%source_area
     particle%source_face = oh_particle_in%source_face
     particle%size_bin = oh_particle_in%size_bin
     particle%status = status_from_ohhelp_preside(oh_particle_in%preside, oh_particle_in%status)

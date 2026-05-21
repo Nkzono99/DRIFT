@@ -62,6 +62,7 @@ module drift_simulation_types
     real(dp), allocatable :: mass(:)
     real(dp), allocatable :: charge(:)
     real(dp), allocatable :: weight_rate(:)
+    real(dp), allocatable :: source_area(:)
     integer, allocatable :: source_face(:)
     integer, allocatable :: size_bin(:)
   end type t_LaunchTable
@@ -107,6 +108,7 @@ module drift_simulation_types
     integer :: capacity = 0
     integer, allocatable :: source_face(:)
     integer, allocatable :: size_bin(:)
+    real(dp), allocatable :: source_area(:)
     real(dp), allocatable :: generated_count(:)
     real(dp), allocatable :: generated_charge(:)
     real(dp), allocatable :: generated_volume(:)

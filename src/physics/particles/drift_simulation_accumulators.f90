@@ -129,7 +129,7 @@ contains
     type(t_DustParticle), intent(in) :: particle
     integer :: entry
 
-    entry = generation_entry(generation, particle%source_face, particle%size_bin)
+    entry = generation_entry(generation, particle%source_face, particle%size_bin, particle%source_area)
     generation%generated_count(entry) = generation%generated_count(entry) + particle%weight
     generation%generated_charge(entry) = generation%generated_charge(entry) + particle%weight * particle%charge
     generation%generated_volume(entry) = generation%generated_volume(entry) + &
@@ -147,10 +147,11 @@ contains
     )
   end subroutine accumulate_grid_generation_cic
 
-  integer function generation_entry(generation, source_face, size_bin) result(entry)
+  integer function generation_entry(generation, source_face, size_bin, source_area) result(entry)
     type(t_GenerationAccumulator), intent(inout) :: generation
     integer, intent(in) :: source_face
     integer, intent(in) :: size_bin
+    real(dp), intent(in) :: source_area
     integer :: i
 
     do i = 1, generation%count
@@ -165,6 +166,7 @@ contains
     entry = generation%count
     generation%source_face(entry) = source_face
     generation%size_bin(entry) = size_bin
+    generation%source_area(entry) = max(source_area, tiny(1.0_dp))
     generation%generated_count(entry) = 0.0_dp
     generation%generated_charge(entry) = 0.0_dp
     generation%generated_volume(entry) = 0.0_dp
@@ -178,22 +180,25 @@ contains
     old = generation
     new_capacity = max(4, 2 * generation%capacity)
     if (allocated(generation%source_face)) deallocate ( &
-      generation%source_face, generation%size_bin, generation%generated_count, &
+      generation%source_face, generation%size_bin, generation%source_area, generation%generated_count, &
       generation%generated_charge, generation%generated_volume &
     )
     allocate ( &
       generation%source_face(new_capacity), generation%size_bin(new_capacity), &
+      generation%source_area(new_capacity), &
       generation%generated_count(new_capacity), generation%generated_charge(new_capacity), &
       generation%generated_volume(new_capacity) &
     )
     generation%source_face = 0
     generation%size_bin = 0
+    generation%source_area = 1.0_dp
     generation%generated_count = 0.0_dp
     generation%generated_charge = 0.0_dp
     generation%generated_volume = 0.0_dp
     if (old%count > 0) then
       generation%source_face(1:old%count) = old%source_face(1:old%count)
       generation%size_bin(1:old%count) = old%size_bin(1:old%count)
+      generation%source_area(1:old%count) = old%source_area(1:old%count)
       generation%generated_count(1:old%count) = old%generated_count(1:old%count)
       generation%generated_charge(1:old%count) = old%generated_charge(1:old%count)
       generation%generated_volume(1:old%count) = old%generated_volume(1:old%count)

@@ -2,8 +2,8 @@ module drift_simulation_output
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_accumulators, only: flux_cell_index, particle_solid_volume
-  use drift_simulation_geometry, only: point_inside_domain, surface_index_for_source
-  use drift_simulation_types, only: t_FluxAccumulator, t_GenerationAccumulator, t_SurfaceMesh
+  use drift_simulation_geometry, only: point_inside_domain
+  use drift_simulation_types, only: t_FluxAccumulator, t_GenerationAccumulator
   implicit none
   private
   public :: write_escape_diagnostics, write_flux_csv, write_generated_csv, write_accumulation_csv, &
@@ -54,10 +54,9 @@ contains
     close (unit)
   end subroutine write_flux_csv
 
-  subroutine write_generated_csv(path, generation, surface)
+  subroutine write_generated_csv(path, generation)
     character(len=*), intent(in) :: path
     type(t_GenerationAccumulator), intent(in) :: generation
-    type(t_SurfaceMesh), intent(in) :: surface
     integer :: unit
     integer :: entry
     real(dp) :: area
@@ -66,7 +65,7 @@ contains
     write (unit, "(A)") "source_face,size_bin,generated_count,generated_flux,generated_charge,"// &
       "generated_charge_flux,generated_volume,generated_volume_flux"
     do entry = 1, generation%count
-      area = generation_surface_area(surface, generation%source_face(entry))
+      area = max(generation%source_area(entry), tiny(1.0_dp))
       write (unit, "(I0,',',I0,6(',',ES24.16))") &
         generation%source_face(entry), generation%size_bin(entry), &
         generation%generated_count(entry), generation%generated_count(entry) / area, &
@@ -75,17 +74,6 @@ contains
     end do
     close (unit)
   end subroutine write_generated_csv
-
-  real(dp) function generation_surface_area(surface, source_face) result(area)
-    type(t_SurfaceMesh), intent(in) :: surface
-    integer, intent(in) :: source_face
-    integer :: face
-
-    area = 1.0_dp
-    if (.not. surface%enabled) return
-    face = surface_index_for_source(surface, source_face)
-    if (face > 0) area = max(surface%face_area(face), tiny(1.0_dp))
-  end function generation_surface_area
 
   subroutine write_accumulation_csv(path, domain_lower, domain_upper, impact_count, impact_charge, impact_volume)
     character(len=*), intent(in) :: path

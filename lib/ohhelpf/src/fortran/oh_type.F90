@@ -17,7 +17,7 @@ module oh_type
     type, bind(C) :: oh_particle
         real(c_double) :: x, y, z, vx, vy, vz
         real(c_double) :: radius, mass, charge, weight
-        real(c_double) :: source_time, flight_time, flight_distance
+        real(c_double) :: source_time, flight_time, flight_distance, source_area
         integer(c_int) :: pid
         integer(c_int) :: preside
         integer(c_long_long) :: trace_id  ! Unique particle tracking ID

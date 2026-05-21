@@ -225,8 +225,8 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[source] flux` | real | `1` | relative or 1/s | release rate の全体 scale。 |
 | `[source] use_beach_charging_time` | logical | `true` | - | BEACH history から charging time / release probability を使う。 |
 | `[source] use_charging_lut_release_gate` | logical | `false` | - | `--charging-lut` 指定時に `Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
-| `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。`"area_stratified"` は面積重みの代表点に粗視化し、`"all"` は全 surface face を使う。 |
-| `[source_geometry] max_sources` | integer | `8192` | count | `"area_stratified"` 時の release source 上限。`0` 以下で cap なし。 |
+| `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。面積重みの代表点に粗視化する。 |
+| `[source_geometry] max_sources` | integer | `8192` | count | release source 上限。正の整数が必要。surface face 数がこの値以下なら全 face をそのまま使う。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |
 | `[launch] charge` | real | `0` | C | 簡易 launch charge。 |
 | `[launch] use_beach_q_crit_charge` | logical | `true` | - | BEACH history がある場合、`Q_crit_mean` を release 初期電荷として使う。無効時または `Q_crit_mean` が無い場合は `charge` / `charge_distribution` を使う。 |

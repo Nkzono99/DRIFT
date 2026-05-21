@@ -156,6 +156,7 @@ contains
     table%mass(target) = table%mass(source)
     table%charge(target) = table%charge(source)
     table%weight_rate(target) = table%weight_rate(source)
+    table%source_area(target) = table%source_area(source)
     table%source_face(target) = table%source_face(source)
     table%size_bin(target) = table%size_bin(source)
   end subroutine copy_launch_row

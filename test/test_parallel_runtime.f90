@@ -6,7 +6,7 @@ program test_parallel_runtime
   use drift_particle, only: t_DustParticle
   use drift_simulation_source, only: inject_particles
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
-  use test_helpers, only: assert_close_vec, assert_equal_int, assert_true
+  use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
   implicit none
 
   call test_spatial_launch_table_filtering()
@@ -40,6 +40,7 @@ contains
     call assert_equal_int("spatial table cursor", table%cursor, 1)
     call assert_equal_int("spatial table stride", table%stride, 1)
     call assert_close_vec("spatial selected position", table%position(:, 1), [1.25_dp, 0.25_dp, 0.25_dp])
+    call assert_close("spatial selected source area", table%source_area(1), 2.0_dp)
     call assert_equal_int("spatial selected face", table%source_face(1), 102)
     call assert_equal_int("spatial selected size", table%size_bin(1), 1)
   end subroutine test_spatial_launch_table_filtering
@@ -151,7 +152,7 @@ contains
     table%stride = 2
     allocate ( &
       table%position(3, 4), table%velocity(3, 4), table%radius(4), table%mass(4), &
-      table%charge(4), table%weight_rate(4), table%source_face(4), table%size_bin(4) &
+      table%charge(4), table%weight_rate(4), table%source_area(4), table%source_face(4), table%size_bin(4) &
     )
     table%position = 0.0_dp
     table%velocity = 0.0_dp
@@ -159,7 +160,9 @@ contains
     table%mass = 1.0_dp
     table%charge = 0.0_dp
     table%weight_rate = 1.0_dp
+    table%source_area = 1.0_dp
     do row = 1, table%count
+      table%source_area(row) = real(row, dp)
       table%source_face(row) = 100 + row
       table%size_bin(row) = row - 1
     end do

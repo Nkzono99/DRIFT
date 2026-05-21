@@ -19,6 +19,7 @@ module drift_particle
     real(dp) :: source_time = 0.0_dp
     real(dp) :: flight_time = 0.0_dp
     real(dp) :: flight_distance = 0.0_dp
+    real(dp) :: source_area = 1.0_dp
     integer :: source_face = 0
     integer :: size_bin = 0
     integer :: status = 0

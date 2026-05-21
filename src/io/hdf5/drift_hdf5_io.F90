@@ -54,6 +54,7 @@ contains
     if (allocated(table%mass)) deallocate (table%mass)
     if (allocated(table%charge)) deallocate (table%charge)
     if (allocated(table%weight_rate)) deallocate (table%weight_rate)
+    if (allocated(table%source_area)) deallocate (table%source_area)
     if (allocated(table%source_face)) deallocate (table%source_face)
     if (allocated(table%size_bin)) deallocate (table%size_bin)
   end subroutine reset_launch_table
@@ -430,6 +431,7 @@ contains
     allocate ( &
       table%position(3, n_launches), table%velocity(3, n_launches), table%radius(n_launches), &
       table%mass(n_launches), table%charge(n_launches), table%weight_rate(n_launches), &
+      table%source_area(n_launches), &
       table%source_face(n_launches), table%size_bin(n_launches) &
     )
     do launch = 1, n_launches
@@ -447,6 +449,7 @@ contains
       end do
       table%source_face(launch) = face_id(face_slot)
       table%size_bin(launch) = size_bin(size_slot)
+      table%source_area(launch) = max(source_area(face_slot), tiny(1.0_dp))
       table%radius(launch) = radius(size_slot)
       table%mass(launch) = mass_for_radius(dust_density, fallback_mass, table%radius(launch))
       assignment_total = 0.0_dp

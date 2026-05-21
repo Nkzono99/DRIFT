@@ -23,7 +23,7 @@ typedef int OH_nid_t;
 struct S_particle {
   double x, y, z, vx, vy, vz;
   double radius, mass, charge, weight;
-  double source_time, flight_time, flight_distance;
+  double source_time, flight_time, flight_distance, source_area;
   int pid, preside;
   long long int trace_id;  /* Unique particle tracking ID */
   OH_nid_t nid;

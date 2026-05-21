@@ -67,6 +67,7 @@ contains
         particles(particle_count)%radius = radius
         particles(particle_count)%mass = mass
         particles(particle_count)%charge = config%dust_charge
+        particles(particle_count)%source_area = 1.0_dp
         particles(particle_count)%source_face = 0
         particles(particle_count)%size_bin = 0
         particle_weight = base_weight
@@ -109,6 +110,7 @@ contains
     particle%mass = table%mass(row)
     if (particle%mass <= 0.0_dp) particle%mass = particle_mass_for_radius(config, particle%radius)
     particle%charge = table%charge(row)
+    particle%source_area = table%source_area(row)
     particle%source_face = table%source_face(row)
     particle%size_bin = table%size_bin(row)
 

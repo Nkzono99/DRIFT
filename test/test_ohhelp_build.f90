@@ -41,6 +41,7 @@ contains
     particle%source_time = 6.0_dp
     particle%flight_time = 7.0_dp
     particle%flight_distance = 8.0_dp
+    particle%source_area = 9.0_dp
     particle%source_face = 9
     particle%size_bin = 2
     particle%status = 0
@@ -61,6 +62,7 @@ contains
     call assert_equal_int("OhHelp spec", mapped%spec, 3)
     call assert_close("OhHelp radius payload", mapped%radius, particle%radius)
     call assert_close("OhHelp charge payload", mapped%charge, particle%charge)
+    call assert_close("OhHelp source area payload", mapped%source_area, particle%source_area)
     call assert_equal_int("OhHelp source face payload", mapped%source_face, particle%source_face)
     call assert_equal_int("OhHelp size bin payload", mapped%size_bin, particle%size_bin)
   end subroutine test_ohhelp_particle_adapter
@@ -88,6 +90,7 @@ contains
     particle%source_time = 4.5_dp
     particle%flight_time = 5.5_dp
     particle%flight_distance = 6.5_dp
+    particle%source_area = 7.5_dp
     particle%source_face = 202
     particle%size_bin = 2
     particle%status = 0
@@ -107,6 +110,7 @@ contains
     call assert_close("OhHelp payload source time", restored%source_time, particle%source_time)
     call assert_close("OhHelp payload flight time", restored%flight_time, particle%flight_time)
     call assert_close("OhHelp payload flight distance", restored%flight_distance, particle%flight_distance)
+    call assert_close("OhHelp payload source area", restored%source_area, particle%source_area)
     call assert_equal_int("OhHelp payload source face", restored%source_face, particle%source_face)
     call assert_equal_int("OhHelp payload size bin", restored%size_bin, particle%size_bin)
   end subroutine test_ohhelp_particle_payload_roundtrip

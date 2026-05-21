@@ -2712,6 +2712,29 @@ method = "coarse"
                     output_path=str(output_path),
                 )
 
+    def test_release_kernel_rejects_uncapped_source_geometry(self) -> None:
+        field = make_field()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[source_geometry]
+max_sources = 0
+""",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "max_sources"):
+                build_simple_release_kernel(
+                    field_path=str(field_path),
+                    config_path=str(config_path),
+                    output_path=str(output_path),
+                )
+
     def test_beach_monte_carlo_scales_emit_and_velocity_distribution(self) -> None:
         field = make_field()
         object_names = np.asarray([str(i) for i in range(21)], dtype="S128")

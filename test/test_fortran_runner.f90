@@ -47,7 +47,7 @@ program test_fortran_runner
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 4.0"
+  write (unit, "(A)") "scale = 4.0"
   write (unit, "(A)") "macro_particles_per_step = 2"
   write (unit, "(A)") "release_kernels = """//release_path//""""
   write (unit, "(A)") "[domain]"
@@ -63,7 +63,7 @@ program test_fortran_runner
   call run_configured_simulation(config)
 
   call assert_equal_int("particle count", config%macro_particles_per_step * (config%max_steps + 1), 6)
-  call assert_close("particle weight", config%source_flux * config%dt / real(config%macro_particles_per_step, dp), 1.0_dp)
+  call assert_close("particle weight", config%source_scale * config%dt / real(config%macro_particles_per_step, dp), 1.0_dp)
 
   open (newunit=unit, file="build/drift-runner-output/drift_diagnostics.txt", status="old", action="read")
   found_escape_rate = .false.
@@ -112,7 +112,7 @@ program test_fortran_runner
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 10.0"
+  write (unit, "(A)") "scale = 10.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
   write (unit, "(A)") "release_kernels = """//impact_release_path//""""
   write (unit, "(A)") "[domain]"
@@ -157,7 +157,7 @@ program test_fortran_runner
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "scale = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
   write (unit, "(A)") "end_step = 0"
   write (unit, "(A)") "release_kernels = """//electrostatic_release_path//""""
@@ -202,7 +202,7 @@ program test_fortran_runner
   write (unit, "(A)") "[dust]"
   write (unit, "(A)") "density = 0.238732414637843"
   write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "scale = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
   write (unit, "(A)") "end_step = 0"
   write (unit, "(A)") "release_kernels = """//ion_drag_release_path//""""
@@ -242,7 +242,7 @@ program test_fortran_runner
   write (unit, "(A)") "explicit_charging = true"
   write (unit, "(A)") "current_density = 2.0"
   write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 1.0"
+  write (unit, "(A)") "scale = 1.0"
   write (unit, "(A)") "macro_particles_per_step = 1"
   write (unit, "(A)") "end_step = 0"
   write (unit, "(A)") "release_kernels = """//photo_release_path//""""

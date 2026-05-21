@@ -79,7 +79,7 @@ contains
     write (unit, "(A)") "[dust]"
     write (unit, "(A)") "density = 3000.0"
     write (unit, "(A)") "[source]"
-    write (unit, "(A)") "flux = 1.0"
+    write (unit, "(A)") "scale = 1.0"
     write (unit, "(A)") "macro_particles_per_step = 2"
     write (unit, "(A)") "release_kernels = ""build/test-mpi-spatial-runner/release_kernels.h5"""
     write (unit, "(A)") "[output]"

@@ -74,7 +74,7 @@ contains
     real(dp) :: generated_volume
 
     config%macro_particles_per_step = 2
-    config%source_flux = 10.0_dp
+    config%source_scale = 10.0_dp
     config%dt = 1.0_dp
     config%max_steps = 1
     table%enabled = .true.

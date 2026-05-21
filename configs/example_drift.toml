@@ -96,9 +96,9 @@ mode = "stick"
 periodic_axes = [false, false, false]
 
 [source]
-flux = 1.0
+scale = 1.0
 # Fortran runner continuous injection controls. Each step emits this many
-# macro-particles with weight flux * dt / macro_particles_per_step.
+# macro-particles with weight scale * release_rate * dt / macro_particles_per_step.
 macro_particles_per_step = 10
 start_step = 0
 end_step = -1

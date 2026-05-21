@@ -46,7 +46,7 @@ module drift_config
     logical :: photoemission_explicit_charging = .false.
     real(dp) :: photoemission_current_density = 0.0_dp
     logical :: photoemission_decrease_current = .true.
-    real(dp) :: source_flux = 0.0_dp
+    real(dp) :: source_scale = 1.0_dp
     integer :: macro_particles_per_step = 0
     integer :: source_start_step = 0
     integer :: source_end_step = -1
@@ -193,8 +193,8 @@ contains
       call parse_real(value, config%photoemission_current_density)
     case ("photoemission.decrease_current_according_to_incident_angle")
       call parse_logical(value, config%photoemission_decrease_current)
-    case ("source.flux")
-      call parse_real(value, config%source_flux)
+    case ("source.scale")
+      call parse_real(value, config%source_scale)
     case ("source.macro_particles_per_step")
       call parse_integer(value, config%macro_particles_per_step)
     case ("source.start_step")

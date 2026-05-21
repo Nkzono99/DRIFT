@@ -335,7 +335,6 @@ contains
     type(t_DriftConfig), intent(in) :: config
     type(t_LaunchTable), intent(inout) :: launch_table
     logical :: release_exists
-    real(dp) :: source_scale
 
     if (launch_table%enabled) return
     if (config%macro_particles_per_step <= 0) return
@@ -343,10 +342,8 @@ contains
     inquire (file=trim(config%source_release_kernel), exist=release_exists)
     if (.not. release_exists) error stop "source.release_kernels was configured but the file does not exist"
 
-    source_scale = 1.0_dp
-    if (config%source_flux > 0.0_dp) source_scale = config%source_flux
     call read_release_kernel_sampler_hdf5( &
-      trim(config%source_release_kernel), source_scale, launch_table &
+      trim(config%source_release_kernel), max(config%source_scale, 0.0_dp), launch_table &
     )
   end subroutine read_release_kernel_if_available
 

@@ -451,7 +451,7 @@ mode = "equilibrium"
 gravity = false
 
 [source]
-flux = 1.0
+scale = 1.0
 """,
             encoding="utf-8",
         )

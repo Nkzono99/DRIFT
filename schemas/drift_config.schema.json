@@ -291,10 +291,10 @@
       "description": "Dust source and release-kernel controls.",
       "additionalProperties": false,
       "properties": {
-        "flux": {
+        "scale": {
           "type": "number",
           "minimum": 0,
-          "description": "Dust source flux used for macro-particle weights."
+          "description": "Runtime multiplier applied to rates stored in release_kernels.h5."
         },
         "macro_particles_per_step": {
           "type": "integer",

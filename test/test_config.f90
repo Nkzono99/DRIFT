@@ -52,7 +52,7 @@ program test_config
   write (unit, "(A)") "current_density = 1.5"
   write (unit, "(A)") "decrease_current_according_to_incident_angle = false"
   write (unit, "(A)") "[source]"
-  write (unit, "(A)") "flux = 8.0"
+  write (unit, "(A)") "scale = 8.0"
   write (unit, "(A)") "macro_particles_per_step = 4"
   write (unit, "(A)") "release_kernels = ""release_kernels.h5"""
   write (unit, "(A)") "[domain]"
@@ -84,7 +84,7 @@ program test_config
   call assert_true("explicit photoemission parsed", config%photoemission_explicit_charging)
   call assert_close("photoemission current density", config%photoemission_current_density, 1.5_dp)
   call assert_true("photoemission incident-angle scaling parsed", .not. config%photoemission_decrease_current)
-  call assert_close("source flux", config%source_flux, 8.0_dp)
+  call assert_close("source scale", config%source_scale, 8.0_dp)
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
   call assert_true("release kernel parsed", trim(config%source_release_kernel) == "release_kernels.h5")
   call assert_true("domain configured", config%domain_configured)

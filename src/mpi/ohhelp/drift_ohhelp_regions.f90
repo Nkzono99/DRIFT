@@ -2,6 +2,7 @@ module drift_ohhelp_regions
   use drift_domain_decomposition, only: cell_from_linear_index, cell_is_local, initialize_spatial_decomposition_from_bounds, &
     linear_cell_index, t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
+  use drift_flux_accumulator_ops, only: add_flux_slot_values, copy_flux_storage, zero_flux_storage
   use drift_kinds, only: dp
   use drift_ohhelp, only: ohhelp_reduce_real_sum
   use drift_simulation_accumulators, only: destroy_flux_accumulator
@@ -202,7 +203,7 @@ contains
     call reduce_region_flux_array( &
       regions%flux(OHHELP_PRIMARY)%impact_speed, regions%flux(OHHELP_SECONDARY)%impact_speed &
     )
-    call clear_flux_values(regions%flux(OHHELP_SECONDARY))
+    call zero_flux_storage(regions%flux(OHHELP_SECONDARY))
   end subroutine reduce_ohhelp_region_flux
 
   subroutine scatter_ohhelp_region_flux(regions, target, include_ghost)
@@ -245,7 +246,7 @@ contains
             if (target_slot <= 0) cycle
             source_slot = local_cell + (isize - 1) * local_ncell
             target_slot = target_slot + (isize - 1) * global_ncell
-            call add_flux_slot(target, target_slot, source, source_slot)
+            call add_flux_slot_values(target, target_slot, source, source_slot)
           end do
         end do
       end associate
@@ -268,7 +269,7 @@ contains
       if (any(abs(source%spacing - target%spacing) > 0.0_dp)) then
         error stop "OhHelp primary flux spacing does not match output"
       end if
-      call copy_flux_arrays(source, target)
+      call copy_flux_storage(source, target)
     end associate
   end subroutine copy_ohhelp_primary_flux_to_local
 
@@ -295,139 +296,4 @@ contains
     end if
   end subroutine reduce_region_flux_array
 
-  subroutine add_flux_slot(target, target_slot, source, source_slot)
-    type(t_FluxAccumulator), intent(inout) :: target
-    integer, intent(in) :: target_slot
-    type(t_FluxAccumulator), intent(in) :: source
-    integer, intent(in) :: source_slot
-
-    if (allocated(target%n_d) .and. allocated(source%n_d)) then
-      target%n_d(target_slot) = target%n_d(target_slot) + source%n_d(source_slot)
-    end if
-    if (allocated(target%rho_q) .and. allocated(source%rho_q)) then
-      target%rho_q(target_slot) = target%rho_q(target_slot) + source%rho_q(source_slot)
-    end if
-    if (allocated(target%solid_volume_fraction) .and. allocated(source%solid_volume_fraction)) then
-      target%solid_volume_fraction(target_slot) = target%solid_volume_fraction(target_slot) + &
-        source%solid_volume_fraction(source_slot)
-    end if
-    if (allocated(target%gamma_x) .and. allocated(source%gamma_x)) then
-      target%gamma_x(target_slot) = target%gamma_x(target_slot) + source%gamma_x(source_slot)
-    end if
-    if (allocated(target%gamma_y) .and. allocated(source%gamma_y)) then
-      target%gamma_y(target_slot) = target%gamma_y(target_slot) + source%gamma_y(source_slot)
-    end if
-    if (allocated(target%gamma_z) .and. allocated(source%gamma_z)) then
-      target%gamma_z(target_slot) = target%gamma_z(target_slot) + source%gamma_z(source_slot)
-    end if
-    if (allocated(target%charge_gamma_x) .and. allocated(source%charge_gamma_x)) then
-      target%charge_gamma_x(target_slot) = target%charge_gamma_x(target_slot) + source%charge_gamma_x(source_slot)
-    end if
-    if (allocated(target%charge_gamma_y) .and. allocated(source%charge_gamma_y)) then
-      target%charge_gamma_y(target_slot) = target%charge_gamma_y(target_slot) + source%charge_gamma_y(source_slot)
-    end if
-    if (allocated(target%charge_gamma_z) .and. allocated(source%charge_gamma_z)) then
-      target%charge_gamma_z(target_slot) = target%charge_gamma_z(target_slot) + source%charge_gamma_z(source_slot)
-    end if
-    if (allocated(target%volume_gamma_x) .and. allocated(source%volume_gamma_x)) then
-      target%volume_gamma_x(target_slot) = target%volume_gamma_x(target_slot) + source%volume_gamma_x(source_slot)
-    end if
-    if (allocated(target%volume_gamma_y) .and. allocated(source%volume_gamma_y)) then
-      target%volume_gamma_y(target_slot) = target%volume_gamma_y(target_slot) + source%volume_gamma_y(source_slot)
-    end if
-    if (allocated(target%volume_gamma_z) .and. allocated(source%volume_gamma_z)) then
-      target%volume_gamma_z(target_slot) = target%volume_gamma_z(target_slot) + source%volume_gamma_z(source_slot)
-    end if
-    if (allocated(target%generated_count) .and. allocated(source%generated_count)) then
-      target%generated_count(target_slot) = target%generated_count(target_slot) + source%generated_count(source_slot)
-    end if
-    if (allocated(target%generated_charge) .and. allocated(source%generated_charge)) then
-      target%generated_charge(target_slot) = target%generated_charge(target_slot) + source%generated_charge(source_slot)
-    end if
-    if (allocated(target%generated_volume) .and. allocated(source%generated_volume)) then
-      target%generated_volume(target_slot) = target%generated_volume(target_slot) + source%generated_volume(source_slot)
-    end if
-    if (allocated(target%impact_count) .and. allocated(source%impact_count)) then
-      target%impact_count(target_slot) = target%impact_count(target_slot) + source%impact_count(source_slot)
-    end if
-    if (allocated(target%impact_charge) .and. allocated(source%impact_charge)) then
-      target%impact_charge(target_slot) = target%impact_charge(target_slot) + source%impact_charge(source_slot)
-    end if
-    if (allocated(target%impact_volume) .and. allocated(source%impact_volume)) then
-      target%impact_volume(target_slot) = target%impact_volume(target_slot) + source%impact_volume(source_slot)
-    end if
-    if (allocated(target%impact_speed) .and. allocated(source%impact_speed)) then
-      target%impact_speed(target_slot) = target%impact_speed(target_slot) + source%impact_speed(source_slot)
-    end if
-  end subroutine add_flux_slot
-
-  subroutine copy_flux_arrays(source, target)
-    type(t_FluxAccumulator), intent(in) :: source
-    type(t_FluxAccumulator), intent(inout) :: target
-
-    if (allocated(target%n_d) .and. allocated(source%n_d)) target%n_d = source%n_d
-    if (allocated(target%rho_q) .and. allocated(source%rho_q)) target%rho_q = source%rho_q
-    if (allocated(target%solid_volume_fraction) .and. allocated(source%solid_volume_fraction)) then
-      target%solid_volume_fraction = source%solid_volume_fraction
-    end if
-    if (allocated(target%gamma_x) .and. allocated(source%gamma_x)) target%gamma_x = source%gamma_x
-    if (allocated(target%gamma_y) .and. allocated(source%gamma_y)) target%gamma_y = source%gamma_y
-    if (allocated(target%gamma_z) .and. allocated(source%gamma_z)) target%gamma_z = source%gamma_z
-    if (allocated(target%charge_gamma_x) .and. allocated(source%charge_gamma_x)) then
-      target%charge_gamma_x = source%charge_gamma_x
-    end if
-    if (allocated(target%charge_gamma_y) .and. allocated(source%charge_gamma_y)) then
-      target%charge_gamma_y = source%charge_gamma_y
-    end if
-    if (allocated(target%charge_gamma_z) .and. allocated(source%charge_gamma_z)) then
-      target%charge_gamma_z = source%charge_gamma_z
-    end if
-    if (allocated(target%volume_gamma_x) .and. allocated(source%volume_gamma_x)) then
-      target%volume_gamma_x = source%volume_gamma_x
-    end if
-    if (allocated(target%volume_gamma_y) .and. allocated(source%volume_gamma_y)) then
-      target%volume_gamma_y = source%volume_gamma_y
-    end if
-    if (allocated(target%volume_gamma_z) .and. allocated(source%volume_gamma_z)) then
-      target%volume_gamma_z = source%volume_gamma_z
-    end if
-    if (allocated(target%generated_count) .and. allocated(source%generated_count)) then
-      target%generated_count = source%generated_count
-    end if
-    if (allocated(target%generated_charge) .and. allocated(source%generated_charge)) then
-      target%generated_charge = source%generated_charge
-    end if
-    if (allocated(target%generated_volume) .and. allocated(source%generated_volume)) then
-      target%generated_volume = source%generated_volume
-    end if
-    if (allocated(target%impact_count) .and. allocated(source%impact_count)) target%impact_count = source%impact_count
-    if (allocated(target%impact_charge) .and. allocated(source%impact_charge)) target%impact_charge = source%impact_charge
-    if (allocated(target%impact_volume) .and. allocated(source%impact_volume)) target%impact_volume = source%impact_volume
-    if (allocated(target%impact_speed) .and. allocated(source%impact_speed)) target%impact_speed = source%impact_speed
-  end subroutine copy_flux_arrays
-
-  subroutine clear_flux_values(flux)
-    type(t_FluxAccumulator), intent(inout) :: flux
-
-    if (.not. flux%enabled) return
-    if (allocated(flux%n_d)) flux%n_d = 0.0_dp
-    if (allocated(flux%rho_q)) flux%rho_q = 0.0_dp
-    if (allocated(flux%solid_volume_fraction)) flux%solid_volume_fraction = 0.0_dp
-    if (allocated(flux%gamma_x)) flux%gamma_x = 0.0_dp
-    if (allocated(flux%gamma_y)) flux%gamma_y = 0.0_dp
-    if (allocated(flux%gamma_z)) flux%gamma_z = 0.0_dp
-    if (allocated(flux%charge_gamma_x)) flux%charge_gamma_x = 0.0_dp
-    if (allocated(flux%charge_gamma_y)) flux%charge_gamma_y = 0.0_dp
-    if (allocated(flux%charge_gamma_z)) flux%charge_gamma_z = 0.0_dp
-    if (allocated(flux%volume_gamma_x)) flux%volume_gamma_x = 0.0_dp
-    if (allocated(flux%volume_gamma_y)) flux%volume_gamma_y = 0.0_dp
-    if (allocated(flux%volume_gamma_z)) flux%volume_gamma_z = 0.0_dp
-    if (allocated(flux%generated_count)) flux%generated_count = 0.0_dp
-    if (allocated(flux%generated_charge)) flux%generated_charge = 0.0_dp
-    if (allocated(flux%generated_volume)) flux%generated_volume = 0.0_dp
-    if (allocated(flux%impact_count)) flux%impact_count = 0.0_dp
-    if (allocated(flux%impact_charge)) flux%impact_charge = 0.0_dp
-    if (allocated(flux%impact_volume)) flux%impact_volume = 0.0_dp
-    if (allocated(flux%impact_speed)) flux%impact_speed = 0.0_dp
-  end subroutine clear_flux_values
 end module drift_ohhelp_regions

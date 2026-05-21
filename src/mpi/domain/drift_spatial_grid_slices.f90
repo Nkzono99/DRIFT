@@ -1,5 +1,6 @@
 module drift_spatial_grid_slices
   use drift_domain_decomposition, only: global_cell_from_local_index, t_SpatialDecomposition
+  use drift_flux_accumulator_ops, only: allocate_flux_storage, copy_flux_slot_values
   use drift_kinds, only: dp
   use drift_simulation_accumulators, only: destroy_flux_accumulator
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
@@ -143,14 +144,14 @@ contains
 
     local_ncell = product(extent)
     total_ncell = local_ncell * max(1, source%nsize)
-    call allocate_flux_arrays(target, total_ncell)
+    call allocate_flux_storage(target, total_ncell)
     do isize = 1, max(1, source%nsize)
       do local_cell = 1, local_ncell
         global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
         global_slot = linear_cell(source%grid_shape, global_cell)
         local_slot = local_cell + (isize - 1) * local_ncell
         global_slot = global_slot + (isize - 1) * product(source%grid_shape)
-        call copy_flux_slot(source, global_slot, target, local_slot)
+        call copy_flux_slot_values(source, global_slot, target, local_slot)
       end do
     end do
   end subroutine slice_flux_accumulator_spatial
@@ -201,66 +202,6 @@ contains
     if (allocated(table%psi_eq)) deallocate (table%psi_eq)
     if (allocated(table%tau_q)) deallocate (table%tau_q)
   end subroutine reset_charging_table
-
-  subroutine allocate_flux_arrays(flux, ncell)
-    type(t_FluxAccumulator), intent(inout) :: flux
-    integer, intent(in) :: ncell
-
-    allocate ( &
-      flux%n_d(ncell), flux%rho_q(ncell), flux%solid_volume_fraction(ncell), &
-      flux%gamma_x(ncell), flux%gamma_y(ncell), flux%gamma_z(ncell), &
-      flux%charge_gamma_x(ncell), flux%charge_gamma_y(ncell), flux%charge_gamma_z(ncell), &
-      flux%volume_gamma_x(ncell), flux%volume_gamma_y(ncell), flux%volume_gamma_z(ncell), &
-      flux%generated_count(ncell), flux%generated_charge(ncell), flux%generated_volume(ncell), &
-      flux%impact_count(ncell), flux%impact_charge(ncell), flux%impact_volume(ncell), flux%impact_speed(ncell) &
-    )
-    flux%n_d = 0.0_dp
-    flux%rho_q = 0.0_dp
-    flux%solid_volume_fraction = 0.0_dp
-    flux%gamma_x = 0.0_dp
-    flux%gamma_y = 0.0_dp
-    flux%gamma_z = 0.0_dp
-    flux%charge_gamma_x = 0.0_dp
-    flux%charge_gamma_y = 0.0_dp
-    flux%charge_gamma_z = 0.0_dp
-    flux%volume_gamma_x = 0.0_dp
-    flux%volume_gamma_y = 0.0_dp
-    flux%volume_gamma_z = 0.0_dp
-    flux%generated_count = 0.0_dp
-    flux%generated_charge = 0.0_dp
-    flux%generated_volume = 0.0_dp
-    flux%impact_count = 0.0_dp
-    flux%impact_charge = 0.0_dp
-    flux%impact_volume = 0.0_dp
-    flux%impact_speed = 0.0_dp
-  end subroutine allocate_flux_arrays
-
-  subroutine copy_flux_slot(source, source_slot, target, target_slot)
-    type(t_FluxAccumulator), intent(in) :: source
-    integer, intent(in) :: source_slot
-    type(t_FluxAccumulator), intent(inout) :: target
-    integer, intent(in) :: target_slot
-
-    target%n_d(target_slot) = source%n_d(source_slot)
-    target%rho_q(target_slot) = source%rho_q(source_slot)
-    target%solid_volume_fraction(target_slot) = source%solid_volume_fraction(source_slot)
-    target%gamma_x(target_slot) = source%gamma_x(source_slot)
-    target%gamma_y(target_slot) = source%gamma_y(source_slot)
-    target%gamma_z(target_slot) = source%gamma_z(source_slot)
-    target%charge_gamma_x(target_slot) = source%charge_gamma_x(source_slot)
-    target%charge_gamma_y(target_slot) = source%charge_gamma_y(source_slot)
-    target%charge_gamma_z(target_slot) = source%charge_gamma_z(source_slot)
-    target%volume_gamma_x(target_slot) = source%volume_gamma_x(source_slot)
-    target%volume_gamma_y(target_slot) = source%volume_gamma_y(source_slot)
-    target%volume_gamma_z(target_slot) = source%volume_gamma_z(source_slot)
-    target%generated_count(target_slot) = source%generated_count(source_slot)
-    target%generated_charge(target_slot) = source%generated_charge(source_slot)
-    target%generated_volume(target_slot) = source%generated_volume(source_slot)
-    target%impact_count(target_slot) = source%impact_count(source_slot)
-    target%impact_charge(target_slot) = source%impact_charge(source_slot)
-    target%impact_volume(target_slot) = source%impact_volume(source_slot)
-    target%impact_speed(target_slot) = source%impact_speed(source_slot)
-  end subroutine copy_flux_slot
 
   pure integer function linear_cell(shape, cell) result(index)
     integer, intent(in) :: shape(3)

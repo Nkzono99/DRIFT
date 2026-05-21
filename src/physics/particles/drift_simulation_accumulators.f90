@@ -1,5 +1,6 @@
 module drift_simulation_accumulators
   use drift_config, only: t_DriftConfig
+  use drift_flux_accumulator_ops, only: add_flux_storage, allocate_flux_storage, deallocate_flux_storage
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, vector_norm, &
@@ -15,76 +16,6 @@ module drift_simulation_accumulators
     particle_weighted_means
 
 contains
-
-  subroutine allocate_flux_arrays(flux, ncell)
-    type(t_FluxAccumulator), intent(inout) :: flux
-    integer, intent(in) :: ncell
-
-    allocate ( &
-      flux%n_d(ncell), flux%rho_q(ncell), flux%solid_volume_fraction(ncell), &
-      flux%gamma_x(ncell), flux%gamma_y(ncell), flux%gamma_z(ncell), &
-      flux%charge_gamma_x(ncell), flux%charge_gamma_y(ncell), flux%charge_gamma_z(ncell), &
-      flux%volume_gamma_x(ncell), flux%volume_gamma_y(ncell), flux%volume_gamma_z(ncell), &
-      flux%generated_count(ncell), flux%generated_charge(ncell), flux%generated_volume(ncell), &
-      flux%impact_count(ncell), flux%impact_charge(ncell), flux%impact_volume(ncell), flux%impact_speed(ncell) &
-    )
-    call zero_flux_arrays(flux)
-  end subroutine allocate_flux_arrays
-
-  subroutine zero_flux_arrays(flux)
-    type(t_FluxAccumulator), intent(inout) :: flux
-
-    if (allocated(flux%n_d)) flux%n_d = 0.0_dp
-    if (allocated(flux%rho_q)) flux%rho_q = 0.0_dp
-    if (allocated(flux%solid_volume_fraction)) flux%solid_volume_fraction = 0.0_dp
-    if (allocated(flux%gamma_x)) flux%gamma_x = 0.0_dp
-    if (allocated(flux%gamma_y)) flux%gamma_y = 0.0_dp
-    if (allocated(flux%gamma_z)) flux%gamma_z = 0.0_dp
-    if (allocated(flux%charge_gamma_x)) flux%charge_gamma_x = 0.0_dp
-    if (allocated(flux%charge_gamma_y)) flux%charge_gamma_y = 0.0_dp
-    if (allocated(flux%charge_gamma_z)) flux%charge_gamma_z = 0.0_dp
-    if (allocated(flux%volume_gamma_x)) flux%volume_gamma_x = 0.0_dp
-    if (allocated(flux%volume_gamma_y)) flux%volume_gamma_y = 0.0_dp
-    if (allocated(flux%volume_gamma_z)) flux%volume_gamma_z = 0.0_dp
-    if (allocated(flux%generated_count)) flux%generated_count = 0.0_dp
-    if (allocated(flux%generated_charge)) flux%generated_charge = 0.0_dp
-    if (allocated(flux%generated_volume)) flux%generated_volume = 0.0_dp
-    if (allocated(flux%impact_count)) flux%impact_count = 0.0_dp
-    if (allocated(flux%impact_charge)) flux%impact_charge = 0.0_dp
-    if (allocated(flux%impact_volume)) flux%impact_volume = 0.0_dp
-    if (allocated(flux%impact_speed)) flux%impact_speed = 0.0_dp
-  end subroutine zero_flux_arrays
-
-  subroutine deallocate_flux_arrays(flux)
-    type(t_FluxAccumulator), intent(inout) :: flux
-
-    if (allocated(flux%n_d)) deallocate (flux%n_d)
-    if (allocated(flux%rho_q)) deallocate (flux%rho_q)
-    if (allocated(flux%solid_volume_fraction)) deallocate (flux%solid_volume_fraction)
-    if (allocated(flux%gamma_x)) deallocate (flux%gamma_x)
-    if (allocated(flux%gamma_y)) deallocate (flux%gamma_y)
-    if (allocated(flux%gamma_z)) deallocate (flux%gamma_z)
-    if (allocated(flux%charge_gamma_x)) deallocate (flux%charge_gamma_x)
-    if (allocated(flux%charge_gamma_y)) deallocate (flux%charge_gamma_y)
-    if (allocated(flux%charge_gamma_z)) deallocate (flux%charge_gamma_z)
-    if (allocated(flux%volume_gamma_x)) deallocate (flux%volume_gamma_x)
-    if (allocated(flux%volume_gamma_y)) deallocate (flux%volume_gamma_y)
-    if (allocated(flux%volume_gamma_z)) deallocate (flux%volume_gamma_z)
-    if (allocated(flux%generated_count)) deallocate (flux%generated_count)
-    if (allocated(flux%generated_charge)) deallocate (flux%generated_charge)
-    if (allocated(flux%generated_volume)) deallocate (flux%generated_volume)
-    if (allocated(flux%impact_count)) deallocate (flux%impact_count)
-    if (allocated(flux%impact_charge)) deallocate (flux%impact_charge)
-    if (allocated(flux%impact_volume)) deallocate (flux%impact_volume)
-    if (allocated(flux%impact_speed)) deallocate (flux%impact_speed)
-  end subroutine deallocate_flux_arrays
-
-  subroutine merge_flux_array(target, source)
-    real(dp), allocatable, intent(inout) :: target(:)
-    real(dp), allocatable, intent(in) :: source(:)
-
-    if (allocated(target) .and. allocated(source)) target = target + source
-  end subroutine merge_flux_array
 
   subroutine initialize_flux_accumulator(flux, config, nsize, field_grid)
     type(t_FluxAccumulator), intent(inout) :: flux
@@ -127,7 +58,7 @@ contains
     flux%nsize = max(1, nsize)
     flux%cell_volume = max(product(flux%spacing), tiny(1.0_dp))
     ncell = product(flux%grid_shape) * flux%nsize
-    call allocate_flux_arrays(flux, ncell)
+    call allocate_flux_storage(flux, ncell)
   end subroutine initialize_flux_accumulator
 
   subroutine initialize_flux_accumulator_like(source, flux)
@@ -148,7 +79,7 @@ contains
     if (.not. source%enabled) return
 
     ncell = product(source%grid_shape) * source%nsize
-    call allocate_flux_arrays(flux, ncell)
+    call allocate_flux_storage(flux, ncell)
   end subroutine initialize_flux_accumulator_like
 
   subroutine destroy_flux_accumulator(flux)
@@ -157,7 +88,7 @@ contains
     flux%enabled = .false.
     flux%record_count = 0
     flux%max_records = 0
-    call deallocate_flux_arrays(flux)
+    call deallocate_flux_storage(flux)
     if (allocated(flux%record_step)) deallocate (flux%record_step)
   end subroutine destroy_flux_accumulator
 
@@ -166,25 +97,7 @@ contains
     type(t_FluxAccumulator), intent(in) :: source
 
     if (.not. target%enabled .or. .not. source%enabled) return
-    call merge_flux_array(target%n_d, source%n_d)
-    call merge_flux_array(target%rho_q, source%rho_q)
-    call merge_flux_array(target%solid_volume_fraction, source%solid_volume_fraction)
-    call merge_flux_array(target%gamma_x, source%gamma_x)
-    call merge_flux_array(target%gamma_y, source%gamma_y)
-    call merge_flux_array(target%gamma_z, source%gamma_z)
-    call merge_flux_array(target%charge_gamma_x, source%charge_gamma_x)
-    call merge_flux_array(target%charge_gamma_y, source%charge_gamma_y)
-    call merge_flux_array(target%charge_gamma_z, source%charge_gamma_z)
-    call merge_flux_array(target%volume_gamma_x, source%volume_gamma_x)
-    call merge_flux_array(target%volume_gamma_y, source%volume_gamma_y)
-    call merge_flux_array(target%volume_gamma_z, source%volume_gamma_z)
-    call merge_flux_array(target%generated_count, source%generated_count)
-    call merge_flux_array(target%generated_charge, source%generated_charge)
-    call merge_flux_array(target%generated_volume, source%generated_volume)
-    call merge_flux_array(target%impact_count, source%impact_count)
-    call merge_flux_array(target%impact_charge, source%impact_charge)
-    call merge_flux_array(target%impact_volume, source%impact_volume)
-    call merge_flux_array(target%impact_speed, source%impact_speed)
+    call add_flux_storage(target, source)
   end subroutine merge_flux_accumulator
 
   subroutine initialize_flux_records(flux, max_records)

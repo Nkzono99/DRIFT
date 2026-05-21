@@ -62,7 +62,7 @@ cell center 座標を保存します。`[output] grid_shape` で field grid よ�
 
 3D grid 上の累積密度場です。`fields.field_snapshot` がある場合は MPIEMSES grid に
 合わせます。`[output] grid_shape` を指定すると field domain 上でより粗い dust output grid
-を使えます。field snapshot が無い場合は `[domain] grid_shape` を使います。
+を使えます。field snapshot が無い場合も `[output] grid_shape` が蓄積 grid になります。
 
 | dataset | shape | 単位 | 内容 |
 |---|---:|---|---|

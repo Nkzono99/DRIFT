@@ -155,11 +155,6 @@
       "description": "Photoelectron charging and MPIEMSES3D raycast illumination settings.",
       "additionalProperties": true,
       "properties": {
-        "Jph0": {
-          "type": "number",
-          "minimum": 0,
-          "description": "Nominal photoelectron current density in A/m2."
-        },
         "current_density": {
           "type": "number",
           "minimum": 0,
@@ -344,10 +339,6 @@
         "periodic_axes": {
           "$ref": "#/definitions/booleanVector3",
           "description": "Periodic wrapping flags for x, y, and z."
-        },
-        "grid_shape": {
-          "$ref": "#/definitions/integerVector3",
-          "description": "Fallback grid shape when no field_snapshot grid is available."
         }
       }
     },
@@ -560,7 +551,7 @@
         },
         "grid_shape": {
           "$ref": "#/definitions/integerVector3",
-          "description": "Dust output grid shape. When field_snapshot is present, this samples over the imported field domain; otherwise [domain].grid_shape is the fallback."
+          "description": "Dust output grid shape. When field_snapshot is present, this samples over the imported field domain; otherwise it defines the accumulation grid directly."
         }
       }
     },

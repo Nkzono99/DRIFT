@@ -23,8 +23,6 @@ program test_config
   write (unit, "(A)") "mode = ""uniform"""
   write (unit, "(A)") "electric = [1.0, 2.0, 3.0]"
   write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "plasma_toml = ""plasma.toml"""
-  write (unit, "(A)") "emses_output_directory = ""emses-out"""
   write (unit, "(A)") "[forces]"
   write (unit, "(A)") "gravity = [0.0, 0.0, -9.8]"
   write (unit, "(A)") "electrostatic = true"
@@ -60,7 +58,6 @@ program test_config
   write (unit, "(A)") "charging_lut = ""charging_lut.h5"""
   write (unit, "(A)") "[photoemission]"
   write (unit, "(A)") "explicit_charging = true"
-  write (unit, "(A)") "Jph0 = 1.25"
   write (unit, "(A)") "current_density = 1.5"
   write (unit, "(A)") "decrease_current_according_to_incident_angle = false"
   write (unit, "(A)") "[source]"
@@ -73,13 +70,13 @@ program test_config
   write (unit, "(A)") "lower = [-1.0, -2.0, -3.0]"
   write (unit, "(A)") "upper = [1.0, 2.0, 3.0]"
   write (unit, "(A)") "periodic_axes = [true, false, true]"
-  write (unit, "(A)") "grid_shape = [4, 5, 6]"
   write (unit, "(A)") "[collision]"
   write (unit, "(A)") "mode = ""stick"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-config-output"""
   write (unit, "(A)") "raw_csv = true"
   write (unit, "(A)") "hdf5 = ""output/dust_output.h5"""
+  write (unit, "(A)") "grid_shape = [4, 5, 6]"
   write (unit, "(A)") "[parallel]"
   write (unit, "(A)") "particle_parallel = false"
   write (unit, "(A)") "nodes = [1, 3, 1]"
@@ -122,8 +119,6 @@ program test_config
   call assert_equal_int("flux grid nx", config%flux_grid_shape(1), 4)
   call assert_equal_int("flux grid ny", config%flux_grid_shape(2), 5)
   call assert_equal_int("flux grid nz", config%flux_grid_shape(3), 6)
-  call assert_true("plasma toml parsed", trim(config%plasma_toml) == "plasma.toml")
-  call assert_true("emses output parsed", trim(config%emses_output_directory) == "emses-out")
   call assert_close_vec("gravity", config%gravity, [0.0_dp, 0.0_dp, -9.8_dp])
   call assert_true("gravity vector enables gravity", config%gravity_enabled)
   call assert_true("electrostatic force parsed", config%force_electrostatic)

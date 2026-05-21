@@ -41,7 +41,7 @@ mode = "equilibrium"
 # surface_charging_lut = "inputs/surface_charging_lut.h5"
 
 [photoemission]
-Jph0 = 1.0e-5
+current_density = 1.0e-5
 Eph = 2.0
 model = "exponential_escape"
 # Optional MPIEMSES3D-style raycast photoelectron charging.
@@ -102,8 +102,6 @@ mode = "stick"
 # lower = [0.0, 0.0, 0.0]
 # upper = [128.0, 128.0, 128.0]
 periodic_axes = [false, false, false]
-# grid_shape is used only when no field_snapshot grid is available.
-grid_shape = [32, 32, 32]
 
 [source]
 flux = 1.0
@@ -185,7 +183,7 @@ raw_csv = false
 # Set to a positive max record count only for detailed trajectory debugging.
 particle_records = 0
 # Optional dust output grid shape. With field_snapshot, this samples over the
-# imported field domain; omit it to use the field grid directly.
+# imported field domain; without field_snapshot, this sets the accumulation grid.
 # grid_shape = [128, 64, 256]
 
 [parallel]

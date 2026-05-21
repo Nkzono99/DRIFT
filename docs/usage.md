@@ -333,7 +333,7 @@ HDF5 を flush します。途中でジョブが落ちても、flush 済み reco
 各 record の dataset shape は final field と同じ `(x, y, z, size_bin)` です。record step は
 `/records/record_######/step` で確認します。`fields.field_snapshot` がある場合、grid 蓄積は
 MPIEMSES 由来の field grid に自動で合わせます。粗く出したい場合は `[output] grid_shape` を
-指定します。field snapshot が無い場合だけ `[domain] grid_shape` を使います。
+指定します。field snapshot が無い場合も `[output] grid_shape` が蓄積 grid になります。
 
 粒子軌道は重いため、標準では `/particles` と `/trajectory` は空です。必要なときだけ
 `[output] particle_records = N` を指定します。この場合、最大 `N` 個の step record に間引いて

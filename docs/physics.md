@@ -162,7 +162,7 @@ size bin 内で半径をサンプリングする場合も代表半径の `Q_eq` 
 光電子の current-balance 近似は
 
 ```text
-I_photo = e Jph0 pi a^2 max(cos(theta),0) P_escape(psi)
+I_photo = e current_density pi a^2 max(cos(theta),0) P_escape(psi)
 P_escape = 1                 (psi <= 0)
 P_escape = exp(-psi/Eph)     (psi > 0)
 ```
@@ -182,7 +182,7 @@ dQ = dt * current_density * pi a^2 * cos(theta)
 | --- | --- | --- |
 | `[charging] mode` | `"fixed"` Fortran, `"equilibrium"` Python config 経路 | 帯電更新モード。 |
 | `[charging] charging_lut` | 未設定 | `charging_lut.h5`。 |
-| `[photoemission] Jph0` / `current_density` | `0` | 光電子 current density。 |
+| `[photoemission] current_density` | `0` | 光電子 current density。 |
 | `[photoemission] Eph` | `2.0` | positive potential での escape scale。 |
 | `[photoemission] explicit_charging` | `false` | raycast による explicit `dQ` を有効化。 |
 | `[photoemission] species_index` | 未設定 | MPIEMSES3D の `nflag_emit = 2` species index。 |

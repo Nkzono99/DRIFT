@@ -23,8 +23,6 @@ module drift_config
     integer :: output_particle_records = 0
     character(len=256) :: field_mode = "uniform"
     character(len=256) :: field_snapshot = ""
-    character(len=256) :: plasma_toml = ""
-    character(len=256) :: emses_output_directory = ""
     real(dp) :: electric_field(3) = 0.0_dp
     real(dp) :: magnetic_field(3) = 0.0_dp
     real(dp) :: gravity(3) = [0.0_dp, 0.0_dp, -1.62_dp]
@@ -156,10 +154,6 @@ contains
       call parse_string(value, config%field_mode)
     case ("fields.field_snapshot")
       call parse_string(value, config%field_snapshot)
-    case ("fields.plasma_toml")
-      call parse_string(value, config%plasma_toml)
-    case ("fields.emses_output_directory")
-      call parse_string(value, config%emses_output_directory)
     case ("fields.electric")
       call parse_real_vector3(value, config%electric_field)
     case ("fields.magnetic")
@@ -232,7 +226,7 @@ contains
       call parse_string(value, config%charging_lut)
     case ("photoemission.explicit_charging")
       call parse_logical(value, config%photoemission_explicit_charging)
-    case ("photoemission.current_density", "photoemission.Jph0")
+    case ("photoemission.current_density")
       call parse_real(value, config%photoemission_current_density)
     case ("photoemission.decrease_current_according_to_incident_angle")
       call parse_logical(value, config%photoemission_decrease_current)
@@ -258,9 +252,6 @@ contains
       config%domain_configured = .true.
     case ("domain.periodic_axes")
       call parse_logical_vector3(value, config%periodic_axes)
-    case ("domain.grid_shape")
-      call parse_integer_vector3(value, config%flux_grid_shape)
-      config%flux_grid_shape_configured = .true.
     case ("collision.mode")
       call parse_string(value, config%collision_mode)
     case ("parallel.particle_parallel")

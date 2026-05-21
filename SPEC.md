@@ -1325,7 +1325,7 @@ density = 3000.0
 mode = "equilibrium"
 
 [photoemission]
-Jph0 = 1.0e-5
+current_density = 1.0e-5
 Eph = 2.0
 model = "exponential_escape"
 

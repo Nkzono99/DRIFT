@@ -108,7 +108,6 @@ def _drift_config_sections(
             "lower": [float(field.x[0]), float(field.y[0]), float(field.z[0])],
             "upper": [float(field.x[-1]), float(field.y[-1]), float(field.z[-1])],
             "periodic_axes": [bool(value) for value in field.periodic_axes],
-            "grid_shape": [int(field.shape[0]), int(field.shape[1]), int(field.shape[2])],
         },
     }
     photoemission = _photoemission_config_from_plasma_toml(plasma_toml, plasma_output)
@@ -267,7 +266,7 @@ def _update_drift_config(path: Path, sections: dict[str, dict[str, Any]]) -> Non
 def _section_lines(section: str | None, values: dict[str, Any]) -> list[str]:
     order = {
         "fields": ["mode", "field_snapshot", "plasma_toml", "emses_output_directory"],
-        "domain": ["lower", "upper", "periodic_axes", "grid_shape"],
+        "domain": ["lower", "upper", "periodic_axes"],
         "photoemission": [
             "explicit_charging",
             "plasma_toml",

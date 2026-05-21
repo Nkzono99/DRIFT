@@ -163,9 +163,9 @@ contains
     write (unit, "(A)") "[domain]"
     write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
     write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
-    write (unit, "(A)") "grid_shape = [1, 1, 1]"
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-hdf5-default-output"""
+    write (unit, "(A)") "grid_shape = [1, 1, 1]"
     close (unit)
 
     call read_drift_config(config_path, config)
@@ -550,9 +550,10 @@ contains
     write (unit, "(A)") "[domain]"
     write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
     write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
-    write (unit, "(A)") "grid_shape = [2, 2, 2]"
     write (unit, "(A)") "[collision]"
     write (unit, "(A)") "mode = ""stick"""
+    write (unit, "(A)") "[output]"
+    write (unit, "(A)") "grid_shape = [2, 2, 2]"
     close (unit)
 
     call read_drift_config(config_path, config)

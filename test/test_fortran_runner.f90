@@ -75,10 +75,10 @@ program test_fortran_runner
   write (unit, "(A)") "lower = [0.0, -1.0, -1.0]"
   write (unit, "(A)") "upper = [0.75, 1.0, 1.0]"
   write (unit, "(A)") "periodic_axes = [false, false, false]"
-  write (unit, "(A)") "grid_shape = [2, 1, 1]"
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-runner-output"""
   write (unit, "(A)") "raw_csv = true"
+  write (unit, "(A)") "grid_shape = [2, 1, 1]"
   close (unit)
 
   call read_drift_config(path, config)
@@ -198,12 +198,12 @@ program test_fortran_runner
   write (unit, "(A)") "[domain]"
   write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
   write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
-  write (unit, "(A)") "grid_shape = [1, 1, 1]"
   write (unit, "(A)") "[collision]"
   write (unit, "(A)") "mode = ""stick"""
   write (unit, "(A)") "[output]"
   write (unit, "(A)") "directory = ""build/drift-impact-output"""
   write (unit, "(A)") "raw_csv = true"
+  write (unit, "(A)") "grid_shape = [1, 1, 1]"
   close (unit)
 
   call read_drift_config(impact_path, config)

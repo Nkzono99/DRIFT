@@ -317,7 +317,8 @@ bin 内半径もサンプリングしたい場合は `radius_edges` と `radius_
 
 ```text
 /release/diagnostics
-  Q_eq
+  Q_eq_release
+  release_allowed_by_charging_lut
   Q_crit_mean
   t_charge_mean
   W_elec_mean
@@ -1364,7 +1365,6 @@ release_kernels = "inputs/release_kernels.h5"
 target_object_name = "top_particle"
 launch_height_factor = 10.0
 z_sweep_points = 32
-snapshot_selection = "log_charge"
 
 [adhesion]
 model = "lognormal_work"

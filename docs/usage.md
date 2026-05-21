@@ -271,7 +271,7 @@ drift build-release-kernels \
 `prepare/release_kernels/work/case_*/beach_charge_history.h5` がある場合は
 `--beach` を省略できます。複数の representative case 結果がある場合は、
 `release_kernel_assignment.csv` の `case_id` と対応する代表 kernel として読み込みます。
-release gate や `Q_eq_release` diagnostics が必要な場合は `--charging-lut` を明示します。
+release gate や `Q_eq_release` diagnostics が必要な場合は surface LUT を `--charging-lut` で明示します。
 古い `prepare/vdist/*/charging_lut.h5` は自動選択しません。
 
 標準出力:

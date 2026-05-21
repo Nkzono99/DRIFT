@@ -54,6 +54,8 @@ optional_datasets:
     - launch_probability
     - J_emit_charging_weight
     - release_margin
+    - Q_eq_release
+    - release_allowed_by_charging_lut
     - v0_mean
     - v0_samples
     - release_sample_weight

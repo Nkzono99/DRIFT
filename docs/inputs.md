@@ -216,13 +216,12 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[beach_postprocess] target_object_name` | string | - | - | BEACH target object name。 |
 | `[beach_postprocess] launch_height_factor` | real | `10` | radius 倍 | 静電仕事 z-sweep の高さ。 |
 | `[beach_postprocess] z_sweep_points` | integer | `32` | count | z-sweep 分割数。 |
-| `[beach_postprocess] snapshot_selection` | string | `"all"` | - | charge history snapshot の間引き。 |
 | `[dust] size_bins` | real[] | `[1.0e-6]` | m | release kernel の size bin 代表半径。 |
 | `[dust] density` | real | `3000` | kg/m3 | release kernel launch particle mass の密度。 |
 | `[dust] radius_sampling`, `radius_edges` | string / real[] | `"bin_center"` / - | -, m | release kernel の半径 sampling。 |
 | `[source] flux` | real | `1` | relative or 1/s | release rate の全体 scale。 |
 | `[source] use_beach_charging_time` | logical | `true` | - | BEACH history から charging time / release probability を使う。 |
-| `[source] use_charging_lut_release_gate` | logical | `false` | - | `--charging-lut` 指定時に `Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
+| `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を `--charging-lut` または prepare の `surface_charging_lut` で明示したときに、`Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
 | `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。面積重みの代表点に粗視化する。 |
 | `[source_geometry] max_sources` | integer | `8192` | count | release source 上限。正の整数が必要。surface face 数がこの値以下なら全 face をそのまま使う。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |

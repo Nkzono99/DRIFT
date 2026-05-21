@@ -5,7 +5,6 @@ target_object_name = "top_particle"
 # target_object_id = 1
 launch_height_factor = 10.0
 z_sweep_points = 32
-snapshot_selection = "log_charge"
 
 [dust]
 size_bins = [1.0e-6, 3.0e-6, 10.0e-6]

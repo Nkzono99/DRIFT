@@ -2705,12 +2705,14 @@ class BeachHistoryTests(unittest.TestCase):
             path = Path(tmp) / "beach_charge_history.h5"
             history.write(path)
             validate_beach_charge_history_schema(path)
+            summary = inspect_beach(input_path=str(path), target_object_name="target")
             loaded = BeachChargeHistory.read(path)
             with h5py.File(path, "r") as handle:
                 np.testing.assert_array_equal(handle["object/object_id"], [10, 20, 30])
 
         np.testing.assert_allclose(loaded.target_charge(object_name="target"), [2.0, 5.0])
         np.testing.assert_allclose(loaded.target_charge(), [2.0, 5.0])
+        self.assertEqual(summary["target"]["charge_last"], 5.0)
 
     def test_rejects_beach_output_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

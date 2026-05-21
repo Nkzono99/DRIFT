@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import csv
 import json
 import os
 import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from drift.prepare.csv_table import read_csv_rows
 
 
 def build_beach_case_work(
@@ -18,8 +19,6 @@ def build_beach_case_work(
     assignment_path: str | Path | None = None,
 ) -> list[Path]:
     rows = _read_plan(Path(plan_path))
-    if not rows:
-        raise ValueError("BEACH case plan has no rows")
     root = Path(workdir)
     root.mkdir(parents=True, exist_ok=True)
     command = "" if command_template is None else str(command_template)
@@ -51,11 +50,7 @@ def build_beach_case_work(
 
 
 def _read_plan(path: Path) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None:
-            raise ValueError("BEACH case plan is missing a header")
-        return [dict(row) for row in reader]
+    return read_csv_rows(path, label="BEACH case plan")
 
 
 def _parse_case_row(row: dict[str, str]) -> dict[str, object]:

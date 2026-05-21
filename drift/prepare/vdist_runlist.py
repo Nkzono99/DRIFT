@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from drift.io.emses_units import EmsesUnitSystem
+from drift.prepare.csv_table import read_csv_rows
 from drift.prepare.vdist_units import resolve_vdist_units, vdist_unit_system_name
 
 
@@ -36,8 +37,6 @@ def build_vdist_runlist(
     plasma_toml: str | None = None,
 ) -> None:
     jobs = _read_jobs(Path(jobs_path))
-    if not jobs:
-        raise ValueError("vdist job table has no rows")
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     root = _workdir(output, workdir)
@@ -84,11 +83,7 @@ def build_vdist_runlist(
 
 
 def _read_jobs(path: Path) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None:
-            raise ValueError("vdist job table is missing a header")
-        return [dict(row) for row in reader]
+    return read_csv_rows(path, label="vdist job table")
 
 
 def _workdir(output: Path, workdir: str | None) -> Path:

@@ -2012,16 +2012,14 @@ nx = 10
 ny = 10
 nz = 10
 
-[ptcond]
-zssurf = 3.0
-xlrechole = [4.0, 0.0]
-xurechole = [6.0, 0.0]
-ylrechole = [4.0, 0.0]
-yurechole = [6.0, 0.0]
-zlrechole = [0.0, 1.0]
-
 [[ptcond.boundaries]]
 type = "rectangle-hole"
+zssurf = 3.0
+xlrechole = 4.0
+xurechole = 6.0
+ylrechole = 4.0
+yurechole = 6.0
+zlrechole = 0.0
 
 [[ptcond.boundaries]]
 type = "plane-with-circle-hole"
@@ -2061,16 +2059,14 @@ nx = 10
 ny = 10
 nz = 10
 
-[ptcond]
-zssurf = 3.0
-xlrechole = [4.0, 0.0]
-xurechole = [6.0, 0.0]
-ylrechole = [4.0, 0.0]
-yurechole = [6.0, 0.0]
-zlrechole = [0.0, 1.0]
-
 [[ptcond.boundaries]]
 type = "cylinder-hole"
+zssurf = 3.0
+xlrechole = 4.0
+xurechole = 6.0
+ylrechole = 4.0
+yurechole = 6.0
+zlrechole = 1.0
 """,
                 encoding="utf-8",
             )

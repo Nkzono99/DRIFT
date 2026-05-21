@@ -332,7 +332,7 @@ def import_plasma_toml_boundaries(
         if not btype or btype == "none":
             continue
         boundary_types.append(btype)
-        mesh = _mesh_for_boundary(btype, entry, ptcond, index, domain, resolution)
+        mesh = _mesh_for_boundary(btype, entry, domain, resolution)
         if mesh is None:
             unsupported.append(btype)
             continue
@@ -374,7 +374,7 @@ def import_plasma_toml_finbound_primitives(
         btype = _normalize_boundary_type(entry.get("type", "none"))
         if not btype or btype == "none":
             continue
-        primitives.extend(_finbound_primitives_for_boundary(btype, entry, ptcond, index, domain))
+        primitives.extend(_finbound_primitives_for_boundary(btype, entry, index, domain))
 
     if not entries:
         for entry in _object_entries(ptcond):
@@ -556,40 +556,38 @@ def _mesh_for_object(entry: dict, resolution: float | None) -> Optional[SurfaceM
 def _mesh_for_boundary(
     btype: str,
     entry: dict,
-    ptcond: dict,
-    index: int,
     domain: tuple[float, float, float],
     resolution: float | None,
 ) -> Optional[SurfaceMesh]:
     if btype == "flat-surface":
-        z = float(_entry_value(entry, ptcond, "zssurf", index, 0.0))
+        z = float(_entry_value(entry, "zssurf", 0.0))
         return _rectangle_plane([0.0, domain[0], 0.0, domain[1], z, z], target_length=resolution)
     if btype in _HOLE_BOUNDARY_TYPES:
-        return _hole_surface_mesh(btype, entry, ptcond, domain, resolution)
+        return _hole_surface_mesh(btype, entry, domain, resolution)
     if btype == "plane-with-circle-hole":
-        return _plane_with_circle_hole_surface_mesh(entry, ptcond, index, domain, resolution)
+        return _plane_with_circle_hole_surface_mesh(entry, domain, resolution)
     if btype == "rectangle":
-        shape = _entry_value(entry, ptcond, "rectangle_shape", index, None)
+        shape = _entry_value(entry, "rectangle_shape", None)
         if shape is None:
             return None
         return _rectangle_mesh(shape, resolution)
     if btype == "rectangle-corners":
-        corners = _entry_value(entry, ptcond, "rectangle_corners", index, None)
+        corners = _entry_value(entry, "rectangle_corners", None)
         if corners is None:
             return None
         return _quad_mesh(corners, target_length=resolution)
     if btype == "cuboid":
-        shape = _entry_value(entry, ptcond, "cuboid_shape", index, None)
+        shape = _entry_value(entry, "cuboid_shape", None)
         if shape is None:
             return None
         return _box_mesh(shape, target_length=resolution)
     if btype == "sphere":
-        params = _boundary_sphere_params(entry, ptcond, index)
+        params = _boundary_sphere_params(entry)
         if params is None:
             return None
         return _sphere_mesh(params.center, params.radius, target_length=resolution)
     if _is_axis_boundary_type(btype, "cylinder") or _is_axis_boundary_type(btype, "open-cylinder"):
-        params = _boundary_cylinder_params(btype, entry, ptcond, index)
+        params = _boundary_cylinder_params(btype, entry)
         if params is None:
             return None
         return _cylinder_mesh(
@@ -601,7 +599,7 @@ def _mesh_for_boundary(
             target_length=resolution,
         )
     if _is_axis_boundary_type(btype, "disk"):
-        params = _boundary_disk_params(btype, entry, ptcond, index)
+        params = _boundary_disk_params(btype, entry)
         if params is None:
             return None
         return _annular_disk_mesh(
@@ -613,12 +611,12 @@ def _mesh_for_boundary(
             target_length=resolution,
         )
     if _is_axis_boundary_type(btype, "circle"):
-        params = _boundary_circle_params(btype, entry, ptcond, index)
+        params = _boundary_circle_params(btype, entry)
         if params is None:
             return None
         return _disk_mesh(params.center, params.radius, params.axis, target_length=resolution)
     if _is_axis_boundary_type(btype, "plane-with-circle"):
-        params = _boundary_plane_circle_params(btype, entry, ptcond, index)
+        params = _boundary_plane_circle_params(btype, entry)
         if params is None:
             return None
         return _plane_with_circle_mesh(params.center, params.radius, params.axis, domain, target_length=resolution)
@@ -673,34 +671,33 @@ def _finbound_primitives_for_object(entry: dict) -> list[FinboundPrimitive]:
 def _finbound_primitives_for_boundary(
     btype: str,
     entry: dict,
-    ptcond: dict,
     index: int,
     domain: tuple[float, float, float],
 ) -> list[FinboundPrimitive]:
     tag = int(entry.get("tag", entry.get("material_tag", index)))
     if btype == "flat-surface":
-        z = float(_entry_value(entry, ptcond, "zssurf", index, 0.0))
+        z = float(_entry_value(entry, "zssurf", 0.0))
         return [_axis_rectangle_primitive("z", [0.0, 0.0, z], domain[0], domain[1], tag)]
     if btype in _HOLE_BOUNDARY_TYPES:
-        return _hole_primitives(btype, entry, ptcond, domain, tag)
+        return _hole_primitives(btype, entry, domain, tag)
     if btype == "plane-with-circle-hole":
-        return _plane_with_circle_hole_primitives(entry, ptcond, index, domain, tag)
+        return _plane_with_circle_hole_primitives(entry, domain, tag)
     if btype == "rectangle":
-        shape = _entry_value(entry, ptcond, "rectangle_shape", index, None)
+        shape = _entry_value(entry, "rectangle_shape", None)
         return [] if shape is None else _rectangle_primitives(shape, tag)
     if btype == "rectangle-corners":
-        corners = _entry_value(entry, ptcond, "rectangle_corners", index, None)
+        corners = _entry_value(entry, "rectangle_corners", None)
         return [] if corners is None else _quad_primitives(corners, tag)
     if btype == "cuboid":
-        shape = _entry_value(entry, ptcond, "cuboid_shape", index, None)
+        shape = _entry_value(entry, "cuboid_shape", None)
         return [] if shape is None else _box_primitives(shape, tag)
     if btype == "sphere":
-        params = _boundary_sphere_params(entry, ptcond, index)
+        params = _boundary_sphere_params(entry)
         if params is None:
             return []
         return [_primitive("sphere", tag, [*_vector3(params.center), params.radius])]
     if _is_axis_boundary_type(btype, "cylinder") or _is_axis_boundary_type(btype, "open-cylinder"):
-        params = _boundary_cylinder_params(btype, entry, ptcond, index)
+        params = _boundary_cylinder_params(btype, entry)
         if params is None:
             return []
         return _cylinder_primitives(
@@ -712,7 +709,7 @@ def _finbound_primitives_for_boundary(
             open_side=params.open_side,
         )
     if _is_axis_boundary_type(btype, "disk"):
-        params = _boundary_disk_params(btype, entry, ptcond, index)
+        params = _boundary_disk_params(btype, entry)
         if params is None:
             return []
         return _annular_disk_primitives(
@@ -724,12 +721,12 @@ def _finbound_primitives_for_boundary(
             tag,
         )
     if _is_axis_boundary_type(btype, "circle"):
-        params = _boundary_circle_params(btype, entry, ptcond, index)
+        params = _boundary_circle_params(btype, entry)
         if params is None:
             return []
         return [_primitive(f"circle_{params.axis}", tag, [*_vector3(params.center), params.radius])]
     if _is_axis_boundary_type(btype, "plane-with-circle"):
-        params = _boundary_plane_circle_params(btype, entry, ptcond, index)
+        params = _boundary_plane_circle_params(btype, entry)
         if params is None:
             return []
         return [_primitive(f"plane_circle_hole_{params.axis}", tag, [*_vector3(params.center), params.radius])]
@@ -761,9 +758,9 @@ def _object_cylinder_params(
     return _CylinderParams(origin, radius, height, axis)
 
 
-def _boundary_sphere_params(entry: dict, ptcond: dict, index: int) -> Optional[_SphereParams]:
-    center = _entry_value(entry, ptcond, "sphere_origin", index, None)
-    radius = _entry_value(entry, ptcond, "sphere_radius", index, None)
+def _boundary_sphere_params(entry: dict) -> Optional[_SphereParams]:
+    center = _entry_value(entry, "sphere_origin", None)
+    radius = _entry_value(entry, "sphere_radius", None)
     if center is None or radius is None:
         return None
     return _SphereParams(center, float(radius))
@@ -772,12 +769,10 @@ def _boundary_sphere_params(entry: dict, ptcond: dict, index: int) -> Optional[_
 def _boundary_cylinder_params(
     btype: str,
     entry: dict,
-    ptcond: dict,
-    index: int,
 ) -> Optional[_CylinderParams]:
-    origin = _entry_value(entry, ptcond, "cylinder_origin", index, None)
-    radius = _entry_value(entry, ptcond, "cylinder_radius", index, None)
-    height = _entry_value(entry, ptcond, "cylinder_height", index, None)
+    origin = _entry_value(entry, "cylinder_origin", None)
+    radius = _entry_value(entry, "cylinder_radius", None)
+    height = _entry_value(entry, "cylinder_height", None)
     if origin is None or radius is None or height is None:
         return None
     return _CylinderParams(origin, float(radius), float(height), _axis_suffix(btype), btype.startswith("open-"))
@@ -786,13 +781,11 @@ def _boundary_cylinder_params(
 def _boundary_disk_params(
     btype: str,
     entry: dict,
-    ptcond: dict,
-    index: int,
 ) -> Optional[_DiskParams]:
-    origin = _entry_value(entry, ptcond, "disk_origin", index, None)
-    height = _entry_value(entry, ptcond, "disk_height", index, None)
-    radius = _entry_value(entry, ptcond, "disk_radius", index, None)
-    inner_radius = _entry_value(entry, ptcond, "disk_inner_radius", index, 0.0)
+    origin = _entry_value(entry, "disk_origin", None)
+    height = _entry_value(entry, "disk_height", None)
+    radius = _entry_value(entry, "disk_radius", None)
+    inner_radius = _entry_value(entry, "disk_inner_radius", 0.0)
     if origin is None or height is None or radius is None or inner_radius is None:
         return None
     return _DiskParams(origin, float(height), float(radius), float(inner_radius), _axis_suffix(btype))
@@ -801,11 +794,9 @@ def _boundary_disk_params(
 def _boundary_circle_params(
     btype: str,
     entry: dict,
-    ptcond: dict,
-    index: int,
 ) -> Optional[_CircleParams]:
-    center = _entry_value(entry, ptcond, "circle_origin", index, None)
-    radius = _entry_value(entry, ptcond, "circle_radius", index, None)
+    center = _entry_value(entry, "circle_origin", None)
+    radius = _entry_value(entry, "circle_radius", None)
     if center is None or radius is None:
         return None
     return _CircleParams(center, float(radius), _axis_suffix(btype))
@@ -814,68 +805,16 @@ def _boundary_circle_params(
 def _boundary_plane_circle_params(
     btype: str,
     entry: dict,
-    ptcond: dict,
-    index: int,
 ) -> Optional[_CircleParams]:
-    center = _entry_value(entry, ptcond, "plane_with_circle_origin", index, None)
-    radius = _entry_value(entry, ptcond, "plane_with_circle_radius", index, None)
+    center = _entry_value(entry, "plane_with_circle_origin", None)
+    radius = _entry_value(entry, "plane_with_circle_radius", None)
     if center is None or radius is None:
         return None
     return _CircleParams(center, float(radius), _axis_suffix(btype))
 
 
-def _entry_value(entry: dict, ptcond: dict, key: str, index: int, default: object = None) -> object:
-    if key in entry:
-        return entry[key]
-    if key not in ptcond:
-        return default
-    value = ptcond[key]
-    if not isinstance(value, list):
-        return value
-    if not value:
-        return default
-    if key in {"rectangle_shape", "cuboid_shape"}:
-        return _indexed_vector(value, index, 6)
-    if key == "rectangle_corners":
-        return _indexed_matrix(value, index, (3, 4))
-    if key in {
-        "sphere_origin",
-        "circle_origin",
-        "cylinder_origin",
-        "disk_origin",
-        "plane_with_circle_origin",
-    }:
-        return _indexed_vector(value, index, 3)
-    if index < len(value):
-        return value[index]
-    return default
-
-
-def _indexed_vector(value: list, index: int, width: int) -> object:
-    if len(value) == width and not isinstance(value[0], list):
-        return value
-    if index < len(value) and isinstance(value[index], list):
-        return value[index]
-    if len(value) == width and all(isinstance(item, list) for item in value):
-        return [value[axis][index] for axis in range(width)]
-    return None
-
-
-def _indexed_matrix(value: list, index: int, shape: tuple[int, int]) -> object:
-    array = np.asarray(value, dtype=np.float64)
-    if array.shape == shape:
-        return array
-    transposed_shape = (shape[1], shape[0])
-    if array.shape == transposed_shape:
-        return array.T
-    if array.ndim == 3:
-        if array.shape[0] > index and array.shape[1:] == shape:
-            return array[index]
-        if array.shape[0] > index and array.shape[1:] == transposed_shape:
-            return array[index].T
-        if array.shape[:2] == shape and array.shape[2] > index:
-            return array[:, :, index]
-    return None
+def _entry_value(entry: dict, key: str, default: object = None) -> object:
+    return entry.get(key, default)
 
 
 def _rectangle_mesh(shape: object, target_length: float | None) -> SurfaceMesh:
@@ -1127,15 +1066,14 @@ def _cap_with_rectangle_hole_mesh(
 
 def _hole_extent(
     entry: dict,
-    ptcond: dict,
 ) -> Optional[tuple[float, float, float, float, float, float]]:
     values = [
-        _hole_slot(entry, ptcond, "xlrechole", 0, None),
-        _hole_slot(entry, ptcond, "xurechole", 0, None),
-        _hole_slot(entry, ptcond, "ylrechole", 0, None),
-        _hole_slot(entry, ptcond, "yurechole", 0, None),
-        _hole_slot(entry, ptcond, "zlrechole", 1, None),
-        entry.get("zssurf", ptcond.get("zssurf")),
+        _hole_slot(entry, "xlrechole", 0, None),
+        _hole_slot(entry, "xurechole", 0, None),
+        _hole_slot(entry, "ylrechole", 0, None),
+        _hole_slot(entry, "yurechole", 0, None),
+        _hole_slot(entry, "zlrechole", 1, None),
+        entry.get("zssurf"),
     ]
     if any(value is None for value in values):
         return None
@@ -1145,11 +1083,9 @@ def _hole_extent(
     return xl, xu, yl, yu, zl, zu
 
 
-def _hole_slot(entry: dict, ptcond: dict, key: str, slot: int, default: object) -> object:
+def _hole_slot(entry: dict, key: str, slot: int, default: object) -> object:
     if key in entry:
         return _slot_value(entry[key], slot, default)
-    if key in ptcond:
-        return _slot_value(ptcond[key], slot, default)
     return default
 
 
@@ -1164,26 +1100,25 @@ def _slot_value(value: object, slot: int, default: object) -> object:
 def _hole_surface_mesh(
     btype: str,
     entry: dict,
-    ptcond: dict,
     domain: tuple[float, float, float],
     resolution: float | None,
 ) -> Optional[SurfaceMesh]:
-    extent = _hole_extent(entry, ptcond)
+    extent = _hole_extent(entry)
     if extent is None:
         return None
     xl, xu, yl, yu, zl, zu = extent
     if btype == "rectangle-hole":
         return _rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, domain, resolution)
     if btype == "dent-rectangle-hole":
-        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        rcurv = float(entry.get("rcurv", 1.0))
         return _dent_rectangle_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain, resolution)
     if btype == "cylinder-hole":
         return _cylinder_hole_mesh(xl, xu, yl, yu, zl, zu, domain, resolution)
     if btype == "hyperboloid-hole":
-        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        rcurv = float(entry.get("rcurv", 1.0))
         return _hyperboloid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain, resolution)
     if btype == "ellipsoid-hole":
-        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        rcurv = float(entry.get("rcurv", 1.0))
         return _ellipsoid_hole_mesh(xl, xu, yl, yu, zl, zu, rcurv, domain, resolution)
     return None
 
@@ -1191,26 +1126,25 @@ def _hole_surface_mesh(
 def _hole_primitives(
     btype: str,
     entry: dict,
-    ptcond: dict,
     domain: tuple[float, float, float],
     tag: int,
 ) -> list[FinboundPrimitive]:
-    extent = _hole_extent(entry, ptcond)
+    extent = _hole_extent(entry)
     if extent is None:
         return []
     xl, xu, yl, yu, zl, zu = extent
     if btype == "rectangle-hole":
         return _rectangle_hole_primitives(xl, xu, yl, yu, zl, zu, domain, tag)
     if btype == "dent-rectangle-hole":
-        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        rcurv = float(entry.get("rcurv", 1.0))
         return _dent_rectangle_hole_primitives(xl, xu, yl, yu, zl, zu, rcurv, domain, tag)
     if btype == "cylinder-hole":
         return _cylinder_hole_primitives(xl, xu, yl, yu, zl, zu, tag)
     if btype == "hyperboloid-hole":
-        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        rcurv = float(entry.get("rcurv", 1.0))
         return _hyperboloid_hole_primitives(xl, xu, yl, yu, zl, zu, rcurv, tag)
     if btype == "ellipsoid-hole":
-        rcurv = float(entry.get("rcurv", ptcond.get("rcurv", 1.0)))
+        rcurv = float(entry.get("rcurv", 1.0))
         return _ellipsoid_hole_primitives(xl, xu, yl, yu, zl, zu, rcurv, tag)
     return []
 
@@ -1874,14 +1808,12 @@ def _axis_plane_with_circle_grid(
 
 def _plane_with_circle_hole_primitives(
     entry: dict,
-    ptcond: dict,
-    index: int,
     domain: tuple[float, float, float],
     tag: int,
 ) -> list[FinboundPrimitive]:
-    zlower = _entry_value(entry, ptcond, "plane_with_circle_hole_zlower", index, None)
-    height = _entry_value(entry, ptcond, "plane_with_circle_hole_height", index, None)
-    radius = _entry_value(entry, ptcond, "plane_with_circle_hole_radius", index, None)
+    zlower = _entry_value(entry, "plane_with_circle_hole_zlower", None)
+    height = _entry_value(entry, "plane_with_circle_hole_height", None)
+    radius = _entry_value(entry, "plane_with_circle_hole_radius", None)
     if zlower is None or height is None or radius is None:
         return []
     zlower = float(zlower)
@@ -1900,14 +1832,12 @@ def _plane_with_circle_hole_primitives(
 
 def _plane_with_circle_hole_surface_mesh(
     entry: dict,
-    ptcond: dict,
-    index: int,
     domain: tuple[float, float, float],
     target_length: float | None,
 ) -> Optional[SurfaceMesh]:
-    zlower = _entry_value(entry, ptcond, "plane_with_circle_hole_zlower", index, None)
-    height = _entry_value(entry, ptcond, "plane_with_circle_hole_height", index, None)
-    radius = _entry_value(entry, ptcond, "plane_with_circle_hole_radius", index, None)
+    zlower = _entry_value(entry, "plane_with_circle_hole_zlower", None)
+    height = _entry_value(entry, "plane_with_circle_hole_height", None)
+    radius = _entry_value(entry, "plane_with_circle_hole_radius", None)
     if zlower is None or height is None or radius is None:
         return None
     zlower = float(zlower)

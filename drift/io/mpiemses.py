@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Iterable, Optional, Union
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.io.emses_units import EmsesUnitSystem
@@ -260,13 +261,12 @@ def _surface_illumination_from_shadow_mesh(
     return flags, angles
 
 
-def _nearest_shadow_faces(points: np.ndarray, centers: np.ndarray, *, chunk_size: int = 8192) -> np.ndarray:
-    nearest = np.zeros(points.shape[0], dtype=np.int64)
-    for start in range(0, points.shape[0], chunk_size):
-        stop = min(start + chunk_size, points.shape[0])
-        delta = points[start:stop, None, :] - centers[None, :, :]
-        nearest[start:stop] = np.argmin(np.sum(delta * delta, axis=2), axis=1)
-    return nearest
+def _nearest_shadow_faces(points: np.ndarray, centers: np.ndarray) -> np.ndarray:
+    if centers.shape[0] == 0:
+        return np.zeros(points.shape[0], dtype=np.int64)
+    tree = cKDTree(np.asarray(centers, dtype=np.float64))
+    _, nearest = tree.query(np.asarray(points, dtype=np.float64), k=1)
+    return np.asarray(nearest, dtype=np.int64)
 
 
 def import_plasma_toml_boundaries(

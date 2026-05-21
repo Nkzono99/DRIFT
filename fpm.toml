@@ -23,6 +23,7 @@ source-form = "free"
 [dependencies]
 futils = { git = "https://github.com/Nkzono99/futils", rev = "c0198325afa389ec82bdbd2451e95dd1a0a788a8" }
 finbound = { git = "https://github.com/Nkzono99/finbound", rev = "85487f3fd2044b6a93594c906d6dc033a18279c1" }
+ohhelpf = { git = "https://github.com/CS12-Laboratory/ohhelp-for-fpm.git", rev = "9ff643b2546df4d3fc897a98c637eb00bf3278c4" }
 
 [[executable]]
 name = "drift-sim"

@@ -34,7 +34,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh, accumulation/near-surface。release sampling は mesh 非依存 |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
-| Fortran parallel controls | 実装済み | OpenMP particle loop, MPI runtime startup, rank/world-size based particle split |
+| Fortran parallel controls | 部分実装 | OpenMP particle loop は thread-local accumulation + merge。MPI は runtime startup と rank/world-size based particle split。OhHelp 空間分割は設計中 |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 
@@ -47,6 +47,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
+| OhHelp spatial domain decomposition | 設計中 | `docs/parallelization.md`。MPIEMSES3D と同じ `ohhelp-for-fpm` を使い、field/charging/accumulation grid を rank-local slab + ghost に移す。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
 | shared MPI `/records` aggregation | 未実装 | 現状の shared MPI-HDF5 は粒子 hyperslab と final aggregate が対象。grid/surface time records は serial または rank-local fallback で確認する。 |

@@ -1,0 +1,89 @@
+# 並列化方針
+
+DRIFT の本線は、MPI による空間領域分割と OpenMP による rank 内粒子並列です。
+現状は MPI rank ごとに macro-particle の launch range を分ける暫定実装ですが、
+大規模計算では grid accumulation、field lookup、surface collision、HDF5 output を
+rank-local に抑えるため、MPIEMSES3D と同じく OhHelp を使った領域分割へ移行します。
+
+## 現状
+
+- OpenMP:
+  - `drift_simulation_particles` の active particle loop を並列化する。
+  - flux / accumulation / diagnostics は thread-local buffer に蓄積し、loop 後に merge する。
+  - shared accumulator へ直接書く helper には atomic fallback を残すが、通常 runner 経路では
+    thread-local merge を使う。
+- MPI:
+  - `drift_parallel_runtime` が MPI runtime startup、rank/world size 検出、rank 別 output directory を扱う。
+  - `mpi_particle_split = true` では launch table と macro-particle count を rank で分割する。
+  - field grid、charging LUT、finbound geometry、accumulation grid は各 rank が full copy を持つ。
+  - shared MPI-HDF5 は粒子 trajectory hyperslab と final aggregate には対応しているが、
+    `/records` の rank-local spatial write は未実装。
+
+この暫定方式は実装が単純ですが、grid product の memory が rank 数に比例して増えます。
+2000 core 規模では粒子計算より、full grid の複製と allreduce/final gather が先に律速します。
+
+## OhHelp 移行の対象
+
+MPIEMSES3D では `ohhelp-for-fpm` を `fpm.toml` に直接依存として追加し、
+`src/mpi/ohhelp/m_ohhelp.F90` で `ohhelp3` を re-export しています。初期化は
+`oh3_init` に subdomain range、neighbor map、field type、particle buffer を渡し、
+実行中は次の API を使います。
+
+- `oh3_map_particle_to_subdomain`: 位置から所有 subdomain を得る。
+- `oh2_inject_particle`: 新規粒子を owner rank へ登録する。
+- `oh3_transbound`: rank 間を越えた粒子移動と load balance。
+- `oh3_reduce_field`, `oh3_allreduce_field`, `oh3_exchange_borders`, `oh3_bcast_field`:
+  ghost cell と rank 境界の field / accumulation 同期。
+
+DRIFT でそのまま使うには、次を rank-local 化する必要があります。
+
+- `t_FieldGrid`: `Ex/Ey/Ez/phi` の local slab と ghost。component offset 付き補間は local index へ変換する。
+- `t_ChargingLUT`: `psi_eq/tau_Q` の local slab と ghost。field grid と同じ ownership にする。
+- `t_FluxAccumulator`: density、flux、generated/impact accumulation を local grid にする。
+- `t_FinboundGeometry`: global primitive は持てるが、collision query は local slab と近傍 ghost に限定できる形にする。
+- `t_LaunchTable`: release source 位置を owner subdomain へ inject し、rank striding ではなく spatial ownership で分配する。
+- HDF5 output: `/records` と final grid を local hyperslab で逐次 flush する。
+
+## 実装順
+
+1. OhHelp build boundary を追加する。
+   - `fpm.toml` に `ohhelpf` を固定 revision で追加する。
+   - `src/mpi/ohhelp/` に薄い wrapper module を置く。
+   - この段階では既存 particle split の挙動は変えず、OpenMP test と MPI runtime build を壊さないことを確認する。
+2. 静的空間分割 state を DRIFT 側に導入する。
+   - config に `[parallel].decomposition = "spatial"` と `[parallel].nodes = [nx, ny, nz]` を追加する。
+   - `nodes` 積が MPI communicator size と一致しない場合は起動時に停止する。
+   - まず load balancing なしで、global grid から local bounds と ghost bounds を決める。
+3. Grid product を local allocation に変える。
+   - field / charging / flux accumulator を local slab へ読み込む。
+   - particle 位置は SI 座標のまま保持し、lookup 時だけ local fractional coordinate に変換する。
+   - output は local hyperslab write + flush を本線にする。
+4. 粒子 ownership と migration を入れる。
+   - release source は `oh3_map_particle_to_subdomain` で owner rank を決め、owner だけが粒子を生成する。
+   - step 後に subdomain 外へ出た粒子を migration buffer へ移し、OhHelp transfer を呼ぶ。
+   - OpenMP は rank 内の active particle loop に限定する。
+5. Dynamic load balancing を有効化する。
+   - 粒子数 histogram と local work estimate を OhHelp に渡す。
+   - subdomain 変更後に local grid bounds、collision geometry cache、output hyperslab を更新する。
+
+## 設計上の注意
+
+- DRIFT は field solve をしない forward simulator なので、MPIEMSES3D の field solver 全体は不要です。
+  ただし accumulation grid と charging lookup には ghost exchange が必要です。
+- surface mesh を密に持つ設計へ戻さず、collision は finbound、蓄積は grid CIC を本線にします。
+- release kernel は coarse / representative source を使い、dense surface face 数を particle source 数へ
+  直接伝播させません。
+- OpenMP 領域内で Intel Fortran が contained subroutine を outline すると不安定になる例が
+  MPIEMSES3D にあります。DRIFT でも大規模 OpenMP 経路で問題が出る場合は、
+  particle loop helper を module procedure へ移します。
+
+## 近い上限見積もり
+
+rank-local grid 化前の full-copy 方式では、grid memory と final allreduce が rank 数に比例して重くなります。
+prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。
+
+- dense surface mesh 依存を release / accumulation / collision から外す。
+- particle trajectory は既定で出さず、grid record を逐次 flush する。
+- grid record は `output_shape` などで粗視化できるようにする。
+- steady source は `macro_particles_per_step` と `active_particle_limit` で上限を持たせる。
+- 本体実行では空間分割後に local grid output を直接 HDF5 hyperslab へ書く。

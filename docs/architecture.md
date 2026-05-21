@@ -22,6 +22,8 @@ Python 側にはシミュレーション backend を置きません。
   - `src/io/hdf5/`: canonical HDF5 product の読み書き。
   - `src/io/diagnostics/`: text/CSV fallback diagnostics。
   - `src/mpi/runtime/`: MPI startup、rank split、output policy。
+  - 将来の `src/mpi/ohhelp/`: OhHelp 領域分割 wrapper。設計方針は
+    [parallelization.md](parallelization.md) に置きます。
 - `drift/`: Python パッケージ。canonical HDF5 データモデル、
   MPIEMSES3D import、prepare workflow、可視化・解析の実装層。
   - `drift/io/`: canonical HDF5 product と schema/metadata 周辺。
@@ -65,6 +67,8 @@ rank別HDF5出力を使います。raw CSV は `[output] raw_csv = true` の
 デバッグ実行だけ出します。
 HDF5 は常時有効で、`fields.field_snapshot`、`source.release_kernels`、
 `charging.charging_lut` を直接読み、combined `dust_output.h5` を直接書けます。
+大規模実行では rank ごとの full grid 複製を避けるため、OhHelp による
+MPI 空間領域分割と rank-local HDF5 hyperslab output へ移行します。
 
 Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade とし、内部責務を
 次のモジュールへ分けています。

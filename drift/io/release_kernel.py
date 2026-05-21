@@ -91,6 +91,7 @@ class ReleaseKernels:
     representative_face_id: np.ndarray
     representative_velocity: np.ndarray
     representative_charge: np.ndarray
+    direction: DistributionSpec
     assignment_face_id: np.ndarray
     assignment_representative_id: np.ndarray
     assignment_rank: np.ndarray
@@ -183,6 +184,7 @@ class ReleaseKernels:
             sizes.size,
             positive=False,
         )
+        direction_spec = _normalize_direction_spec(direction)
         assign_face, assign_rep, assign_rank, assign_weight, assign_distance = _normalize_assignment(
             faces,
             rep_id,
@@ -209,6 +211,7 @@ class ReleaseKernels:
             representative_face_id=np.ascontiguousarray(rep_face),
             representative_velocity=np.ascontiguousarray(velocity_value),
             representative_charge=np.ascontiguousarray(charge_value),
+            direction=direction_spec,
             assignment_face_id=np.ascontiguousarray(assign_face),
             assignment_representative_id=np.ascontiguousarray(assign_rep),
             assignment_rank=np.ascontiguousarray(assign_rank),
@@ -243,6 +246,7 @@ class ReleaseKernels:
                 representative_face_id=np.asarray(representatives["face_id"]),
                 representative_velocity=np.asarray(representatives["velocity"]["value"]),
                 representative_charge=np.asarray(representatives["charge"]["value"]),
+                direction=DistributionSpec.read(representatives["direction"], default="surface_normal"),
                 assignment_face_id=np.asarray(assignment["face_id"]),
                 assignment_representative_id=np.asarray(assignment["representative_id"]),
                 assignment_rank=np.asarray(assignment["rank"]),
@@ -283,7 +287,7 @@ class ReleaseKernels:
             charge.attrs["representation"] = "constant_by_representative_size"
             charge.create_dataset("value", data=self.representative_charge)
             direction = representatives.create_group("direction")
-            direction.attrs["representation"] = "surface_normal"
+            self.direction.write(direction)
             assignment = handle.create_group("assignment")
             assignment.create_dataset("face_id", data=self.assignment_face_id)
             assignment.create_dataset("representative_id", data=self.assignment_representative_id)
@@ -338,7 +342,7 @@ class ReleaseKernels:
 
         rep_slot = self._sample_representative_slots(source_face, rng)
         speed = self.representative_velocity[rep_slot, size_slot]
-        direction = np.ascontiguousarray(normals, dtype=np.float64)
+        direction = self._sample_directions(normals, rng)
         velocity = speed[:, None] * direction
         charge = self.representative_charge[rep_slot, size_slot]
         weight = np.full(n_particles, total_rate / float(n_particles), dtype=np.float64)
@@ -383,6 +387,22 @@ class ReleaseKernels:
         if self.radius_sampling == "log_uniform":
             return np.exp(rng.uniform(np.log(lower), np.log(upper)))
         raise ValueError(f"unsupported radius_sampling: {self.radius_sampling}")
+
+    def _sample_directions(self, normals: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        normals = _unit_vectors(normals)
+        if self.direction.representation == "surface_normal":
+            return np.ascontiguousarray(normals, dtype=np.float64)
+        if self.direction.representation == "cone":
+            theta_rms = float(self.direction.attrs.get("theta_rms", 0.0))
+            if theta_rms <= 0.0:
+                return np.ascontiguousarray(normals, dtype=np.float64)
+            theta = np.minimum(rng.rayleigh(theta_rms / np.sqrt(2.0), size=normals.shape[0]), 0.5 * np.pi)
+            phi = rng.uniform(0.0, 2.0 * np.pi, size=normals.shape[0])
+            return _directions_from_angles(normals, theta, phi)
+        if self.direction.representation == "histogram":
+            theta, phi = _sample_direction_histogram(self.direction, normals.shape[0], rng)
+            return _directions_from_angles(normals, theta, phi)
+        raise ValueError(f"unsupported launch direction: {self.direction.representation}")
 
 
 def _representative_scalar_values(
@@ -429,6 +449,88 @@ def _source_matrix(value: Optional[object], nface: int, *, default: tuple[float,
     if array.shape != (nface, 3):
         raise ValueError(f"{name} must have shape (n_face, 3)")
     return array
+
+
+def _normalize_direction_spec(spec: Optional[DistributionSpec]) -> DistributionSpec:
+    if spec is None:
+        return DistributionSpec(representation="surface_normal", values={}, attrs={})
+    if spec.representation == "surface_normal":
+        return DistributionSpec(representation="surface_normal", values={}, attrs={})
+    if spec.representation == "cone":
+        theta_rms = float(spec.attrs.get("theta_rms", 0.0))
+        if theta_rms < 0.0:
+            raise ValueError("launch direction cone theta_rms must be non-negative")
+        return DistributionSpec(representation="cone", values={}, attrs={"theta_rms": theta_rms})
+    if spec.representation == "histogram":
+        theta_edges = np.asarray(spec.values["theta_bin_edges"], dtype=np.float64)
+        phi_edges = np.asarray(spec.values["phi_bin_edges"], dtype=np.float64)
+        pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
+        if theta_edges.ndim != 1 or phi_edges.ndim != 1:
+            raise ValueError("launch direction histogram edges must be 1D")
+        if theta_edges.size < 2 or phi_edges.size < 2:
+            raise ValueError("launch direction histogram requires at least one theta and phi bin")
+        if np.any(np.diff(theta_edges) <= 0.0) or np.any(np.diff(phi_edges) <= 0.0):
+            raise ValueError("launch direction histogram edges must be strictly increasing")
+        if pdf.shape != (theta_edges.size - 1, phi_edges.size - 1):
+            raise ValueError("launch direction histogram pdf must match theta and phi bins")
+        if np.any(pdf < 0.0) or float(np.sum(pdf)) <= 0.0:
+            raise ValueError("launch direction histogram pdf must be non-negative with positive sum")
+        return DistributionSpec(
+            representation="histogram",
+            values={
+                "theta_bin_edges": theta_edges,
+                "phi_bin_edges": phi_edges,
+                "pdf": pdf,
+            },
+            attrs={},
+        )
+    raise ValueError(f"unsupported launch direction: {spec.representation}")
+
+
+def _unit_vectors(vectors: np.ndarray) -> np.ndarray:
+    values = np.asarray(vectors, dtype=np.float64)
+    norm = np.linalg.norm(values, axis=1)
+    result = np.zeros_like(values, dtype=np.float64)
+    valid = norm > 0.0
+    result[valid] = values[valid] / norm[valid, None]
+    result[~valid] = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    return result
+
+
+def _directions_from_angles(normals: np.ndarray, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
+    u, v = _tangent_basis(normals)
+    sin_theta = np.sin(theta)
+    directions = (
+        np.cos(theta)[:, None] * normals
+        + sin_theta[:, None] * np.cos(phi)[:, None] * u
+        + sin_theta[:, None] * np.sin(phi)[:, None] * v
+    )
+    return np.ascontiguousarray(_unit_vectors(directions), dtype=np.float64)
+
+
+def _tangent_basis(normals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    reference = np.tile(np.array([1.0, 0.0, 0.0], dtype=np.float64), (normals.shape[0], 1))
+    near_x = np.abs(np.sum(normals * reference, axis=1)) > 0.9
+    reference[near_x] = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    u = _unit_vectors(np.cross(normals, reference))
+    v = _unit_vectors(np.cross(normals, u))
+    return u, v
+
+
+def _sample_direction_histogram(
+    spec: DistributionSpec,
+    count: int,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    theta_edges = np.asarray(spec.values["theta_bin_edges"], dtype=np.float64)
+    phi_edges = np.asarray(spec.values["phi_bin_edges"], dtype=np.float64)
+    pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
+    probabilities = np.ravel(pdf) / float(np.sum(pdf))
+    flat = rng.choice(probabilities.size, size=count, p=probabilities)
+    theta_bin, phi_bin = np.unravel_index(flat, pdf.shape)
+    theta = rng.uniform(theta_edges[theta_bin], theta_edges[theta_bin + 1])
+    phi = rng.uniform(phi_edges[phi_bin], phi_edges[phi_bin + 1])
+    return theta, phi
 
 
 def _normalize_assignment(

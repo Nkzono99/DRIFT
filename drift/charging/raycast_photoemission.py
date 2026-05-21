@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
@@ -11,10 +12,6 @@ from drift.surface.signed_distance import segment_triangle_intersection_fraction
 
 
 def _load_toml(path: Union[str, Path]) -> dict:
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib
     with open(path, "rb") as handle:
         return tomllib.load(handle)
 

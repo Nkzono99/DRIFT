@@ -274,23 +274,26 @@ def prepare_phase(
 
     needs_grid_vdist = vdist_target_mode in {"grid", "both"} and charging_lut is None
     needs_surface_vdist = vdist_target_mode in {"surface", "both"} and surface_charging_lut is None
-    runner_targets = tuple(
-        target for target, needed in (("grid", needs_grid_vdist), ("surface", needs_surface_vdist)) if needed
+    vdist_requests = (
+        ("grid", needs_grid_vdist, grid_vdist, "charging_lut"),
+        ("surface", needs_surface_vdist, surface_vdist, "surface_charging_lut"),
     )
+    runner_targets = tuple(target for target, needed, _, _ in vdist_requests if needed)
     if needs_grid_vdist or needs_surface_vdist:
         if field_for_tables is not None:
-            if needs_grid_vdist:
-                grid_lut = grid_vdist["lut"]
+            for target, needed, paths, input_key in vdist_requests:
+                if not needed:
+                    continue
+                lut_path = paths["lut"]
                 _prepare_vdist_target(
                     manifest,
                     field_for_tables=field_for_tables,
-                    output=output,
-                    target="grid",
-                    jobs_path=grid_vdist["jobs"],
-                    runlist_path=grid_vdist["runlist"],
-                    execution_path=grid_vdist["execution"],
-                    currents_path=grid_vdist["currents"],
-                    lut_path=grid_lut,
+                    target=target,
+                    jobs_path=paths["jobs"],
+                    runlist_path=paths["runlist"],
+                    execution_path=paths["execution"],
+                    currents_path=paths["currents"],
+                    lut_path=lut_path,
                     plasma=plasma,
                     vdist_command_template=vdist_command_template,
                     vdist_workdir=vdist_workdir,
@@ -306,39 +309,12 @@ def prepare_phase(
                     progress=progress,
                 )
                 if execute and run_vdist:
-                    charging_lut = grid_lut
-                    manifest["inputs"]["charging_lut"] = str(charging_lut)
-                    manifest["outputs"]["charging_lut"] = str(charging_lut)
-            if needs_surface_vdist:
-                surface_lut = surface_vdist["lut"]
-                _prepare_vdist_target(
-                    manifest,
-                    field_for_tables=field_for_tables,
-                    output=output,
-                    target="surface",
-                    jobs_path=surface_vdist["jobs"],
-                    runlist_path=surface_vdist["runlist"],
-                    execution_path=surface_vdist["execution"],
-                    currents_path=surface_vdist["currents"],
-                    lut_path=surface_lut,
-                    plasma=plasma,
-                    vdist_command_template=vdist_command_template,
-                    vdist_workdir=vdist_workdir,
-                    vdist_psi_grid=vdist_psi_grid,
-                    vdist_input_units=vdist_input_units,
-                    vdist_output_units=vdist_output_units,
-                    vdist_max_grid_targets=vdist_max_grid_targets,
-                    vdist_grid_selection=vdist_grid_selection,
-                    vdist_interpolation_neighbors=vdist_interpolation_neighbors,
-                    vdist_velocity_range_config=vdist_velocity_range_config,
-                    execute=execute,
-                    run_vdist=run_vdist,
-                    progress=progress,
-                )
-                if execute and run_vdist:
-                    surface_charging_lut = surface_lut
-                    manifest["inputs"]["surface_charging_lut"] = str(surface_charging_lut)
-                    manifest["outputs"]["surface_charging_lut"] = str(surface_charging_lut)
+                    if input_key == "charging_lut":
+                        charging_lut = lut_path
+                    else:
+                        surface_charging_lut = lut_path
+                    manifest["inputs"][input_key] = str(lut_path)
+                    manifest["outputs"][input_key] = str(lut_path)
         else:
             pending_outputs: dict[str, Path] = {}
             if needs_grid_vdist:
@@ -683,7 +659,6 @@ def _prepare_vdist_target(
     manifest: dict[str, Any],
     *,
     field_for_tables: Path,
-    output: Path,
     target: str,
     jobs_path: Path,
     runlist_path: Path,

@@ -1,13 +1,10 @@
 from __future__ import annotations
 
+import tomllib
 from typing import Any
 
 
 def load_toml(path: str) -> dict[str, Any]:
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib
     with open(path, "rb") as handle:
         return tomllib.load(handle)
 

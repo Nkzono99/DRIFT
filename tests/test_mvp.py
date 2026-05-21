@@ -2634,6 +2634,8 @@ direction_theta_rms_deg = 5.0
         self.assertGreater(float(kernel.representative_velocity[0, 0]), 0.0)
         self.assertEqual(kernel.representative_charge.shape, (1, 1))
         self.assertAlmostEqual(float(kernel.representative_charge[0, 0]), 1.0e-15)
+        self.assertEqual(kernel.direction.representation, "cone")
+        self.assertAlmostEqual(float(kernel.direction.attrs["theta_rms"]), np.deg2rad(5.0))
 
     def test_radius_sampling_within_size_bin(self) -> None:
         field = make_field()
@@ -2685,8 +2687,11 @@ direction_theta_rms_deg = 5.0
             dust_density=3000.0,
         )
         normals = field.surface.face_normal[batch.source_face]
-        cos_theta = np.sum(batch.velocity * normals, axis=1)
+        speed = np.linalg.norm(batch.velocity, axis=1)
+        direction = batch.velocity / speed[:, None]
+        cos_theta = np.sum(direction * normals, axis=1)
         self.assertTrue(np.all(cos_theta > np.cos(0.05)))
+        self.assertGreater(float(np.max(np.linalg.norm(direction - normals, axis=1))), 0.0)
 
 
 class CollisionTests(unittest.TestCase):

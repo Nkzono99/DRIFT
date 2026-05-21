@@ -3,7 +3,11 @@ module drift_domain_decomposition
   private
 
   public :: t_SpatialDecomposition
+  public :: cell_from_linear_index
+  public :: cell_is_local
   public :: initialize_spatial_decomposition
+  public :: linear_cell_index
+  public :: local_cell_count
   public :: owner_rank_from_cell
   public :: split_axis_range
 
@@ -87,6 +91,66 @@ contains
     end do
     owner = coord(1) + coord(2) * nodes(1) + coord(3) * nodes(1) * nodes(2)
   end function owner_rank_from_cell
+
+  pure integer function linear_cell_index(cell, global_shape) result(index)
+    integer, intent(in) :: cell(3)
+    integer, intent(in) :: global_shape(3)
+
+    if (any(global_shape <= 0) .or. any(cell < 1) .or. any(cell > global_shape)) then
+      index = 0
+      return
+    end if
+    index = cell(1) + (cell(2) - 1) * global_shape(1) + &
+      (cell(3) - 1) * global_shape(1) * global_shape(2)
+  end function linear_cell_index
+
+  pure function cell_from_linear_index(index, global_shape) result(cell)
+    integer, intent(in) :: index
+    integer, intent(in) :: global_shape(3)
+    integer :: cell(3)
+    integer :: zero_based
+    integer :: plane
+
+    cell = 0
+    if (any(global_shape <= 0) .or. index < 1 .or. index > product(global_shape)) return
+    zero_based = index - 1
+    plane = global_shape(1) * global_shape(2)
+    cell(3) = zero_based / plane + 1
+    zero_based = mod(zero_based, plane)
+    cell(2) = zero_based / global_shape(1) + 1
+    cell(1) = mod(zero_based, global_shape(1)) + 1
+  end function cell_from_linear_index
+
+  pure logical function cell_is_local(cell, decomp, include_ghost) result(is_local)
+    integer, intent(in) :: cell(3)
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    logical, intent(in), optional :: include_ghost
+    logical :: with_ghost
+
+    with_ghost = .false.
+    if (present(include_ghost)) with_ghost = include_ghost
+    if (with_ghost) then
+      is_local = all(cell >= decomp%ghost_lower) .and. all(cell <= decomp%ghost_upper)
+    else
+      is_local = all(cell >= decomp%lower) .and. all(cell <= decomp%upper)
+    end if
+  end function cell_is_local
+
+  pure integer function local_cell_count(decomp, include_ghost) result(count)
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    logical, intent(in), optional :: include_ghost
+    integer :: extent(3)
+    logical :: with_ghost
+
+    with_ghost = .false.
+    if (present(include_ghost)) with_ghost = include_ghost
+    if (with_ghost) then
+      extent = max(0, decomp%ghost_upper - decomp%ghost_lower + 1)
+    else
+      extent = max(0, decomp%upper - decomp%lower + 1)
+    end if
+    count = product(extent)
+  end function local_cell_count
 
   integer function owner_axis_coord(index, count, parts) result(coord)
     integer, intent(in) :: index

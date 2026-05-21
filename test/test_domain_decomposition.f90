@@ -1,10 +1,12 @@
 program test_domain_decomposition
-  use drift_domain_decomposition, only: initialize_spatial_decomposition, owner_rank_from_cell, split_axis_range, &
+  use drift_domain_decomposition, only: cell_from_linear_index, cell_is_local, initialize_spatial_decomposition, &
+                                        linear_cell_index, local_cell_count, owner_rank_from_cell, split_axis_range, &
                                         t_SpatialDecomposition
-  use test_helpers, only: assert_equal_int
+  use test_helpers, only: assert_equal_int, assert_true
   implicit none
 
   type(t_SpatialDecomposition) :: decomp
+  integer :: cell(3)
   integer :: lower
   integer :: upper
 
@@ -34,6 +36,16 @@ program test_domain_decomposition
   call assert_equal_int("owner x upper", owner_rank_from_cell([10, 1, 1], [10, 8, 6], [2, 2, 1]), 1)
   call assert_equal_int("owner y upper", owner_rank_from_cell([1, 8, 1], [10, 8, 6], [2, 2, 1]), 2)
   call assert_equal_int("owner xy upper", owner_rank_from_cell([10, 8, 6], [10, 8, 6], [2, 2, 1]), 3)
+  call assert_equal_int("local cell count", local_cell_count(decomp), 120)
+  call assert_equal_int("local ghost cell count", local_cell_count(decomp, include_ghost=.true.), 180)
+  call assert_true("owned cell is local", cell_is_local([3, 6, 2], decomp))
+  call assert_true("ghost cell is not owned", .not. cell_is_local([3, 4, 2], decomp))
+  call assert_true("ghost cell is in ghost extent", cell_is_local([3, 4, 2], decomp, include_ghost=.true.))
+  call assert_equal_int("linear cell x-fast", linear_cell_index([2, 3, 4], [5, 6, 7]), 102)
+  cell = cell_from_linear_index(102, [5, 6, 7])
+  call assert_equal_int("linear inverse x", cell(1), 2)
+  call assert_equal_int("linear inverse y", cell(2), 3)
+  call assert_equal_int("linear inverse z", cell(3), 4)
 
   print *, "test_domain_decomposition: all tests passed."
 end program test_domain_decomposition

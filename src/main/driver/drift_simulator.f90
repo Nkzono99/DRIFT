@@ -484,7 +484,7 @@ contains
     if (field_grid%enabled) return
     if (len_trim(path) == 0) return
     inquire (file=trim(path), exist=exists)
-    if (.not. exists) return
+    if (.not. exists) error stop "fields.field_snapshot was configured but the file does not exist"
 
     call read_field_snapshot_hdf5(trim(path), field_grid)
   end subroutine read_field_snapshot_if_available
@@ -497,11 +497,16 @@ contains
     logical :: release_exists
 
     if (charging_table%enabled) return
+    if (len_trim(config%charging_lut) > 0) then
+      inquire (file=trim(config%charging_lut), exist=lut_exists)
+      if (.not. lut_exists) error stop "charging.charging_lut was configured but the file does not exist"
+    end if
+    if (len_trim(config%source_release_kernel) > 0) then
+      inquire (file=trim(config%source_release_kernel), exist=release_exists)
+      if (.not. release_exists) error stop "source.release_kernels was configured but the file does not exist"
+    end if
     if (.not. field_grid%enabled) return
     if (len_trim(config%charging_lut) == 0 .or. len_trim(config%source_release_kernel) == 0) return
-    inquire (file=trim(config%charging_lut), exist=lut_exists)
-    inquire (file=trim(config%source_release_kernel), exist=release_exists)
-    if (.not. lut_exists .or. .not. release_exists) return
 
     call read_charging_lut_table_hdf5(trim(config%charging_lut), trim(config%source_release_kernel), field_grid, charging_table)
   end subroutine read_charging_lut_if_available
@@ -515,7 +520,7 @@ contains
     if (surface_mesh%enabled) return
     if (len_trim(path) == 0) return
     inquire (file=trim(path), exist=exists)
-    if (.not. exists) return
+    if (.not. exists) error stop "fields.field_snapshot was configured but the file does not exist"
 
     call read_surface_mesh_hdf5(trim(path), surface_mesh, size_bin_count)
   end subroutine read_surface_mesh_if_available
@@ -528,7 +533,7 @@ contains
     if (finbound_geometry%enabled) return
     if (len_trim(path) == 0) return
     inquire (file=trim(path), exist=exists)
-    if (.not. exists) return
+    if (.not. exists) error stop "fields.field_snapshot was configured but the file does not exist"
 
     call read_finbound_primitives_hdf5(trim(path), finbound_geometry)
   end subroutine read_finbound_primitives_if_available

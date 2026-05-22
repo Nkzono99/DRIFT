@@ -169,6 +169,7 @@ contains
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(radius)
     speed = sqrt(dot_product(velocity, velocity))
+    !$omp simd
     do item = 1, stencil_count
       flux%impact_count(slots(item)) = flux%impact_count(slots(item)) + weights(item) * weight
       flux%impact_charge(slots(item)) = flux%impact_charge(slots(item)) + weights(item) * weight * charge
@@ -196,6 +197,7 @@ contains
     call build_cic_stencil(flux, position, particle%size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(particle%radius)
+    !$omp simd
     do item = 1, stencil_count
       count_values(slots(item)) = count_values(slots(item)) + weights(item) * particle%weight
       charge_values(slots(item)) = charge_values(slots(item)) + weights(item) * particle%weight * particle%charge
@@ -299,6 +301,7 @@ contains
     call build_cic_stencil(flux, midpoint, particle%size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(particle%radius)
+    !$omp simd
     do item = 1, stencil_count
       weighted_cell_volume = weights(item) / flux%cell_volume
       weighted_count = particle%weight * weighted_cell_volume
@@ -341,6 +344,7 @@ contains
     call build_cic_stencil(flux, midpoint, size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(radius)
+    !$omp simd
     do item = 1, stencil_count
       weighted_cell_volume = weights(item) / flux%cell_volume
       weighted_count = weight * weighted_cell_volume

@@ -192,15 +192,29 @@ contains
   subroutine add_flux_array(target, source)
     real(dp), allocatable, intent(inout) :: target(:)
     real(dp), allocatable, intent(in) :: source(:)
+    integer :: item
 
-    if (allocated(target) .and. allocated(source)) target = target + source
+    if (allocated(target) .and. allocated(source)) then
+      if (size(target) /= size(source)) error stop "flux array shape mismatch"
+      !$omp simd
+      do item = 1, size(target)
+        target(item) = target(item) + source(item)
+      end do
+    end if
   end subroutine add_flux_array
 
   subroutine copy_flux_array(source, target)
     real(dp), allocatable, intent(in) :: source(:)
     real(dp), allocatable, intent(inout) :: target(:)
+    integer :: item
 
-    if (allocated(target) .and. allocated(source)) target = source
+    if (allocated(target) .and. allocated(source)) then
+      if (size(target) /= size(source)) error stop "flux array shape mismatch"
+      !$omp simd
+      do item = 1, size(target)
+        target(item) = source(item)
+      end do
+    end if
   end subroutine copy_flux_array
 
   subroutine copy_flux_slot_value(source, source_slot, target, target_slot)

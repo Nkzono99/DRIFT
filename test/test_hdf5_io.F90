@@ -1,11 +1,14 @@
 program test_hdf5_io
   use drift_config, only: read_drift_config, t_DriftConfig
-  use drift_hdf5_io, only: read_field_snapshot_hdf5, read_release_kernel_sampler_hdf5, write_dust_output_hdf5
+  use drift_domain_decomposition, only: initialize_spatial_decomposition, t_SpatialDecomposition
+  use drift_hdf5_io, only: read_field_snapshot_hdf5, read_field_snapshot_hdf5_spatial, &
+    read_field_snapshot_metadata_hdf5, read_release_kernel_sampler_hdf5, write_dust_output_hdf5
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulator, only: run_configured_simulation
   use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_TrajectoryHistory
+  use drift_spatial_grid_slices, only: slice_field_grid_spatial
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory, &
     require_hdf5_ok, write_field_snapshot_file, write_minimal_release_kernel
   use HDF5
@@ -18,6 +21,7 @@ program test_hdf5_io
   call test_dust_output_zero_trajectory_records()
   call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
+  call test_field_snapshot_metadata_and_spatial_read()
   call test_python_field_snapshot_read()
   call test_zero_face_release_kernel_read()
   print *, "test_hdf5_io: all tests passed."
@@ -317,16 +321,81 @@ contains
     call assert_close("field Ez flattened", field_grid%electric_z(cell), ez(i, j, k))
   end subroutine test_field_snapshot_read
 
+  subroutine test_field_snapshot_metadata_and_spatial_read()
+    character(len=*), parameter :: path = "build/test_hdf5_io_field_snapshot_spatial.h5"
+    type(t_FieldGrid) :: metadata_grid
+    type(t_FieldGrid) :: full_grid
+    type(t_FieldGrid) :: sliced_grid
+    type(t_FieldGrid) :: hyperslab_grid
+    type(t_SpatialDecomposition) :: decomp
+    real(dp) :: x(4)
+    real(dp) :: y(3)
+    real(dp) :: z(3)
+    real(dp) :: ex(4, 3, 3)
+    real(dp) :: ey(4, 3, 3)
+    real(dp) :: ez(4, 3, 3)
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: cell
+    integer :: decomp_nodes(3)
+
+    x = [0.0_dp, 1.0_dp, 2.0_dp, 3.0_dp]
+    y = [10.0_dp, 12.0_dp, 14.0_dp]
+    z = [-2.0_dp, 0.0_dp, 2.0_dp]
+    do k = 1, size(z)
+      do j = 1, size(y)
+        do i = 1, size(x)
+          ex(i, j, k) = 1000.0_dp * i + 100.0_dp * j + real(k, dp)
+          ey(i, j, k) = ex(i, j, k) + 10000.0_dp
+          ez(i, j, k) = ex(i, j, k) + 20000.0_dp
+        end do
+      end do
+    end do
+
+    call write_field_snapshot_file(path, x, y, z, ex, ey, ez)
+    call read_field_snapshot_metadata_hdf5(path, metadata_grid)
+    call assert_true("field metadata enabled", metadata_grid%enabled)
+    call assert_equal_int("field metadata nx", metadata_grid%shape(1), size(x))
+    call assert_equal_int("field metadata ny", metadata_grid%shape(2), size(y))
+    call assert_equal_int("field metadata nz", metadata_grid%shape(3), size(z))
+    call assert_true("field metadata omits Ex", .not. allocated(metadata_grid%electric_x))
+    call assert_close_vec("field metadata lower", metadata_grid%lower, [x(1), y(1), z(1)])
+    call assert_close_vec("field metadata spacing", metadata_grid%spacing, [1.0_dp, 2.0_dp, 2.0_dp])
+
+    decomp_nodes = [2, 1, 1]
+    call initialize_spatial_decomposition(metadata_grid%shape, decomp_nodes, 1, decomp, ghost_width=1)
+    call read_field_snapshot_hdf5(path, full_grid)
+    call slice_field_grid_spatial(full_grid, decomp, sliced_grid, include_ghost=.true.)
+    call read_field_snapshot_hdf5_spatial(path, decomp, hyperslab_grid, include_ghost=.true.)
+
+    call assert_true("field hyperslab enabled", hyperslab_grid%enabled)
+    call assert_equal_int("field hyperslab nx", hyperslab_grid%shape(1), sliced_grid%shape(1))
+    call assert_equal_int("field hyperslab ny", hyperslab_grid%shape(2), sliced_grid%shape(2))
+    call assert_equal_int("field hyperslab nz", hyperslab_grid%shape(3), sliced_grid%shape(3))
+    call assert_close_vec("field hyperslab lower", hyperslab_grid%lower, sliced_grid%lower)
+    call assert_close_vec("field hyperslab spacing", hyperslab_grid%spacing, sliced_grid%spacing)
+    do cell = 1, product(hyperslab_grid%shape)
+      call assert_close("field hyperslab Ex", hyperslab_grid%electric_x(cell), sliced_grid%electric_x(cell))
+      call assert_close("field hyperslab Ey", hyperslab_grid%electric_y(cell), sliced_grid%electric_y(cell))
+      call assert_close("field hyperslab Ez", hyperslab_grid%electric_z(cell), sliced_grid%electric_z(cell))
+    end do
+  end subroutine test_field_snapshot_metadata_and_spatial_read
+
   subroutine test_python_field_snapshot_read()
     character(len=*), parameter :: script_path = "build/test_hdf5_io_python_field.py"
     character(len=*), parameter :: field_path = "build/test_hdf5_io_python_field_snapshot.h5"
     type(t_FieldGrid) :: field_grid
+    type(t_FieldGrid) :: sliced_grid
+    type(t_FieldGrid) :: hyperslab_grid
+    type(t_SpatialDecomposition) :: decomp
     integer :: unit
     integer :: exitstat
     integer :: i
     integer :: j
     integer :: k
     integer :: cell
+    integer :: decomp_nodes(3)
     real(dp) :: expected
 
     open (newunit=unit, file=script_path, status="replace", action="write")
@@ -388,6 +457,17 @@ contains
     call assert_close("python field Ex flattened", field_grid%electric_x(cell), expected)
     call assert_close("python field Ey flattened", field_grid%electric_y(cell), expected + 1000.0_dp)
     call assert_close("python field Ez flattened", field_grid%electric_z(cell), expected + 2000.0_dp)
+
+    decomp_nodes = [1, 1, 2]
+    call initialize_spatial_decomposition(field_grid%shape, decomp_nodes, 1, decomp, ghost_width=1)
+    call slice_field_grid_spatial(field_grid, decomp, sliced_grid, include_ghost=.true.)
+    call read_field_snapshot_hdf5_spatial(field_path, decomp, hyperslab_grid, include_ghost=.true.)
+    do cell = 1, product(hyperslab_grid%shape)
+      call assert_close("python field hyperslab Ex", hyperslab_grid%electric_x(cell), sliced_grid%electric_x(cell))
+      call assert_close("python field hyperslab Ey", hyperslab_grid%electric_y(cell), sliced_grid%electric_y(cell))
+      call assert_close("python field hyperslab Ez", hyperslab_grid%electric_z(cell), sliced_grid%electric_z(cell))
+    end do
+
     call test_runner_field_snapshot_input(field_path)
     call test_runner_direct_hdf5_products()
   end subroutine test_python_field_snapshot_read

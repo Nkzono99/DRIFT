@@ -28,14 +28,14 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `drift build-release-kernels --charging-lut ...` で明示した LUT を使う |
 | Fortran runner | 実装済み | `drift-sim` |
-| Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B` |
+| Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B`。MPI/spatial 実行では axes/offset metadata と local hyperslab `Ex/Ey/Ez` read を使う。 |
 | Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source/size rate CDF と representative assignment CDF から runtime direct sampling |
 | Fortran HDF5 charging input | 実装済み | `charging_lut.h5`, fixed/equilibrium/relaxation/photoemission |
 | Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh を image/near-surface/raycast 補助に使用。release sampling と impact/sticking accumulation は mesh 非依存 |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran particle storage | 実装済み / OhHelp 最適化中 | serial 実行では source injection 前に粒子配列を動的拡張し、容量不足による silent clamp はしない。OhHelp 実行では native `pbuf/maxlocalp` が固定通信容量なので、超過時は明示停止する。 |
-| Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と native `oh3_transbound` に一本化。field/charging 入力は global read 後の region slice なので大規模向け最適化中 |
+| Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と native `oh3_transbound` に一本化。field 入力は HDF5 hyperslab local read、charging 入力は global read 後の region slice なので大規模向け最適化中 |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 
@@ -43,15 +43,15 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid density/flux/accumulation は `/records` に出す。spatial mode の streaming `/records` は MPI-HDF5 を必須とし、rank-local slab を shared file の global grid hyperslab へ逐次 flush する。final output は rank-local fallback のまま。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid density/flux/accumulation は `/records` に出す。spatial mode の streaming `/records` と final output は MPI-HDF5 を必須とし、rank-local slab を shared file の global grid hyperslab へ逐次 flush / aggregate する。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
-| OhHelp spatial domain decomposition | 実装済み / 入力最適化中 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、release source compact、native `oh3_init` / `oh3_transbound`、active particles と native `pbuf/pbase` の同期、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、region-local particle advance、secondary flux reduce、shared spatial `/records` hyperslab、rank-local final output fallback は接続済み。残課題は field/charging の global read を HDF5 hyperslab initial read + OhHelp `oh3_bcast_field` secondary refresh へ置き換えること。 |
+| OhHelp spatial domain decomposition | 実装済み / 入力最適化中 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、release source compact、native `oh3_init` / `oh3_transbound`、active particles と native `pbuf/pbase` の同期、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、region-local particle advance、field HDF5 hyperslab read、secondary flux reduce、shared spatial `/records` / final output hyperslab は接続済み。残課題は charging の global read と field/charging secondary refresh を OhHelp `oh3_bcast_field` へ置き換えること。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
-| shared MPI `/records` aggregation | 部分実装 | spatial mode の streaming records は shared MPI-HDF5 file へ rank-local hyperslab で書く。spatial mode の final aggregate は rank-local fallback のまま。 |
+| shared MPI HDF5 aggregation | 実装済み | spatial mode の streaming records と final aggregate は shared MPI-HDF5 file へ rank-local hyperslab で書く。 |
 | restart/checkpoint | 未実装 | 出力 product は解析・後処理用。 |
 
 ## モジュール分割
@@ -62,9 +62,10 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | --- | --- |
 | `drift_simulation_types` | runner 内部型 |
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
+| `drift_particle_advance_options` | `t_DriftConfig` から粒子更新用 option bundle を構築 |
 | `drift_ohhelp` | OhHelp 型、定数、`oh3_init` / `oh3_transbound`、flux reduce の DRIFT-local boundary |
 | `drift_ohhelp_spatial` | DRIFT 粒子を OhHelp grid coordinate / `oh_particle%nid` へ写像し、vendored `oh_particle` payload と native `pbuf/pbase` から full state を復元する spatial owner adapter |
-| `drift_ohhelp_regions` | OhHelp `sdid(1:2)` / `sdoms` から primary/secondary の field/charging/flux/collision region state と `pbase` 由来の particle range を作り、region state refresh、flux reduce/scatter を担う helper |
+| `drift_ohhelp_regions` | OhHelp `sdid(1:2)` / `sdoms` から primary/secondary の field/charging/flux/collision region state と `pbase` 由来の particle range を作り、field hyperslab refresh、flux reduce/scatter を担う helper |
 | `drift_domain_decomposition` | 静的 Cartesian process grid の local/ghost cell range と owner rank |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き |
 | `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |

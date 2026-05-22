@@ -2,12 +2,12 @@ module drift_simulation_source
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_random, only: initialize_random_seed, random_uniform
+  use drift_random, only: random_uniform
   use drift_simulation_accumulators, only: particle_solid_volume
   use drift_simulation_types, only: t_LaunchTable
   implicit none
   private
-  public :: initialize_random_seed, inject_particles, fill_particle_from_launch_table, particle_mass_for_radius
+  public :: inject_particles, fill_particle_from_launch_table, particle_mass_for_radius
 
 contains
 

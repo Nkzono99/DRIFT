@@ -21,12 +21,13 @@ MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / seco
     secondary として、それぞれの region-local field / charging / collision / flux を使う。
   - secondary の flux / accumulation は output 前に primary owner へ reduce する。
   - shared MPI-HDF5 は spatial mode の streaming `/records` を rank-local slab から shared file の global
-    grid hyperslab へ集約して逐次 flush する。spatial mode の final aggregate はまだ
-    rank-local HDF5 へ fallback する。
+    grid hyperslab へ集約して逐次 flush する。spatial mode の final aggregate も shared
+    MPI-HDF5 file へ集約する。
 
-現状の大きな残課題は、Fortran runner が入力時に field / charging の global product を読み、
-その後に region-local slice を作っている点です。これは動作は単純ですが、grid product の memory が
-rank 数に比例して増えます。2000 core 規模では粒子計算より、full grid の複製が先に律速します。
+field input は MPI/spatial 実行時に `/grid/x,y,z` と component offset だけを metadata として読み、
+`Ex/Ey/Ez` は primary と OhHelp secondary region ごとに HDF5 hyperslab で読む経路へ移行済みです。
+charging LUT はまだ global product read + region-local slice なので、次の memory 上限は
+`psi_eq/tau_Q` の rank 数分複製です。
 
 ## OhHelp 移行の対象
 
@@ -60,15 +61,16 @@ secondary が有効です。secondary は「粒子だけを受け取る buffer�
 secondary subdomain へ分散できても、その後の力評価と蓄積が old primary slab を
 参照してしまうため不正です。
 
-DRIFT ではこの構造を `t_OhhelpRegionSet` に実装しています。次は grid product の初期読み込みと
-secondary refresh を、global read + local slice から必要領域だけの通信/読み込みに変える段階です。
+DRIFT ではこの構造を `t_OhhelpRegionSet` に実装しています。field grid は必要領域だけの
+HDF5 hyperslab read に移しました。次は charging LUT の local read と、secondary refresh を
+filesystem reload から OhHelp broadcast へ寄せる段階です。
 
 方針は次の通りです。
 
-- 初期 primary region は HDF5 hyperslab read で rank-local に読む。
+- 初期 primary region は HDF5 hyperslab read で rank-local に読む。実装済み。
 - `oh3_transbound` 後に secondary が必要になった場合は、MPIEMSES3D と同様に
   `oh3_bcast_field(primary, secondary, ftype)` で owner primary から helper secondary へ
-  grid-like product を配る。
+  grid-like product を配る。現状の field secondary refresh は HDF5 hyperslab fallback。
 - `field_grid` の `Ex/Ey/Ez` と `charging_table` の `psi_eq/tau_q` は OhHelp field type として
   登録できる形へ寄せる。`finbound` primitive は小さければ global metadata のまま持ち、
   collision cache だけ region-local に作る。
@@ -87,7 +89,7 @@ rank-local 化の対象は次です。
 - `t_FinboundGeometry`: global primitive は持てるが、collision query は local slab と近傍 ghost に限定できる形にする。
 - `t_LaunchTable`: `release_kernels.h5` の source/size rate CDF と representative assignment CDF を保持する。
   MPI では source face rate を owner subdomain に限定し、rank striding ではなく spatial ownership で分配する。
-- HDF5 output: `/records` と final grid を local hyperslab で逐次 flush する。
+- HDF5 output: `/records` と final grid を local hyperslab で逐次 flush / aggregate する。
 
 ## 実装順と現状
 
@@ -100,11 +102,12 @@ rank-local 化の対象は次です。
    - `nodes` 積が MPI communicator size と一致しない場合は起動時に停止する。
    - まず load balancing なしで、global grid から local bounds と ghost bounds を決める。
 3. Grid product を local allocation に変える。部分実装。
-   - field / charging / flux accumulator を local slab へ読み込む。
+   - field は metadata-only global read + HDF5 hyperslab local read に移行済み。
+   - charging は global read + region-local slice が残る。
+   - flux accumulator は local slab を使う。
    - particle 位置は SI 座標のまま保持し、lookup 時だけ local fractional coordinate に変換する。
    - output は local hyperslab write + flush を本線にする。
-   - 現状は global HDF5 product を読んでから region-local slice を作る。
-   - 次に HDF5 hyperslab initial read と OhHelp `oh3_bcast_field` secondary refresh へ置き換える。
+   - 次に charging HDF5 hyperslab read と OhHelp `oh3_bcast_field` secondary refresh へ置き換える。
 4. 粒子 ownership と migration を入れる。実装済み。
    - release source は `oh3_map_particle_to_subdomain` で owner rank を決め、owner だけが粒子を生成する。
    - step 後に subdomain 外へ出た粒子を migration buffer へ移し、OhHelp-compatible owner へ送る。
@@ -155,22 +158,22 @@ rank-local 化の対象は次です。
 
 接続済みの部分は release source の spatial compact、primary/secondary region state、
 native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` restore、region-local particle advance、
-secondary flux reduce、rank-local final HDF5 output fallback、shared MPI-HDF5 での spatial
-`/records` hyperslab 集約です。
+field HDF5 hyperslab load、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と
+final output hyperslab 集約です。
 
 serial 実行では粒子配列は source injection 前に必要容量へ拡張します。OhHelp 実行では
 native OhHelp の `pbuf/maxlocalp` が初期化時に固定されるため、通信 buffer 容量は動的拡張せず、
 OhHelp の `oh2_max_local_particles` による global 予測 + margin から初期 `maxlocalp` を決めます。
 それでも超過した場合は明示停止します。
 
-未完の最適化は、field / charging の global read をなくすことです。次の実装では
-`oh3_init` の `ftypes/cfields/fsizes` を DRIFT の `Ex/Ey/Ez/psi_eq/tau_q` に合わせて設定し、
-secondary 有効化時に `oh3_bcast_field` で primary から secondary へ配ります。初期 load と
-fallback には HDF5 hyperslab read を使います。
+未完の最適化は、charging の global read と field/charging secondary refresh の filesystem reload を
+なくすことです。次の実装では `oh3_init` の `ftypes/cfields/fsizes` を DRIFT の
+`Ex/Ey/Ez/psi_eq/tau_q` に合わせて設定し、secondary 有効化時に `oh3_bcast_field` で primary から
+secondary へ配ります。初期 load と fallback には HDF5 hyperslab read を使います。
 
 ## 近い上限見積もり
 
-field/charging input の global read 方式では、grid memory が rank 数に比例して重くなります。
+charging input の global read 方式では、LUT memory が rank 数に比例して重くなります。
 prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。
 
 - dense surface mesh 依存を release / accumulation / collision から外す。

@@ -4,7 +4,8 @@ module drift_simulator
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
-    read_finbound_primitives_hdf5, read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5
+    read_field_snapshot_hdf5_spatial, read_field_snapshot_metadata_hdf5, read_finbound_primitives_hdf5, &
+    read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHH_PRIMARY_MODE
@@ -13,6 +14,7 @@ module drift_simulator
   use drift_particle, only: t_DustParticle
   use drift_particle_storage, only: ensure_particle_capacity
   use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
+  use drift_particle_advance_options, only: configure_particle_advance_options
   use drift_simulation_accumulators, only: append_flux_record, accumulate_grid_generation_cic, &
     initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
@@ -20,7 +22,8 @@ module drift_simulator
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions, &
     t_ParticleAdvanceOptions
-  use drift_simulation_source, only: inject_particles, initialize_random_seed
+  use drift_random, only: initialize_random_seed
+  use drift_simulation_source, only: inject_particles
   use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
     write_text_diagnostics
   use drift_simulator_ohhelp, only: prepare_ohhelp_for_output, sync_ohhelp_particles_before_advance, &
@@ -28,7 +31,7 @@ module drift_simulator
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_charging_table_spatial, &
-    slice_field_grid_spatial, slice_flux_accumulator_spatial
+    slice_flux_accumulator_spatial
   implicit none
   private
 
@@ -125,7 +128,11 @@ contains
     local_macro_particles_per_step = config%macro_particles_per_step
     call initialize_random_seed(config%random_seed, mpi_rank)
     call read_release_kernel_if_available(config, launch_table)
-    call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
+    if (mpi_world_size > 1) then
+      call read_field_snapshot_metadata_if_available(trim(config%field_snapshot), field_grid)
+    else
+      call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
+    end if
     if (field_grid%enabled) global_field_grid = field_grid
     if (mpi_world_size > 1 .and. .not. field_grid%enabled) then
       error stop "spatial_ohhelp MPI execution requires fields.field_snapshot"
@@ -160,7 +167,9 @@ contains
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
     if (flux%enabled) flux_template = flux
     if (spatial_enabled) then
-      call slice_field_grid_spatial(field_grid, spatial_decomp, local_field_grid, include_ghost=.true.)
+      call read_field_snapshot_hdf5_spatial( &
+        trim(config%field_snapshot), spatial_decomp, local_field_grid, include_ghost=.true. &
+      )
       field_grid = local_field_grid
       if (charging_table%enabled) then
         call slice_charging_table_spatial(charging_table, spatial_decomp, local_charging_table, include_ghost=.true.)
@@ -191,7 +200,7 @@ contains
       call refresh_ohhelp_region_inputs( &
         ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
         global_field_grid, global_charging_table, flux_template, finbound_geometry, &
-        ghost_width=1, include_ghost=.true. &
+        ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot) &
       )
     end if
     particle_count = 0
@@ -289,7 +298,7 @@ contains
           call refresh_ohhelp_region_inputs( &
             ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
             global_field_grid, global_charging_table, flux_template, finbound_geometry, &
-            ghost_width=1, include_ghost=.true. &
+            ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot) &
           )
           ohhelp_regions%flux(OHHELP_PRIMARY) = flux
         end if
@@ -319,37 +328,6 @@ contains
     call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
 
-  subroutine configure_particle_advance_options(config, options)
-    type(t_DriftConfig), intent(in) :: config
-    type(t_ParticleAdvanceOptions), intent(out) :: options
-
-    options%gravity = config%gravity
-    options%dt = config%dt
-    options%particle_parallel = config%particle_parallel
-    options%electrostatic_enabled = config%force_electrostatic
-    options%polarization_enabled = config%force_polarization
-    options%polarization_factor = config%polarization_factor
-    options%polarization_step = config%polarization_step
-    options%image_enabled = config%force_image
-    options%image_factor = config%image_force_factor
-    options%image_min_distance = config%image_force_min_distance
-    options%ion_drag_enabled = config%force_ion_drag
-    options%ion_drag_velocity = config%ion_drag_velocity
-    options%ion_drag_density = config%ion_drag_density
-    options%ion_drag_ion_mass = config%ion_drag_ion_mass
-    options%ion_drag_coefficient = config%ion_drag_coefficient
-    options%ion_drag_thermal_speed = config%ion_drag_thermal_speed
-    options%near_surface_enabled = config%force_near_surface
-    options%near_surface_factor = config%near_surface_factor
-    options%near_surface_debye_length = config%near_surface_debye_length
-    options%near_surface_cutoff_distance = config%near_surface_cutoff_distance
-    options%domain_configured = config%domain_configured
-    options%domain_lower = config%domain_lower
-    options%domain_upper = config%domain_upper
-    options%periodic_axes = config%periodic_axes
-    options%collision_mode = config%collision_mode
-  end subroutine configure_particle_advance_options
-
   subroutine read_release_kernel_if_available(config, launch_table)
     type(t_DriftConfig), intent(in) :: config
     type(t_LaunchTable), intent(inout) :: launch_table
@@ -378,6 +356,19 @@ contains
 
     call read_field_snapshot_hdf5(trim(path), field_grid)
   end subroutine read_field_snapshot_if_available
+
+  subroutine read_field_snapshot_metadata_if_available(path, field_grid)
+    character(len=*), intent(in) :: path
+    type(t_FieldGrid), intent(inout) :: field_grid
+    logical :: exists
+
+    if (field_grid%enabled) return
+    if (len_trim(path) == 0) return
+    inquire (file=trim(path), exist=exists)
+    if (.not. exists) error stop "fields.field_snapshot was configured but the file does not exist"
+
+    call read_field_snapshot_metadata_hdf5(trim(path), field_grid)
+  end subroutine read_field_snapshot_metadata_if_available
 
   subroutine read_charging_lut_if_available(config, field_grid, charging_table)
     type(t_DriftConfig), intent(in) :: config

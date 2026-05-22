@@ -25,16 +25,9 @@ from drift.prepare.release_distributions import scalar_distribution_from_launch
 from drift.prepare.release_distributions import velocity_distribution_from_samples
 from drift.prepare.release_assignment import ReleaseAssignment
 from drift.prepare.release_assignment import read_release_assignment
+from drift.prepare.release_source_geometry import release_source_geometry
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
-
-
-@dataclass(frozen=True)
-class _ReleaseSourceGeometry:
-    face_id: np.ndarray
-    source_position: np.ndarray
-    source_normal: np.ndarray
-    source_area: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -80,7 +73,7 @@ def build_simple_release_kernel(
     radius_edges = dust.get("radius_edges")
     radius_sampling = str(dust.get("radius_sampling", "bin_center"))
     size_bin = np.arange(radii.size, dtype=np.int64)
-    source_geometry = _release_source_geometry(field, source_geometry_config)
+    source_geometry = release_source_geometry(field, source_geometry_config)
     face_id = source_geometry.face_id
     j0 = float(source.get("flux", 1.0))
     j_emit = np.full((face_id.size, size_bin.size), j0, dtype=np.float64)
@@ -231,50 +224,6 @@ def _expand_beach_paths(beach_path: Optional[object], *, require: bool = False) 
     if path.is_dir():
         raise ValueError(f"BEACH path must be a beach_charge_history.h5 file or case_* work directory: {path}")
     return [str(path)]
-
-
-def _release_source_geometry(field: FieldSnapshot, config: dict[str, object]) -> _ReleaseSourceGeometry:
-    surface = field.surface
-    method = str(config.get("method", "area_stratified"))
-    max_sources = int(config.get("max_sources", 8192))
-    if method != "area_stratified":
-        raise ValueError("source_geometry.method must be 'area_stratified'")
-    if max_sources <= 0:
-        raise ValueError("source_geometry.max_sources must be positive")
-    if surface.nfaces <= max_sources:
-        source_face = np.arange(surface.nfaces, dtype=np.int64)
-        source_area = np.asarray(surface.face_area, dtype=np.float64)
-    else:
-        source_face, source_area = _area_stratified_source_faces(surface.face_area, max_sources)
-    return _ReleaseSourceGeometry(
-        face_id=np.ascontiguousarray(source_face, dtype=np.int64),
-        source_position=np.ascontiguousarray(surface.face_center[source_face], dtype=np.float64),
-        source_normal=np.ascontiguousarray(surface.face_normal[source_face], dtype=np.float64),
-        source_area=np.ascontiguousarray(source_area, dtype=np.float64),
-    )
-
-
-def _area_stratified_source_faces(face_area: np.ndarray, max_sources: int) -> tuple[np.ndarray, np.ndarray]:
-    nface = int(np.asarray(face_area).size)
-    if nface == 0:
-        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.float64)
-    requested = max(1, min(int(max_sources), nface))
-    area = np.maximum(np.asarray(face_area, dtype=np.float64), 0.0)
-    total_area = float(np.sum(area))
-    if total_area <= 0.0:
-        selected = np.linspace(0, nface - 1, requested, dtype=np.int64)
-        return selected, np.zeros(selected.size, dtype=np.float64)
-
-    cumulative = np.cumsum(area)
-    represented = np.full(requested, total_area / float(requested), dtype=np.float64)
-    target = (np.arange(requested, dtype=np.float64) + 0.5) * represented
-    selected = np.searchsorted(cumulative, target, side="left")
-    selected = np.minimum(selected, nface - 1).astype(np.int64, copy=False)
-
-    unique, inverse = np.unique(selected, return_inverse=True)
-    source_area = np.zeros(unique.size, dtype=np.float64)
-    np.add.at(source_area, inverse, represented)
-    return unique.astype(np.int64, copy=False), source_area
 
 
 def _use_any_beach_charging_time(

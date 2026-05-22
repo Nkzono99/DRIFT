@@ -1,6 +1,7 @@
 module drift_simulator_output
   use drift_config, only: t_DriftConfig
-  use drift_hdf5_io, only: flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5
+  use drift_hdf5_io, only: flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5, &
+    write_dust_output_hdf5_spatial_mpi
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics
@@ -62,7 +63,9 @@ contains
     close (diagnostics_unit)
   end subroutine write_text_diagnostics
 
-  subroutine flush_hdf5_record_if_requested(config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, flux, step)
+  subroutine flush_hdf5_record_if_requested( &
+    config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, flux, step &
+  )
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: rank_directory_enabled
@@ -94,14 +97,17 @@ contains
   end subroutine flush_hdf5_record_if_requested
 
   subroutine write_hdf5_output_if_requested( &
-    config, output_directory, rank_directory_enabled, particles, particle_count, history, flux, &
+    config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, &
+    particles, particle_count, history, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-    escape_boundary_count, escape_boundary_charge &
+    mean_particle_weight, escape_boundary_count, escape_boundary_charge &
   )
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: rank_directory_enabled
+    logical, intent(in) :: spatial_enabled
+    type(t_FieldGrid), intent(in) :: global_field_grid
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     type(t_TrajectoryHistory), intent(in) :: history
@@ -115,20 +121,34 @@ contains
     real(dp), intent(in) :: mean_flight_distance
     real(dp), intent(in) :: mean_charge
     real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: mean_particle_weight
     real(dp), intent(in) :: escape_boundary_count(6)
     real(dp), intent(in) :: escape_boundary_charge(6)
     character(len=512) :: output_path
     character(len=512) :: output_parent
 
-    output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
+    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+      output_path = resolved_hdf5_output_path(config, config%output_directory, .false.)
+    else
+      output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
+    end if
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    call write_dust_output_hdf5( &
-      trim(output_path), particles, particle_count, history, flux, &
-      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-      escape_boundary_count, escape_boundary_charge &
-    )
+    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+      call write_dust_output_hdf5_spatial_mpi( &
+        trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
+        total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+        conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+        mean_particle_weight, escape_boundary_count, escape_boundary_charge &
+      )
+    else
+      call write_dust_output_hdf5( &
+        trim(output_path), particles, particle_count, history, flux, &
+        total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+        conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+        escape_boundary_count, escape_boundary_charge &
+      )
+    end if
   end subroutine write_hdf5_output_if_requested
 
   pure function resolved_hdf5_output_path(config, output_directory, rank_directory_enabled) result(output_path)

@@ -16,7 +16,6 @@ program test_mpi_spatial_runner
   integer :: failures
   integer :: total_failures
   logical :: mpi_active
-  logical :: exists
   real(dp) :: source_position(3)
   real(dp) :: source_normal(3)
 
@@ -36,7 +35,9 @@ program test_mpi_spatial_runner
     call write_minimal_field_snapshot("build/test-mpi-spatial-runner/field_snapshot.h5")
     source_position = [0.0_dp, 0.0_dp, 0.0_dp]
     source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
-    call write_minimal_release_kernel("build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 0.0_dp, 0.0_dp)
+    call write_minimal_release_kernel( &
+      "build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 0.0_dp, 0.0_dp &
+    )
     call write_config("build/test-mpi-spatial-runner/drift.toml")
   end if
   call MPI_Barrier(MPI_COMM_WORLD, ierr)
@@ -46,9 +47,7 @@ program test_mpi_spatial_runner
   call run_configured_simulation(config)
 
   failures = 0
-  inquire (file=rank_output_path(rank), exist=exists)
-  if (.not. exists) failures = failures + 1
-  if (rank == 0) failures = failures + shared_record_failures()
+  if (rank == 0) failures = failures + shared_record_failures() + shared_final_failures()
   call MPI_Allreduce(failures, total_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
   if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce failed"
   if (rank == 0) then
@@ -173,12 +172,58 @@ contains
     call require_hdf5_ok(hdferr, "h5close_f(shared record)")
   end function shared_record_failures
 
-  function rank_output_path(rank) result(path)
-    integer, intent(in) :: rank
-    character(len=128) :: path
+  integer function shared_final_failures() result(count)
+    integer(HID_T) :: file_id
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(4)
+    integer(HSIZE_T) :: maxdims(4)
+    integer :: hdferr
+    integer :: rank
+    logical :: exists
 
-    write (path, '("build/test-mpi-spatial-runner/output/rank_", I6.6, "/dust_output.h5")') rank
-  end function rank_output_path
+    count = 0
+    inquire (file="build/test-mpi-spatial-runner/output/dust_output.h5", exist=exists)
+    if (.not. exists) then
+      count = count + 1
+      return
+    end if
+    call h5open_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5open_f(shared final)")
+    call h5fopen_f("build/test-mpi-spatial-runner/output/dust_output.h5", H5F_ACC_RDONLY_F, file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fopen_f(shared final)")
+    call h5dopen_f(file_id, "/dust_density/n_d", dataset_id, hdferr)
+    if (hdferr /= 0) then
+      count = count + 1
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dget_space_f(shared final)")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_hdf5_ok(hdferr, "h5sget_simple_extent_ndims_f(shared final)")
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    if (hdferr < 0) then
+      count = count + 1
+      call h5sclose_f(space_id, hdferr)
+      call h5dclose_f(dataset_id, hdferr)
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    if (rank /= 4) count = count + 1
+    if (any(dims /= [1_HSIZE_T, 1_HSIZE_T, 1_HSIZE_T, 2_HSIZE_T])) count = count + 1
+    call h5sclose_f(space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5sclose_f(shared final)")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dclose_f(shared final)")
+    call h5fclose_f(file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fclose_f(shared final)")
+    call h5close_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5close_f(shared final)")
+  end function shared_final_failures
+
 #else
   implicit none
 

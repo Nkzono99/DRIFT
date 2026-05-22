@@ -141,14 +141,28 @@ contains
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(inout) :: total_impact_weight
     logical, intent(in), optional :: use_atomic
+    integer :: item
+    integer :: stencil_count
+    integer :: slots(8)
+    real(dp) :: weights(8)
+    real(dp) :: solid_volume
+    real(dp) :: speed
     logical :: atomic_updates
 
     atomic_updates = .true.
     if (present(use_atomic)) atomic_updates = use_atomic
-    call accumulate_grid_cic( &
-      flux, position, particle, flux%impact_count, flux%impact_charge, flux%impact_volume, atomic_updates &
-    )
-    call accumulate_grid_speed_cic(flux, position, particle, flux%impact_speed, atomic_updates)
+    if (.not. flux%enabled) return
+    if (.not. allocated(flux%impact_count)) return
+    call build_cic_stencil(flux, position, particle%size_bin, slots, weights, stencil_count)
+    if (stencil_count <= 0) return
+    solid_volume = particle_solid_volume(particle%radius)
+    speed = sqrt(dot_product(particle%velocity, particle%velocity))
+    do item = 1, stencil_count
+      call add_real_value(flux%impact_count, slots(item), weights(item) * particle%weight, atomic_updates)
+      call add_real_value(flux%impact_charge, slots(item), weights(item) * particle%weight * particle%charge, atomic_updates)
+      call add_real_value(flux%impact_volume, slots(item), weights(item) * particle%weight * solid_volume, atomic_updates)
+      call add_real_value(flux%impact_speed, slots(item), weights(item) * particle%weight * speed, atomic_updates)
+    end do
     if (atomic_updates) then
       !$omp atomic update
       total_impact_weight = total_impact_weight + particle%weight
@@ -185,31 +199,6 @@ contains
       call add_real_value(volume_values, slots(item), weights(item) * particle%weight * solid_volume, atomic_updates)
     end do
   end subroutine accumulate_grid_cic
-
-  subroutine accumulate_grid_speed_cic(flux, position, particle, speed_values, use_atomic)
-    type(t_FluxAccumulator), intent(inout) :: flux
-    real(dp), intent(in) :: position(3)
-    type(t_DustParticle), intent(in) :: particle
-    real(dp), allocatable, intent(inout) :: speed_values(:)
-    logical, intent(in), optional :: use_atomic
-    integer :: item
-    integer :: stencil_count
-    integer :: slots(8)
-    real(dp) :: weights(8)
-    real(dp) :: speed
-    logical :: atomic_updates
-
-    atomic_updates = .true.
-    if (present(use_atomic)) atomic_updates = use_atomic
-    if (.not. flux%enabled) return
-    if (.not. allocated(speed_values)) return
-    call build_cic_stencil(flux, position, particle%size_bin, slots, weights, stencil_count)
-    if (stencil_count <= 0) return
-    speed = sqrt(dot_product(particle%velocity, particle%velocity))
-    do item = 1, stencil_count
-      call add_real_value(speed_values, slots(item), weights(item) * particle%weight * speed, atomic_updates)
-    end do
-  end subroutine accumulate_grid_speed_cic
 
   subroutine accumulate_flux_segment(flux, old_position, particle, dt, periodic_axes, use_atomic)
     type(t_FluxAccumulator), intent(inout) :: flux
@@ -385,18 +374,6 @@ contains
     end if
   end subroutine add_real_value
 
-  integer function flux_size_slot(flux, cell, size_bin) result(slot)
-    type(t_FluxAccumulator), intent(in) :: flux
-    integer, intent(in) :: cell
-    integer, intent(in) :: size_bin
-    integer :: size_index
-    integer :: ncell
-
-    ncell = product(flux%grid_shape)
-    size_index = max(1, min(flux%nsize, size_bin + 1))
-    slot = cell + (size_index - 1) * ncell
-  end function flux_size_slot
-
   real(dp) function particle_solid_volume(radius) result(volume)
     real(dp), intent(in) :: radius
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -417,7 +394,7 @@ contains
   end function particle_weight_by_status
 
   subroutine particle_weighted_means( &
-    particles, particle_count, mean_time, mean_distance, mean_charge, mean_velocity &
+    particles, particle_count, mean_time, mean_distance, mean_charge, mean_velocity, total_particle_weight &
   )
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
@@ -425,6 +402,7 @@ contains
     real(dp), intent(out) :: mean_distance
     real(dp), intent(out) :: mean_charge
     real(dp), intent(out) :: mean_velocity
+    real(dp), intent(out), optional :: total_particle_weight
     integer :: iparticle
     real(dp) :: total_weight
     real(dp) :: weight
@@ -448,5 +426,6 @@ contains
       mean_charge = mean_charge / total_weight
       mean_velocity = mean_velocity / total_weight
     end if
+    if (present(total_particle_weight)) total_particle_weight = total_weight
   end subroutine particle_weighted_means
 end module drift_simulation_accumulators

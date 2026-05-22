@@ -19,6 +19,7 @@ module drift_hdf5_io
   public :: flush_dust_record_hdf5
   public :: flush_dust_record_hdf5_spatial_mpi
   public :: write_dust_output_hdf5
+  public :: write_dust_output_hdf5_spatial_mpi
 
 contains
 
@@ -722,6 +723,121 @@ contains
   end subroutine write_dust_output_hdf5
 
 #ifdef DRIFT_ENABLE_MPI_HDF5
+  subroutine write_dust_output_hdf5_spatial_mpi( &
+    path, flux, global_shape, global_lower, global_spacing, &
+    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    mean_particle_weight, escape_boundary_count, escape_boundary_charge &
+  )
+    use HDF5
+    use mpi
+    character(len=*), intent(in) :: path
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: conservation_error
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: mean_particle_weight
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+    type(t_FluxAccumulator) :: global_flux
+    integer(HID_T) :: file_id
+    integer(HID_T) :: fapl_id
+    integer(HID_T) :: group_id
+    integer :: hdferr
+    logical :: exists
+    real(dp) :: global_rate_diagnostics(5)
+    real(dp) :: local_rate_diagnostics(5)
+    real(dp) :: global_mean_diagnostics(5)
+    real(dp) :: local_mean_diagnostics(5)
+    real(dp) :: global_escape_boundary_count(6)
+    real(dp) :: global_escape_boundary_charge(6)
+
+    if (.not. flux%enabled) return
+    if (any(global_shape <= 0) .or. any(global_spacing <= 0.0_dp)) then
+      error stop "spatial MPI final output requires positive global grid geometry"
+    end if
+    local_rate_diagnostics = [ &
+      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, conservation_error &
+    ]
+    local_mean_diagnostics = [ &
+      mean_particle_weight * mean_flight_time, mean_particle_weight * mean_flight_distance, &
+      mean_particle_weight * mean_charge, mean_particle_weight * mean_velocity, mean_particle_weight &
+    ]
+    call MPI_Allreduce(local_rate_diagnostics, global_rate_diagnostics, size(local_rate_diagnostics), &
+      MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, hdferr)
+    call require_mpi_ok(hdferr, "MPI_Allreduce(final rate diagnostics)")
+    call MPI_Allreduce(local_mean_diagnostics, global_mean_diagnostics, size(local_mean_diagnostics), &
+      MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, hdferr)
+    call require_mpi_ok(hdferr, "MPI_Allreduce(final mean diagnostics)")
+    if (global_mean_diagnostics(5) > 0.0_dp) then
+      global_mean_diagnostics(1:4) = global_mean_diagnostics(1:4) / global_mean_diagnostics(5)
+    else
+      global_mean_diagnostics(1:4) = 0.0_dp
+    end if
+    call MPI_Allreduce( &
+      escape_boundary_count, global_escape_boundary_count, 6, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, hdferr &
+    )
+    call require_mpi_ok(hdferr, "MPI_Allreduce(final escape boundary count)")
+    call MPI_Allreduce( &
+      escape_boundary_charge, global_escape_boundary_charge, 6, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, hdferr &
+    )
+    call require_mpi_ok(hdferr, "MPI_Allreduce(final escape boundary charge)")
+
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5pcreate_f(H5P_FILE_ACCESS_F, fapl_id, hdferr)
+    call require_ok(hdferr, "h5pcreate_f(spatial final file access)")
+    call h5pset_fapl_mpio_f(fapl_id, MPI_COMM_WORLD, MPI_INFO_NULL, hdferr)
+    call require_ok(hdferr, "h5pset_fapl_mpio_f(spatial final)")
+    inquire (file=trim(path), exist=exists)
+    if (exists) then
+      call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr, access_prp=fapl_id)
+      call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
+      if (has_final_output_groups(file_id)) then
+        call h5fclose_f(file_id, hdferr)
+        call require_ok(hdferr, "h5fclose_f(spatial final stale output)")
+        call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr, access_prp=fapl_id)
+        call require_ok(hdferr, "h5fcreate_f("//trim(path)//")")
+        call write_product_metadata(file_id)
+      end if
+    else
+      call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr, access_prp=fapl_id)
+      call require_ok(hdferr, "h5fcreate_f("//trim(path)//")")
+      call write_product_metadata(file_id)
+    end if
+    call h5pclose_f(fapl_id, hdferr)
+    call require_ok(hdferr, "h5pclose_f(spatial final file access)")
+
+    call initialize_global_flux_metadata(global_flux, flux, global_shape, global_lower, global_spacing)
+    call write_output_grid_group(file_id, global_flux)
+    call write_flux_output_groups(file_id, flux, "spatial final", .true., global_shape, global_lower, global_spacing)
+    call h5gcreate_f(file_id, "/diagnostics", group_id, hdferr)
+    call require_ok(hdferr, "h5gcreate_f(/diagnostics)")
+    call write_diagnostics_group( &
+      group_id, global_rate_diagnostics(1), global_rate_diagnostics(2), global_rate_diagnostics(3), &
+      global_rate_diagnostics(4), global_rate_diagnostics(5), global_mean_diagnostics(1), &
+      global_mean_diagnostics(2), global_mean_diagnostics(3), global_mean_diagnostics(4), &
+      global_escape_boundary_count, global_escape_boundary_charge &
+    )
+    call h5gclose_f(group_id, hdferr)
+    call require_ok(hdferr, "h5gclose_f(/diagnostics)")
+    call h5fflush_f(file_id, H5F_SCOPE_GLOBAL_F, hdferr)
+    call require_ok(hdferr, "h5fflush_f(spatial final)")
+    call h5fclose_f(file_id, hdferr)
+    call require_ok(hdferr, "h5fclose_f(spatial final)")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f(spatial final)")
+  end subroutine write_dust_output_hdf5_spatial_mpi
+
   subroutine flush_dust_record_hdf5_spatial_mpi(path, flux, global_shape, global_lower, global_spacing, step, record_index)
     use HDF5
     use mpi
@@ -813,6 +929,33 @@ contains
   end subroutine flush_dust_record_hdf5_spatial_mpi
 
 #else
+  subroutine write_dust_output_hdf5_spatial_mpi( &
+    path, flux, global_shape, global_lower, global_spacing, &
+    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    mean_particle_weight, escape_boundary_count, escape_boundary_charge &
+  )
+    character(len=*), intent(in) :: path
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: global_shape(3)
+    real(dp), intent(in) :: global_lower(3)
+    real(dp), intent(in) :: global_spacing(3)
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: conservation_error
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: mean_particle_weight
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+
+    error stop "DRIFT was built without MPI-HDF5 support"
+  end subroutine write_dust_output_hdf5_spatial_mpi
+
   subroutine flush_dust_record_hdf5_spatial_mpi(path, flux, global_shape, global_lower, global_spacing, step, record_index)
     character(len=*), intent(in) :: path
     type(t_FluxAccumulator), intent(in) :: flux

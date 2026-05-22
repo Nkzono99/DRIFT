@@ -86,6 +86,7 @@ contains
     real(dp) :: mean_flight_distance
     real(dp) :: mean_charge
     real(dp) :: mean_velocity
+    real(dp) :: mean_particle_weight
     type(t_FluxAccumulator) :: flux
     type(t_FluxAccumulator) :: global_flux
     type(t_FluxAccumulator) :: flux_template
@@ -298,7 +299,7 @@ contains
 
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     call particle_weighted_means( &
-      particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity &
+      particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, mean_particle_weight &
     )
     call write_text_diagnostics( &
       trim(output_directory), particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
@@ -307,12 +308,13 @@ contains
       escape_boundary_count, escape_boundary_charge, config%max_steps, config%dt &
     )
     call write_hdf5_output_if_requested( &
-      config, trim(output_directory), rank_directory_enabled, particles, particle_count, trajectory_history, &
+      config, trim(output_directory), rank_directory_enabled, spatial_enabled, ownership_field_grid, &
+      particles, particle_count, trajectory_history, &
       flux, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &
       mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-      escape_boundary_count, escape_boundary_charge &
+      mean_particle_weight, escape_boundary_count, escape_boundary_charge &
     )
     call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
@@ -394,7 +396,9 @@ contains
     call read_finbound_primitives_hdf5(trim(path), finbound_geometry)
   end subroutine read_finbound_primitives_if_available
 
-  integer function configured_initial_particle_capacity(config, local_macro_particles_per_step, ohhelp_enabled) result(max_particles)
+  integer function configured_initial_particle_capacity( &
+    config, local_macro_particles_per_step, ohhelp_enabled &
+  ) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
     integer, intent(in) :: local_macro_particles_per_step
     logical, intent(in) :: ohhelp_enabled

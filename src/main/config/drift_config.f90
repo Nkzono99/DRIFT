@@ -208,25 +208,8 @@ contains
       call parse_logical(value, config%particle_parallel)
     case ("parallel.nodes")
       call parse_integer_vector3(value, config%parallel_nodes)
-    case ( &
-        "fields.plasma_toml", "fields.emses_output_directory", "charging.surface_charging_lut", &
-        "photoemission.current_density", "photoemission.decrease_current_according_to_incident_angle", &
-        "photoemission.plasma_toml", "photoemission.species_index", "photoemission.ray_zenith_angle_deg", &
-        "photoemission.ray_azimuth_angle_deg", "photoemission.periodic_raycast", &
-        "photoemission.max_periodic_shift", "vdist.psi_grid", "vdist.command_template", "vdist.workdir", &
-        "vdist.input_unit_system", "vdist.output_unit_system", "vdist.max_grid_targets", &
-        "vdist.max_surface_targets", "vdist.grid_selection", "vdist.surface_selection", &
-        "vdist.interpolation_neighbors", "vdist_velocity_range.enabled", &
-        "vdist_velocity_range.reference", "vdist_velocity_range.reference_phi_mode", &
-        "vdist_velocity_range.margin_fraction", "vdist_velocity_range.margin_speed", &
-        "vdist_velocity_range.speed_min", "beach_cases.representative_count", &
-        "beach_cases.velocity_distribution", "beach_cases.velocity_distance_metric", &
-        "beach_cases.velocity_weight", "beach_cases.feature_weight", "beach_cases.velocity_radial_bins", &
-        "beach_cases.assignment_neighbors", "beach_cases.assignment_sigma", "beach_cases.command_template", &
-        "beach_cases.workdir" &
-      )
-      continue
     case default
+      if (is_prepare_only_key(section, key)) return
       error stop "unknown key in drift.toml"
     end select
   end subroutine apply_key_value
@@ -294,18 +277,65 @@ contains
   subroutine validate_section(section)
     character(len=*), intent(in) :: section
 
+    if (is_drift_config_section(section)) return
+    if (is_release_kernel_section(section)) then
+      error stop "release_kernel.toml section found in drift.toml"
+    end if
+    error stop "unknown section in drift.toml"
+  end subroutine validate_section
+
+  logical function is_drift_config_section(section) result(known)
+    character(len=*), intent(in) :: section
+
     select case (trim(section))
     case ("", "run", "time", "fields", "dust", "charging", "photoemission", "forces", "ion_drag", &
         "near_surface", "collision", "domain", "source", "vdist", "vdist_velocity_range", "beach_cases", &
         "output", "parallel")
-      continue
+      known = .true.
+    case default
+      known = .false.
+    end select
+  end function is_drift_config_section
+
+  logical function is_release_kernel_section(section) result(release_kernel_section)
+    character(len=*), intent(in) :: section
+
+    select case (trim(section))
     case ("release", "beach_postprocess", "source_geometry", "launch", "adhesion", "peeling", &
         "energy_partition", "overcharge", "monte_carlo")
-      error stop "release_kernel.toml section found in drift.toml"
+      release_kernel_section = .true.
     case default
-      error stop "unknown section in drift.toml"
+      release_kernel_section = .false.
     end select
-  end subroutine validate_section
+  end function is_release_kernel_section
+
+  logical function is_prepare_only_key(section, key) result(prepare_only)
+    character(len=*), intent(in) :: section
+    character(len=*), intent(in) :: key
+
+    select case (trim(section)//"."//trim(key))
+    case ( &
+        "fields.plasma_toml", "fields.emses_output_directory", "charging.surface_charging_lut", &
+        "photoemission.current_density", "photoemission.decrease_current_according_to_incident_angle", &
+        "photoemission.plasma_toml", "photoemission.species_index", "photoemission.ray_zenith_angle_deg", &
+        "photoemission.ray_azimuth_angle_deg", "photoemission.periodic_raycast", &
+        "photoemission.max_periodic_shift", "vdist.psi_grid", "vdist.command_template", "vdist.workdir", &
+        "vdist.input_unit_system", "vdist.output_unit_system", "vdist.max_grid_targets", &
+        "vdist.max_surface_targets", "vdist.grid_selection", "vdist.surface_selection", &
+        "vdist.interpolation_neighbors", "vdist_velocity_range.enabled", &
+        "vdist_velocity_range.reference", "vdist_velocity_range.reference_phi_mode", &
+        "vdist_velocity_range.margin_fraction", "vdist_velocity_range.margin_speed", &
+        "vdist_velocity_range.speed_min", "beach_cases.representative_count", &
+        "beach_cases.velocity_distribution", "beach_cases.velocity_distance_metric", &
+        "beach_cases.velocity_weight", "beach_cases.feature_weight", "beach_cases.velocity_radial_bins", &
+        "beach_cases.assignment_neighbors", "beach_cases.assignment_sigma", "beach_cases.command_template", &
+        "beach_cases.workdir" &
+      )
+      prepare_only = .true.
+    case default
+      prepare_only = .false.
+    end select
+  end function is_prepare_only_key
 
   subroutine parse_string(value, output)
     character(len=*), intent(in) :: value
@@ -330,44 +360,6 @@ contains
     read (value, *, iostat=ios) output
     if (ios /= 0) error stop "failed to parse real value in drift.toml"
   end subroutine parse_real
-
-  subroutine parse_real_array(value, output)
-    character(len=*), intent(in) :: value
-    real(dp), allocatable, intent(inout) :: output(:)
-    character(len=384) :: text
-    integer :: ios
-    integer :: i
-    integer :: n
-
-    text = trim(adjustl(value))
-    do i = 1, len_trim(text)
-      if (text(i:i) == "[" .or. text(i:i) == "]" .or. text(i:i) == ",") text(i:i) = " "
-    end do
-
-    n = count_tokens(text)
-    if (n <= 0) error stop "failed to parse real array value in drift.toml"
-    if (allocated(output)) deallocate (output)
-    allocate (output(n))
-    read (text, *, iostat=ios) output
-    if (ios /= 0) error stop "failed to parse real array value in drift.toml"
-  end subroutine parse_real_array
-
-  integer function count_tokens(text) result(n)
-    character(len=*), intent(in) :: text
-    integer :: i
-    logical :: in_token
-
-    n = 0
-    in_token = .false.
-    do i = 1, len_trim(text)
-      if (text(i:i) /= " " .and. .not. in_token) then
-        n = n + 1
-        in_token = .true.
-      else if (text(i:i) == " ") then
-        in_token = .false.
-      end if
-    end do
-  end function count_tokens
 
   subroutine parse_integer(value, output)
     character(len=*), intent(in) :: value

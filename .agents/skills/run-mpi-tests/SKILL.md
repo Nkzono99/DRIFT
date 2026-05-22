@@ -22,7 +22,34 @@ Use this skill for Fortran tests or smoke checks that require
   report it as a launcher failure unless the same executable also fails under a
   known-good MPI launch.
 
+## Preferred Runner
+
+Use the bundled runner script for focused MPI tests. It compiles the selected
+`fpm` target inside `tssrun`, finds the newest built executable, rejects stale
+non-MPI binaries, and launches it with `mpiexec` inside a fresh `tssrun`
+allocation.
+
+```bash
+.agents/skills/run-mpi-tests/scripts/run_mpi_test.sh test_mpi_spatial_runner 2
+```
+
+Tune resources with environment variables instead of editing the command:
+
+```bash
+DRIFT_TSSRUN_QUEUE=<queue> \
+DRIFT_MPI_COMPILE_RSC=p=1:t=8:c=8:m=16G \
+DRIFT_MPI_RUN_RSC=p=1:t=4:c=4:m=8G \
+  .agents/skills/run-mpi-tests/scripts/run_mpi_test.sh test_mpi_spatial_runner 4
+```
+
+If the compile phase exits nonzero after producing an executable, the runner
+continues to the explicit launcher step. This is intentional: direct `fpm`
+execution can fail in `MPI_Init` because it was not started by an MPI launcher.
+
 ## Focused Test Workflow
+
+Use this manual workflow when the runner script needs to be debugged or a custom
+launcher is required.
 
 Set the target and rank count explicitly:
 

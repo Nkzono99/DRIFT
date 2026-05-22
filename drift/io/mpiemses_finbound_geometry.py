@@ -10,8 +10,8 @@ from drift.io.finbound_builder import vector3
 from drift.io.finbound_primitives import FinboundPrimitive
 from drift.io.mpiemses_boundary_config import HOLE_BOUNDARY_TYPES
 from drift.io.mpiemses_boundary_config import is_axis_boundary_type
-from drift.io.mpiemses_hole_geometry import hole_primitives
-from drift.io.mpiemses_hole_geometry import plane_with_circle_hole_primitives
+from drift.io.mpiemses_hole_primitives import hole_primitives
+from drift.io.mpiemses_hole_primitives import plane_with_circle_hole_primitives
 from drift.io.mpiemses_shape_params import boundary_circle_params
 from drift.io.mpiemses_shape_params import boundary_cylinder_params
 from drift.io.mpiemses_shape_params import boundary_disk_params

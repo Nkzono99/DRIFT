@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 
@@ -43,6 +43,13 @@ class _ReleaseAssignment:
     distance: np.ndarray
 
 
+@dataclass(frozen=True)
+class _ReleaseKernelInputs:
+    config: dict[str, Any]
+    field: FieldSnapshot
+    beach_paths: list[str]
+
+
 def build_simple_release_kernel(
     *,
     field_path: str,
@@ -53,18 +60,16 @@ def build_simple_release_kernel(
     assignment_path: Optional[str] = None,
     require_beach: bool = False,
 ) -> None:
-    config = _load_toml(config_path)
-    validate_field_snapshot_schema(field_path)
-    beach_paths = _expand_beach_paths(beach_path, require=require_beach)
-    for path in beach_paths:
-        validate_beach_charge_history_schema(path)
-    if len(beach_paths) > 1 and (assignment_path is None or not Path(assignment_path).exists()):
-        raise ValueError("multiple BEACH histories require release_kernel_assignment.csv")
-    if charging_lut_path is not None:
-        validate_charging_lut_schema(charging_lut_path)
-    field = FieldSnapshot.read(field_path)
-    if field.surface.nfaces == 0:
-        raise ValueError("field_snapshot surface is required to build a release kernel")
+    inputs = _load_release_kernel_inputs(
+        field_path=field_path,
+        config_path=config_path,
+        beach_path=beach_path,
+        charging_lut_path=charging_lut_path,
+        assignment_path=assignment_path,
+        require_beach=require_beach,
+    )
+    config = inputs.config
+    field = inputs.field
 
     source = _section(config, "source")
     source_geometry_config = _section(config, "source_geometry")
@@ -96,7 +101,7 @@ def build_simple_release_kernel(
     charge_distribution = _scalar_distribution_from_launch(launch, prefix="charge", default=charge)
     direction = _launch_direction_from_config(launch)
     beach_results = _build_beach_release_results(
-        beach_paths,
+        inputs.beach_paths,
         beach,
         radii=radii,
         nface=face_id.size,
@@ -188,6 +193,30 @@ def build_simple_release_kernel(
 
 
 ASSIGNMENT_COLUMNS = ("face_id", "case_id", "representative_face", "rank", "distance", "weight")
+
+
+def _load_release_kernel_inputs(
+    *,
+    field_path: str,
+    config_path: str,
+    beach_path: Optional[str],
+    charging_lut_path: Optional[str],
+    assignment_path: Optional[str],
+    require_beach: bool,
+) -> _ReleaseKernelInputs:
+    config = _load_toml(config_path)
+    validate_field_snapshot_schema(field_path)
+    beach_paths = _expand_beach_paths(beach_path, require=require_beach)
+    for path in beach_paths:
+        validate_beach_charge_history_schema(path)
+    if len(beach_paths) > 1 and (assignment_path is None or not Path(assignment_path).exists()):
+        raise ValueError("multiple BEACH histories require release_kernel_assignment.csv")
+    if charging_lut_path is not None:
+        validate_charging_lut_schema(charging_lut_path)
+    field = FieldSnapshot.read(field_path)
+    if field.surface.nfaces == 0:
+        raise ValueError("field_snapshot surface is required to build a release kernel")
+    return _ReleaseKernelInputs(config=config, field=field, beach_paths=beach_paths)
 
 
 def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> _ReleaseAssignment:

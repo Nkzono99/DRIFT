@@ -2047,7 +2047,7 @@ max_periodic_shift = 12.0
                 self.assertIn("upper = [2.0, 2.0, 2.0]", updated_config)
                 self.assertIn("periodic_axes = [true, true, false]", updated_config)
                 self.assertIn("[photoemission]", updated_config)
-                self.assertIn("explicit_charging = true", updated_config)
+                self.assertNotIn("explicit_charging", updated_config)
                 self.assertIn("current_density = 4.5e-06", updated_config)
                 self.assertIn("ray_zenith_angle_deg = 10.0", updated_config)
                 self.assertIn("ray_azimuth_angle_deg = 10.0", updated_config)

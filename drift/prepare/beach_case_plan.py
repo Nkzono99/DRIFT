@@ -570,10 +570,10 @@ def _combined_pairwise_distances(
         diff = left_features[:, None, :] - right_features[None, :, :]
         parts.append((feature_weight * np.sqrt(np.sum(diff * diff, axis=2))) ** 2)
     if left_velocity is not None and right_velocity is not None and velocity_weight > 0.0:
-        parts.append((velocity_weight * _distribution_pairwise_distances(left_velocity, right_velocity, velocity_metric)) ** 2)
-    if not parts:
-        return np.zeros((left_features.shape[0], right_features.shape[0]), dtype=np.float64)
-    return np.sqrt(np.sum(parts, axis=0))
+        parts.append(
+            (velocity_weight * _distribution_pairwise_distances(left_velocity, right_velocity, velocity_metric)) ** 2
+        )
+    return _root_sum_square_distance_parts(parts, shape=(left_features.shape[0], right_features.shape[0]))
 
 
 def _combined_distance_to(
@@ -591,10 +591,19 @@ def _combined_distance_to(
         diff = features - vector[None, :]
         parts.append((feature_weight * np.sqrt(np.sum(diff * diff, axis=1))) ** 2)
     if velocity_features is not None and velocity_vector is not None and velocity_weight > 0.0:
-        parts.append((velocity_weight * _distribution_distance_to(velocity_features, velocity_vector, velocity_metric)) ** 2)
+        parts.append(
+            (velocity_weight * _distribution_distance_to(velocity_features, velocity_vector, velocity_metric)) ** 2
+        )
+    return _root_sum_square_distance_parts(parts, shape=(features.shape[0],))
+
+
+def _root_sum_square_distance_parts(parts: list[np.ndarray], *, shape: tuple[int, ...]) -> np.ndarray:
     if not parts:
-        return np.zeros(features.shape[0], dtype=np.float64)
-    return np.sqrt(np.sum(parts, axis=0))
+        return np.zeros(shape, dtype=np.float64)
+    total = np.zeros(shape, dtype=np.float64)
+    for part in parts:
+        total += part
+    return np.sqrt(total)
 
 
 def _distribution_pairwise_distances(left: np.ndarray, right: np.ndarray, metric: str) -> np.ndarray:

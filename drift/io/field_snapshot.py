@@ -335,90 +335,68 @@ class FieldSnapshot:
         return interp3_many(self.phi, self.x, self.y, self.z, p)
 
     def electric_field_at(self, position: Iterable[float]) -> np.ndarray:
+        return self._vector_field_at(
+            position,
+            arrays=(self.electric_x, self.electric_y, self.electric_z),
+            offsets=(self.electric_x_offset, self.electric_y_offset, self.electric_z_offset),
+        )
+
+    def electric_field_at_many(self, positions: object) -> np.ndarray:
+        return self._vector_field_at_many(
+            positions,
+            arrays=(self.electric_x, self.electric_y, self.electric_z),
+            offsets=(self.electric_x_offset, self.electric_y_offset, self.electric_z_offset),
+        )
+
+    def magnetic_field_at(self, position: Iterable[float]) -> np.ndarray:
+        return self._vector_field_at(
+            position,
+            arrays=(self.magnetic_x, self.magnetic_y, self.magnetic_z),
+            offsets=(self.magnetic_x_offset, self.magnetic_y_offset, self.magnetic_z_offset),
+        )
+
+    def _vector_field_at(
+        self,
+        position: Iterable[float],
+        *,
+        arrays: tuple[np.ndarray, np.ndarray, np.ndarray],
+        offsets: tuple[np.ndarray, np.ndarray, np.ndarray],
+    ) -> np.ndarray:
         p = self.wrap_periodic(position)
         return np.array(
             [
                 interp3(
-                    self.electric_x,
-                    self.x + self.electric_x_offset[0],
-                    self.y + self.electric_x_offset[1],
-                    self.z + self.electric_x_offset[2],
+                    array,
+                    self.x + offset[0],
+                    self.y + offset[1],
+                    self.z + offset[2],
                     p,
-                ),
-                interp3(
-                    self.electric_y,
-                    self.x + self.electric_y_offset[0],
-                    self.y + self.electric_y_offset[1],
-                    self.z + self.electric_y_offset[2],
-                    p,
-                ),
-                interp3(
-                    self.electric_z,
-                    self.x + self.electric_z_offset[0],
-                    self.y + self.electric_z_offset[1],
-                    self.z + self.electric_z_offset[2],
-                    p,
-                ),
+                )
+                for array, offset in zip(arrays, offsets, strict=True)
             ],
             dtype=np.float64,
         )
 
-    def electric_field_at_many(self, positions: object) -> np.ndarray:
+    def _vector_field_at_many(
+        self,
+        positions: object,
+        *,
+        arrays: tuple[np.ndarray, np.ndarray, np.ndarray],
+        offsets: tuple[np.ndarray, np.ndarray, np.ndarray],
+    ) -> np.ndarray:
         p = self.wrap_periodic_points(positions)
         return np.column_stack(
             [
                 interp3_many(
-                    self.electric_x,
-                    self.x + self.electric_x_offset[0],
-                    self.y + self.electric_x_offset[1],
-                    self.z + self.electric_x_offset[2],
+                    array,
+                    self.x + offset[0],
+                    self.y + offset[1],
+                    self.z + offset[2],
                     p,
-                ),
-                interp3_many(
-                    self.electric_y,
-                    self.x + self.electric_y_offset[0],
-                    self.y + self.electric_y_offset[1],
-                    self.z + self.electric_y_offset[2],
-                    p,
-                ),
-                interp3_many(
-                    self.electric_z,
-                    self.x + self.electric_z_offset[0],
-                    self.y + self.electric_z_offset[1],
-                    self.z + self.electric_z_offset[2],
-                    p,
-                ),
+                )
+                for array, offset in zip(arrays, offsets, strict=True)
             ]
         ).astype(np.float64, copy=False)
-
-    def magnetic_field_at(self, position: Iterable[float]) -> np.ndarray:
-        p = self.wrap_periodic(position)
-        return np.array(
-            [
-                interp3(
-                    self.magnetic_x,
-                    self.x + self.magnetic_x_offset[0],
-                    self.y + self.magnetic_x_offset[1],
-                    self.z + self.magnetic_x_offset[2],
-                    p,
-                ),
-                interp3(
-                    self.magnetic_y,
-                    self.x + self.magnetic_y_offset[0],
-                    self.y + self.magnetic_y_offset[1],
-                    self.z + self.magnetic_y_offset[2],
-                    p,
-                ),
-                interp3(
-                    self.magnetic_z,
-                    self.x + self.magnetic_z_offset[0],
-                    self.y + self.magnetic_z_offset[1],
-                    self.z + self.magnetic_z_offset[2],
-                    p,
-                ),
-            ],
-            dtype=np.float64,
-        )
 
     def nearest_grid_node_index(self, position: Iterable[float]) -> int:
         p = self.wrap_periodic(position)

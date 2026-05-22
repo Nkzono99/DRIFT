@@ -75,7 +75,8 @@ Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade と�
 
 - `drift_simulation_types` (`src/core/types/`): runner 内部型。
 - `drift_parallel_runtime` (`src/mpi/runtime/`): rank/world size と rank 別出力 directory。
-- `drift_hdf5_io` (`src/io/hdf5/`): canonical HDF5 product の直接読み書き。
+- `drift_hdf5_io` (`src/io/hdf5/`): canonical HDF5 product の直接読み書き façade。
+  field、geometry、table、flux の reader/writer は同 directory の小 module へ分離する。
 - `drift_finbound_collision` (`src/physics/collision/`): HDF5 由来 finbound primitives と `finbound%check_collision`。
 - `drift_simulation_source` (`src/physics/particles/`): 粒子注入、粒径 sampling、質量計算。
 - `drift_simulation_particles` (`src/physics/particles/`): active 粒子ループ。

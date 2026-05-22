@@ -10,7 +10,7 @@ from typing import Any
 
 from drift.io.emses_units import EmsesUnitSystem
 from drift.prepare.csv_table import read_csv_rows
-from drift.prepare.vdist_units import resolve_vdist_units, vdist_unit_system_name
+from drift.prepare.vdist.units import resolve_vdist_units, vdist_unit_system_name
 
 
 RUNLIST_HEADER = [

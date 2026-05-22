@@ -47,12 +47,12 @@ from drift.io.mpiemses_geometry import (
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.prepare.beach_case_plan import build_beach_case_plan
-from drift.prepare.collect_vdist_currents import collect_vdist_currents
-from drift.prepare.import_vdist_currents import import_vdist_currents
+from drift.prepare.vdist.collect_currents import collect_vdist_currents
+from drift.prepare.vdist.import_currents import import_vdist_currents
 from drift.prepare.release_kernel import build_simple_release_kernel
-from drift.prepare.run_vdist_runlist import run_vdist_runlist
-from drift.prepare.vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
-from drift.prepare.vdist_runlist import build_vdist_runlist
+from drift.prepare.vdist.run_runlist import run_vdist_runlist
+from drift.prepare.vdist.jobs import build_vdist_jobs, velocity_range_config_from_mapping
+from drift.prepare.vdist.runlist import build_vdist_runlist
 from drift.prepare.workflow import prepare_phase
 from drift.release.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh

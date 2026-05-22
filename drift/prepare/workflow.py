@@ -15,7 +15,7 @@ from drift.prepare.manifest import record_step
 from drift.prepare.manifest import run_status
 from drift.prepare.manifest import write_manifest
 from drift.prepare.release_kernel import build_simple_release_kernel
-from drift.prepare.vdist_workflow import prepare_requested_vdist_luts
+from drift.prepare.vdist.workflow import prepare_requested_vdist_luts
 from drift.prepare.workflow_inputs import PrepareOutputPaths
 from drift.prepare.workflow_inputs import ResolvedPrepareInputs
 from drift.prepare.workflow_inputs import beach_case_plan_settings

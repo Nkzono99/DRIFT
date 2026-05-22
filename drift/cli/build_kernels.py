@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from drift.prepare.collect_vdist_currents import collect_vdist_currents
-from drift.prepare.import_vdist_currents import import_vdist_currents
+from drift.prepare.vdist.collect_currents import collect_vdist_currents
+from drift.prepare.vdist.import_currents import import_vdist_currents
 from drift.prepare.paths import target_names, vdist_paths
 from drift.prepare.release_kernel import build_simple_release_kernel
 from drift.workspace import (

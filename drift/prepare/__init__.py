@@ -2,12 +2,12 @@
 
 from .beach_case_plan import build_beach_case_plan
 from .beach_case_work import build_beach_case_work
-from .collect_vdist_currents import collect_vdist_currents
-from .import_vdist_currents import import_vdist_currents
 from .release_kernel import build_simple_release_kernel
-from .run_vdist_runlist import run_vdist_runlist
-from .vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
-from .vdist_runlist import build_vdist_runlist
+from .vdist.collect_currents import collect_vdist_currents
+from .vdist.import_currents import import_vdist_currents
+from .vdist.jobs import build_vdist_jobs, velocity_range_config_from_mapping
+from .vdist.run_runlist import run_vdist_runlist
+from .vdist.runlist import build_vdist_runlist
 from .workflow import prepare_phase
 
 __all__ = [

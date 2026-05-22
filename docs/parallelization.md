@@ -176,10 +176,9 @@ OhHelp 実行では、source injection、advance、transbound の active storage
 `t_DustParticle(:)` は inactive particle と trajectory/history、diagnostics/output の SI view として
 境界で復元します。source injection は一時的な `t_DustParticle` view で launch table を sample し、
 その場で `oh_particle` へ変換して primary `pbuf` に挿入します。`advance_ohhelp_particle_buffer` は
-`pbuf` の active 粒子を 1 粒子ずつ
-`t_DustParticle` view に戻して `advance_particle_state` を通し、active のまま残ったものだけを
-`pbuf` に詰め直します。stuck/escaped になった粒子は `particles(:)` view 側へ退避し、
-`oh3_transbound` へは渡しません。
+`drift_ohhelp_particle_advance` を通して `pbuf` の active 粒子を更新し、SI の `t_DustParticle`
+view は粒子 1 個の物理 kernel 境界だけで作ります。active のまま残ったものだけを `pbuf` に詰め直し、
+stuck/escaped になった粒子は `particles(:)` view 側へ退避して `oh3_transbound` へは渡しません。
 
 serial 実行では粒子配列は source injection 前に必要容量へ拡張します。OhHelp 実行では
 native OhHelp の `pbuf/maxlocalp` が初期化時に固定されるため、通信 buffer 容量は動的拡張せず、
@@ -193,9 +192,9 @@ region input は `fsizes` lower-bound 付き dense buffer を保持し、lookup 
 
 ## 近い上限見積もり
 
-charging input は local read 化済みですが、primary row-block read は subdomain の y-z row 数に比例して
-HDF5 read call が増えます。secondary reload は OhHelp broadcast 化済みなので、残る I/O 最適化は
-primary 側の batched hyperslab selection です。
+charging input は local read 化済みで、primary read も z-slice ごとの batched row-block hyperslab
+selection に寄せています。secondary reload は OhHelp broadcast 化済みです。次の I/O 検証は
+production scale の HDF5 call 数、collective I/O 設定、cache/memory profile の確認です。
 prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。
 
 - dense surface mesh 依存を release / accumulation / collision から外す。

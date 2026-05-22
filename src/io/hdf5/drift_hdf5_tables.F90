@@ -1,8 +1,8 @@
 module drift_hdf5_tables
   use drift_domain_decomposition, only: t_SpatialDecomposition
   use drift_hdf5_common, only: link_exists, read_int32_1d_dataset, read_node_size_dataset, &
-    read_node_size_row_block_dataset, read_real64_1d_dataset, read_real64_2d_dataset, &
-    read_real64_2d_row_block_dataset, require_ok
+    read_node_size_row_blocks_dataset, read_real64_1d_dataset, read_real64_2d_dataset, &
+    read_real64_2d_row_blocks_dataset, require_ok
   use drift_kinds, only: dp
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_LaunchTable
   implicit none
@@ -493,7 +493,6 @@ contains
     integer :: lower(3)
     integer :: upper(3)
     integer :: extent(3)
-    integer :: j
     integer :: k
     integer :: global_first
     integer :: local_first
@@ -516,23 +515,25 @@ contains
 
     ncol = 0
     do k = lower(3), upper(3)
-      do j = lower(2), upper(2)
-        global_first = lower(1) + (j - 1) * decomp%global_shape(1) + &
-          (k - 1) * decomp%global_shape(1) * decomp%global_shape(2)
-        if (node_size) then
-          call read_node_size_row_block_dataset(file_id, dataset, global_first, extent(1), block)
-        else
-          call read_real64_2d_row_block_dataset(file_id, dataset, global_first, extent(1), block)
-        end if
-        if (.not. allocated(data)) then
-          ncol = size(block, 2)
-          allocate (data(local_nnode, ncol))
-        else if (size(block, 2) /= ncol) then
-          error stop "HDF5 spatial node table column count changed"
-        end if
-        local_first = 1 + (j - lower(2)) * extent(1) + (k - lower(3)) * extent(1) * extent(2)
-        data(local_first:local_first + extent(1) - 1, :) = block
-      end do
+      global_first = lower(1) + (lower(2) - 1) * decomp%global_shape(1) + &
+        (k - 1) * decomp%global_shape(1) * decomp%global_shape(2)
+      if (node_size) then
+        call read_node_size_row_blocks_dataset( &
+          file_id, dataset, global_first, extent(1), extent(2), decomp%global_shape(1), block &
+        )
+      else
+        call read_real64_2d_row_blocks_dataset( &
+          file_id, dataset, global_first, extent(1), extent(2), decomp%global_shape(1), block &
+        )
+      end if
+      if (.not. allocated(data)) then
+        ncol = size(block, 2)
+        allocate (data(local_nnode, ncol))
+      else if (size(block, 2) /= ncol) then
+        error stop "HDF5 spatial node table column count changed"
+      end if
+      local_first = 1 + (k - lower(3)) * extent(1) * extent(2)
+      data(local_first:local_first + extent(1) * extent(2) - 1, :) = block
     end do
   end subroutine read_spatial_node_table_dataset
 

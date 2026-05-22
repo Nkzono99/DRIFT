@@ -8,11 +8,14 @@ module drift_hdf5_common
   public :: read_int32_2d_dataset
   public :: read_node_size_dataset
   public :: read_node_size_row_block_dataset
+  public :: read_node_size_row_blocks_dataset
   public :: read_optional_real64_attribute
   public :: read_real64_1d_dataset
   public :: read_real64_1d_row_block_dataset
+  public :: read_real64_1d_row_blocks_dataset
   public :: read_real64_2d_dataset
   public :: read_real64_2d_row_block_dataset
+  public :: read_real64_2d_row_blocks_dataset
   public :: read_real64_3d_dataset
   public :: require_nonnegative
   public :: require_ok
@@ -383,6 +386,68 @@ contains
     call require_ok(hdferr, "h5dclose_f")
   end subroutine read_real64_1d_row_block_dataset
 
+  subroutine read_real64_1d_row_blocks_dataset(file_id, dataset, first_row, block_rows, block_count, row_stride, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer, intent(in) :: first_row
+    integer, intent(in) :: block_rows
+    integer, intent(in) :: block_count
+    integer, intent(in) :: row_stride
+    real(dp), allocatable, intent(out) :: data(:)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: file_space_id
+    integer(HID_T) :: mem_space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer(HSIZE_T) :: start(1)
+    integer(HSIZE_T) :: count(1)
+    integer(HSIZE_T) :: stride(1)
+    integer(HSIZE_T) :: block(1)
+    integer(HSIZE_T) :: mem_dims(1)
+    integer :: hdferr
+    integer :: rank
+    integer :: total_rows
+
+    if (first_row < 1 .or. block_rows < 0 .or. block_count < 0 .or. row_stride <= 0) then
+      error stop "invalid HDF5 1D row-blocks bounds"
+    end if
+    if (block_count > 1 .and. row_stride < block_rows) error stop "overlapping HDF5 1D row blocks are not supported"
+    total_rows = block_rows * block_count
+    allocate (data(total_rows))
+    if (total_rows == 0) return
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, file_space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(file_space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 1) error stop "HDF5 dataset rank mismatch for 1D row-blocks read"
+    call h5sget_simple_extent_dims_f(file_space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    if (first_row + (block_count - 1) * row_stride + block_rows - 1 > int(dims(1))) then
+      error stop "HDF5 1D row blocks outside dataset"
+    end if
+    start = [int(first_row - 1, HSIZE_T)]
+    count = [int(block_count, HSIZE_T)]
+    stride = [int(row_stride, HSIZE_T)]
+    block = [int(block_rows, HSIZE_T)]
+    mem_dims = [int(total_rows, HSIZE_T)]
+    call h5screate_simple_f(1, mem_dims, mem_space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f(mem "//trim(dataset)//")")
+    call h5sselect_hyperslab_f(file_space_id, H5S_SELECT_SET_F, start, count, hdferr, stride, block)
+    call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(dataset)//")")
+    call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, data, mem_dims, hdferr, &
+      file_space_id=file_space_id, mem_space_id=mem_space_id)
+    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    call h5sclose_f(mem_space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f(mem)")
+    call h5sclose_f(file_space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f(file)")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_real64_1d_row_blocks_dataset
+
   subroutine read_real64_2d_row_block_dataset(file_id, dataset, first_row, row_count, data)
     use HDF5
     integer(HID_T), intent(in) :: file_id
@@ -444,6 +509,83 @@ contains
     call h5dclose_f(dataset_id, hdferr)
     call require_ok(hdferr, "h5dclose_f")
   end subroutine read_real64_2d_row_block_dataset
+
+  subroutine read_real64_2d_row_blocks_dataset(file_id, dataset, first_row, block_rows, block_count, row_stride, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer, intent(in) :: first_row
+    integer, intent(in) :: block_rows
+    integer, intent(in) :: block_count
+    integer, intent(in) :: row_stride
+    real(dp), allocatable, intent(out) :: data(:, :)
+    real(dp), allocatable :: raw(:, :)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: file_space_id
+    integer(HID_T) :: mem_space_id
+    integer(HSIZE_T) :: dims(2)
+    integer(HSIZE_T) :: maxdims(2)
+    integer(HSIZE_T) :: start(2)
+    integer(HSIZE_T) :: count(2)
+    integer(HSIZE_T) :: stride(2)
+    integer(HSIZE_T) :: block(2)
+    integer(HSIZE_T) :: mem_dims(2)
+    integer :: hdferr
+    integer :: rank
+    integer :: i
+    integer :: j
+    integer :: total_rows
+
+    if (first_row < 1 .or. block_rows < 0 .or. block_count < 0 .or. row_stride <= 0) then
+      error stop "invalid HDF5 2D row-blocks bounds"
+    end if
+    if (block_count > 1 .and. row_stride < block_rows) error stop "overlapping HDF5 2D row blocks are not supported"
+    total_rows = block_rows * block_count
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, file_space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(file_space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 2) error stop "HDF5 dataset rank mismatch for 2D row-blocks read"
+    call h5sget_simple_extent_dims_f(file_space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (raw(int(dims(1)), total_rows))
+    allocate (data(total_rows, int(dims(1))))
+    if (total_rows == 0) then
+      call h5sclose_f(file_space_id, hdferr)
+      call require_ok(hdferr, "h5sclose_f(file)")
+      call h5dclose_f(dataset_id, hdferr)
+      call require_ok(hdferr, "h5dclose_f")
+      return
+    end if
+    if (first_row + (block_count - 1) * row_stride + block_rows - 1 > int(dims(2))) then
+      error stop "HDF5 2D row blocks outside dataset"
+    end if
+    start = [0_HSIZE_T, int(first_row - 1, HSIZE_T)]
+    count = [dims(1), int(block_count, HSIZE_T)]
+    stride = [1_HSIZE_T, int(row_stride, HSIZE_T)]
+    block = [1_HSIZE_T, int(block_rows, HSIZE_T)]
+    mem_dims = [dims(1), int(total_rows, HSIZE_T)]
+    call h5screate_simple_f(2, mem_dims, mem_space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f(mem "//trim(dataset)//")")
+    call h5sselect_hyperslab_f(file_space_id, H5S_SELECT_SET_F, start, count, hdferr, stride, block)
+    call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(dataset)//")")
+    call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, mem_dims, hdferr, &
+      file_space_id=file_space_id, mem_space_id=mem_space_id)
+    call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        data(i, j) = raw(j, i)
+      end do
+    end do
+    call h5sclose_f(mem_space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f(mem)")
+    call h5sclose_f(file_space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f(file)")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_real64_2d_row_blocks_dataset
 
   subroutine read_int32_1d_dataset(file_id, dataset, data)
     use HDF5
@@ -551,6 +693,26 @@ contains
       call read_real64_2d_row_block_dataset(file_id, dataset, first_row, row_count, data)
     end if
   end subroutine read_node_size_row_block_dataset
+
+  subroutine read_node_size_row_blocks_dataset(file_id, dataset, first_row, block_rows, block_count, row_stride, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer, intent(in) :: first_row
+    integer, intent(in) :: block_rows
+    integer, intent(in) :: block_count
+    integer, intent(in) :: row_stride
+    real(dp), allocatable, intent(out) :: data(:, :)
+    real(dp), allocatable :: vector(:)
+
+    if (dataset_rank(file_id, dataset) == 1) then
+      call read_real64_1d_row_blocks_dataset(file_id, dataset, first_row, block_rows, block_count, row_stride, vector)
+      allocate (data(size(vector), 1))
+      data(:, 1) = vector
+    else
+      call read_real64_2d_row_blocks_dataset(file_id, dataset, first_row, block_rows, block_count, row_stride, data)
+    end if
+  end subroutine read_node_size_row_blocks_dataset
 
   subroutine read_optional_real64_attribute(object_id, name, default_value, value)
     use HDF5

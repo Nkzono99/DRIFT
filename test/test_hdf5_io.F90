@@ -1,6 +1,7 @@
 program test_hdf5_io
   use drift_config, only: read_drift_config, t_DriftConfig
-  use drift_domain_decomposition, only: initialize_spatial_decomposition, t_SpatialDecomposition
+  use drift_domain_decomposition, only: initialize_spatial_decomposition, initialize_spatial_decomposition_from_bounds, &
+    t_SpatialDecomposition
   use drift_hdf5_io, only: read_field_snapshot_hdf5, read_field_snapshot_hdf5_spatial, &
     read_charging_lut_table_hdf5_spatial, read_field_snapshot_metadata_hdf5, read_release_kernel_sampler_hdf5, &
     write_dust_output_hdf5
@@ -733,6 +734,7 @@ contains
     type(t_FieldGrid) :: field_grid
     type(t_SpatialDecomposition) :: decomp
     type(t_ChargingTable) :: table
+    type(t_ChargingTable) :: partial_table
     integer :: unit
     integer :: exitstat
 
@@ -771,6 +773,21 @@ contains
     call assert_close("spatial charging first psi size 1", table%psi_eq(1), 2.0_dp)
     call assert_close("spatial charging first psi size 2", table%psi_eq(13), 1002.0_dp)
     call assert_close("spatial charging first tau", table%tau_q(1), 12.0_dp)
+
+    call initialize_spatial_decomposition_from_bounds( &
+      field_grid%shape, [1, 1, 1], 0, [2, 2, 1], [3, 3, 2], decomp, ghost_width=0 &
+    )
+    call read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, partial_table, include_ghost=.false.)
+
+    call assert_true("partial spatial charging enabled", partial_table%enabled)
+    call assert_equal_int("partial spatial charging nx", partial_table%shape(1), 2)
+    call assert_equal_int("partial spatial charging ny", partial_table%shape(2), 2)
+    call assert_equal_int("partial spatial charging nz", partial_table%shape(3), 2)
+    call assert_close_vec("partial spatial charging lower", partial_table%lower, [12.0_dp, 23.0_dp, 30.0_dp])
+    call assert_close("partial spatial charging first psi", partial_table%psi_eq(1), 5.0_dp)
+    call assert_close("partial spatial charging last psi", partial_table%psi_eq(8), 22.0_dp)
+    call assert_close("partial spatial charging size 2", partial_table%psi_eq(9), 1005.0_dp)
+    call assert_close("partial spatial charging first tau", partial_table%tau_q(1), 15.0_dp)
   end subroutine test_spatial_charging_lut_read
 
 end program test_hdf5_io

@@ -66,7 +66,7 @@ rank 別 HDF5 出力を使います。combined HDF5 が標準出力です。
 HDF5 は常時有効で、`fields.field_snapshot`、`source.release_kernels`、
 `charging.charging_lut` を直接読み、combined `dust_output.h5` を直接書けます。
 大規模実行では OhHelp による MPI 空間領域分割と rank-local HDF5 hyperslab output を
-使います。field input は HDF5 hyperslab read、charging input は HDF5 row-block local read で
+使います。field input は HDF5 hyperslab read、charging input は HDF5 batched row-block local read で
 rank-local 化しています。OhHelp secondary region の field/charging refresh は runtime 本線では
 filesystem reload ではなく OhHelp broadcast 経路を使います。
 

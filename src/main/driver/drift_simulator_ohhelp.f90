@@ -9,6 +9,7 @@ module drift_simulator_ohhelp
     copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
     reduce_ohhelp_region_flux, t_OhhelpRegionSet
   use drift_ohhelp_runtime, only: t_OhhelpRuntimeState, transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
+  use drift_ohhelp_particle_advance, only: advance_ohhelp_particle_state
   use drift_ohhelp_spatial, only: append_ohhelp_particle_to_primary, append_particles_to_ohhelp_primary, &
     dust_particle_to_ohhelp, &
     restore_dust_particle_payload_from_ohhelp, &
@@ -16,7 +17,7 @@ module drift_simulator_ohhelp
   use drift_particle, only: t_DustParticle
   use drift_particle_storage, only: ensure_particle_capacity
   use drift_simulation_accumulators, only: accumulate_grid_generation_cic, particle_solid_volume
-  use drift_simulation_particles, only: advance_particle_state, t_ParticleAdvanceOptions
+  use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_simulation_source, only: fill_particle_from_launch_table
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_SurfaceMesh
   implicit none
@@ -170,7 +171,7 @@ contains
     real(dp), intent(inout) :: total_impact_weight(OHHELP_REGION_COUNT)
     type(t_FluxAccumulator), intent(inout) :: flux(OHHELP_REGION_COUNT)
     type(t_DustParticle), allocatable :: inactive_particles(:)
-    type(t_DustParticle) :: particle
+    type(t_DustParticle) :: inactive_particle
     integer :: active_count
     integer :: inactive_count
     integer :: primary_count
@@ -178,6 +179,7 @@ contains
     integer :: iparticle
     integer :: first_particle
     integer :: last_particle
+    logical :: active_after_advance
 
     if (.not. allocated(ohhelp_state%pbuf)) error stop "OhHelp particle buffer is not allocated"
     if (any(ohhelp_state%pbase < 0) .or. ohhelp_state%pbase(2) > ohhelp_state%pbase(3)) then
@@ -197,21 +199,21 @@ contains
       last_particle = min(ohhelp_state%pbase(3), region_last(region))
       if (last_particle < first_particle) cycle
       do iparticle = first_particle, last_particle
-        call restore_dust_particle_payload_from_ohhelp(ohhelp_state%pbuf(iparticle), ownership_field_grid, particle, dt=dt)
-        call advance_particle_state( &
-          particle, field, options, field_grid(region), charging_table(region), charging_mode, surface_mesh, &
-          finbound_geometry(region), escape_boundary_count(:, region), escape_boundary_charge(:, region), &
-          total_escape_weight(region), impact_boundary_count(:, region), impact_boundary_charge(:, region), &
-          impact_boundary_volume(:, region), total_impact_weight(region), flux(region), atomic_updates=.false. &
+        call advance_ohhelp_particle_state( &
+          ohhelp_state%pbuf(iparticle), inactive_particle, active_after_advance, ownership_field_grid, nodes, dt, &
+          field, options, field_grid(region), charging_table(region), charging_mode, surface_mesh, finbound_geometry(region), &
+          escape_boundary_count(:, region), escape_boundary_charge(:, region), total_escape_weight(region), &
+          impact_boundary_count(:, region), impact_boundary_charge(:, region), impact_boundary_volume(:, region), &
+          total_impact_weight(region), flux(region) &
         )
-        if (particle%status == 0) then
+        if (active_after_advance) then
           active_count = active_count + 1
           if (active_count > size(ohhelp_state%pbuf)) error stop "OhHelp particle buffer is too small"
-          call dust_particle_to_ohhelp(particle, ownership_field_grid, nodes, ohhelp_state%pbuf(active_count), dt=dt)
+          ohhelp_state%pbuf(active_count) = ohhelp_state%pbuf(iparticle)
         else
           inactive_count = inactive_count + 1
           if (inactive_count > size(inactive_particles)) error stop "OhHelp inactive particle buffer is too small"
-          inactive_particles(inactive_count) = particle
+          inactive_particles(inactive_count) = inactive_particle
         end if
       end do
       if (region == 1) primary_count = active_count

@@ -41,10 +41,10 @@
    - `drift import-mpiemses` または `drift init` で dust output grid を別設定できるようにする。
 6. OhHelp 空間分割後の charging input local read 化。対応済み。
    - field は metadata-only read + HDF5 hyperslab local read に移行済み。
-   - charging LUT は HDF5 row-block local read に移行済み。
+   - charging LUT は HDF5 batched row-block local read に移行済み。
    - runtime 本線の secondary field/charging refresh は `fsizes` lower-bound dense storage と
      `oh3_bcast_field` 経路に移行済み。
-   - 残る最適化は primary charging row-block read の batched hyperslab 化。
+   - 残る最適化は production scale での HDF5 call 数と cache/memory profile の確認。
 
 ## 次に直す順
 
@@ -53,5 +53,4 @@
    build/test の混乱を減らす。
 3. `[output] grid_shape` / `output_spacing` を workflow の help/docs に前面化し、
    dust output grid を EMSES field grid から明示的に切り離す。
-4. charging input の primary row-block read を batched hyperslab 化する。
-5. `scaffold` と `prepare` の help と docs を整理し、通常使う入口を一つに寄せる。
+4. `scaffold` と `prepare` の help と docs を整理し、通常使う入口を一つに寄せる。

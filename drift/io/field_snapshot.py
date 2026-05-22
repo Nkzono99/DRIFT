@@ -4,30 +4,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional, Union
 
-import h5py
 import numpy as np
 
 from drift.io.finbound_primitives import FINBOUND_KIND_CODES, FINBOUND_KIND_NAMES
 from drift.io.finbound_primitives import FinboundPrimitive
-from drift.io.finbound_primitives import read_finbound_primitives
-from drift.io.finbound_primitives import write_finbound_primitives
+from drift.io.field_snapshot_hdf5 import read_field_snapshot
+from drift.io.field_snapshot_hdf5 import write_field_snapshot
 from drift.io.grid_interpolation import axis_index
 from drift.io.grid_interpolation import interp3
 from drift.io.grid_interpolation import interp3_many
-from drift.io.metadata import FIELD_SNAPSHOT_UNITS, annotate_units, write_product_metadata
 from drift.surface.geometry import SurfaceMesh
-
-
-def _dataset(group: object, name: str) -> np.ndarray:
-    if name not in group:
-        raise KeyError(f"missing required dataset: {group.name}/{name}")
-    return np.asarray(group[name])
-
-
-def _optional_dataset(group: object, name: str):
-    if name not in group:
-        return None
-    return np.asarray(group[name])
 
 
 @dataclass(frozen=True)
@@ -183,101 +169,10 @@ class FieldSnapshot:
 
     @classmethod
     def read(cls, path: Union[str, Path]) -> "FieldSnapshot":
-        with h5py.File(path, "r") as handle:
-            grid = handle["grid"]
-            surface_group = handle["surface"]
-            surface = SurfaceMesh.from_arrays(
-                vertices=_dataset(surface_group, "vertices"),
-                faces=_dataset(surface_group, "faces"),
-                face_center=_dataset(surface_group, "face_center"),
-                face_area=_dataset(surface_group, "face_area"),
-                face_normal=_dataset(surface_group, "face_normal"),
-                surface_phi=_dataset(surface_group, "surface_phi"),
-                surface_charge_density=_dataset(surface_group, "surface_charge_density"),
-                illumination_flag=_dataset(surface_group, "illumination_flag"),
-                solar_incidence_angle=_dataset(surface_group, "solar_incidence_angle"),
-            )
-            finbound_primitives = read_finbound_primitives(handle)
-            return cls.from_arrays(
-                x=_dataset(grid, "x"),
-                y=_dataset(grid, "y"),
-                z=_dataset(grid, "z"),
-                phi=_dataset(grid, "phi"),
-                electric_x=_dataset(grid, "Ex"),
-                electric_y=_dataset(grid, "Ey"),
-                electric_z=_dataset(grid, "Ez"),
-                magnetic_x=_optional_dataset(grid, "Bx"),
-                magnetic_y=_optional_dataset(grid, "By"),
-                magnetic_z=_optional_dataset(grid, "Bz"),
-                surface=surface,
-                space_charge_density=(
-                    _optional_dataset(handle["charge"], "space_charge_density")
-                    if "charge" in handle
-                    else None
-                ),
-                accumulated_charge_density=(
-                    _optional_dataset(handle["charge"], "accumulated_charge_density")
-                    if "charge" in handle
-                    else None
-                ),
-                electric_x_offset=grid.attrs.get("Ex_offset", np.zeros(3, dtype=np.float64)),
-                electric_y_offset=grid.attrs.get("Ey_offset", np.zeros(3, dtype=np.float64)),
-                electric_z_offset=grid.attrs.get("Ez_offset", np.zeros(3, dtype=np.float64)),
-                magnetic_x_offset=grid.attrs.get("Bx_offset", np.zeros(3, dtype=np.float64)),
-                magnetic_y_offset=grid.attrs.get("By_offset", np.zeros(3, dtype=np.float64)),
-                magnetic_z_offset=grid.attrs.get("Bz_offset", np.zeros(3, dtype=np.float64)),
-                field_boundary_mode=grid.attrs.get("field_boundary_mode"),
-                particle_boundary_mode=grid.attrs.get("particle_boundary_mode"),
-                potential_boundary_mode=grid.attrs.get("potential_boundary_mode"),
-                periodic_axes=grid.attrs.get("periodic_axes", np.zeros(3, dtype=np.int8)),
-                finbound_primitives=finbound_primitives,
-            )
+        return read_field_snapshot(path, cls)
 
     def write(self, path: Union[str, Path]) -> None:
-        with h5py.File(path, "w") as handle:
-            write_product_metadata(handle, schema="drift.field_snapshot", product="field_snapshot.h5")
-            grid = handle.create_group("grid")
-            grid.create_dataset("x", data=self.x)
-            grid.create_dataset("y", data=self.y)
-            grid.create_dataset("z", data=self.z)
-            grid.create_dataset("phi", data=self.phi)
-            grid.create_dataset("Ex", data=self.electric_x)
-            grid.create_dataset("Ey", data=self.electric_y)
-            grid.create_dataset("Ez", data=self.electric_z)
-            grid.create_dataset("Bx", data=self.magnetic_x)
-            grid.create_dataset("By", data=self.magnetic_y)
-            grid.create_dataset("Bz", data=self.magnetic_z)
-            grid.attrs["Ex_offset"] = self.electric_x_offset
-            grid.attrs["Ey_offset"] = self.electric_y_offset
-            grid.attrs["Ez_offset"] = self.electric_z_offset
-            grid.attrs["Bx_offset"] = self.magnetic_x_offset
-            grid.attrs["By_offset"] = self.magnetic_y_offset
-            grid.attrs["Bz_offset"] = self.magnetic_z_offset
-            if self.field_boundary_mode is not None:
-                grid.attrs["field_boundary_mode"] = self.field_boundary_mode
-            if self.particle_boundary_mode is not None:
-                grid.attrs["particle_boundary_mode"] = self.particle_boundary_mode
-            if self.potential_boundary_mode is not None:
-                grid.attrs["potential_boundary_mode"] = self.potential_boundary_mode
-            grid.attrs["periodic_axes"] = self.periodic_axes
-            surface = handle.create_group("surface")
-            surface.create_dataset("vertices", data=self.surface.vertices)
-            surface.create_dataset("faces", data=self.surface.faces)
-            surface.create_dataset("face_center", data=self.surface.face_center)
-            surface.create_dataset("face_area", data=self.surface.face_area)
-            surface.create_dataset("face_normal", data=self.surface.face_normal)
-            surface.create_dataset("surface_phi", data=self.surface.surface_phi)
-            surface.create_dataset("surface_charge_density", data=self.surface.surface_charge_density)
-            surface.create_dataset("illumination_flag", data=self.surface.illumination_flag)
-            surface.create_dataset("solar_incidence_angle", data=self.surface.solar_incidence_angle)
-            if self.space_charge_density is not None or self.accumulated_charge_density is not None:
-                charge = handle.create_group("charge")
-                if self.space_charge_density is not None:
-                    charge.create_dataset("space_charge_density", data=self.space_charge_density)
-                if self.accumulated_charge_density is not None:
-                    charge.create_dataset("accumulated_charge_density", data=self.accumulated_charge_density)
-            write_finbound_primitives(handle, self.finbound_primitives)
-            annotate_units(handle, FIELD_SNAPSHOT_UNITS)
+        write_field_snapshot(self, path)
 
     @property
     def shape(self) -> tuple[int, int, int]:

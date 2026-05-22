@@ -1,0 +1,183 @@
+module drift_simulator_output
+  use drift_config, only: t_DriftConfig
+  use drift_hdf5_io, only: flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5
+  use drift_kinds, only: dp
+  use drift_particle, only: t_DustParticle
+  use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics
+  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_TrajectoryHistory
+  implicit none
+  private
+  public :: flush_hdf5_record_if_requested
+  public :: write_hdf5_output_if_requested
+  public :: write_text_diagnostics
+
+contains
+
+  subroutine write_text_diagnostics( &
+    output_directory, particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
+    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    escape_boundary_count, escape_boundary_charge, max_steps, dt &
+  )
+    character(len=*), intent(in) :: output_directory
+    integer, intent(in) :: particle_count
+    integer, intent(in) :: mpi_rank
+    integer, intent(in) :: mpi_world_size
+    integer, intent(in) :: local_macro_particles_per_step
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+    integer, intent(in) :: max_steps
+    real(dp), intent(in) :: dt
+    integer :: diagnostics_unit
+    character(len=512) :: diagnostics_path
+
+    diagnostics_path = trim(output_directory)//"/drift_diagnostics.txt"
+    open (newunit=diagnostics_unit, file=trim(diagnostics_path), status="replace", action="write")
+    write (diagnostics_unit, "(A,I0)") "particle_count=", particle_count
+    write (diagnostics_unit, "(A,I0)") "mpi_rank=", mpi_rank
+    write (diagnostics_unit, "(A,I0)") "mpi_world_size=", mpi_world_size
+    write (diagnostics_unit, "(A,I0)") "local_macro_particles_per_step=", local_macro_particles_per_step
+    write (diagnostics_unit, "(A,ES24.16)") "total_generated_weight=", total_generated_weight
+    write (diagnostics_unit, "(A,ES24.16)") "total_emission_rate=", total_generated_weight
+    write (diagnostics_unit, "(A,ES24.16)") "total_impact_rate=", total_impact_weight
+    write (diagnostics_unit, "(A,ES24.16)") "total_escape_rate=", total_escape_weight
+    write (diagnostics_unit, "(A,ES24.16)") "active_rate=", total_active_weight
+    write (diagnostics_unit, "(A,ES24.16)") "particle_conservation_error=", &
+      total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight
+    write (diagnostics_unit, "(A,ES24.16)") "mean_flight_time=", mean_flight_time
+    write (diagnostics_unit, "(A,ES24.16)") "mean_flight_distance=", mean_flight_distance
+    write (diagnostics_unit, "(A,ES24.16)") "mean_charge=", mean_charge
+    write (diagnostics_unit, "(A,ES24.16)") "mean_velocity=", mean_velocity
+    call write_escape_diagnostics(diagnostics_unit, escape_boundary_count, escape_boundary_charge)
+    write (diagnostics_unit, "(A,I0)") "max_steps=", max_steps
+    write (diagnostics_unit, "(A,ES24.16)") "dt=", dt
+    close (diagnostics_unit)
+  end subroutine write_text_diagnostics
+
+  subroutine flush_hdf5_record_if_requested(config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, flux, step)
+    type(t_DriftConfig), intent(in) :: config
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: rank_directory_enabled
+    logical, intent(in) :: spatial_enabled
+    type(t_FieldGrid), intent(in) :: global_field_grid
+    type(t_FluxAccumulator), intent(in) :: flux
+    integer, intent(in) :: step
+    character(len=512) :: output_path
+    character(len=512) :: output_parent
+
+    if (.not. flux%enabled) return
+    if (flux%record_count <= 0) return
+
+    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+      output_path = resolved_hdf5_output_path(config, config%output_directory, .false.)
+    else
+      output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
+    end if
+    output_parent = parent_directory(trim(output_path))
+    if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
+    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+      call flush_dust_record_hdf5_spatial_mpi( &
+        trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
+        step, flux%record_count - 1 &
+      )
+    else
+      call flush_dust_record_hdf5(trim(output_path), flux, step, flux%record_count - 1)
+    end if
+  end subroutine flush_hdf5_record_if_requested
+
+  subroutine write_hdf5_output_if_requested( &
+    config, output_directory, rank_directory_enabled, particles, particle_count, history, flux, &
+    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+    escape_boundary_count, escape_boundary_charge &
+  )
+    type(t_DriftConfig), intent(in) :: config
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: rank_directory_enabled
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_TrajectoryHistory), intent(in) :: history
+    type(t_FluxAccumulator), intent(in) :: flux
+    real(dp), intent(in) :: total_generated_weight
+    real(dp), intent(in) :: total_impact_weight
+    real(dp), intent(in) :: total_escape_weight
+    real(dp), intent(in) :: total_active_weight
+    real(dp), intent(in) :: conservation_error
+    real(dp), intent(in) :: mean_flight_time
+    real(dp), intent(in) :: mean_flight_distance
+    real(dp), intent(in) :: mean_charge
+    real(dp), intent(in) :: mean_velocity
+    real(dp), intent(in) :: escape_boundary_count(6)
+    real(dp), intent(in) :: escape_boundary_charge(6)
+    character(len=512) :: output_path
+    character(len=512) :: output_parent
+
+    output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
+    output_parent = parent_directory(trim(output_path))
+    if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
+    call write_dust_output_hdf5( &
+      trim(output_path), particles, particle_count, history, flux, &
+      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      escape_boundary_count, escape_boundary_charge &
+    )
+  end subroutine write_hdf5_output_if_requested
+
+  pure function resolved_hdf5_output_path(config, output_directory, rank_directory_enabled) result(output_path)
+    type(t_DriftConfig), intent(in) :: config
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: rank_directory_enabled
+    character(len=512) :: output_path
+
+    if (len_trim(config%output_hdf5) == 0) then
+      output_path = trim(output_directory)//"/dust_output.h5"
+    else if (rank_directory_enabled) then
+      output_path = trim(output_directory)//"/"//trim(basename(config%output_hdf5))
+    else
+      output_path = trim(config%output_hdf5)
+    end if
+  end function resolved_hdf5_output_path
+
+  pure function parent_directory(path) result(parent)
+    character(len=*), intent(in) :: path
+    character(len=512) :: parent
+    integer :: index_slash
+    integer :: pos
+
+    parent = ""
+    do pos = len_trim(path), 1, -1
+      if (path(pos:pos) == "/") then
+        index_slash = pos
+        if (index_slash > 1) parent = path(:index_slash - 1)
+        return
+      end if
+    end do
+  end function parent_directory
+
+  pure function basename(path) result(name)
+    character(len=*), intent(in) :: path
+    character(len=512) :: name
+    integer :: pos
+
+    name = trim(path)
+    do pos = len_trim(path), 1, -1
+      if (path(pos:pos) == "/") then
+        if (pos < len_trim(path)) then
+          name = path(pos + 1:)
+        else
+          name = "dust_output.h5"
+        end if
+        return
+      end if
+    end do
+  end function basename
+
+end module drift_simulator_output

@@ -4,27 +4,25 @@ module drift_simulator
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
-    read_finbound_primitives_hdf5, read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5, &
-    flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5
+    read_finbound_primitives_hdf5, read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
-  use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHH_PRIMARY_MODE, OHH_REQUIRES_BCAST, &
-    OHH_SECONDARY_MODE
-  use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, &
-    copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
-    reduce_ohhelp_region_flux, refresh_ohhelp_region_inputs, t_OhhelpRegionSet
-  use drift_ohhelp_runtime, only: configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState, &
-    transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
-  use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
+  use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHH_PRIMARY_MODE
+  use drift_ohhelp_regions, only: refresh_ohhelp_region_inputs, t_OhhelpRegionSet
+  use drift_ohhelp_runtime, only: configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState
   use drift_particle, only: t_DustParticle
+  use drift_particle_storage, only: ensure_particle_capacity
   use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
   use drift_simulation_accumulators, only: append_flux_record, accumulate_grid_generation_cic, &
     initialize_flux_accumulator, initialize_flux_records, &
     particle_weight_by_status, particle_weighted_means
-  use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics
+  use drift_simulation_output, only: ensure_output_directory
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions
   use drift_simulation_source, only: inject_particles, initialize_random_seed
+  use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, write_text_diagnostics
+  use drift_simulator_ohhelp, only: prepare_ohhelp_for_output, sync_ohhelp_particles_before_advance, &
+    transbound_particles_ohhelp
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_charging_table_spatial, &
@@ -65,7 +63,6 @@ contains
     integer :: mpi_world_size
     integer :: local_macro_particles_per_step
     integer :: step
-    integer :: diagnostics_unit
     integer :: generated_this_step
     integer :: old_particle_count
     integer :: required_particle_capacity
@@ -106,7 +103,6 @@ contains
     type(t_SpatialDecomposition) :: spatial_decomp
     type(t_OhhelpRuntimeState) :: ohhelp_state
     type(t_OhhelpRegionSet) :: ohhelp_regions
-    character(len=512) :: diagnostics_path
     character(len=512) :: output_directory
     logical :: rank_directory_enabled
     logical :: particle_records_enabled
@@ -202,7 +198,6 @@ contains
     impact_boundary_volume = 0.0_dp
 
     call ensure_output_directory(trim(output_directory))
-    diagnostics_path = trim(output_directory)//"/drift_diagnostics.txt"
 
     do step = 0, config%max_steps
       old_particle_count = particle_count
@@ -305,26 +300,12 @@ contains
     call particle_weighted_means( &
       particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity &
     )
-    open (newunit=diagnostics_unit, file=trim(diagnostics_path), status="replace", action="write")
-    write (diagnostics_unit, "(A,I0)") "particle_count=", particle_count
-    write (diagnostics_unit, "(A,I0)") "mpi_rank=", mpi_rank
-    write (diagnostics_unit, "(A,I0)") "mpi_world_size=", mpi_world_size
-    write (diagnostics_unit, "(A,I0)") "local_macro_particles_per_step=", local_macro_particles_per_step
-    write (diagnostics_unit, "(A,ES24.16)") "total_generated_weight=", total_generated_weight
-    write (diagnostics_unit, "(A,ES24.16)") "total_emission_rate=", total_generated_weight
-    write (diagnostics_unit, "(A,ES24.16)") "total_impact_rate=", total_impact_weight
-    write (diagnostics_unit, "(A,ES24.16)") "total_escape_rate=", total_escape_weight
-    write (diagnostics_unit, "(A,ES24.16)") "active_rate=", total_active_weight
-    write (diagnostics_unit, "(A,ES24.16)") "particle_conservation_error=", &
-      total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight
-    write (diagnostics_unit, "(A,ES24.16)") "mean_flight_time=", mean_flight_time
-    write (diagnostics_unit, "(A,ES24.16)") "mean_flight_distance=", mean_flight_distance
-    write (diagnostics_unit, "(A,ES24.16)") "mean_charge=", mean_charge
-    write (diagnostics_unit, "(A,ES24.16)") "mean_velocity=", mean_velocity
-    call write_escape_diagnostics(diagnostics_unit, escape_boundary_count, escape_boundary_charge)
-    write (diagnostics_unit, "(A,I0)") "max_steps=", config%max_steps
-    write (diagnostics_unit, "(A,ES24.16)") "dt=", config%dt
-    close (diagnostics_unit)
+    call write_text_diagnostics( &
+      trim(output_directory), particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
+      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+      mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      escape_boundary_count, escape_boundary_charge, config%max_steps, config%dt &
+    )
     call write_hdf5_output_if_requested( &
       config, trim(output_directory), rank_directory_enabled, particles, particle_count, trajectory_history, &
       flux, &
@@ -351,109 +332,6 @@ contains
       trim(config%source_release_kernel), max(config%source_scale, 0.0_dp), launch_table &
     )
   end subroutine read_release_kernel_if_available
-
-  subroutine prepare_ohhelp_for_output( &
-    regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-    impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
-  )
-    type(t_OhhelpRegionSet), intent(inout) :: regions
-    type(t_FluxAccumulator), intent(inout) :: flux
-    real(dp), intent(inout) :: escape_boundary_count(6)
-    real(dp), intent(inout) :: escape_boundary_charge(6)
-    real(dp), intent(inout) :: total_escape_weight
-    real(dp), intent(inout) :: impact_boundary_count(6)
-    real(dp), intent(inout) :: impact_boundary_charge(6)
-    real(dp), intent(inout) :: impact_boundary_volume(6)
-    real(dp), intent(inout) :: total_impact_weight
-
-    call reduce_ohhelp_region_flux(regions)
-    call merge_ohhelp_region_diagnostics(regions)
-    call copy_ohhelp_primary_flux_to_local(regions, flux)
-    call copy_ohhelp_primary_diagnostics_to_local( &
-      regions, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-      impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
-    )
-  end subroutine prepare_ohhelp_for_output
-
-  subroutine sync_ohhelp_particles_before_advance( &
-    ohhelp_state, particles, particle_count, field_grid, nodes, dt, regions, primary_append_first, &
-    region_active, region_first, region_last &
-  )
-    type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
-    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
-    integer, intent(inout) :: particle_count
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: nodes(3)
-    real(dp), intent(in) :: dt
-    type(t_OhhelpRegionSet), intent(in) :: regions
-    integer, intent(in) :: primary_append_first
-    logical, intent(out) :: region_active(OHHELP_REGION_COUNT)
-    integer, intent(out) :: region_first(OHHELP_REGION_COUNT)
-    integer, intent(out) :: region_last(OHHELP_REGION_COUNT)
-
-    call configure_ohhelp_region_particle_ranges(regions, ohhelp_state%pbase, region_active, region_first, region_last)
-    call sync_particles_to_ohhelp_buffer_by_region_ranges( &
-      particles, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, &
-      region_active, region_first, region_last, primary_append_first=primary_append_first, dt=dt &
-    )
-    call update_ohhelp_particle_counts(ohhelp_state)
-    call ensure_ohhelp_restore_capacity(particles, particle_count, ohhelp_state%pbase)
-    call restore_particles_from_ohhelp_buffer( &
-      ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt &
-    )
-    call configure_ohhelp_region_particle_ranges(regions, ohhelp_state%pbase, region_active, region_first, region_last)
-  end subroutine sync_ohhelp_particles_before_advance
-
-  subroutine transbound_particles_ohhelp( &
-    ohhelp_state, particles, particle_count, field_grid, nodes, dt, region_active, region_first, region_last, currmode, &
-    refresh_required &
-  )
-    type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
-    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
-    integer, intent(inout) :: particle_count
-    type(t_FieldGrid), intent(in) :: field_grid
-    integer, intent(in) :: nodes(3)
-    real(dp), intent(in) :: dt
-    logical, intent(in) :: region_active(OHHELP_REGION_COUNT)
-    integer, intent(in) :: region_first(OHHELP_REGION_COUNT)
-    integer, intent(in) :: region_last(OHHELP_REGION_COUNT)
-    integer, intent(inout) :: currmode
-    logical, intent(out) :: refresh_required
-    integer :: newmode
-
-    refresh_required = .false.
-    call sync_particles_to_ohhelp_buffer_by_region_ranges( &
-      particles, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, &
-      region_active, region_first, region_last, dt=dt &
-    )
-    call update_ohhelp_particle_counts(ohhelp_state)
-    newmode = transbound_ohhelp_runtime_state(ohhelp_state, currmode)
-    call ensure_ohhelp_restore_capacity(particles, particle_count, ohhelp_state%pbase)
-    call restore_particles_from_ohhelp_buffer( &
-      ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt &
-    )
-    if (newmode == OHH_REQUIRES_BCAST) then
-      refresh_required = .true.
-      currmode = OHH_SECONDARY_MODE
-    else
-      currmode = newmode
-    end if
-  end subroutine transbound_particles_ohhelp
-
-  subroutine ensure_ohhelp_restore_capacity(particles, particle_count, pbase)
-    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
-    integer, intent(in) :: particle_count
-    integer, intent(in) :: pbase(3)
-    integer :: inactive_count
-    integer :: iparticle
-
-    if (any(pbase < 0) .or. pbase(2) > pbase(3)) error stop "invalid OhHelp particle bases"
-    inactive_count = 0
-    do iparticle = 1, particle_count
-      if (particles(iparticle)%status /= 0) inactive_count = inactive_count + 1
-    end do
-    call ensure_particle_capacity(particles, pbase(3) + inactive_count)
-  end subroutine ensure_ohhelp_restore_capacity
 
   subroutine read_field_snapshot_if_available(path, field_grid)
     character(len=*), intent(in) :: path
@@ -516,90 +394,6 @@ contains
     call read_finbound_primitives_hdf5(trim(path), finbound_geometry)
   end subroutine read_finbound_primitives_if_available
 
-  subroutine flush_hdf5_record_if_requested(config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, flux, step)
-    type(t_DriftConfig), intent(in) :: config
-    character(len=*), intent(in) :: output_directory
-    logical, intent(in) :: rank_directory_enabled
-    logical, intent(in) :: spatial_enabled
-    type(t_FieldGrid), intent(in) :: global_field_grid
-    type(t_FluxAccumulator), intent(in) :: flux
-    integer, intent(in) :: step
-    character(len=512) :: output_path
-    character(len=512) :: output_parent
-
-    if (.not. flux%enabled) return
-    if (flux%record_count <= 0) return
-
-    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
-      output_path = resolved_hdf5_output_path(config, config%output_directory, .false.)
-    else
-      output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
-    end if
-    output_parent = parent_directory(trim(output_path))
-    if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
-      call flush_dust_record_hdf5_spatial_mpi( &
-        trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
-        step, flux%record_count - 1 &
-      )
-    else
-      call flush_dust_record_hdf5(trim(output_path), flux, step, flux%record_count - 1)
-    end if
-  end subroutine flush_hdf5_record_if_requested
-
-  subroutine write_hdf5_output_if_requested( &
-    config, output_directory, rank_directory_enabled, particles, particle_count, history, flux, &
-    total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-    conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-    escape_boundary_count, escape_boundary_charge &
-  )
-    type(t_DriftConfig), intent(in) :: config
-    character(len=*), intent(in) :: output_directory
-    logical, intent(in) :: rank_directory_enabled
-    type(t_DustParticle), intent(in) :: particles(:)
-    integer, intent(in) :: particle_count
-    type(t_TrajectoryHistory), intent(in) :: history
-    type(t_FluxAccumulator), intent(in) :: flux
-    real(dp), intent(in) :: total_generated_weight
-    real(dp), intent(in) :: total_impact_weight
-    real(dp), intent(in) :: total_escape_weight
-    real(dp), intent(in) :: total_active_weight
-    real(dp), intent(in) :: conservation_error
-    real(dp), intent(in) :: mean_flight_time
-    real(dp), intent(in) :: mean_flight_distance
-    real(dp), intent(in) :: mean_charge
-    real(dp), intent(in) :: mean_velocity
-    real(dp), intent(in) :: escape_boundary_count(6)
-    real(dp), intent(in) :: escape_boundary_charge(6)
-    character(len=512) :: output_path
-    character(len=512) :: output_parent
-
-    output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
-    output_parent = parent_directory(trim(output_path))
-    if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    call write_dust_output_hdf5( &
-      trim(output_path), particles, particle_count, history, flux, &
-      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-      conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-      escape_boundary_count, escape_boundary_charge &
-    )
-  end subroutine write_hdf5_output_if_requested
-
-  pure function resolved_hdf5_output_path(config, output_directory, rank_directory_enabled) result(output_path)
-    type(t_DriftConfig), intent(in) :: config
-    character(len=*), intent(in) :: output_directory
-    logical, intent(in) :: rank_directory_enabled
-    character(len=512) :: output_path
-
-    if (len_trim(config%output_hdf5) == 0) then
-      output_path = trim(output_directory)//"/dust_output.h5"
-    else if (rank_directory_enabled) then
-      output_path = trim(output_directory)//"/"//trim(basename(config%output_hdf5))
-    else
-      output_path = trim(config%output_hdf5)
-    end if
-  end function resolved_hdf5_output_path
-
   integer function configured_initial_particle_capacity(config, local_macro_particles_per_step, ohhelp_enabled) result(max_particles)
     type(t_DriftConfig), intent(in) :: config
     integer, intent(in) :: local_macro_particles_per_step
@@ -620,30 +414,6 @@ contains
     if (end_step < 0) end_step = config%max_steps
     source_steps = max(0, end_step - config%source_start_step + 1)
   end function configured_source_step_count
-
-  subroutine ensure_particle_capacity(particles, required_capacity)
-    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
-    integer, intent(in) :: required_capacity
-    type(t_DustParticle), allocatable :: old_particles(:)
-    integer :: old_capacity
-    integer :: new_capacity
-
-    if (required_capacity <= 0) return
-    if (allocated(particles)) then
-      old_capacity = size(particles)
-    else
-      old_capacity = 0
-    end if
-    if (required_capacity <= old_capacity) return
-    new_capacity = max(required_capacity, max(1, 2 * old_capacity))
-    if (allocated(particles)) then
-      call move_alloc(particles, old_particles)
-      allocate (particles(new_capacity))
-      if (old_capacity > 0) particles(1:old_capacity) = old_particles(1:old_capacity)
-    else
-      allocate (particles(new_capacity))
-    end if
-  end subroutine ensure_particle_capacity
 
   integer function configured_particle_id_stride(config, local_macro_particles_per_step) result(stride)
     type(t_DriftConfig), intent(in) :: config
@@ -698,39 +468,5 @@ contains
       nsize = max(nsize, maxval(launch_table%size_bin(1:launch_table%nsize)) + 1)
     end if
   end function configured_size_bin_count
-
-  pure function parent_directory(path) result(parent)
-    character(len=*), intent(in) :: path
-    character(len=512) :: parent
-    integer :: index_slash
-    integer :: pos
-
-    parent = ""
-    do pos = len_trim(path), 1, -1
-      if (path(pos:pos) == "/") then
-        index_slash = pos
-        if (index_slash > 1) parent = path(:index_slash - 1)
-        return
-      end if
-    end do
-  end function parent_directory
-
-  pure function basename(path) result(name)
-    character(len=*), intent(in) :: path
-    character(len=512) :: name
-    integer :: pos
-
-    name = trim(path)
-    do pos = len_trim(path), 1, -1
-      if (path(pos:pos) == "/") then
-        if (pos < len_trim(path)) then
-          name = path(pos + 1:)
-        else
-          name = "dust_output.h5"
-        end if
-        return
-      end if
-    end do
-  end function basename
 
 end module drift_simulator

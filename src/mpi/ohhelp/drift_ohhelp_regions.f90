@@ -4,16 +4,13 @@ module drift_ohhelp_regions
   use drift_flux_accumulator_ops, only: copy_flux_storage, reduce_flux_storage, zero_flux_storage
   use drift_kinds, only: dp
   use drift_ohhelp, only: ohhelp_reduce_real_sum
+  use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY
   use drift_simulation_accumulators, only: destroy_flux_accumulator
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
   use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
     slice_flux_accumulator_spatial
   implicit none
   private
-
-  integer, parameter :: OHHELP_REGION_COUNT = 2
-  integer, parameter :: OHHELP_PRIMARY = 1
-  integer, parameter :: OHHELP_SECONDARY = 2
 
   type :: t_OhhelpRegionSet
     ! Slot 1 is this rank's primary subdomain; slot 2 is the secondary
@@ -34,9 +31,6 @@ module drift_ohhelp_regions
     real(dp) :: total_impact_weight(OHHELP_REGION_COUNT) = 0.0_dp
   end type t_OhhelpRegionSet
 
-  public :: OHHELP_PRIMARY
-  public :: OHHELP_REGION_COUNT
-  public :: OHHELP_SECONDARY
   public :: t_OhhelpRegionSet
   public :: configure_ohhelp_region_particle_ranges
   public :: copy_ohhelp_primary_flux_to_local

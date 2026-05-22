@@ -1,16 +1,14 @@
 module drift_ohhelp_runtime
   use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init, oh3_transbound, ohhelp_max_local_particles
+  use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY, OHH_PRIMARY_MODE, &
+    OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   implicit none
   private
 
-  integer, parameter :: OHHELP_REGION_COUNT = 2
   integer, parameter :: OHHELP_MAXFRAC_DEFAULT = 10
   integer, parameter :: OHHELP_PERIODIC_BOUNDARY = 1
   integer, parameter :: OHHELP_OPEN_BOUNDARY = 2
   integer, parameter :: OHHELP_BOUNDARY_KIND_COUNT = 2
-  integer, parameter :: OHH_PRIMARY_MODE = 0
-  integer, parameter :: OHH_SECONDARY_MODE = 1
-  integer, parameter :: OHH_REQUIRES_BCAST = -1
 
   type :: t_OhhelpRuntimeState
     logical :: configured = .false.
@@ -38,10 +36,6 @@ module drift_ohhelp_runtime
   end type t_OhhelpRuntimeState
 
   public :: OHHELP_MAXFRAC_DEFAULT
-  public :: OHHELP_REGION_COUNT
-  public :: OHH_PRIMARY_MODE
-  public :: OHH_REQUIRES_BCAST
-  public :: OHH_SECONDARY_MODE
   public :: t_OhhelpRuntimeState
   public :: clear_ohhelp_runtime_state
   public :: configure_ohhelp_runtime_state
@@ -217,8 +211,8 @@ contains
 
     totalp = 0
     nphgram = 0
-    do ps = 1, OHHELP_REGION_COUNT
-      call particle_range_for_region(ps, pbase, first, last)
+    do ps = OHHELP_PRIMARY, OHHELP_SECONDARY
+      call ohhelp_particle_range_for_region(ps, pbase, first, last)
       if (last < first) cycle
       do iparticle = first, last
         spec = max(1, min(nspec, pbuf(iparticle)%spec))
@@ -255,21 +249,21 @@ contains
     sdoms(2, 1, 1) = 0
   end subroutine set_active_sdom_sentinel
 
-  subroutine particle_range_for_region(ps, pbase, first, last)
+  subroutine ohhelp_particle_range_for_region(ps, pbase, first, last)
     integer, intent(in) :: ps
     integer, intent(in) :: pbase(3)
     integer, intent(out) :: first
     integer, intent(out) :: last
 
-    if (ps == 1) then
+    if (ps == OHHELP_PRIMARY) then
       first = 1
       last = pbase(2)
-    else if (ps == 2) then
+    else if (ps == OHHELP_SECONDARY) then
       first = pbase(2) + 1
       last = pbase(3)
     else
       error stop "OhHelp particle region must be 1 or 2"
     end if
-  end subroutine particle_range_for_region
+  end subroutine ohhelp_particle_range_for_region
 
 end module drift_ohhelp_runtime

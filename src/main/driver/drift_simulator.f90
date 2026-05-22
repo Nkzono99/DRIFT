@@ -8,11 +8,12 @@ module drift_simulator
     flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
-  use drift_ohhelp_regions, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, configure_ohhelp_region_particle_ranges, &
+  use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHH_PRIMARY_MODE, OHH_REQUIRES_BCAST, &
+    OHH_SECONDARY_MODE
+  use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, &
     copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
     reduce_ohhelp_region_flux, refresh_ohhelp_region_inputs, t_OhhelpRegionSet
-  use drift_ohhelp_runtime, only: OHH_PRIMARY_MODE, OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE, &
-    configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState, &
+  use drift_ohhelp_runtime, only: configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState, &
     transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
   use drift_ohhelp_spatial, only: restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle

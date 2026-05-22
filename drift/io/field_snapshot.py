@@ -8,6 +8,13 @@ import numpy as np
 
 from drift.io.finbound_primitives import FINBOUND_KIND_CODES, FINBOUND_KIND_NAMES
 from drift.io.finbound_primitives import FinboundPrimitive
+from drift.io.field_snapshot_arrays import boundary_mode_vectors
+from drift.io.field_snapshot_arrays import coordinate_axes
+from drift.io.field_snapshot_arrays import offset_vectors
+from drift.io.field_snapshot_arrays import optional_grid_arrays
+from drift.io.field_snapshot_arrays import periodic_axes_vector
+from drift.io.field_snapshot_arrays import required_grid_arrays
+from drift.io.field_snapshot_arrays import vector_grid_arrays
 from drift.io.field_snapshot_hdf5 import read_field_snapshot
 from drift.io.field_snapshot_hdf5 import write_field_snapshot
 from drift.io.grid_interpolation import axis_index
@@ -72,82 +79,55 @@ class FieldSnapshot:
         periodic_axes: Optional[object] = None,
         finbound_primitives: Iterable[FinboundPrimitive] = (),
     ) -> "FieldSnapshot":
-        x_array = np.asarray(list(x), dtype=np.float64)
-        y_array = np.asarray(list(y), dtype=np.float64)
-        z_array = np.asarray(list(z), dtype=np.float64)
+        x_array, y_array, z_array = coordinate_axes(x, y, z)
         shape = (x_array.size, y_array.size, z_array.size)
-        arrays = [
-            np.asarray(phi, dtype=np.float64),
-            np.asarray(electric_x, dtype=np.float64),
-            np.asarray(electric_y, dtype=np.float64),
-            np.asarray(electric_z, dtype=np.float64),
-        ]
-        for name, array in zip(["phi", "Ex", "Ey", "Ez"], arrays):
-            if array.shape != shape:
-                raise ValueError(f"{name} must have shape {shape}; got {array.shape}")
-        magnetic_arrays = []
-        for name, values in [
-            ("Bx", magnetic_x),
-            ("By", magnetic_y),
-            ("Bz", magnetic_z),
-        ]:
-            array = np.zeros(shape, dtype=np.float64) if values is None else np.asarray(values, dtype=np.float64)
-            if array.shape != shape:
-                raise ValueError(f"{name} must have shape {shape}; got {array.shape}")
-            magnetic_arrays.append(np.ascontiguousarray(array))
-        charge_arrays = []
-        for name, values in [
-            ("space_charge_density", space_charge_density),
-            ("accumulated_charge_density", accumulated_charge_density),
-        ]:
-            if values is None:
-                charge_arrays.append(None)
-                continue
-            array = np.asarray(values, dtype=np.float64)
-            if array.shape != shape:
-                raise ValueError(f"{name} must have shape {shape}; got {array.shape}")
-            charge_arrays.append(np.ascontiguousarray(array))
-        offsets = []
-        for name, values in [
-            ("electric_x_offset", electric_x_offset),
-            ("electric_y_offset", electric_y_offset),
-            ("electric_z_offset", electric_z_offset),
-            ("magnetic_x_offset", magnetic_x_offset),
-            ("magnetic_y_offset", magnetic_y_offset),
-            ("magnetic_z_offset", magnetic_z_offset),
-        ]:
-            offset = np.zeros(3, dtype=np.float64) if values is None else np.asarray(values, dtype=np.float64)
-            if offset.shape != (3,):
-                raise ValueError(f"{name} must have shape (3,)")
-            offsets.append(np.ascontiguousarray(offset))
-        boundary_modes = []
-        for name, values in [
-            ("field_boundary_mode", field_boundary_mode),
-            ("particle_boundary_mode", particle_boundary_mode),
-            ("potential_boundary_mode", potential_boundary_mode),
-        ]:
-            if values is None:
-                boundary_modes.append(None)
-                continue
-            mode = np.asarray(values, dtype=np.int64)
-            if mode.shape != (3,):
-                raise ValueError(f"{name} must have shape (3,)")
-            boundary_modes.append(np.ascontiguousarray(mode))
-        periodic = (
-            np.zeros(3, dtype=np.int8)
-            if periodic_axes is None
-            else np.asarray(periodic_axes, dtype=np.int8)
+        grid_arrays = required_grid_arrays(
+            shape,
+            phi=phi,
+            electric_x=electric_x,
+            electric_y=electric_y,
+            electric_z=electric_z,
         )
-        if periodic.shape != (3,):
-            raise ValueError("periodic_axes must have shape (3,)")
+        magnetic_arrays = vector_grid_arrays(
+            shape,
+            x=magnetic_x,
+            y=magnetic_y,
+            z=magnetic_z,
+            prefix="B",
+        )
+        charge_arrays = optional_grid_arrays(
+            shape,
+            [
+                ("space_charge_density", space_charge_density),
+                ("accumulated_charge_density", accumulated_charge_density),
+            ],
+        )
+        offsets = offset_vectors(
+            [
+                ("electric_x_offset", electric_x_offset),
+                ("electric_y_offset", electric_y_offset),
+                ("electric_z_offset", electric_z_offset),
+                ("magnetic_x_offset", magnetic_x_offset),
+                ("magnetic_y_offset", magnetic_y_offset),
+                ("magnetic_z_offset", magnetic_z_offset),
+            ]
+        )
+        boundary_modes = boundary_mode_vectors(
+            [
+                ("field_boundary_mode", field_boundary_mode),
+                ("particle_boundary_mode", particle_boundary_mode),
+                ("potential_boundary_mode", potential_boundary_mode),
+            ]
+        )
+        periodic = periodic_axes_vector(periodic_axes)
         return cls(
-            x=np.ascontiguousarray(x_array),
-            y=np.ascontiguousarray(y_array),
-            z=np.ascontiguousarray(z_array),
-            phi=np.ascontiguousarray(arrays[0]),
-            electric_x=np.ascontiguousarray(arrays[1]),
-            electric_y=np.ascontiguousarray(arrays[2]),
-            electric_z=np.ascontiguousarray(arrays[3]),
+            x=x_array,
+            y=y_array,
+            z=z_array,
+            phi=grid_arrays[0],
+            electric_x=grid_arrays[1],
+            electric_y=grid_arrays[2],
+            electric_z=grid_arrays[3],
             magnetic_x=magnetic_arrays[0],
             magnetic_y=magnetic_arrays[1],
             magnetic_z=magnetic_arrays[2],
@@ -163,7 +143,7 @@ class FieldSnapshot:
             field_boundary_mode=boundary_modes[0],
             particle_boundary_mode=boundary_modes[1],
             potential_boundary_mode=boundary_modes[2],
-            periodic_axes=np.ascontiguousarray(periodic),
+            periodic_axes=periodic,
             finbound_primitives=tuple(finbound_primitives),
         )
 

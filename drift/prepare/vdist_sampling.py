@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +16,18 @@ _GRID_SCORE_WEIGHTS = np.asarray([1.0, 1.7, -2.3, 3.1, -4.3, 5.9, -6.7, 7.3, -8.
 _SURFACE_SCORE_WEIGHTS = np.asarray(
     [1.0, 1.7, -2.3, 3.1, -4.3, 5.9, -6.7, 7.3, -8.1, 9.7, -10.3], dtype=np.float64
 )
+
+
+@dataclass
+class _LutInterpolationArrays:
+    j_e: np.ndarray
+    j_i: np.ndarray
+    j_photo: np.ndarray | None
+    j_total: np.ndarray
+    tau_q: np.ndarray | None
+    psi_eq: np.ndarray | None
+    equilibrium_status: np.ndarray | None
+    statistical_error: np.ndarray | None
 
 
 def select_grid_target_ids(
@@ -142,56 +156,15 @@ def interpolate_grid_charging_lut(
         return sparse_lut
     if ids.size != sparse_lut.node_count:
         raise ValueError("target_id count must match sparse charging LUT node count")
-    representative_features = grid_features_for_target_ids(field, ids)
-    normalizer = FeatureNormalizer.from_features(representative_features)
-    representative = normalizer.transform(representative_features)
-    tree = cKDTree(representative)
-    k = max(1, min(int(neighbors), ids.size))
-    shape = (total, sparse_lut.psi_grid.size)
-    j_e = np.empty(shape, dtype=np.float64)
-    j_i = np.empty(shape, dtype=np.float64)
-    j_photo = None if sparse_lut.photoelectron_current_density is None else np.empty(shape, dtype=np.float64)
-    j_total = np.empty(shape, dtype=np.float64)
-    tau_q = None if sparse_lut.tau_q is None else np.empty((total, *sparse_lut.tau_q.shape[1:]), dtype=np.float64)
-    psi_eq = None if sparse_lut.psi_eq is None else np.empty((total, *sparse_lut.psi_eq.shape[1:]), dtype=np.float64)
-    status = None if sparse_lut.equilibrium_status is None else np.empty(total, dtype=np.int32)
-    error = None if sparse_lut.statistical_error is None else np.empty(shape, dtype=np.float64)
-    source_total = _source_total_current_density(sparse_lut)
-
-    for start in range(0, total, int(chunk_size)):
-        stop = min(start + int(chunk_size), total)
-        chunk_ids = np.arange(start, stop, dtype=np.int64)
-        features = normalizer.transform(grid_features_for_target_ids(field, chunk_ids))
-        distance, index = tree.query(features, k=k)
-        if k == 1:
-            index = index[:, None]
-            distance = distance[:, None]
-        weight = inverse_distance_weights(distance, power=power)
-        j_e[start:stop] = weighted_rows(weight, sparse_lut.electron_current_density[index])
-        j_i[start:stop] = weighted_rows(weight, sparse_lut.ion_current_density[index])
-        if j_photo is not None and sparse_lut.photoelectron_current_density is not None:
-            j_photo[start:stop] = weighted_rows(weight, sparse_lut.photoelectron_current_density[index])
-        j_total[start:stop] = weighted_rows(weight, source_total[index])
-        if tau_q is not None and sparse_lut.tau_q is not None:
-            tau_q[start:stop] = weighted_rows(weight, sparse_lut.tau_q[index])
-        if psi_eq is not None and sparse_lut.psi_eq is not None:
-            psi_eq[start:stop] = weighted_rows(weight, sparse_lut.psi_eq[index])
-        if error is not None and sparse_lut.statistical_error is not None:
-            error[start:stop] = weighted_rows(weight, sparse_lut.statistical_error[index])
-        if status is not None and sparse_lut.equilibrium_status is not None:
-            nearest = index[:, 0]
-            status[start:stop] = sparse_lut.equilibrium_status[nearest]
-
-    return ChargingLUT.from_arrays(
-        psi_grid=sparse_lut.psi_grid,
-        j_e=j_e,
-        j_i=j_i,
-        j_photo=j_photo,
-        j_total=j_total,
-        tau_q=tau_q,
-        psi_eq=psi_eq,
-        equilibrium_status=status,
-        statistical_error=error,
+    return _interpolate_sparse_charging_lut(
+        field=field,
+        sparse_lut=sparse_lut,
+        target_id=ids,
+        total=total,
+        feature_fn=grid_features_for_target_ids,
+        neighbors=neighbors,
+        power=power,
+        chunk_size=chunk_size,
     )
 
 
@@ -213,56 +186,99 @@ def interpolate_surface_charging_lut(
         raise ValueError("target_id count must match sparse charging LUT node count")
     if np.any(ids < 0) or np.any(ids >= total):
         raise ValueError("surface vdist target_id is outside the field surface face range")
-    representative_features = surface_features_for_target_ids(field, ids)
+    return _interpolate_sparse_charging_lut(
+        field=field,
+        sparse_lut=sparse_lut,
+        target_id=ids,
+        total=total,
+        feature_fn=surface_features_for_target_ids,
+        neighbors=neighbors,
+        power=power,
+        chunk_size=chunk_size,
+    )
+
+
+def _interpolate_sparse_charging_lut(
+    *,
+    field: FieldSnapshot,
+    sparse_lut: ChargingLUT,
+    target_id: np.ndarray,
+    total: int,
+    feature_fn: Callable[[FieldSnapshot, np.ndarray], np.ndarray],
+    neighbors: int,
+    power: float,
+    chunk_size: int,
+) -> ChargingLUT:
+    ids = np.asarray(target_id, dtype=np.int64)
+    representative_features = feature_fn(field, ids)
     normalizer = FeatureNormalizer.from_features(representative_features)
     representative = normalizer.transform(representative_features)
     tree = cKDTree(representative)
     k = max(1, min(int(neighbors), ids.size))
-    shape = (total, sparse_lut.psi_grid.size)
-    j_e = np.empty(shape, dtype=np.float64)
-    j_i = np.empty(shape, dtype=np.float64)
-    j_photo = None if sparse_lut.photoelectron_current_density is None else np.empty(shape, dtype=np.float64)
-    j_total = np.empty(shape, dtype=np.float64)
-    tau_q = None if sparse_lut.tau_q is None else np.empty((total, *sparse_lut.tau_q.shape[1:]), dtype=np.float64)
-    psi_eq = None if sparse_lut.psi_eq is None else np.empty((total, *sparse_lut.psi_eq.shape[1:]), dtype=np.float64)
-    status = None if sparse_lut.equilibrium_status is None else np.empty(total, dtype=np.int32)
-    error = None if sparse_lut.statistical_error is None else np.empty(shape, dtype=np.float64)
-
+    arrays = _allocate_lut_arrays(sparse_lut, total)
     source_total = _source_total_current_density(sparse_lut)
-    for start in range(0, total, int(chunk_size)):
-        stop = min(start + int(chunk_size), total)
+    stride = max(1, int(chunk_size))
+    for start in range(0, total, stride):
+        stop = min(start + stride, total)
         chunk_ids = np.arange(start, stop, dtype=np.int64)
-        features = normalizer.transform(surface_features_for_target_ids(field, chunk_ids))
+        features = normalizer.transform(feature_fn(field, chunk_ids))
         distance, index = tree.query(features, k=k)
         if k == 1:
             index = index[:, None]
             distance = distance[:, None]
         weight = inverse_distance_weights(distance, power=power)
-        j_e[start:stop] = weighted_rows(weight, sparse_lut.electron_current_density[index])
-        j_i[start:stop] = weighted_rows(weight, sparse_lut.ion_current_density[index])
-        if j_photo is not None and sparse_lut.photoelectron_current_density is not None:
-            j_photo[start:stop] = weighted_rows(weight, sparse_lut.photoelectron_current_density[index])
-        j_total[start:stop] = weighted_rows(weight, source_total[index])
-        if tau_q is not None and sparse_lut.tau_q is not None:
-            tau_q[start:stop] = weighted_rows(weight, sparse_lut.tau_q[index])
-        if psi_eq is not None and sparse_lut.psi_eq is not None:
-            psi_eq[start:stop] = weighted_rows(weight, sparse_lut.psi_eq[index])
-        if error is not None and sparse_lut.statistical_error is not None:
-            error[start:stop] = weighted_rows(weight, sparse_lut.statistical_error[index])
-        if status is not None and sparse_lut.equilibrium_status is not None:
-            nearest = index[:, 0]
-            status[start:stop] = sparse_lut.equilibrium_status[nearest]
+        _fill_lut_chunk(arrays, sparse_lut, source_total, slice(start, stop), index, weight)
+    return _lut_from_interpolated_arrays(sparse_lut, arrays)
 
+
+def _allocate_lut_arrays(sparse_lut: ChargingLUT, total: int) -> _LutInterpolationArrays:
+    shape = (total, sparse_lut.psi_grid.size)
+    return _LutInterpolationArrays(
+        j_e=np.empty(shape, dtype=np.float64),
+        j_i=np.empty(shape, dtype=np.float64),
+        j_photo=None if sparse_lut.photoelectron_current_density is None else np.empty(shape, dtype=np.float64),
+        j_total=np.empty(shape, dtype=np.float64),
+        tau_q=None if sparse_lut.tau_q is None else np.empty((total, *sparse_lut.tau_q.shape[1:]), dtype=np.float64),
+        psi_eq=None if sparse_lut.psi_eq is None else np.empty((total, *sparse_lut.psi_eq.shape[1:]), dtype=np.float64),
+        equilibrium_status=None if sparse_lut.equilibrium_status is None else np.empty(total, dtype=np.int32),
+        statistical_error=None if sparse_lut.statistical_error is None else np.empty(shape, dtype=np.float64),
+    )
+
+
+def _fill_lut_chunk(
+    arrays: _LutInterpolationArrays,
+    sparse_lut: ChargingLUT,
+    source_total: np.ndarray,
+    target: slice,
+    index: np.ndarray,
+    weight: np.ndarray,
+) -> None:
+    arrays.j_e[target] = weighted_rows(weight, sparse_lut.electron_current_density[index])
+    arrays.j_i[target] = weighted_rows(weight, sparse_lut.ion_current_density[index])
+    if arrays.j_photo is not None and sparse_lut.photoelectron_current_density is not None:
+        arrays.j_photo[target] = weighted_rows(weight, sparse_lut.photoelectron_current_density[index])
+    arrays.j_total[target] = weighted_rows(weight, source_total[index])
+    if arrays.tau_q is not None and sparse_lut.tau_q is not None:
+        arrays.tau_q[target] = weighted_rows(weight, sparse_lut.tau_q[index])
+    if arrays.psi_eq is not None and sparse_lut.psi_eq is not None:
+        arrays.psi_eq[target] = weighted_rows(weight, sparse_lut.psi_eq[index])
+    if arrays.statistical_error is not None and sparse_lut.statistical_error is not None:
+        arrays.statistical_error[target] = weighted_rows(weight, sparse_lut.statistical_error[index])
+    if arrays.equilibrium_status is not None and sparse_lut.equilibrium_status is not None:
+        arrays.equilibrium_status[target] = sparse_lut.equilibrium_status[index[:, 0]]
+
+
+def _lut_from_interpolated_arrays(sparse_lut: ChargingLUT, arrays: _LutInterpolationArrays) -> ChargingLUT:
     return ChargingLUT.from_arrays(
         psi_grid=sparse_lut.psi_grid,
-        j_e=j_e,
-        j_i=j_i,
-        j_photo=j_photo,
-        j_total=j_total,
-        tau_q=tau_q,
-        psi_eq=psi_eq,
-        equilibrium_status=status,
-        statistical_error=error,
+        j_e=arrays.j_e,
+        j_i=arrays.j_i,
+        j_photo=arrays.j_photo,
+        j_total=arrays.j_total,
+        tau_q=arrays.tau_q,
+        psi_eq=arrays.psi_eq,
+        equilibrium_status=arrays.equilibrium_status,
+        statistical_error=arrays.statistical_error,
     )
 
 

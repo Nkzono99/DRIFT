@@ -2,6 +2,7 @@ module drift_simulation_source
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
+  use drift_random, only: initialize_random_seed, random_uniform
   use drift_simulation_accumulators, only: particle_solid_volume
   use drift_simulation_types, only: t_LaunchTable
   implicit none
@@ -93,7 +94,7 @@ contains
     if (table%total_rate <= 0.0_dp) return
     if (table%nsize <= 0) return
 
-    call random_number(threshold)
+    threshold = random_uniform()
     threshold = threshold * table%total_rate
     flat = sample_cdf_index(table%face_size_cdf, threshold)
     face_slot = 1 + (flat - 1) / table%nsize
@@ -107,7 +108,7 @@ contains
     if (assignment_begin > 0 .and. assignment_end >= assignment_begin) then
       assignment_total = table%assignment_cdf(assignment_end)
       if (assignment_total > 0.0_dp) then
-        call random_number(threshold)
+        threshold = random_uniform()
         threshold = threshold * assignment_total
         assignment_slot = sample_cdf_index(table%assignment_cdf(assignment_begin:assignment_end), threshold)
         rep_slot = table%assignment_rep_slot(assignment_begin + assignment_slot - 1)
@@ -150,20 +151,6 @@ contains
     end do
     index = left
   end function sample_cdf_index
-
-  subroutine initialize_random_seed(seed)
-    integer, intent(in) :: seed
-    integer, allocatable :: seed_values(:)
-    integer :: n
-    integer :: i
-
-    call random_seed(size=n)
-    allocate (seed_values(n))
-    do i = 1, n
-      seed_values(i) = max(1, mod(seed + 104729 * i, 2147483647))
-    end do
-    call random_seed(put=seed_values)
-  end subroutine initialize_random_seed
 
   real(dp) function particle_mass_for_radius(config, radius) result(mass)
     type(t_DriftConfig), intent(in) :: config

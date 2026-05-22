@@ -55,7 +55,7 @@
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[run] random_seed` | integer | `0` | pipeline / Fortran | - | 乱数 seed。`0` は実装依存の既定。 |
+| `[run] random_seed` | integer | `0` | pipeline / Fortran | - | PCG64 乱数 seed。同じ seed/rank/thread は再現し、MPI rank と OpenMP thread ごとに別 stream を使う。 |
 | `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
 | `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
 | `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |

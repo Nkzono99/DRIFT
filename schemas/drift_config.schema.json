@@ -13,7 +13,7 @@
       "properties": {
         "random_seed": {
           "type": "integer",
-          "description": "Seed for deterministic stochastic sampling."
+          "description": "Seed for deterministic PCG64 stochastic sampling. MPI ranks and OpenMP threads use independent streams derived from this seed."
         }
       }
     },

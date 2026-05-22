@@ -122,7 +122,7 @@ contains
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size)
     local_macro_particles_per_step = config%macro_particles_per_step
-    call initialize_random_seed(config%random_seed + 7919 * mpi_rank)
+    call initialize_random_seed(config%random_seed, mpi_rank)
     call read_release_kernel_if_available(config, launch_table)
     call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     if (field_grid%enabled) global_field_grid = field_grid

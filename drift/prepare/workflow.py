@@ -9,8 +9,9 @@ from drift.config import DRIFT_CONFIG_SECTIONS
 from drift.config import load_toml as _load_toml
 from drift.config import require_known_sections as _require_known_sections
 from drift.config import section as _section
-from drift.prepare.beach_case_plan import build_beach_case_plan
-from drift.prepare.beach_case_work import build_beach_case_work
+from drift.prepare.beach_workflow import BeachCasePlanSettings
+from drift.prepare.beach_workflow import prepare_beach_case_plan
+from drift.prepare.beach_workflow import release_workdir_for_manifest
 from drift.prepare.config_values import existing_or_none
 from drift.prepare.config_values import existing_output_path
 from drift.prepare.config_values import existing_workspace_path
@@ -47,21 +48,6 @@ class _PrepareOutputPaths:
     grid_vdist: dict[str, Path]
     surface_vdist: dict[str, Path]
     vdist_runner: dict[str, Path]
-
-
-@dataclass(frozen=True)
-class _BeachCasePlanPaths:
-    plan_path: Path
-    assignment_path: Path
-    workdir: Path
-
-    @property
-    def manifest_outputs(self) -> dict[str, Path]:
-        return {
-            "beach_case_plan": self.plan_path,
-            "release_kernel_assignment": self.assignment_path,
-            "release_kernel_workdir": self.workdir,
-        }
 
 
 @dataclass(frozen=True)
@@ -258,21 +244,13 @@ def prepare_phase(
     )
 
     if resolved.beach_representative_count is not None and int(resolved.beach_representative_count) > 0:
-        _prepare_beach_case_plan(
+        prepare_beach_case_plan(
             manifest,
             field_for_tables=field_for_tables,
             output=output_paths.release_dir,
-            representative_count=int(resolved.beach_representative_count),
             currents_path=_surface_vdist_currents_for_plan(output, resolved.vdist_target_mode),
             velocity_distribution_path=resolved.surface_velocity_distribution,
-            velocity_metric=resolved.beach_velocity_metric,
-            velocity_weight=resolved.beach_velocity_weight,
-            feature_weight=resolved.beach_feature_weight,
-            velocity_radial_bins=resolved.beach_velocity_radial_bins,
-            neighbors=int(resolved.beach_assignment_neighbors),
-            sigma=resolved.beach_assignment_sigma,
-            command_template=resolved.beach_command_template,
-            workdir=resolved.beach_workdir,
+            settings=_beach_case_plan_settings(resolved),
             release_config=release_config,
             execute=execute,
             progress=progress,
@@ -638,7 +616,7 @@ def _prepare_manifest_outputs(
         "vdist_surface_currents": str(output_paths.surface_vdist["currents"]),
         "beach_case_plan": str(output_paths.release_dir / "beach_case_plan.csv"),
         "release_kernel_assignment": str(output_paths.release_dir / "release_kernel_assignment.csv"),
-        "release_kernel_workdir": str(_release_workdir_for_manifest(output_paths.release_dir, resolved.beach_workdir)),
+        "release_kernel_workdir": str(release_workdir_for_manifest(output_paths.release_dir, resolved.beach_workdir)),
         "charging_lut": _manifest_vdist_lut_output(
             requested=resolved.vdist_target_mode in {"grid", "both"},
             resolved_path=resolved.charging_lut,
@@ -707,145 +685,19 @@ def _vdist_prepare_paths(output_paths: _PrepareOutputPaths) -> VdistPreparePaths
     )
 
 
-def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Path:
-    if workdir is None or str(workdir).strip() == "":
-        return release_dir / "work"
-    path = Path(workdir)
-    if path.is_absolute():
-        return path
-    return release_dir / path
-
-
-def _prepare_beach_case_plan(
-    manifest: dict[str, Any],
-    *,
-    field_for_tables: Path | None,
-    output: Path,
-    representative_count: int,
-    currents_path: Path | None,
-    velocity_distribution_path: Path | None,
-    velocity_metric: str,
-    velocity_weight: float | None,
-    feature_weight: float | None,
-    velocity_radial_bins: int | None,
-    neighbors: int,
-    sigma: float | None,
-    command_template: str | None,
-    workdir: str | None,
-    release_config: Path | None,
-    execute: bool,
-    progress: Callable[[str], None] | None = None,
-) -> None:
-    paths = _beach_case_plan_paths(output, workdir)
-    if field_for_tables is None:
-        record_step(
-            manifest,
-            name="build_beach_case_plan",
-            status="missing_input",
-            inputs={
-                "field_snapshot": field_for_tables,
-                "representative_count": representative_count,
-                "vdist_surface_currents": currents_path,
-                "surface_velocity_distribution": velocity_distribution_path,
-            },
-            outputs=paths.manifest_outputs,
-            notes="Provide a field snapshot before selecting BEACH representative surface cases.",
-        )
-        return
-    record_step(
-        manifest,
-        name="build_beach_case_plan",
-        status=run_status(execute),
-        inputs={
-            "field_snapshot": field_for_tables,
-            "representative_count": representative_count,
-            "assignment_neighbors": neighbors,
-            "assignment_sigma": sigma,
-            "vdist_surface_currents": currents_path,
-            "surface_velocity_distribution": velocity_distribution_path,
-            "velocity_distance_metric": velocity_metric,
-            "velocity_weight": velocity_weight,
-            "feature_weight": feature_weight,
-            "velocity_radial_bins": velocity_radial_bins,
-            "command_template": command_template,
-        },
-        outputs=paths.manifest_outputs,
-        notes=(
-            "Selects representative surface faces for expensive BEACH runs and writes "
-            "distance-weighted assignments for non-representative faces."
-        ),
-    )
-    if execute:
-        _execute_beach_case_plan(
-            paths,
-            field_for_tables=field_for_tables,
-            representative_count=representative_count,
-            currents_path=currents_path,
-            velocity_distribution_path=velocity_distribution_path,
-            velocity_metric=velocity_metric,
-            velocity_weight=velocity_weight,
-            feature_weight=feature_weight,
-            velocity_radial_bins=velocity_radial_bins,
-            neighbors=neighbors,
-            sigma=sigma,
-            command_template=command_template,
-            release_config=release_config,
-            progress=progress,
-        )
-        last_step(manifest)["status"] = "done"
-
-
-def _beach_case_plan_paths(output: Path, workdir: str | None) -> _BeachCasePlanPaths:
-    return _BeachCasePlanPaths(
-        plan_path=output / "beach_case_plan.csv",
-        assignment_path=output / "release_kernel_assignment.csv",
-        workdir=_release_workdir_for_manifest(output, workdir),
-    )
-
-
-def _execute_beach_case_plan(
-    paths: _BeachCasePlanPaths,
-    *,
-    field_for_tables: Path,
-    representative_count: int,
-    currents_path: Path | None,
-    velocity_distribution_path: Path | None,
-    velocity_metric: str,
-    velocity_weight: float | None,
-    feature_weight: float | None,
-    velocity_radial_bins: int | None,
-    neighbors: int,
-    sigma: float | None,
-    command_template: str | None,
-    release_config: Path | None,
-    progress: Callable[[str], None] | None,
-) -> None:
-    _progress(progress, f"building BEACH representative case plan {paths.plan_path}")
-    build_beach_case_plan(
-        field_path=str(field_for_tables),
-        output_path=str(paths.plan_path),
-        assignment_path=str(paths.assignment_path),
-        representative_count=representative_count,
-        currents_path=str(currents_path) if currents_path is not None and currents_path.exists() else None,
-        velocity_distribution_path=(
-            str(velocity_distribution_path)
-            if velocity_distribution_path is not None and velocity_distribution_path.exists()
-            else None
-        ),
-        velocity_distance_metric=velocity_metric,
-        velocity_weight=velocity_weight,
-        feature_weight=feature_weight,
-        velocity_radial_bins=velocity_radial_bins,
-        neighbors=neighbors,
-        sigma=sigma,
-    )
-    _progress(progress, f"building BEACH case work directory {paths.workdir}")
-    build_beach_case_work(
-        plan_path=paths.plan_path,
-        workdir=paths.workdir,
-        command_template=command_template,
-        release_config_path=release_config,
-        assignment_path=paths.assignment_path,
+def _beach_case_plan_settings(resolved: _ResolvedPrepareInputs) -> BeachCasePlanSettings:
+    if resolved.beach_representative_count is None:
+        raise ValueError("beach representative count is required")
+    return BeachCasePlanSettings(
+        representative_count=int(resolved.beach_representative_count),
+        velocity_metric=resolved.beach_velocity_metric,
+        assignment_neighbors=int(resolved.beach_assignment_neighbors),
+        assignment_sigma=resolved.beach_assignment_sigma,
+        velocity_weight=resolved.beach_velocity_weight,
+        feature_weight=resolved.beach_feature_weight,
+        velocity_radial_bins=resolved.beach_velocity_radial_bins,
+        command_template=resolved.beach_command_template,
+        workdir=resolved.beach_workdir,
     )
 
 

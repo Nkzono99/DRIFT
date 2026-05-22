@@ -1,48 +1,14 @@
 from __future__ import annotations
 
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
 
 import numpy as np
 
+from drift.charging.photoemission_config import raycast_photoemission_config
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.signed_distance import segment_triangle_intersection_fractions
-
-
-def _load_toml(path: Union[str, Path]) -> dict:
-    with open(path, "rb") as handle:
-        return tomllib.load(handle)
-
-
-def _as_list(value: object) -> list:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return value
-    return [value]
-
-
-def _species_value(species: dict, key: str, default: float = 0.0) -> float:
-    value = species.get(key, default)
-    if isinstance(value, list):
-        if not value:
-            return float(default)
-        value = value[0]
-    return float(value)
-
-
-def _emission_section_value(data: dict, key: str, index: int, default: object = None) -> object:
-    emissn = data.get("emissn", {})
-    if not isinstance(emissn, dict) or key not in emissn:
-        return default
-    value = emissn[key]
-    if isinstance(value, list):
-        if index < len(value):
-            return value[index]
-        return default
-    return value
 
 
 def sun_direction_from_angles(zenith_angle_deg: float, azimuth_angle_deg: float) -> np.ndarray:
@@ -222,35 +188,18 @@ class PhotoelectronRaycastModel:
         species_index: Optional[int] = None,
         current_density: Optional[float] = None,
     ) -> "PhotoelectronRaycastModel":
-        data = _load_toml(path)
-        species_entries = _resolve_species_groups(data)
-        if not species_entries:
-            raise ValueError("plasma.toml does not contain [[species]] entries")
-
-        if species_index is None:
-            species_index = _find_photoelectron_species_index(data, species_entries)
-        species = species_entries[int(species_index)]
-
-        if current_density is None:
-            current_density = _current_density_from_toml(data, species, int(species_index))
-
-        zenith = _emission_section_value(data, "ray_zenith_angle_deg", int(species_index), None)
-        azimuth = _emission_section_value(data, "ray_azimuth_angle_deg", int(species_index), None)
-
-        if zenith is None or float(zenith) == 9999.0:
-            zenith = _species_value(species_entries[0], "vdthz", 0.0)
-        if azimuth is None or float(azimuth) == 9999.0:
-            azimuth = _species_value(species_entries[0], "vdthxy", 180.0) - 180.0
-
-        emissn = data.get("emissn", {})
-        decrease = True
-        if isinstance(emissn, dict):
-            decrease = bool(emissn.get("decrease_current_according_to_incident_angle", True))
-
+        config = raycast_photoemission_config(
+            path,
+            species_index=species_index,
+            current_density=current_density,
+        )
         return cls(
-            current_density=float(current_density),
-            sun_direction=sun_direction_from_angles(float(zenith), float(azimuth)),
-            decrease_current_according_to_incident_angle=decrease,
+            current_density=config.current_density,
+            sun_direction=sun_direction_from_angles(
+                config.ray_zenith_angle_deg,
+                config.ray_azimuth_angle_deg,
+            ),
+            decrease_current_according_to_incident_angle=config.decrease_current_according_to_incident_angle,
         )
 
     def incidence_cosine(self, surface_normal: Optional[np.ndarray]) -> float:
@@ -370,54 +319,6 @@ def _segment_hits_triangles(start: np.ndarray, end: np.ndarray, triangles: np.nd
         return False
     fractions = segment_triangle_intersection_fractions(start, end, triangles, tolerance=1.0e-10)
     return bool(np.any(np.isfinite(fractions) & (fractions > 1.0e-10)))
-
-
-def _find_photoelectron_species_index(data: dict, species_entries: list[dict]) -> int:
-    for index, species in enumerate(species_entries):
-        label = str(species.get("label", species.get("id", ""))).lower()
-        if "photo" in label or "pe" == label:
-            return index
-    for index, species in enumerate(species_entries):
-        if int(species.get("nflag_emit", _emission_section_value(data, "nflag_emit", index, 0)) or 0) == 2:
-            return index
-    return max(0, len(species_entries) - 1)
-
-
-def _resolve_species_groups(data: dict) -> list[dict]:
-    groups = data.get("species_groups", {})
-    species_entries = []
-    for raw in data.get("species", []):
-        if not isinstance(raw, dict):
-            continue
-        merged = {}
-        group_id = raw.get("group_id")
-        if isinstance(groups, dict) and isinstance(group_id, str) and isinstance(groups.get(group_id), dict):
-            merged.update(groups[group_id])
-        merged.update(raw)
-        merged.pop("group_id", None)
-        species_entries.append(merged)
-    return species_entries
-
-
-def _current_density_from_toml(data: dict, species: dict, species_index: int) -> float:
-    physical = data.get("meta", {}).get("physical", {})
-    candidates = _as_list(physical.get("species", [])) if isinstance(physical, dict) else []
-    if 0 <= species_index < len(candidates):
-        entry = candidates[species_index]
-        if isinstance(entry, dict) and "emission_current_density_A_m2" in entry:
-            return float(entry["emission_current_density_A_m2"])
-    for entry in candidates:
-        if not isinstance(entry, dict):
-            continue
-        label = str(entry.get("label", entry.get("id", ""))).lower()
-        if "photo" in label and "emission_current_density_A_m2" in entry:
-            return float(entry["emission_current_density_A_m2"])
-    if "curf" in species:
-        return _species_value(species, "curf", 0.0)
-    emissn_curf = _emission_section_value(data, "curf", species_index, None)
-    if emissn_curf is not None:
-        return float(emissn_curf)
-    return 0.0
 
 
 __all__ = [

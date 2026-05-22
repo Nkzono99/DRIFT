@@ -206,7 +206,7 @@ selection に寄せています。secondary reload は OhHelp broadcast 化済�
 `[output] grid_shape = [8, 4, 8]` の coarse shared HDF5 output を書く smoke は
 wall 10 s、最大 RSS 約 1.7 GB で通っています。2-rank の移動粒子回帰では
 `oh3_transbound` 後の secondary particle range と shared `/particles` final output まで確認しています。
-`test_mpi_spatial_large_runner` は 4 MPI ranks、`16x8x4` grid、3500 active macro-particles、
+`test_mpi_spatial_large_runner` は 4 MPI ranks、`32x16x8` grid、11000 active macro-particles、
 shared `/records` と final `/particles` を確認する larger smoke です。
 次の検証は長時間粒子実行での load-balance profile と `maxlocalp` margin の確認です。
 prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。

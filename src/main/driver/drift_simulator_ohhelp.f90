@@ -43,7 +43,7 @@ contains
     real(dp), intent(inout) :: impact_boundary_volume(6)
     real(dp), intent(inout) :: total_impact_weight
 
-    call reduce_ohhelp_region_flux(regions)
+    call reduce_ohhelp_region_flux(regions, collective=.true.)
     call merge_ohhelp_region_diagnostics(regions)
     call copy_ohhelp_primary_flux_to_local(regions, flux)
     call copy_ohhelp_primary_diagnostics_to_local( &

@@ -10,13 +10,13 @@ program test_mpi_spatial_large_runner
   use mpi
   implicit none
 
-  integer, parameter :: nx = 16
-  integer, parameter :: ny = 8
-  integer, parameter :: nz = 4
-  integer, parameter :: macro_per_step = 500
-  integer, parameter :: max_steps = 6
+  integer, parameter :: nx = 32
+  integer, parameter :: ny = 16
+  integer, parameter :: nz = 8
+  integer, parameter :: macro_per_step = 1000
+  integer, parameter :: max_steps = 10
   integer, parameter :: expected_particle_count = macro_per_step * (max_steps + 1)
-  integer(HSIZE_T), parameter :: expected_grid_dims(4) = [1_HSIZE_T, 4_HSIZE_T, 8_HSIZE_T, 16_HSIZE_T]
+  integer(HSIZE_T), parameter :: expected_grid_dims(4) = [1_HSIZE_T, 8_HSIZE_T, 16_HSIZE_T, 32_HSIZE_T]
   character(len=*), parameter :: case_dir = "build/test-mpi-spatial-large-runner"
   character(len=*), parameter :: output_h5 = case_dir//"/output/dust_output.h5"
   type(t_DriftConfig) :: config
@@ -114,7 +114,7 @@ contains
     end do
 
     call write_field_snapshot_file(case_dir//"/field_snapshot.h5", x, y, z, ex, ey, ez)
-    source_position = [7.2_dp, 3.0_dp, 1.0_dp]
+    source_position = [15.2_dp, 3.0_dp, 3.0_dp]
     source_normal = [1.0_dp, 0.0_dp, 0.0_dp]
     call write_minimal_release_kernel( &
       case_dir//"/release_kernels.h5", source_position, source_normal, 1.0_dp, 0.0_dp, &
@@ -147,7 +147,7 @@ contains
     write (unit, "(A)") "release_kernels = """//case_dir//"/release_kernels.h5"""
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = """//case_dir//"/output"""
-    write (unit, "(A)") "grid_shape = [16, 8, 4]"
+    write (unit, "(A)") "grid_shape = [32, 16, 8]"
     write (unit, "(A)") "[parallel]"
     write (unit, "(A)") "nodes = [2, 2, 1]"
     close (unit)
@@ -221,8 +221,8 @@ contains
     count = 0
     count = count + dataset_shape_failures("/dust_density/n_d", expected_grid_dims)
     count = count + dataset_shape_failures("/records/record_000000/dust_density/n_d", expected_grid_dims)
-    count = count + dataset_shape_failures("/records/record_000003/dust_density/n_d", expected_grid_dims)
-    count = count + step_dataset_failures("/records/record_000003/step", max_steps)
+    count = count + dataset_shape_failures("/records/record_000005/dust_density/n_d", expected_grid_dims)
+    count = count + step_dataset_failures("/records/record_000005/step", max_steps)
     count = count + particle_count_failures()
     count = count + forbidden_link_failures("/trajectory")
   end function shared_output_failures

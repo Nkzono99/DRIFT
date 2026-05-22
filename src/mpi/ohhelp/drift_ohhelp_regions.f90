@@ -2,7 +2,7 @@ module drift_ohhelp_regions
   use drift_domain_decomposition, only: initialize_spatial_decomposition, initialize_spatial_decomposition_from_bounds, &
     t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
-  use drift_flux_accumulator_ops, only: copy_flux_storage, reduce_flux_storage, zero_flux_storage
+  use drift_flux_accumulator_ops, only: add_flux_storage, copy_flux_storage, reduce_flux_storage, zero_flux_storage
   use drift_hdf5_io, only: read_charging_lut_table_hdf5_spatial, read_field_snapshot_hdf5_spatial
   use drift_kinds, only: dp
   use drift_ohhelp, only: oh3_bcast_field, ohhelp_broadcast_real, ohhelp_reduce_real_sum
@@ -859,14 +859,23 @@ contains
     if (allocated(table%charging_ohhelp)) deallocate (table%charging_ohhelp)
   end subroutine reset_charging_table_storage
 
-  subroutine reduce_ohhelp_region_flux(regions)
+  subroutine reduce_ohhelp_region_flux(regions, collective)
     type(t_OhhelpRegionSet), intent(inout) :: regions
+    logical, intent(in), optional :: collective
+    logical :: use_collective
 
     if (.not. regions%active(OHHELP_PRIMARY)) return
     if (.not. regions%flux(OHHELP_PRIMARY)%enabled) return
-    if (.not. regions%active(OHHELP_SECONDARY)) return
+    use_collective = .false.
+    if (present(collective)) use_collective = collective
 
-    call reduce_flux_storage(regions%flux(OHHELP_PRIMARY), regions%flux(OHHELP_SECONDARY), reduce_region_flux_array)
+    if (use_collective) then
+      call reduce_flux_storage(regions%flux(OHHELP_PRIMARY), regions%flux(OHHELP_SECONDARY), reduce_region_flux_array)
+    else
+      if (.not. regions%active(OHHELP_SECONDARY)) return
+      if (.not. regions%flux(OHHELP_SECONDARY)%enabled) return
+      call add_flux_storage(regions%flux(OHHELP_PRIMARY), regions%flux(OHHELP_SECONDARY))
+    end if
     call zero_flux_storage(regions%flux(OHHELP_SECONDARY))
   end subroutine reduce_ohhelp_region_flux
 

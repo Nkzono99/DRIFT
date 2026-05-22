@@ -2,12 +2,13 @@ program test_hdf5_io
   use drift_config, only: read_drift_config, t_DriftConfig
   use drift_domain_decomposition, only: initialize_spatial_decomposition, t_SpatialDecomposition
   use drift_hdf5_io, only: read_field_snapshot_hdf5, read_field_snapshot_hdf5_spatial, &
-    read_field_snapshot_metadata_hdf5, read_release_kernel_sampler_hdf5, write_dust_output_hdf5
+    read_charging_lut_table_hdf5_spatial, read_field_snapshot_metadata_hdf5, read_release_kernel_sampler_hdf5, &
+    write_dust_output_hdf5
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulator, only: run_configured_simulation
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_TrajectoryHistory
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: slice_field_grid_spatial
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory, &
     require_hdf5_ok, write_field_snapshot_file, write_minimal_release_kernel
@@ -22,6 +23,7 @@ program test_hdf5_io
   call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
   call test_field_snapshot_metadata_and_spatial_read()
+  call test_spatial_charging_lut_read()
   call test_python_field_snapshot_read()
   call test_zero_face_release_kernel_read()
   print *, "test_hdf5_io: all tests passed."
@@ -723,5 +725,52 @@ contains
     call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
     call assert_equal_int("direct HDF5 runner datasets", exitstat, 0)
   end subroutine test_runner_direct_hdf5_products
+
+  subroutine test_spatial_charging_lut_read()
+    character(len=*), parameter :: script_path = "build/test_hdf5_io_spatial_charging.py"
+    character(len=*), parameter :: lut_path = "build/test_hdf5_io_spatial_charging_lut.h5"
+    character(len=*), parameter :: release_path = "build/test_hdf5_io_spatial_release.h5"
+    type(t_FieldGrid) :: field_grid
+    type(t_SpatialDecomposition) :: decomp
+    type(t_ChargingTable) :: table
+    integer :: unit
+    integer :: exitstat
+
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import h5py"
+    write (unit, "(A)") "import numpy as np"
+    write (unit, "(A)") "nnode = 24"
+    write (unit, "(A)") "node = np.arange(nnode, dtype=np.float64)"
+    write (unit, "(A)") "with h5py.File('"//lut_path//"', 'w') as f:"
+    write (unit, "(A)") "    c = f.create_group('charging_lut')"
+    write (unit, "(A)") "    c.create_dataset('psi_grid', data=np.array([-1.0, 0.0, 1.0], dtype=np.float64))"
+    write (unit, "(A)") "    c.create_dataset('j_e', data=np.tile(np.array([-1.0, -1.0, -1.0]), (nnode, 1)))"
+    write (unit, "(A)") "    c.create_dataset('j_i', data=np.zeros((nnode, 3), dtype=np.float64))"
+    write (unit, "(A)") "    c.create_dataset('psi_eq', data=np.stack([node, 1000.0 + node], axis=1))"
+    write (unit, "(A)") "    c.create_dataset('tau_Q', data=10.0 + node)"
+    write (unit, "(A)") "with h5py.File('"//release_path//"', 'w') as f:"
+    write (unit, "(A)") "    r = f.create_group('release')"
+    write (unit, "(A)") "    r.create_dataset('radius', data=np.array([1.0e-6, 2.0e-6], dtype=np.float64))"
+    close (unit)
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("create spatial charging fixtures", exitstat, 0)
+
+    field_grid%enabled = .true.
+    field_grid%shape = [4, 3, 2]
+    field_grid%lower = [10.0_dp, 20.0_dp, 30.0_dp]
+    field_grid%spacing = [2.0_dp, 3.0_dp, 5.0_dp]
+    call initialize_spatial_decomposition(field_grid%shape, [2, 1, 1], 1, decomp, ghost_width=1)
+    call read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, table, include_ghost=.false.)
+
+    call assert_true("spatial charging enabled", table%enabled)
+    call assert_equal_int("spatial charging nx", table%shape(1), 2)
+    call assert_equal_int("spatial charging ny", table%shape(2), 3)
+    call assert_equal_int("spatial charging nz", table%shape(3), 2)
+    call assert_equal_int("spatial charging nsize", table%nsize, 2)
+    call assert_close_vec("spatial charging lower", table%lower, [14.0_dp, 20.0_dp, 30.0_dp])
+    call assert_close("spatial charging first psi size 1", table%psi_eq(1), 2.0_dp)
+    call assert_close("spatial charging first psi size 2", table%psi_eq(13), 1002.0_dp)
+    call assert_close("spatial charging first tau", table%tau_q(1), 12.0_dp)
+  end subroutine test_spatial_charging_lut_read
 
 end program test_hdf5_io

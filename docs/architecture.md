@@ -66,9 +66,8 @@ rank 別 HDF5 出力を使います。combined HDF5 が標準出力です。
 HDF5 は常時有効で、`fields.field_snapshot`、`source.release_kernels`、
 `charging.charging_lut` を直接読み、combined `dust_output.h5` を直接書けます。
 大規模実行では OhHelp による MPI 空間領域分割と rank-local HDF5 hyperslab output を
-使います。現状の field/charging input は各 rank が global product を読んだ後に
-region-local slice を作るため、次の最適化で初期 load を HDF5 hyperslab read、
-secondary refresh を OhHelp `oh3_bcast_field` に寄せます。
+使います。field input は HDF5 hyperslab read、charging input は HDF5 row-block local read で
+rank-local 化しています。次の最適化では secondary refresh を OhHelp `oh3_bcast_field` に寄せます。
 
 Fortran runner は `src/main/driver/drift_simulator.f90` を公開 façade とし、内部責務を
 次のモジュールへ分けています。

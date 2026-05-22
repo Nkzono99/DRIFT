@@ -49,6 +49,12 @@ Python 側の Fortran 実行 pipeline は削除済みで、dust simulation は `
 一方で、`dust_output.h5`、text diagnostics、Python analysis、BEACH/vdist 連携は SI product を
 標準境界として維持します。
 
+現在は第一段階として `src/core/utils/drift_internal_units.f90` に grid/step unit の係数と
+座標・速度の往復変換を実装しています。OhHelp codec はこの API を使って `t_DustParticle`
+の SI state と `oh_particle` の grid-normalized state を変換します。次段階では force update、
+field interpolation、charging update もこの単位層を通し、runner 内部を徐々に S-unit 側へ
+寄せます。
+
 Canonical `/particles/status` は SPEC の語彙
 `active`, `escaped`, `impacted`, `stuck`, `terminated`, `failed` を受け付けます。
 現在の Python/Fortran 実装は stick collision のみなので、表面に付着した粒子は

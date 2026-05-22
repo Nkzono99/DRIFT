@@ -1,6 +1,8 @@
 module drift_ohhelp_particle_codec
   use iso_fortran_env, only: int64
   use drift_domain_decomposition, only: owner_rank_from_cell
+  use drift_internal_units, only: configure_grid_step_units, grid_coordinate_to_si_position, &
+    si_position_to_grid_coordinate, si_velocity_to_step_velocity, step_velocity_to_si_velocity, t_InternalUnitSystem
   use drift_kinds, only: dp
   use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle
   use drift_particle, only: t_DustParticle
@@ -55,20 +57,23 @@ contains
     integer, intent(out), optional :: owner
     real(dp), intent(in), optional :: dt
     real(dp) :: coordinate(3)
-    real(dp) :: step_scale
+    real(dp) :: raw_coordinate(3)
+    real(dp) :: step_velocity(3)
+    type(t_InternalUnitSystem) :: units
     integer :: target_rank
 
-    coordinate = ohhelp_grid_coordinate(field_grid, particle%position)
+    units = ohhelp_units(field_grid, dt)
+    raw_coordinate = si_position_to_grid_coordinate(units, particle%position)
+    coordinate = bounded_grid_coordinate(field_grid, raw_coordinate)
     target_rank = ohhelp_owner_rank_for_position(field_grid, particle%position, nodes)
-    step_scale = 1.0_dp
-    if (present(dt)) step_scale = dt
+    step_velocity = si_velocity_to_step_velocity(units, particle%velocity)
 
     oh_particle_out%x = coordinate(1)
     oh_particle_out%y = coordinate(2)
     oh_particle_out%z = coordinate(3)
-    oh_particle_out%vx = normalized_velocity_component(particle%velocity(1), field_grid%spacing(1), step_scale)
-    oh_particle_out%vy = normalized_velocity_component(particle%velocity(2), field_grid%spacing(2), step_scale)
-    oh_particle_out%vz = normalized_velocity_component(particle%velocity(3), field_grid%spacing(3), step_scale)
+    oh_particle_out%vx = step_velocity(1)
+    oh_particle_out%vy = step_velocity(2)
+    oh_particle_out%vz = step_velocity(3)
     oh_particle_out%radius = particle%radius
     oh_particle_out%mass = particle%mass
     oh_particle_out%charge = particle%charge
@@ -94,17 +99,16 @@ contains
     type(t_DustParticle), intent(out) :: particle
     real(dp), intent(in), optional :: dt
     real(dp) :: coordinate(3)
-    real(dp) :: step_scale
+    real(dp) :: step_velocity(3)
+    type(t_InternalUnitSystem) :: units
 
     particle = t_DustParticle()
     particle%id = oh_particle_in%pid
+    units = ohhelp_units(field_grid, dt)
     coordinate = [oh_particle_in%x, oh_particle_in%y, oh_particle_in%z]
-    particle%position = position_from_ohhelp_grid(field_grid, coordinate)
-    step_scale = 1.0_dp
-    if (present(dt)) step_scale = dt
-    particle%velocity(1) = physical_velocity_component(oh_particle_in%vx, field_grid%spacing(1), step_scale)
-    particle%velocity(2) = physical_velocity_component(oh_particle_in%vy, field_grid%spacing(2), step_scale)
-    particle%velocity(3) = physical_velocity_component(oh_particle_in%vz, field_grid%spacing(3), step_scale)
+    step_velocity = [oh_particle_in%vx, oh_particle_in%vy, oh_particle_in%vz]
+    particle%position = grid_coordinate_to_si_position(units, coordinate)
+    particle%velocity = step_velocity_to_si_velocity(units, step_velocity)
     particle%radius = oh_particle_in%radius
     particle%mass = oh_particle_in%mass
     particle%charge = oh_particle_in%charge
@@ -136,37 +140,34 @@ contains
     end do
   end function ohhelp_cell_for_position
 
-  pure real(dp) function normalized_velocity_component(velocity, spacing, dt) result(value)
-    real(dp), intent(in) :: velocity
-    real(dp), intent(in) :: spacing
-    real(dp), intent(in) :: dt
+  pure function ohhelp_units(field_grid, dt) result(units)
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in), optional :: dt
+    type(t_InternalUnitSystem) :: units
+    real(dp) :: step_time
 
-    if (spacing > 0.0_dp) then
-      value = velocity * dt / spacing
-    else
-      value = 0.0_dp
-    end if
-  end function normalized_velocity_component
+    step_time = 1.0_dp
+    if (present(dt)) step_time = dt
+    units = configure_grid_step_units(field_grid, step_time)
+  end function ohhelp_units
 
-  pure function position_from_ohhelp_grid(field_grid, coordinate) result(position)
+  pure function bounded_grid_coordinate(field_grid, coordinate) result(bounded)
     type(t_FieldGrid), intent(in) :: field_grid
     real(dp), intent(in) :: coordinate(3)
-    real(dp) :: position(3)
+    real(dp) :: bounded(3)
+    integer :: axis
+    real(dp) :: upper_open
 
-    position = field_grid%lower + coordinate * field_grid%spacing
-  end function position_from_ohhelp_grid
-
-  pure real(dp) function physical_velocity_component(normalized_velocity, spacing, dt) result(value)
-    real(dp), intent(in) :: normalized_velocity
-    real(dp), intent(in) :: spacing
-    real(dp), intent(in) :: dt
-
-    if (dt > 0.0_dp) then
-      value = normalized_velocity * spacing / dt
-    else
-      value = normalized_velocity * spacing
-    end if
-  end function physical_velocity_component
+    bounded = coordinate
+    do axis = 1, 3
+      if (field_grid%shape(axis) <= 1) then
+        bounded(axis) = 0.0_dp
+      else
+        upper_open = real(field_grid%shape(axis), dp) - epsilon(1.0_dp)
+        bounded(axis) = max(0.0_dp, min(upper_open, bounded(axis)))
+      end if
+    end do
+  end function bounded_grid_coordinate
 
   pure integer function status_from_ohhelp_preside(preside, fallback_status) result(status)
     integer, intent(in) :: preside

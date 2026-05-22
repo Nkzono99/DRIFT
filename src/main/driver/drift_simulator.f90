@@ -3,9 +3,9 @@ module drift_simulator
   use drift_domain_decomposition, only: initialize_spatial_decomposition, t_SpatialDecomposition
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: destroy_finbound_geometry, t_FinboundCollisionGeometry
-  use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_field_snapshot_hdf5, &
-    read_field_snapshot_hdf5_spatial, read_field_snapshot_metadata_hdf5, read_finbound_primitives_hdf5, &
-    read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5
+  use drift_hdf5_io, only: read_charging_lut_table_hdf5, read_charging_lut_table_hdf5_spatial, &
+    read_field_snapshot_hdf5, read_field_snapshot_hdf5_spatial, read_field_snapshot_metadata_hdf5, &
+    read_finbound_primitives_hdf5, read_release_kernel_sampler_hdf5, read_surface_mesh_hdf5
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHH_PRIMARY_MODE
@@ -30,8 +30,7 @@ module drift_simulator
     transbound_particles_ohhelp
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
-  use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_charging_table_spatial, &
-    slice_flux_accumulator_spatial
+  use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_flux_accumulator_spatial
   implicit none
   private
 
@@ -101,7 +100,6 @@ contains
     type(t_FieldGrid) :: local_field_grid
     type(t_FieldGrid) :: ownership_field_grid
     type(t_ChargingTable) :: charging_table
-    type(t_ChargingTable) :: global_charging_table
     type(t_ChargingTable) :: local_charging_table
     type(t_SurfaceMesh) :: surface_mesh
     type(t_FinboundCollisionGeometry) :: finbound_geometry
@@ -153,12 +151,16 @@ contains
         if (launch_table%total_rate <= 0.0_dp) local_macro_particles_per_step = 0
       end if
     end if
-    call read_charging_lut_if_available(config, field_grid, charging_table)
+    if (spatial_enabled) then
+      call read_charging_lut_spatial_if_available(config, field_grid, spatial_decomp, local_charging_table)
+      charging_table = local_charging_table
+    else
+      call read_charging_lut_if_available(config, field_grid, charging_table)
+    end if
     if ((trim(config%charging_mode) == "equilibrium" .or. trim(config%charging_mode) == "relaxation") &
         .and. .not. charging_table%enabled) then
       error stop "charging.mode equilibrium/relaxation requires charging_lut, release_kernels, and field_snapshot"
     end if
-    if (charging_table%enabled) global_charging_table = charging_table
     size_bin_count = configured_size_bin_count(launch_table)
     if (config%force_image .or. config%force_near_surface) then
       call read_surface_mesh_if_available(trim(config%field_snapshot), surface_mesh)
@@ -171,10 +173,6 @@ contains
         trim(config%field_snapshot), spatial_decomp, local_field_grid, include_ghost=.true. &
       )
       field_grid = local_field_grid
-      if (charging_table%enabled) then
-        call slice_charging_table_spatial(charging_table, spatial_decomp, local_charging_table, include_ghost=.true.)
-        charging_table = local_charging_table
-      end if
       call slice_flux_accumulator_spatial(flux, spatial_decomp, global_flux)
       flux = global_flux
     end if
@@ -199,8 +197,9 @@ contains
       call initialize_ohhelp_runtime_state(ohhelp_state)
       call refresh_ohhelp_region_inputs( &
         ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
-        global_field_grid, global_charging_table, flux_template, finbound_geometry, &
-        ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot) &
+        global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
+        ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
+        charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel) &
       )
     end if
     particle_count = 0
@@ -297,8 +296,9 @@ contains
         if (ohhelp_refresh_required) then
           call refresh_ohhelp_region_inputs( &
             ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
-            global_field_grid, global_charging_table, flux_template, finbound_geometry, &
-            ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot) &
+            global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
+            ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
+            charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel) &
           )
           ohhelp_regions%flux(OHHELP_PRIMARY) = flux
         end if
@@ -393,6 +393,32 @@ contains
       trim(config%charging_lut), trim(config%source_release_kernel), field_grid, charging_table &
     )
   end subroutine read_charging_lut_if_available
+
+  subroutine read_charging_lut_spatial_if_available(config, field_grid, decomp, charging_table)
+    type(t_DriftConfig), intent(in) :: config
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    type(t_ChargingTable), intent(inout) :: charging_table
+    logical :: lut_exists
+    logical :: release_exists
+
+    if (charging_table%enabled) return
+    if (len_trim(config%charging_lut) > 0) then
+      inquire (file=trim(config%charging_lut), exist=lut_exists)
+      if (.not. lut_exists) error stop "charging.charging_lut was configured but the file does not exist"
+    end if
+    if (len_trim(config%source_release_kernel) > 0) then
+      inquire (file=trim(config%source_release_kernel), exist=release_exists)
+      if (.not. release_exists) error stop "source.release_kernels was configured but the file does not exist"
+    end if
+    if (.not. field_grid%enabled) return
+    if (len_trim(config%charging_lut) == 0 .or. len_trim(config%source_release_kernel) == 0) return
+
+    call read_charging_lut_table_hdf5_spatial( &
+      trim(config%charging_lut), trim(config%source_release_kernel), field_grid, decomp, charging_table, &
+      include_ghost=.true. &
+    )
+  end subroutine read_charging_lut_spatial_if_available
 
   subroutine read_surface_mesh_if_available(path, surface_mesh)
     character(len=*), intent(in) :: path

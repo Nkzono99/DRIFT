@@ -2,7 +2,7 @@ module drift_ohhelp_regions
   use drift_domain_decomposition, only: initialize_spatial_decomposition_from_bounds, t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_flux_accumulator_ops, only: copy_flux_storage, reduce_flux_storage, zero_flux_storage
-  use drift_hdf5_io, only: read_field_snapshot_hdf5_spatial
+  use drift_hdf5_io, only: read_charging_lut_table_hdf5_spatial, read_field_snapshot_hdf5_spatial
   use drift_kinds, only: dp
   use drift_ohhelp, only: ohhelp_reduce_real_sum
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY
@@ -99,7 +99,7 @@ contains
 
   subroutine refresh_ohhelp_region_inputs( &
     regions, global_shape, nodes, sdid, sdoms, field_grid, charging_table, flux, finbound_geometry, ghost_width, &
-    include_ghost, field_snapshot_path &
+    include_ghost, field_snapshot_path, charging_lut_path, release_kernel_path &
   )
     type(t_OhhelpRegionSet), intent(inout) :: regions
     integer, intent(in) :: global_shape(3)
@@ -113,6 +113,8 @@ contains
     integer, intent(in), optional :: ghost_width
     logical, intent(in), optional :: include_ghost
     character(len=*), intent(in), optional :: field_snapshot_path
+    character(len=*), intent(in), optional :: charging_lut_path
+    character(len=*), intent(in), optional :: release_kernel_path
     integer :: ps
 
     do ps = 1, OHHELP_REGION_COUNT
@@ -121,12 +123,14 @@ contains
     call configure_ohhelp_region_decompositions(regions, global_shape, nodes, sdid, sdoms, ghost_width=ghost_width)
     call slice_ohhelp_region_inputs( &
       regions, field_grid, charging_table, flux, finbound_geometry, include_ghost=include_ghost, &
-      field_snapshot_path=field_snapshot_path &
+      field_snapshot_path=field_snapshot_path, charging_lut_path=charging_lut_path, &
+      release_kernel_path=release_kernel_path &
     )
   end subroutine refresh_ohhelp_region_inputs
 
   subroutine slice_ohhelp_region_inputs( &
-    regions, field_grid, charging_table, flux, finbound_geometry, include_ghost, field_snapshot_path &
+    regions, field_grid, charging_table, flux, finbound_geometry, include_ghost, field_snapshot_path, &
+    charging_lut_path, release_kernel_path &
   )
     type(t_OhhelpRegionSet), intent(inout) :: regions
     type(t_FieldGrid), intent(in) :: field_grid
@@ -135,6 +139,8 @@ contains
     type(t_FinboundCollisionGeometry), intent(in), optional :: finbound_geometry
     logical, intent(in), optional :: include_ghost
     character(len=*), intent(in), optional :: field_snapshot_path
+    character(len=*), intent(in), optional :: charging_lut_path
+    character(len=*), intent(in), optional :: release_kernel_path
     logical :: with_ghost
     integer :: ps
 
@@ -164,6 +170,13 @@ contains
         call slice_charging_table_spatial( &
           charging_table, regions%decomp(ps), regions%charging_table(ps), include_ghost=with_ghost &
         )
+      else if (present(charging_lut_path) .and. present(release_kernel_path)) then
+        if (len_trim(charging_lut_path) > 0 .and. len_trim(release_kernel_path) > 0) then
+          call read_charging_lut_table_hdf5_spatial( &
+            trim(charging_lut_path), trim(release_kernel_path), field_grid, regions%decomp(ps), &
+            regions%charging_table(ps), include_ghost=with_ghost &
+          )
+        end if
       end if
       if (flux%enabled) then
         call slice_flux_accumulator_spatial(flux, regions%decomp(ps), regions%flux(ps), include_ghost=.false.)

@@ -2,7 +2,8 @@ module drift_hdf5_io
   use drift_hdf5_field_snapshot, only: read_field_snapshot_hdf5, read_field_snapshot_hdf5_spatial, &
     read_field_snapshot_metadata_hdf5
   use drift_hdf5_geometry, only: read_finbound_primitives_hdf5, read_surface_mesh_hdf5
-  use drift_hdf5_tables, only: read_charging_lut_table_hdf5, read_release_kernel_sampler_hdf5
+  use drift_hdf5_tables, only: read_charging_lut_table_hdf5, read_charging_lut_table_hdf5_spatial, &
+    read_release_kernel_sampler_hdf5
   use drift_hdf5_common, only: link_exists, require_ok, write_int32_1d_dataset, write_int32_2d_output_dataset, &
     write_real64_1d_output_dataset, write_real64_2d_output_dataset, write_real64_scalar_dataset, &
     write_string_1d_dataset, write_string_attribute
@@ -17,6 +18,7 @@ module drift_hdf5_io
   public :: read_field_snapshot_metadata_hdf5
   public :: read_finbound_primitives_hdf5
   public :: read_charging_lut_table_hdf5
+  public :: read_charging_lut_table_hdf5_spatial
   public :: read_release_kernel_sampler_hdf5
   public :: read_surface_mesh_hdf5
   public :: flush_dust_record_hdf5

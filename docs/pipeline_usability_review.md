@@ -39,10 +39,10 @@
 5. `[output] grid_shape` / output grid coarse-graining がまだ workflow の第一級設定になっていない。
    - EMSES grid をそのまま dust output grid にすると HDF5 record size と memory が大きい。
    - `drift import-mpiemses` または `drift init` で dust output grid を別設定できるようにする。
-6. OhHelp 空間分割後も charging input の global read が残る。
+6. OhHelp 空間分割後の charging input local read 化。対応済み。
    - field は metadata-only read + HDF5 hyperslab local read に移行済み。
-   - charging LUT は各 rank が global product を読んでから region-local slice を作るため、大規模 dust-sim では memory が先に問題になる。
-   - charging 初期 load は HDF5 hyperslab read、secondary refresh は OhHelp `oh3_bcast_field` に寄せる。
+   - charging LUT は HDF5 row-block local read に移行済み。
+   - 残る最適化は secondary refresh を OhHelp `oh3_bcast_field` に寄せること。
 
 ## 次に直す順
 

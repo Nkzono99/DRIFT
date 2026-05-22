@@ -1,12 +1,15 @@
 module drift_hdf5_tables
+  use drift_domain_decomposition, only: t_SpatialDecomposition
   use drift_hdf5_common, only: link_exists, read_int32_1d_dataset, read_node_size_dataset, &
-    read_real64_1d_dataset, read_real64_2d_dataset, require_ok
+    read_node_size_row_block_dataset, read_real64_1d_dataset, read_real64_2d_dataset, &
+    read_real64_2d_row_block_dataset, require_ok
   use drift_kinds, only: dp
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_LaunchTable
   implicit none
   private
 
   public :: read_charging_lut_table_hdf5
+  public :: read_charging_lut_table_hdf5_spatial
   public :: read_release_kernel_sampler_hdf5
 
 contains
@@ -293,12 +296,8 @@ contains
     real(dp), allocatable :: psi_eq(:, :)
     real(dp), allocatable :: tau_q(:, :)
     real(dp), allocatable :: radius(:)
-    integer :: node
-    integer :: size_slot
-    integer :: slot
     integer :: nnode
     integer :: nsize
-    real(dp) :: psi
 
     call reset_charging_table(table)
     if (.not. field_grid%enabled) return
@@ -351,11 +350,211 @@ contains
       net_current_density = j_e(1:nnode, :) + j_i(1:nnode, :)
       if (size(j_photo, 1) >= nnode) net_current_density = net_current_density + j_photo(1:nnode, :)
     end if
+    call assign_charging_table( &
+      psi_grid, net_current_density, psi_eq, tau_q, field_grid%shape, field_grid%lower, field_grid%spacing, nsize, &
+      table &
+    )
+  end subroutine read_charging_lut_table_hdf5
+
+  subroutine read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, table, include_ghost)
+    use HDF5
+    character(len=*), intent(in) :: lut_path
+    character(len=*), intent(in) :: release_path
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    type(t_ChargingTable), intent(inout) :: table
+    logical, intent(in), optional :: include_ghost
+    integer(HID_T) :: lut_file
+    integer(HID_T) :: release_file
+    integer :: hdferr
+    real(dp), allocatable :: psi_grid(:)
+    real(dp), allocatable :: j_e(:, :)
+    real(dp), allocatable :: j_i(:, :)
+    real(dp), allocatable :: j_photo(:, :)
+    real(dp), allocatable :: j_total(:, :)
+    real(dp), allocatable :: net_current_density(:, :)
+    real(dp), allocatable :: psi_eq(:, :)
+    real(dp), allocatable :: tau_q(:, :)
+    real(dp), allocatable :: radius(:)
+    integer :: lower(3)
+    integer :: upper(3)
+    integer :: extent(3)
+    integer :: nnode
+    integer :: nsize
+    real(dp) :: local_lower(3)
+    logical :: with_ghost
+
+    call reset_charging_table(table)
+    if (.not. field_grid%enabled) return
+    if (len_trim(lut_path) == 0 .or. len_trim(release_path) == 0) return
+    if (any(decomp%global_shape /= field_grid%shape)) error stop "charging_lut spatial decomposition shape mismatch"
+
+    with_ghost = .false.
+    if (present(include_ghost)) with_ghost = include_ghost
+    if (with_ghost) then
+      lower = decomp%ghost_lower
+      upper = decomp%ghost_upper
+    else
+      lower = decomp%lower
+      upper = decomp%upper
+    end if
+    extent = max(0, upper - lower + 1)
+    if (any(extent <= 0)) return
+
+    call h5open_f(hdferr)
+    call require_ok(hdferr, "h5open_f")
+    call h5fopen_f(trim(lut_path), H5F_ACC_RDONLY_F, lut_file, hdferr)
+    call require_ok(hdferr, "h5fopen_f("//trim(lut_path)//")")
+    call h5fopen_f(trim(release_path), H5F_ACC_RDONLY_F, release_file, hdferr)
+    call require_ok(hdferr, "h5fopen_f("//trim(release_path)//")")
+    call read_real64_1d_dataset(lut_file, "/charging_lut/psi_grid", psi_grid)
+    call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_e", decomp, with_ghost, j_e)
+    call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_i", decomp, with_ghost, j_i)
+    if (link_exists(lut_file, "/charging_lut/j_photo")) then
+      call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_photo", decomp, with_ghost, j_photo)
+    else
+      allocate (j_photo(0, 0))
+    end if
+    if (link_exists(lut_file, "/charging_lut/j_total")) then
+      call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_total", decomp, with_ghost, j_total)
+    else
+      allocate (j_total(0, 0))
+    end if
+    if (link_exists(lut_file, "/charging_lut/psi_eq")) then
+      call read_spatial_node_size_dataset(lut_file, "/charging_lut/psi_eq", decomp, with_ghost, psi_eq)
+    else
+      allocate (psi_eq(0, 0))
+    end if
+    if (link_exists(lut_file, "/charging_lut/tau_Q")) then
+      call read_spatial_node_size_dataset(lut_file, "/charging_lut/tau_Q", decomp, with_ghost, tau_q)
+    else
+      allocate (tau_q(0, 0))
+    end if
+    call read_real64_1d_dataset(release_file, "/release/radius", radius)
+    call h5fclose_f(release_file, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5fclose_f(lut_file, hdferr)
+    call require_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_ok(hdferr, "h5close_f")
+
+    nnode = product(extent)
+    nsize = size(radius)
+    if (size(j_e, 1) /= nnode .or. size(j_i, 1) /= nnode) error stop "charging_lut spatial node count mismatch"
+    allocate (net_current_density(nnode, size(psi_grid)))
+    if (size(j_total, 1) == nnode) then
+      net_current_density = j_total
+    else
+      net_current_density = j_e + j_i
+      if (size(j_photo, 1) == nnode) net_current_density = net_current_density + j_photo
+    end if
+    local_lower = field_grid%lower + field_grid%spacing * real(lower - 1, dp)
+    call assign_charging_table( &
+      psi_grid, net_current_density, psi_eq, tau_q, extent, local_lower, field_grid%spacing, nsize, table &
+    )
+  end subroutine read_charging_lut_table_hdf5_spatial
+
+  subroutine read_spatial_node_psi_dataset(file_id, dataset, decomp, include_ghost, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    logical, intent(in) :: include_ghost
+    real(dp), allocatable, intent(out) :: data(:, :)
+
+    call read_spatial_node_table_dataset(file_id, dataset, decomp, include_ghost, .false., data)
+  end subroutine read_spatial_node_psi_dataset
+
+  subroutine read_spatial_node_size_dataset(file_id, dataset, decomp, include_ghost, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    logical, intent(in) :: include_ghost
+    real(dp), allocatable, intent(out) :: data(:, :)
+
+    call read_spatial_node_table_dataset(file_id, dataset, decomp, include_ghost, .true., data)
+  end subroutine read_spatial_node_size_dataset
+
+  subroutine read_spatial_node_table_dataset(file_id, dataset, decomp, include_ghost, node_size, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    logical, intent(in) :: include_ghost
+    logical, intent(in) :: node_size
+    real(dp), allocatable, intent(out) :: data(:, :)
+    real(dp), allocatable :: block(:, :)
+    integer :: lower(3)
+    integer :: upper(3)
+    integer :: extent(3)
+    integer :: j
+    integer :: k
+    integer :: global_first
+    integer :: local_first
+    integer :: local_nnode
+    integer :: ncol
+
+    if (include_ghost) then
+      lower = decomp%ghost_lower
+      upper = decomp%ghost_upper
+    else
+      lower = decomp%lower
+      upper = decomp%upper
+    end if
+    extent = max(0, upper - lower + 1)
+    local_nnode = product(extent)
+    if (local_nnode <= 0) then
+      allocate (data(0, 0))
+      return
+    end if
+
+    ncol = 0
+    do k = lower(3), upper(3)
+      do j = lower(2), upper(2)
+        global_first = lower(1) + (j - 1) * decomp%global_shape(1) + &
+          (k - 1) * decomp%global_shape(1) * decomp%global_shape(2)
+        if (node_size) then
+          call read_node_size_row_block_dataset(file_id, dataset, global_first, extent(1), block)
+        else
+          call read_real64_2d_row_block_dataset(file_id, dataset, global_first, extent(1), block)
+        end if
+        if (.not. allocated(data)) then
+          ncol = size(block, 2)
+          allocate (data(local_nnode, ncol))
+        else if (size(block, 2) /= ncol) then
+          error stop "HDF5 spatial node table column count changed"
+        end if
+        local_first = 1 + (j - lower(2)) * extent(1) + (k - lower(3)) * extent(1) * extent(2)
+        data(local_first:local_first + extent(1) - 1, :) = block
+      end do
+    end do
+  end subroutine read_spatial_node_table_dataset
+
+  subroutine assign_charging_table(psi_grid, net_current_density, psi_eq, tau_q, shape, lower, spacing, nsize, table)
+    real(dp), intent(in) :: psi_grid(:)
+    real(dp), intent(in) :: net_current_density(:, :)
+    real(dp), intent(in) :: psi_eq(:, :)
+    real(dp), intent(in) :: tau_q(:, :)
+    integer, intent(in) :: shape(3)
+    real(dp), intent(in) :: lower(3)
+    real(dp), intent(in) :: spacing(3)
+    integer, intent(in) :: nsize
+    type(t_ChargingTable), intent(inout) :: table
+    integer :: node
+    integer :: size_slot
+    integer :: slot
+    integer :: nnode
+    real(dp) :: psi
+
+    nnode = product(shape)
+    if (size(net_current_density, 1) < nnode) error stop "charging_lut node count is smaller than field grid"
+    if (size(net_current_density, 2) /= size(psi_grid)) error stop "charging_lut psi axis mismatch"
     allocate (table%psi_eq(nnode * nsize), table%tau_q(nnode * nsize))
-    table%shape = field_grid%shape
+    table%shape = shape
     table%nsize = nsize
-    table%lower = field_grid%lower
-    table%spacing = field_grid%spacing
+    table%lower = lower
+    table%spacing = spacing
     do size_slot = 1, nsize
       do node = 1, nnode
         slot = node + (size_slot - 1) * nnode
@@ -373,7 +572,7 @@ contains
       end do
     end do
     table%enabled = .true.
-  end subroutine read_charging_lut_table_hdf5
+  end subroutine assign_charging_table
 
   real(dp) function equilibrium_psi_from_current_density(psi_grid, current_density) result(psi)
     real(dp), intent(in) :: psi_grid(:)

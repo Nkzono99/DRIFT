@@ -35,7 +35,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh を image/near-surface/raycast 補助に使用。release sampling と impact/sticking accumulation は mesh 非依存 |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran particle storage | 実装済み / OhHelp 最適化中 | serial 実行では source injection 前に粒子配列を動的拡張し、容量不足による silent clamp はしない。OhHelp 実行では native `pbuf/maxlocalp` が固定通信容量なので、超過時は明示停止する。 |
-| Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と native `oh3_transbound` に一本化。field 入力は HDF5 hyperslab local read、charging 入力は global read 後の region slice なので大規模向け最適化中 |
+| Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と native `oh3_transbound` に一本化。field 入力は HDF5 hyperslab local read、charging 入力は HDF5 row-block local read。残る大規模向け最適化は field/charging secondary refresh の OhHelp broadcast 化 |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 
@@ -48,8 +48,8 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
-| OhHelp spatial domain decomposition | 実装済み / 入力最適化中 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、release source compact、native `oh3_init` / `oh3_transbound`、active particles と native `pbuf/pbase` の同期、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、region-local particle advance、field HDF5 hyperslab read、secondary flux reduce、shared spatial `/records` / final output hyperslab は接続済み。`t_DustParticle` と `oh_particle` の SI/grid-normalized 変換は `drift_ohhelp_particle_codec` に分離済み。残課題は pbuf を OhHelp 実行時の active storage に寄せること、charging の global read と field/charging secondary refresh を OhHelp `oh3_bcast_field` へ置き換えること。 |
-| Internal normalized unit layer | 設計中 | 現状 runner 内部は SI。次段階では MPIEMSES3D の `rescale.F90` / `m_unit_conversion.F90` と同様に、I/O 境界だけ SI、runner 内部は grid/step/S-unit 正規化へ寄せる。OhHelp `pbuf` active storage 化と同じ流れで進める。 |
+| OhHelp spatial domain decomposition | 実装済み / 入力最適化中 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、release source compact、native `oh3_init` / `oh3_transbound`、active particles と native `pbuf/pbase` の同期、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、region-local particle advance、field HDF5 hyperslab read、charging HDF5 row-block read、secondary flux reduce、shared spatial `/records` / final output hyperslab は接続済み。`t_DustParticle` と `oh_particle` の SI/grid-normalized 変換は `drift_internal_units` + `drift_ohhelp_particle_codec` に分離済み。残課題は pbuf を OhHelp 実行時の active storage に寄せること、field/charging secondary refresh を OhHelp `oh3_bcast_field` へ置き換えること。 |
+| Internal normalized unit layer | 部分実装 | `drift_internal_units` に grid/step unit の座標・速度変換を追加済み。現状 runner の force update と I/O product は SI のまま。次段階では MPIEMSES3D の `rescale.F90` / `m_unit_conversion.F90` と同様に、I/O 境界だけ SI、runner 内部は grid/step/S-unit 正規化へ寄せる。OhHelp `pbuf` active storage 化と同じ流れで進める。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
 | shared MPI HDF5 aggregation | 実装済み | spatial mode の streaming records と final aggregate は shared MPI-HDF5 file へ rank-local hyperslab で書く。 |
@@ -65,17 +65,18 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_parallel_runtime` | rank/world size と rank 別 output directory |
 | `drift_particle_advance_options` | `t_DriftConfig` から粒子更新用 option bundle を構築 |
 | `drift_ohhelp` | OhHelp 型、定数、`oh3_init` / `oh3_transbound`、flux reduce の DRIFT-local boundary |
-| `drift_ohhelp_particle_codec` | `t_DustParticle` と vendored `oh_particle` payload の変換。OhHelp の grid-normalized 座標/速度と DRIFT の SI state の差をここに閉じ込める |
+| `drift_internal_units` | SI state と grid/step-normalized state の座標・速度変換 |
+| `drift_ohhelp_particle_codec` | `t_DustParticle` と vendored `oh_particle` payload の変換。OhHelp の grid-normalized 座標/速度と DRIFT の SI state の差を `drift_internal_units` 経由で閉じ込める |
 | `drift_ohhelp_spatial` | native `pbuf/pbase` の compact/restore と spatial owner adapter |
 | `drift_ohhelp_regions` | OhHelp `sdid(1:2)` / `sdoms` から primary/secondary の field/charging/flux/collision region state と `pbase` 由来の particle range を作り、field hyperslab refresh、flux reduce/scatter を担う helper |
 | `drift_domain_decomposition` | 静的 Cartesian process grid の local/ghost cell range と owner rank |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き façade |
 | `drift_hdf5_field_snapshot` | `field_snapshot.h5` の metadata/full/spatial hyperslab reader |
 | `drift_hdf5_geometry` | `field_snapshot.h5` の surface mesh と finbound primitives reader |
-| `drift_hdf5_tables` | `charging_lut.h5` と `release_kernels.h5` の table reader |
+| `drift_hdf5_tables` | `charging_lut.h5` と `release_kernels.h5` の table reader。MPI/spatial 用 charging row-block local read も担当 |
 | `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |
 | `drift_simulation_source` | 粒子注入、粒径 sampling、質量計算 |
-| `drift_simulation_particles` | active 粒子ループ |
+| `drift_simulation_particles` | active 粒子ループと粒子 1 個の module-level 更新器。OhHelp `pbuf` active storage 化では同じ更新器を使う |
 | `drift_simulation_fields` | component offset 付き格子電場補間と charging LUT の空間 trilinear lookup |
 | `drift_simulation_forces` | Lorentz、重力、polarization、image、ion drag、near-surface、photoemission |
 | `drift_simulation_geometry` | surface/domain 幾何、周期境界、交差判定 |

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 import numpy as np
 
@@ -630,16 +630,4 @@ def _launch_direction_from_config(launch: dict[str, object]) -> DistributionSpec
     raise ValueError(f"unsupported launch direction: {representation}")
 
 
-def main(args: Any) -> int:
-    build_simple_release_kernel(
-        field_path=args.field,
-        config_path=args.config,
-        output_path=args.output,
-        beach_path=args.beach,
-        charging_lut_path=args.charging_lut,
-    )
-    print(f"wrote {args.output}")
-    return 0
-
-
-__all__ = ["build_simple_release_kernel", "main"]
+__all__ = ["build_simple_release_kernel"]

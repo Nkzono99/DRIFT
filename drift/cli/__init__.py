@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from typing import Optional
+from importlib import import_module
+from typing import Callable, Optional
 
 from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
 from drift.workspace import (
@@ -15,6 +16,38 @@ from drift.workspace import (
     PREPARE_RELEASE_KERNELS,
     RELEASE_CONFIG_FILE,
 )
+
+_CommandMain = Callable[[argparse.Namespace], int]
+
+_COMMAND_MAIN: dict[str, tuple[str, str]] = {
+    "init": ("drift.cli.init", "main"),
+    "build-vdist-jobs": ("drift.prepare.vdist_jobs", "main"),
+    "build-vdist-runlist": ("drift.prepare.vdist_runlist", "main"),
+    "build-beach-case-plan": ("drift.prepare.beach_case_plan", "main"),
+    "build-beach-case-work": ("drift.prepare.beach_case_work", "main"),
+    "build-kernels": ("drift.cli.build_kernels", "main"),
+    "build-charging-kernels": ("drift.cli.build_kernels", "main"),
+    "build-release-kernels": ("drift.cli.build_kernels", "main"),
+    "run-vdist-runlist": ("drift.prepare.run_vdist_runlist", "main"),
+    "analyze": ("drift.cli.analyze", "main"),
+    "plot-surface": ("drift.cli.plot_surface", "main"),
+    "inspect-output": ("drift.cli.inspect_output", "main"),
+    "import-mpiemses": ("drift.cli.import_mpiemses", "main"),
+    "inspect-field": ("drift.cli.inspect_field", "main"),
+    "import-vdist-currents": ("drift.prepare.import_vdist_currents", "main"),
+    "inspect-charging-lut": ("drift.cli.inspect_charging_lut", "main"),
+    "inspect-release-kernels": ("drift.cli.inspect_release_kernels", "main"),
+    "inspect-beach": ("drift.cli.inspect_beach", "main"),
+    "collect-vdist-currents": ("drift.prepare.collect_vdist_currents", "main"),
+    "prepare": ("drift.prepare.workflow", "main"),
+    "inspect-prepare": ("drift.cli.inspect_prepare", "main"),
+    "validate": ("drift.cli.validate", "main"),
+}
+
+_PREPARE_COMMANDS: dict[str, tuple[str, bool]] = {
+    "scaffold": ("scaffold", False),
+    "pre-sim": ("pre-sim", True),
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -233,60 +266,29 @@ def _add_build_kernel_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--output", required=False)
 
 
+def _load_command_main(command: str) -> _CommandMain:
+    if command in _PREPARE_COMMANDS:
+        label, run_vdist = _PREPARE_COMMANDS[command]
+
+        def command_main(args: argparse.Namespace) -> int:
+            from drift.prepare.workflow import run_prepare_command
+
+            return run_prepare_command(args, label=label, execute=True, run_vdist=run_vdist)
+
+        return command_main
+    try:
+        module_name, function_name = _COMMAND_MAIN[command]
+    except KeyError as exc:
+        raise ValueError(f"unknown command: {command}") from exc
+    return getattr(import_module(module_name), function_name)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "init":
-        from .init import main as command_main
-    elif args.command == "build-vdist-jobs":
-        from drift.prepare.vdist_jobs import main as command_main
-    elif args.command == "build-vdist-runlist":
-        from drift.prepare.vdist_runlist import main as command_main
-    elif args.command == "build-beach-case-plan":
-        from drift.prepare.beach_case_plan import main as command_main
-    elif args.command == "build-beach-case-work":
-        from drift.prepare.beach_case_work import main as command_main
-    elif args.command in {"build-kernels", "build-charging-kernels", "build-release-kernels"}:
-        from .build_kernels import main as command_main
-    elif args.command == "run-vdist-runlist":
-        from drift.prepare.run_vdist_runlist import main as command_main
-    elif args.command == "analyze":
-        from .analyze import main as command_main
-    elif args.command == "plot-surface":
-        from .plot_surface import main as command_main
-    elif args.command == "inspect-output":
-        from .inspect_output import main as command_main
-    elif args.command == "import-mpiemses":
-        from .import_mpiemses import main as command_main
-    elif args.command == "inspect-field":
-        from .inspect_field import main as command_main
-    elif args.command == "import-vdist-currents":
-        from drift.prepare.import_vdist_currents import main as command_main
-    elif args.command == "inspect-charging-lut":
-        from .inspect_charging_lut import main as command_main
-    elif args.command == "inspect-release-kernels":
-        from .inspect_release_kernels import main as command_main
-    elif args.command == "inspect-beach":
-        from .inspect_beach import main as command_main
-    elif args.command == "collect-vdist-currents":
-        from drift.prepare.collect_vdist_currents import main as command_main
-    elif args.command == "prepare":
-        from drift.prepare.workflow import main as command_main
-    elif args.command == "scaffold":
-        from drift.prepare.workflow import run_prepare_command
-
-        def command_main(args: argparse.Namespace) -> int:
-            return run_prepare_command(args, label="scaffold", execute=True, run_vdist=False)
-    elif args.command == "pre-sim":
-        from drift.prepare.workflow import run_prepare_command
-
-        def command_main(args: argparse.Namespace) -> int:
-            return run_prepare_command(args, label="pre-sim", execute=True, run_vdist=True)
-    elif args.command == "inspect-prepare":
-        from .inspect_prepare import main as command_main
-    elif args.command == "validate":
-        from .validate import main as command_main
-    else:
+    try:
+        command_main = _load_command_main(args.command)
+    except ValueError:
         parser.error(f"unknown command: {args.command}")
     return int(command_main(args))
 

@@ -45,7 +45,7 @@ contains
     call advance_particle_state( &
       particle_view, field, options, field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
       escape_boundary_count, escape_boundary_charge, total_escape_weight, impact_boundary_count, impact_boundary_charge, &
-      impact_boundary_volume, total_impact_weight, flux, atomic_updates=.false. &
+      impact_boundary_volume, total_impact_weight, flux &
     )
     if (particle_view%status == 0) then
       call dust_particle_to_ohhelp(particle_view, ownership_field_grid, nodes, packed_particle, dt=dt)

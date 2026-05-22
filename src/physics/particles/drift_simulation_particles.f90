@@ -115,7 +115,7 @@ contains
           iparticle, thread_flux, thread_escape_boundary_count, thread_escape_boundary_charge, &
           thread_total_escape_weight, &
           thread_impact_boundary_count, thread_impact_boundary_charge, thread_impact_boundary_volume, &
-          thread_total_impact_weight, .false. &
+          thread_total_impact_weight &
         )
       end do
       !$omp end do
@@ -137,7 +137,7 @@ contains
       do iparticle = first_active_particle, last_active_particle
         call advance_one_particle( &
           iparticle, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, .false. &
+          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
         )
       end do
     end if
@@ -146,7 +146,7 @@ contains
 
     subroutine advance_one_particle( &
       iparticle, accum_flux, local_escape_count, local_escape_charge, local_escape_weight, &
-      local_impact_count, local_impact_charge, local_impact_volume, local_impact_weight, atomic_updates &
+      local_impact_count, local_impact_charge, local_impact_volume, local_impact_weight &
     )
       integer, intent(in) :: iparticle
       type(t_FluxAccumulator), intent(inout) :: accum_flux
@@ -157,14 +157,13 @@ contains
       real(dp), intent(inout) :: local_impact_charge(6)
       real(dp), intent(inout) :: local_impact_volume(6)
       real(dp), intent(inout) :: local_impact_weight
-      logical, intent(in) :: atomic_updates
 
       if (particles(iparticle)%status /= 0) return
 
       call advance_particle_state( &
         particles(iparticle), field, options, field_grid, charging_table, charging_mode, surface_mesh, &
         finbound_geometry, local_escape_count, local_escape_charge, local_escape_weight, local_impact_count, &
-        local_impact_charge, local_impact_volume, local_impact_weight, accum_flux, atomic_updates &
+        local_impact_charge, local_impact_volume, local_impact_weight, accum_flux &
       )
     end subroutine advance_one_particle
   end subroutine advance_active_particles
@@ -231,7 +230,7 @@ contains
   subroutine advance_particle_state( &
     particle, field, options, field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, impact_boundary_count, &
-    impact_boundary_charge, impact_boundary_volume, total_impact_weight, flux, atomic_updates &
+    impact_boundary_charge, impact_boundary_volume, total_impact_weight, flux &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_UniformField), intent(in) :: field
@@ -249,7 +248,6 @@ contains
     real(dp), intent(inout) :: impact_boundary_volume(6)
     real(dp), intent(inout) :: total_impact_weight
     type(t_FluxAccumulator), intent(inout) :: flux
-    logical, intent(in) :: atomic_updates
     integer :: boundary
     integer :: finbound_tag
     real(dp) :: old_position(3)
@@ -280,7 +278,7 @@ contains
       if (finbound_tag > 0) then
         call record_surface_impact( &
           particle, flux, old_position, hit_position, hit_fraction, options%dt, options%periodic_axes, &
-          total_impact_weight, atomic_updates &
+          total_impact_weight &
         )
         return
       end if
@@ -297,11 +295,11 @@ contains
         segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * options%dt
         particle%flight_time = particle%flight_time + segment_dt
         particle%flight_distance = particle%flight_distance + vector_norm(displacement)
-        call accumulate_flux_segment(flux, old_position, particle, segment_dt, options%periodic_axes, atomic_updates)
+        call accumulate_flux_segment(flux, old_position, particle, segment_dt, options%periodic_axes)
         call record_domain_boundary_event( &
           particle, flux, hit_position, boundary, options%collision_mode, escape_boundary_count, &
           escape_boundary_charge, total_escape_weight, impact_boundary_count, impact_boundary_charge, &
-          impact_boundary_volume, total_impact_weight, atomic_updates &
+          impact_boundary_volume, total_impact_weight &
         )
         return
       end if
@@ -311,7 +309,7 @@ contains
     segment_length = vector_norm(displacement)
     particle%flight_time = particle%flight_time + options%dt
     particle%flight_distance = particle%flight_distance + segment_length
-    call accumulate_flux_segment(flux, old_position, particle, options%dt, options%periodic_axes, atomic_updates)
+    call accumulate_flux_segment(flux, old_position, particle, options%dt, options%periodic_axes)
     if (.not. options%domain_configured) return
 
     call apply_domain_boundary(particle, options%domain_lower, options%domain_upper, options%periodic_axes, boundary)
@@ -319,15 +317,13 @@ contains
     hit_position = max(options%domain_lower, min(options%domain_upper, particle%position))
     call record_domain_boundary_event( &
       particle, flux, hit_position, boundary, options%collision_mode, escape_boundary_count, escape_boundary_charge, &
-      total_escape_weight, impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
-      atomic_updates &
+      total_escape_weight, impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
     )
   end subroutine advance_particle_state
 
   subroutine record_domain_boundary_event( &
     particle, flux, hit_position, boundary, collision_mode, escape_boundary_count, escape_boundary_charge, &
-    total_escape_weight, impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
-    atomic_updates &
+    total_escape_weight, impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_FluxAccumulator), intent(inout) :: flux
@@ -341,7 +337,6 @@ contains
     real(dp), intent(inout) :: impact_boundary_charge(6)
     real(dp), intent(inout) :: impact_boundary_volume(6)
     real(dp), intent(inout) :: total_impact_weight
-    logical, intent(in) :: atomic_updates
 
     particle%position = hit_position
     if (is_sticking_boundary(boundary, collision_mode)) then
@@ -350,7 +345,7 @@ contains
       impact_boundary_charge(boundary) = impact_boundary_charge(boundary) + particle%weight * particle%charge
       impact_boundary_volume(boundary) = impact_boundary_volume(boundary) + &
         particle%weight * particle_solid_volume(particle%radius)
-      call accumulate_grid_impact_cic(flux, hit_position, particle, total_impact_weight, atomic_updates)
+      call accumulate_grid_impact_cic(flux, hit_position, particle, total_impact_weight)
     else
       particle%status = 1
       escape_boundary_count(boundary) = escape_boundary_count(boundary) + particle%weight
@@ -402,7 +397,7 @@ contains
   end subroutine first_domain_boundary_intersection
 
   subroutine record_surface_impact( &
-    particle, flux, old_position, hit_position, hit_fraction, dt, periodic_axes, total_impact_weight, atomic_updates &
+    particle, flux, old_position, hit_position, hit_fraction, dt, periodic_axes, total_impact_weight &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_FluxAccumulator), intent(inout) :: flux
@@ -412,7 +407,6 @@ contains
     real(dp), intent(in) :: dt
     logical, intent(in) :: periodic_axes(3)
     real(dp), intent(inout) :: total_impact_weight
-    logical, intent(in) :: atomic_updates
     real(dp) :: displacement(3)
     real(dp) :: segment_dt
 
@@ -421,9 +415,9 @@ contains
     segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * dt
     particle%flight_time = particle%flight_time + segment_dt
     particle%flight_distance = particle%flight_distance + vector_norm(displacement)
-    call accumulate_flux_segment(flux, old_position, particle, segment_dt, periodic_axes, atomic_updates)
+    call accumulate_flux_segment(flux, old_position, particle, segment_dt, periodic_axes)
     particle%status = 2
-    call accumulate_grid_impact_cic(flux, hit_position, particle, total_impact_weight, atomic_updates)
+    call accumulate_grid_impact_cic(flux, hit_position, particle, total_impact_weight)
   end subroutine record_surface_impact
 
 end module drift_simulation_particles

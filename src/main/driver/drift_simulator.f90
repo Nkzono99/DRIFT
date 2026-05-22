@@ -100,6 +100,7 @@ contains
     logical :: rank_directory_enabled
     logical :: spatial_enabled
     logical :: ohhelp_refresh_required
+    logical :: output_record_due
     logical :: ohhelp_region_active(OHHELP_REGION_COUNT)
     integer :: size_bin_count
     integer :: ohhelp_mode
@@ -228,16 +229,12 @@ contains
         end if
       end if
 
-      call prepare_ohhelp_for_output( &
-        ohhelp_regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-        impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
-      )
-      if (mod(step, max(1, config%output_interval)) == 0) then
-        call append_flux_record(flux, step)
-        call flush_hdf5_record_if_requested( &
-          config, trim(output_directory), rank_directory_enabled, spatial_enabled, flux_template, flux, step &
+      output_record_due = mod(step, max(1, config%output_interval)) == 0 .or. step == config%max_steps
+      if (output_record_due) then
+        call prepare_ohhelp_for_output( &
+          ohhelp_regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
         )
-      else if (step == config%max_steps) then
         call append_flux_record(flux, step)
         call flush_hdf5_record_if_requested( &
           config, trim(output_directory), rank_directory_enabled, spatial_enabled, flux_template, flux, step &

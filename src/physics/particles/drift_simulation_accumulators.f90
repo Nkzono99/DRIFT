@@ -123,33 +123,28 @@ contains
     flux%record_step(record) = step
   end subroutine append_flux_record
 
-  subroutine accumulate_grid_generation_cic(flux, particle, use_atomic)
+  subroutine accumulate_grid_generation_cic(flux, particle)
     type(t_FluxAccumulator), intent(inout) :: flux
     type(t_DustParticle), intent(in) :: particle
-    logical, intent(in), optional :: use_atomic
 
     call accumulate_grid_cic( &
       flux, particle%position, particle, flux%generated_count, flux%generated_charge, &
-      flux%generated_volume, use_atomic &
+      flux%generated_volume &
     )
   end subroutine accumulate_grid_generation_cic
 
-  subroutine accumulate_grid_impact_cic(flux, position, particle, total_impact_weight, use_atomic)
+  subroutine accumulate_grid_impact_cic(flux, position, particle, total_impact_weight)
     type(t_FluxAccumulator), intent(inout) :: flux
     real(dp), intent(in) :: position(3)
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(inout) :: total_impact_weight
-    logical, intent(in), optional :: use_atomic
     integer :: item
     integer :: stencil_count
     integer :: slots(8)
     real(dp) :: weights(8)
     real(dp) :: solid_volume
     real(dp) :: speed
-    logical :: atomic_updates
 
-    atomic_updates = .true.
-    if (present(use_atomic)) atomic_updates = use_atomic
     if (.not. flux%enabled) return
     if (.not. allocated(flux%impact_count)) return
     call build_cic_stencil(flux, position, particle%size_bin, slots, weights, stencil_count)
@@ -157,65 +152,52 @@ contains
     solid_volume = particle_solid_volume(particle%radius)
     speed = sqrt(dot_product(particle%velocity, particle%velocity))
     do item = 1, stencil_count
-      call add_real_value(flux%impact_count, slots(item), weights(item) * particle%weight, atomic_updates)
-      call add_real_value(flux%impact_charge, slots(item), weights(item) * particle%weight * particle%charge, atomic_updates)
-      call add_real_value(flux%impact_volume, slots(item), weights(item) * particle%weight * solid_volume, atomic_updates)
-      call add_real_value(flux%impact_speed, slots(item), weights(item) * particle%weight * speed, atomic_updates)
+      flux%impact_count(slots(item)) = flux%impact_count(slots(item)) + weights(item) * particle%weight
+      flux%impact_charge(slots(item)) = flux%impact_charge(slots(item)) + weights(item) * particle%weight * particle%charge
+      flux%impact_volume(slots(item)) = flux%impact_volume(slots(item)) + weights(item) * particle%weight * solid_volume
+      flux%impact_speed(slots(item)) = flux%impact_speed(slots(item)) + weights(item) * particle%weight * speed
     end do
-    if (atomic_updates) then
-      !$omp atomic update
-      total_impact_weight = total_impact_weight + particle%weight
-    else
-      total_impact_weight = total_impact_weight + particle%weight
-    end if
+    total_impact_weight = total_impact_weight + particle%weight
   end subroutine accumulate_grid_impact_cic
 
-  subroutine accumulate_grid_cic(flux, position, particle, count_values, charge_values, volume_values, use_atomic)
+  subroutine accumulate_grid_cic(flux, position, particle, count_values, charge_values, volume_values)
     type(t_FluxAccumulator), intent(inout) :: flux
     real(dp), intent(in) :: position(3)
     type(t_DustParticle), intent(in) :: particle
     real(dp), allocatable, intent(inout) :: count_values(:)
     real(dp), allocatable, intent(inout) :: charge_values(:)
     real(dp), allocatable, intent(inout) :: volume_values(:)
-    logical, intent(in), optional :: use_atomic
     integer :: item
     integer :: stencil_count
     integer :: slots(8)
     real(dp) :: weights(8)
     real(dp) :: solid_volume
-    logical :: atomic_updates
 
-    atomic_updates = .true.
-    if (present(use_atomic)) atomic_updates = use_atomic
     if (.not. flux%enabled) return
     if (.not. allocated(count_values)) return
     call build_cic_stencil(flux, position, particle%size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(particle%radius)
     do item = 1, stencil_count
-      call add_real_value(count_values, slots(item), weights(item) * particle%weight, atomic_updates)
-      call add_real_value(charge_values, slots(item), weights(item) * particle%weight * particle%charge, atomic_updates)
-      call add_real_value(volume_values, slots(item), weights(item) * particle%weight * solid_volume, atomic_updates)
+      count_values(slots(item)) = count_values(slots(item)) + weights(item) * particle%weight
+      charge_values(slots(item)) = charge_values(slots(item)) + weights(item) * particle%weight * particle%charge
+      volume_values(slots(item)) = volume_values(slots(item)) + weights(item) * particle%weight * solid_volume
     end do
   end subroutine accumulate_grid_cic
 
-  subroutine accumulate_flux_segment(flux, old_position, particle, dt, periodic_axes, use_atomic)
+  subroutine accumulate_flux_segment(flux, old_position, particle, dt, periodic_axes)
     type(t_FluxAccumulator), intent(inout) :: flux
     real(dp), intent(in) :: old_position(3)
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(in) :: dt
     logical, intent(in) :: periodic_axes(3)
-    logical, intent(in), optional :: use_atomic
     real(dp) :: midpoint(3)
     real(dp) :: displacement(3)
     real(dp) :: segment_displacement(3)
     real(dp) :: segment_dt
     integer :: segment
     integer :: segment_count
-    logical :: atomic_updates
 
-    atomic_updates = .true.
-    if (present(use_atomic)) atomic_updates = use_atomic
     if (.not. flux%enabled) return
     displacement = particle%position - old_position
     call minimum_image_displacement(displacement, flux%lower, flux%upper, periodic_axes)
@@ -227,7 +209,7 @@ contains
       midpoint = old_position + (real(segment, dp) - 0.5_dp) * segment_displacement
       call wrap_periodic_point(midpoint, flux%lower, flux%upper, periodic_axes)
       if (.not. point_inside_domain(midpoint, flux%lower, flux%upper)) cycle
-      call accumulate_flux_midpoint_cic(flux, midpoint, particle, segment_dt, segment_displacement, atomic_updates)
+      call accumulate_flux_midpoint_cic(flux, midpoint, particle, segment_dt, segment_displacement)
     end do
   end subroutine accumulate_flux_segment
 
@@ -244,57 +226,42 @@ contains
     end do
   end function flux_segment_count
 
-  subroutine accumulate_flux_midpoint_cic(flux, midpoint, particle, dt, displacement, use_atomic)
+  subroutine accumulate_flux_midpoint_cic(flux, midpoint, particle, dt, displacement)
     type(t_FluxAccumulator), intent(inout) :: flux
     real(dp), intent(in) :: midpoint(3)
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(in) :: dt
     real(dp), intent(in) :: displacement(3)
-    logical, intent(in), optional :: use_atomic
     integer :: item
     integer :: stencil_count
     integer :: slots(8)
     real(dp) :: weights(8)
     real(dp) :: solid_volume
     real(dp) :: weighted_cell_volume
-    logical :: atomic_updates
+    real(dp) :: weighted_count
+    real(dp) :: weighted_charge
+    real(dp) :: weighted_volume
 
-    atomic_updates = .true.
-    if (present(use_atomic)) atomic_updates = use_atomic
     call build_cic_stencil(flux, midpoint, particle%size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(particle%radius)
     do item = 1, stencil_count
       weighted_cell_volume = weights(item) / flux%cell_volume
-      call add_real_value(flux%n_d, slots(item), particle%weight * dt * weighted_cell_volume, atomic_updates)
-      call add_real_value(flux%rho_q, slots(item), particle%weight * particle%charge * dt * weighted_cell_volume, atomic_updates)
-      call add_real_value( &
-        flux%solid_volume_fraction, slots(item), particle%weight * solid_volume * dt * weighted_cell_volume, atomic_updates &
-      )
-      call add_real_value(flux%gamma_x, slots(item), particle%weight * displacement(1) * weighted_cell_volume, atomic_updates)
-      call add_real_value(flux%gamma_y, slots(item), particle%weight * displacement(2) * weighted_cell_volume, atomic_updates)
-      call add_real_value(flux%gamma_z, slots(item), particle%weight * displacement(3) * weighted_cell_volume, atomic_updates)
-      call add_real_value( &
-        flux%charge_gamma_x, slots(item), &
-        particle%weight * particle%charge * displacement(1) * weighted_cell_volume, atomic_updates &
-      )
-      call add_real_value( &
-        flux%charge_gamma_y, slots(item), &
-        particle%weight * particle%charge * displacement(2) * weighted_cell_volume, atomic_updates &
-      )
-      call add_real_value( &
-        flux%charge_gamma_z, slots(item), &
-        particle%weight * particle%charge * displacement(3) * weighted_cell_volume, atomic_updates &
-      )
-      call add_real_value( &
-        flux%volume_gamma_x, slots(item), particle%weight * solid_volume * displacement(1) * weighted_cell_volume, atomic_updates &
-      )
-      call add_real_value( &
-        flux%volume_gamma_y, slots(item), particle%weight * solid_volume * displacement(2) * weighted_cell_volume, atomic_updates &
-      )
-      call add_real_value( &
-        flux%volume_gamma_z, slots(item), particle%weight * solid_volume * displacement(3) * weighted_cell_volume, atomic_updates &
-      )
+      weighted_count = particle%weight * weighted_cell_volume
+      weighted_charge = weighted_count * particle%charge
+      weighted_volume = weighted_count * solid_volume
+      flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
+      flux%rho_q(slots(item)) = flux%rho_q(slots(item)) + weighted_charge * dt
+      flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
+      flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
+      flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
+      flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
+      flux%charge_gamma_x(slots(item)) = flux%charge_gamma_x(slots(item)) + weighted_charge * displacement(1)
+      flux%charge_gamma_y(slots(item)) = flux%charge_gamma_y(slots(item)) + weighted_charge * displacement(2)
+      flux%charge_gamma_z(slots(item)) = flux%charge_gamma_z(slots(item)) + weighted_charge * displacement(3)
+      flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
+      flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
+      flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
     end do
   end subroutine accumulate_flux_midpoint_cic
 
@@ -312,6 +279,7 @@ contains
     integer :: iy
     integer :: iz
     integer :: cell
+    integer :: ncell
     integer :: size_index
     real(dp) :: coord
     real(dp) :: frac(3)
@@ -340,6 +308,7 @@ contains
       end if
     end do
 
+    ncell = product(flux%grid_shape)
     size_index = max(1, min(flux%nsize, size_bin + 1))
     do iz = 0, 1
       wz = merge(frac(3), 1.0_dp - frac(3), iz == 1)
@@ -352,26 +321,12 @@ contains
           cell = merge(i1(1), i0(1), ix == 1) + (merge(i1(2), i0(2), iy == 1) - 1) * flux%grid_shape(1) + &
             (merge(i1(3), i0(3), iz == 1) - 1) * flux%grid_shape(1) * flux%grid_shape(2)
           stencil_count = stencil_count + 1
-          slots(stencil_count) = cell + (size_index - 1) * product(flux%grid_shape)
+          slots(stencil_count) = cell + (size_index - 1) * ncell
           weights(stencil_count) = weight
         end do
       end do
     end do
   end subroutine build_cic_stencil
-
-  subroutine add_real_value(values, slot, increment, use_atomic)
-    real(dp), intent(inout) :: values(:)
-    integer, intent(in) :: slot
-    real(dp), intent(in) :: increment
-    logical, intent(in) :: use_atomic
-
-    if (use_atomic) then
-      !$omp atomic update
-      values(slot) = values(slot) + increment
-    else
-      values(slot) = values(slot) + increment
-    end if
-  end subroutine add_real_value
 
   real(dp) function particle_solid_volume(radius) result(volume)
     real(dp), intent(in) :: radius

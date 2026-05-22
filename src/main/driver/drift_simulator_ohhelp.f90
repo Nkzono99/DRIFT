@@ -1,4 +1,7 @@
 module drift_simulator_ohhelp
+#ifdef _OPENMP
+  use omp_lib, only: omp_get_max_threads
+#endif
   use drift_config, only: t_DriftConfig
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: t_FinboundCollisionGeometry
@@ -13,7 +16,8 @@ module drift_simulator_ohhelp
   use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, restore_particles_from_ohhelp_buffer
   use drift_particle, only: t_DustParticle
   use drift_particle_storage, only: ensure_particle_capacity
-  use drift_simulation_accumulators, only: accumulate_grid_generation_cic, particle_solid_volume
+  use drift_simulation_accumulators, only: accumulate_grid_generation_cic, destroy_flux_accumulator, &
+    initialize_flux_accumulator_like, merge_flux_accumulator, particle_solid_volume
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_simulation_source, only: fill_particle_from_launch_table
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_SurfaceMesh
@@ -104,7 +108,7 @@ contains
       particle%flight_time = 0.0_dp
       particle%flight_distance = 0.0_dp
       particle%status = 0
-      call accumulate_grid_generation_cic(flux, particle, use_atomic=.false.)
+      call accumulate_grid_generation_cic(flux, particle)
       generated_weight = generated_weight + particle_weight
       generated_charge = generated_charge + particle_weight * particle%charge
       generated_volume = generated_volume + particle_weight * particle_solid_volume(particle%radius)
@@ -160,6 +164,15 @@ contains
     integer :: iparticle
     integer :: first_particle
     integer :: last_particle
+    logical :: parallel_particles
+    type(t_FluxAccumulator) :: thread_flux
+    real(dp) :: thread_escape_boundary_count(6)
+    real(dp) :: thread_escape_boundary_charge(6)
+    real(dp) :: thread_impact_boundary_count(6)
+    real(dp) :: thread_impact_boundary_charge(6)
+    real(dp) :: thread_impact_boundary_volume(6)
+    real(dp) :: thread_total_escape_weight
+    real(dp) :: thread_total_impact_weight
 
     if (.not. allocated(ohhelp_state%pbuf)) error stop "OhHelp particle buffer is not allocated"
     if (any(ohhelp_state%pbase < 0) .or. ohhelp_state%pbase(2) > ohhelp_state%pbase(3)) then
@@ -167,20 +180,71 @@ contains
     end if
     if (ohhelp_state%pbase(3) > size(ohhelp_state%pbuf)) error stop "OhHelp particle count outside buffer"
 
+    parallel_particles = options%particle_parallel
+#ifdef _OPENMP
+    parallel_particles = parallel_particles .and. omp_get_max_threads() > 1
+#else
+    parallel_particles = .false.
+#endif
     do region = 1, OHHELP_REGION_COUNT
       if (.not. region_active(region)) cycle
       first_particle = max(1, region_first(region))
       last_particle = min(ohhelp_state%pbase(3), region_last(region))
       if (last_particle < first_particle) cycle
-      do iparticle = first_particle, last_particle
-        call advance_ohhelp_particle_state( &
-          ohhelp_state%pbuf(iparticle), ownership_field_grid, nodes, dt, &
-          field, options, field_grid(region), charging_table(region), charging_mode, surface_mesh, finbound_geometry(region), &
-          escape_boundary_count(:, region), escape_boundary_charge(:, region), total_escape_weight(region), &
-          impact_boundary_count(:, region), impact_boundary_charge(:, region), impact_boundary_volume(:, region), &
-          total_impact_weight(region), flux(region) &
-        )
-      end do
+      if (parallel_particles) then
+        !$omp parallel default(none) &
+        !$omp& shared(ohhelp_state, ownership_field_grid, nodes, dt, field, options, field_grid, charging_table, &
+        !$omp& charging_mode, surface_mesh, finbound_geometry, escape_boundary_count, escape_boundary_charge, &
+        !$omp& total_escape_weight, impact_boundary_count, impact_boundary_charge, impact_boundary_volume, &
+        !$omp& total_impact_weight, flux, region, first_particle, last_particle) &
+        !$omp& private(iparticle, thread_flux, thread_escape_boundary_count, thread_escape_boundary_charge, &
+        !$omp& thread_impact_boundary_count, thread_impact_boundary_charge, thread_impact_boundary_volume, &
+        !$omp& thread_total_escape_weight, thread_total_impact_weight)
+        call initialize_flux_accumulator_like(flux(region), thread_flux)
+        thread_escape_boundary_count = 0.0_dp
+        thread_escape_boundary_charge = 0.0_dp
+        thread_impact_boundary_count = 0.0_dp
+        thread_impact_boundary_charge = 0.0_dp
+        thread_impact_boundary_volume = 0.0_dp
+        thread_total_escape_weight = 0.0_dp
+        thread_total_impact_weight = 0.0_dp
+
+        !$omp do schedule(static)
+        do iparticle = first_particle, last_particle
+          call advance_ohhelp_particle_state( &
+            ohhelp_state%pbuf(iparticle), ownership_field_grid, nodes, dt, &
+            field, options, field_grid(region), charging_table(region), charging_mode, surface_mesh, finbound_geometry(region), &
+            thread_escape_boundary_count, thread_escape_boundary_charge, thread_total_escape_weight, &
+            thread_impact_boundary_count, thread_impact_boundary_charge, thread_impact_boundary_volume, &
+            thread_total_impact_weight, thread_flux &
+          )
+        end do
+        !$omp end do
+
+        !$omp critical(drift_ohhelp_accumulator_merge)
+        escape_boundary_count(:, region) = escape_boundary_count(:, region) + thread_escape_boundary_count
+        escape_boundary_charge(:, region) = escape_boundary_charge(:, region) + thread_escape_boundary_charge
+        total_escape_weight(region) = total_escape_weight(region) + thread_total_escape_weight
+        impact_boundary_count(:, region) = impact_boundary_count(:, region) + thread_impact_boundary_count
+        impact_boundary_charge(:, region) = impact_boundary_charge(:, region) + thread_impact_boundary_charge
+        impact_boundary_volume(:, region) = impact_boundary_volume(:, region) + thread_impact_boundary_volume
+        total_impact_weight(region) = total_impact_weight(region) + thread_total_impact_weight
+        call merge_flux_accumulator(flux(region), thread_flux)
+        !$omp end critical(drift_ohhelp_accumulator_merge)
+
+        call destroy_flux_accumulator(thread_flux)
+        !$omp end parallel
+      else
+        do iparticle = first_particle, last_particle
+          call advance_ohhelp_particle_state( &
+            ohhelp_state%pbuf(iparticle), ownership_field_grid, nodes, dt, &
+            field, options, field_grid(region), charging_table(region), charging_mode, surface_mesh, finbound_geometry(region), &
+            escape_boundary_count(:, region), escape_boundary_charge(:, region), total_escape_weight(region), &
+            impact_boundary_count(:, region), impact_boundary_charge(:, region), impact_boundary_volume(:, region), &
+            total_impact_weight(region), flux(region) &
+          )
+        end do
+      end if
     end do
     call update_ohhelp_particle_counts(ohhelp_state)
   end subroutine advance_ohhelp_particle_buffer

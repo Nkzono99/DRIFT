@@ -46,6 +46,21 @@ if [[ "${enable_mpi_runtime}" == "1" || "${enable_mpi_runtime}" == "true" || "${
   FFLAGS="${FFLAGS:-} -DDRIFT_ENABLE_MPI_HDF5"
 fi
 
+openmp="${OPENMP:-0}"
+if [[ "${openmp}" == "1" || "${openmp}" == "true" || "${openmp}" == "yes" ]]; then
+  fc_name="${FC:-${FPM_FC:-}}"
+  case "${fc_name}" in
+    *ifort*|*ifx*)
+      openmp_flag="-qopenmp"
+      ;;
+    *)
+      openmp_flag="-fopenmp"
+      ;;
+  esac
+  FFLAGS="${FFLAGS:-} ${openmp_flag}"
+  LDFLAGS="${LDFLAGS:-} ${openmp_flag}"
+fi
+
 if [[ -n "${CC:-}" ]]; then export FPM_CC="${FPM_CC:-${CC}}"; fi
 if [[ -n "${CXX:-}" ]]; then export FPM_CXX="${FPM_CXX:-${CXX}}"; fi
 if [[ -n "${FC:-}" ]]; then export FPM_FC="${FPM_FC:-${FC}}"; fi
@@ -66,6 +81,7 @@ args+=("$@")
 echo "[fpm-env] BUILD_ENV=${build_env}"
 echo "[fpm-env] HDF5=required"
 echo "[fpm-env] ENABLE_MPI_RUNTIME=${enable_mpi_runtime}"
+echo "[fpm-env] OPENMP=${openmp}"
 if [[ -n "${FPM_FC:-}" ]]; then echo "[fpm-env] FPM_FC=${FPM_FC}"; fi
 if [[ -n "${FPM_FFLAGS:-}" ]]; then echo "[fpm-env] FPM_FFLAGS=${FPM_FFLAGS}"; fi
 if [[ -n "${FPM_LDFLAGS:-}" ]]; then echo "[fpm-env] FPM_LDFLAGS=${FPM_LDFLAGS}"; fi

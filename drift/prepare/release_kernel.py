@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -21,6 +22,25 @@ from drift.prepare.csv_table import read_csv_rows
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
 from drift.release.stochastic import weighted_histogram_distribution
+
+
+@dataclass(frozen=True)
+class _ReleaseSourceGeometry:
+    face_id: np.ndarray
+    source_position: np.ndarray
+    source_normal: np.ndarray
+    source_area: np.ndarray
+
+
+@dataclass(frozen=True)
+class _ReleaseAssignment:
+    representative_id: np.ndarray
+    representative_face: np.ndarray
+    face_id: np.ndarray
+    assignment_representative_id: np.ndarray
+    rank: np.ndarray
+    weight: np.ndarray
+    distance: np.ndarray
 
 
 def build_simple_release_kernel(
@@ -62,7 +82,7 @@ def build_simple_release_kernel(
     radius_sampling = str(dust.get("radius_sampling", "bin_center"))
     size_bin = np.arange(radii.size, dtype=np.int64)
     source_geometry = _release_source_geometry(field, source_geometry_config)
-    face_id = source_geometry["face_id"]
+    face_id = source_geometry.face_id
     j0 = float(source.get("flux", 1.0))
     j_emit = np.full((face_id.size, size_bin.size), j0, dtype=np.float64)
     source_weight = np.ones_like(j_emit)
@@ -75,23 +95,20 @@ def build_simple_release_kernel(
     velocity = _scalar_distribution_from_launch(launch, prefix="speed", default=speed)
     charge_distribution = _scalar_distribution_from_launch(launch, prefix="charge", default=charge)
     direction = _launch_direction_from_config(launch)
-    beach_results = [
-        _beach_diagnostics(
-            path,
-            beach,
-            radii=radii,
-            nface=face_id.size,
-            launch_height=launch_height,
-            adhesion_model=adhesion_model,
-            dust_density=float(dust.get("density", 3000.0)),
-            energy_partition=float(energy.get("mean", 1.0)),
-            peeling_config=peeling,
-            energy_config=energy,
-            overcharge_config=overcharge,
-            monte_carlo_config=monte_carlo,
-        )
-        for path in beach_paths
-    ]
+    beach_results = _build_beach_release_results(
+        beach_paths,
+        beach,
+        radii=radii,
+        nface=face_id.size,
+        launch_height=launch_height,
+        adhesion_model=adhesion_model,
+        dust_density=float(dust.get("density", 3000.0)),
+        energy_partition=float(energy.get("mean", 1.0)),
+        peeling_config=peeling,
+        energy_config=energy,
+        overcharge_config=overcharge,
+        monte_carlo_config=monte_carlo,
+    )
     beach_result = (
         beach_results[0]
         if beach_results
@@ -125,18 +142,16 @@ def build_simple_release_kernel(
             weights=beach_result.sample_weight,
             default=speed,
         )
-    representative_ids = assignment["representative_id"]
-    representative_faces = assignment["representative_face"]
     representative_velocity = _representative_velocity_values(
-        representative_ids,
+        assignment.representative_id,
         beach_results,
         fallback=velocity,
         nsize=size_bin.size,
         use_beach_samples=use_beach_velocity_samples,
     )
     representative_charge = _representative_charge_values(
-        representative_ids,
-        representative_faces,
+        assignment.representative_id,
+        assignment.representative_face,
         beach_results,
         fallback=charge_distribution,
         nsize=size_bin.size,
@@ -145,9 +160,9 @@ def build_simple_release_kernel(
 
     kernel = ReleaseKernels.from_arrays(
         face_id=face_id,
-        source_position=source_geometry["source_position"],
-        source_normal=source_geometry["source_normal"],
-        source_area=source_geometry["source_area"],
+        source_position=source_geometry.source_position,
+        source_normal=source_geometry.source_normal,
+        source_area=source_geometry.source_area,
         size_bin=size_bin,
         j_emit=j_emit,
         source_weight=source_weight,
@@ -158,15 +173,15 @@ def build_simple_release_kernel(
         velocity=velocity,
         direction=direction,
         charge=charge_distribution,
-        representative_id=representative_ids,
-        representative_face_id=representative_faces,
+        representative_id=assignment.representative_id,
+        representative_face_id=assignment.representative_face,
         representative_velocity=representative_velocity,
         representative_charge=representative_charge,
-        assignment_face_id=assignment["face_id"],
-        assignment_representative_id=assignment["assignment_representative_id"],
-        assignment_rank=assignment["rank"],
-        assignment_weight=assignment["weight"],
-        assignment_distance=assignment["distance"],
+        assignment_face_id=assignment.face_id,
+        assignment_representative_id=assignment.assignment_representative_id,
+        assignment_rank=assignment.rank,
+        assignment_weight=assignment.weight,
+        assignment_distance=assignment.distance,
         diagnostics=diagnostics,
     )
     kernel.write(output_path)
@@ -175,17 +190,17 @@ def build_simple_release_kernel(
 ASSIGNMENT_COLUMNS = ("face_id", "case_id", "representative_face", "rank", "distance", "weight")
 
 
-def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dict[str, np.ndarray]:
+def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> _ReleaseAssignment:
     if assignment_path is None:
-        return {
-            "representative_id": np.asarray([0], dtype=np.int64),
-            "representative_face": np.asarray([int(face_id[0]) if face_id.size else 0], dtype=np.int64),
-            "face_id": np.asarray(face_id, dtype=np.int64),
-            "assignment_representative_id": np.zeros(face_id.size, dtype=np.int64),
-            "rank": np.zeros(face_id.size, dtype=np.int64),
-            "weight": np.ones(face_id.size, dtype=np.float64),
-            "distance": np.zeros(face_id.size, dtype=np.float64),
-        }
+        return _ReleaseAssignment(
+            representative_id=np.asarray([0], dtype=np.int64),
+            representative_face=np.asarray([int(face_id[0]) if face_id.size else 0], dtype=np.int64),
+            face_id=np.asarray(face_id, dtype=np.int64),
+            assignment_representative_id=np.zeros(face_id.size, dtype=np.int64),
+            rank=np.zeros(face_id.size, dtype=np.int64),
+            weight=np.ones(face_id.size, dtype=np.float64),
+            distance=np.zeros(face_id.size, dtype=np.float64),
+        )
     if not Path(assignment_path).exists():
         raise FileNotFoundError(f"release kernel assignment CSV not found: {assignment_path}")
     rows = read_csv_rows(
@@ -213,15 +228,15 @@ def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> dic
         [representative_faces_by_case[int(case_id)] for case_id in representative_ids],
         dtype=np.int64,
     )
-    return {
-        "representative_id": representative_ids,
-        "representative_face": representative_faces,
-        "face_id": np.asarray([int(float(row["face_id"])) for row in rows], dtype=np.int64),
-        "assignment_representative_id": case_ids,
-        "rank": np.asarray([int(float(row.get("rank", 0))) for row in rows], dtype=np.int64),
-        "weight": np.asarray([float(row.get("weight", 1.0)) for row in rows], dtype=np.float64),
-        "distance": np.asarray([float(row.get("distance", 0.0)) for row in rows], dtype=np.float64),
-    }
+    return _ReleaseAssignment(
+        representative_id=representative_ids,
+        representative_face=representative_faces,
+        face_id=np.asarray([int(float(row["face_id"])) for row in rows], dtype=np.int64),
+        assignment_representative_id=case_ids,
+        rank=np.asarray([int(float(row.get("rank", 0))) for row in rows], dtype=np.int64),
+        weight=np.asarray([float(row.get("weight", 1.0)) for row in rows], dtype=np.float64),
+        distance=np.asarray([float(row.get("distance", 0.0)) for row in rows], dtype=np.float64),
+    )
 
 
 def _expand_beach_paths(beach_path: Optional[object], *, require: bool = False) -> list[str]:
@@ -247,7 +262,7 @@ def _expand_beach_paths(beach_path: Optional[object], *, require: bool = False) 
     return [str(path)]
 
 
-def _release_source_geometry(field: FieldSnapshot, config: dict[str, object]) -> dict[str, np.ndarray]:
+def _release_source_geometry(field: FieldSnapshot, config: dict[str, object]) -> _ReleaseSourceGeometry:
     surface = field.surface
     method = str(config.get("method", "area_stratified"))
     max_sources = int(config.get("max_sources", 8192))
@@ -260,12 +275,12 @@ def _release_source_geometry(field: FieldSnapshot, config: dict[str, object]) ->
         source_area = np.asarray(surface.face_area, dtype=np.float64)
     else:
         source_face, source_area = _area_stratified_source_faces(surface.face_area, max_sources)
-    return {
-        "face_id": np.ascontiguousarray(source_face, dtype=np.int64),
-        "source_position": np.ascontiguousarray(surface.face_center[source_face], dtype=np.float64),
-        "source_normal": np.ascontiguousarray(surface.face_normal[source_face], dtype=np.float64),
-        "source_area": np.ascontiguousarray(source_area, dtype=np.float64),
-    }
+    return _ReleaseSourceGeometry(
+        face_id=np.ascontiguousarray(source_face, dtype=np.int64),
+        source_position=np.ascontiguousarray(surface.face_center[source_face], dtype=np.float64),
+        source_normal=np.ascontiguousarray(surface.face_normal[source_face], dtype=np.float64),
+        source_area=np.ascontiguousarray(source_area, dtype=np.float64),
+    )
 
 
 def _area_stratified_source_faces(face_area: np.ndarray, max_sources: int) -> tuple[np.ndarray, np.ndarray]:
@@ -300,7 +315,7 @@ def _use_any_beach_charging_time(
 
 
 def _face_emission_rate_from_assignments(
-    assignment: dict[str, np.ndarray],
+    assignment: _ReleaseAssignment,
     beach_results: list[BeachReleaseDiagnostics],
     *,
     face_id: np.ndarray,
@@ -312,14 +327,14 @@ def _face_emission_rate_from_assignments(
     face_slot = {int(face): slot for slot, face in enumerate(face_id)}
     by_rep = {
         int(rep): result
-        for rep, result in zip(assignment["representative_id"], beach_results)
+        for rep, result in zip(assignment.representative_id, beach_results)
     }
     rate = np.zeros((nface, nsize), dtype=np.float64)
     weight_sum = np.zeros(nface, dtype=np.float64)
     for face, rep, weight in zip(
-        assignment["face_id"],
-        assignment["assignment_representative_id"],
-        assignment["weight"],
+        assignment.face_id,
+        assignment.assignment_representative_id,
+        assignment.weight,
     ):
         result = by_rep.get(int(rep), beach_results[0])
         emission = np.asarray(result.emission_rate_by_size, dtype=np.float64)
@@ -337,6 +352,40 @@ def _face_emission_rate_from_assignments(
         fallback = np.ones(nsize, dtype=np.float64)
     rate[~valid] = fallback
     return rate
+
+
+def _build_beach_release_results(
+    beach_paths: list[str],
+    beach_config: dict[str, object],
+    *,
+    radii: np.ndarray,
+    nface: int,
+    launch_height: np.ndarray,
+    adhesion_model: AdhesionModel,
+    dust_density: float,
+    energy_partition: float,
+    peeling_config: dict[str, object],
+    energy_config: dict[str, object],
+    overcharge_config: dict[str, object],
+    monte_carlo_config: dict[str, object],
+) -> list[BeachReleaseDiagnostics]:
+    return [
+        _beach_diagnostics(
+            path,
+            beach_config,
+            radii=radii,
+            nface=nface,
+            launch_height=launch_height,
+            adhesion_model=adhesion_model,
+            dust_density=dust_density,
+            energy_partition=energy_partition,
+            peeling_config=peeling_config,
+            energy_config=energy_config,
+            overcharge_config=overcharge_config,
+            monte_carlo_config=monte_carlo_config,
+        )
+        for path in beach_paths
+    ]
 
 
 def _representative_velocity_values(

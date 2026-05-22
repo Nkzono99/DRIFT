@@ -33,6 +33,22 @@ Fortran は canonical `field_snapshot.h5` の格子電場を直接読めます�
 粒子注入から時間発展までのシミュレーション本体です。Python の trajectory backend と
 Python 側の Fortran 実行 pipeline は削除済みで、dust simulation は `drift-sim` を直接起動します。
 
+現状の DRIFT runner は、canonical HDF5 product と同じ SI 単位を内部状態にも使います。
+ただし大規模 MPI/OhHelp 実行では、MPIEMSES3D の
+`src/main/initialization/rescale.F90` と `m_unit_conversion.F90` に相当する
+内部単位系 layer を導入する方針が自然です。MPIEMSES3D は
+`epsilon_0 = 1`, reference `q/m = 1`, `dr = 1`, `dt = 2` の S-unit へ
+入力を rescale し、I/O 境界で必要な単位へ戻します。DRIFT でも同様に、
+入出力 product と設定は SI のまま保ち、runner 内部だけを grid/step 正規化単位へ
+変換する設計を採ります。
+
+この方針では、粒子位置は field grid の index 座標、速度は 1 step あたりの grid displacement、
+電場・磁場・電荷・質量・電位・電流密度は一貫した係数で正規化します。OhHelp の
+`oh_particle%x/y/z/vx/vy/vz` はすでにこの grid/step 正規化に近い表現なので、
+将来的に OhHelp 実行時の active storage を `pbuf` へ寄せる際の自然な内部表現になります。
+一方で、`dust_output.h5`、text diagnostics、Python analysis、BEACH/vdist 連携は SI product を
+標準境界として維持します。
+
 Canonical `/particles/status` は SPEC の語彙
 `active`, `escaped`, `impacted`, `stuck`, `terminated`, `failed` を受け付けます。
 現在の Python/Fortran 実装は stick collision のみなので、表面に付着した粒子は

@@ -49,6 +49,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
 | OhHelp spatial domain decomposition | 実装済み / 入力最適化中 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、release source compact、native `oh3_init` / `oh3_transbound`、active particles と native `pbuf/pbase` の同期、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、region-local particle advance、field HDF5 hyperslab read、secondary flux reduce、shared spatial `/records` / final output hyperslab は接続済み。`t_DustParticle` と `oh_particle` の SI/grid-normalized 変換は `drift_ohhelp_particle_codec` に分離済み。残課題は pbuf を OhHelp 実行時の active storage に寄せること、charging の global read と field/charging secondary refresh を OhHelp `oh3_bcast_field` へ置き換えること。 |
+| Internal normalized unit layer | 設計中 | 現状 runner 内部は SI。次段階では MPIEMSES3D の `rescale.F90` / `m_unit_conversion.F90` と同様に、I/O 境界だけ SI、runner 内部は grid/step/S-unit 正規化へ寄せる。OhHelp `pbuf` active storage 化と同じ流れで進める。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |
 | shared MPI HDF5 aggregation | 実装済み | spatial mode の streaming records と final aggregate は shared MPI-HDF5 file へ rank-local hyperslab で書く。 |
@@ -70,6 +71,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | `drift_domain_decomposition` | 静的 Cartesian process grid の local/ghost cell range と owner rank |
 | `drift_hdf5_io` | canonical HDF5 product の直接読み書き façade |
 | `drift_hdf5_field_snapshot` | `field_snapshot.h5` の metadata/full/spatial hyperslab reader |
+| `drift_hdf5_tables` | `charging_lut.h5` と `release_kernels.h5` の table reader |
 | `drift_finbound_collision` | `field_snapshot.h5` 由来 primitive の `finbound%check_collision` |
 | `drift_simulation_source` | 粒子注入、粒径 sampling、質量計算 |
 | `drift_simulation_particles` | active 粒子ループ |

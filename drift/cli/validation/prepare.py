@@ -12,16 +12,8 @@ import numpy as np
 from .fixtures import surface_field as _surface_field
 
 from drift.io.beach_history import BeachChargeHistory
-from drift.io.hdf5_schema import validate_charging_lut_schema
-from drift.io.hdf5_schema import validate_release_kernels_schema
+from drift.io.hdf5_schema import validate_charging_lut_schema, validate_release_kernels_schema
 from drift.prepare.workflow import prepare_phase
-
-
-def _script_command(path: Path, *args: str) -> str:
-    parts = [sys.executable, str(path), *args]
-    if os.name == "nt":
-        return subprocess.list2cmdline(parts)
-    return " ".join(shlex.quote(part) for part in parts)
 
 
 def validate_prepare_pipeline() -> None:
@@ -131,6 +123,13 @@ scale = 1.0
             raise AssertionError("prepare pipeline did not import grid vdist currents")
         if steps.get("import_surface_vdist_currents") != "done":
             raise AssertionError("prepare pipeline did not import surface vdist currents")
+
+
+def _script_command(path: Path, *args: str) -> str:
+    parts = [sys.executable, str(path), *args]
+    if os.name == "nt":
+        return subprocess.list2cmdline(parts)
+    return " ".join(shlex.quote(part) for part in parts)
 
 
 __all__ = ["validate_prepare_pipeline"]

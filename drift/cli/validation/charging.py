@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from drift.io.charging_lut import EPSILON_0
-from drift.io.charging_lut import ChargingLUT
+from drift.io.charging_lut import ChargingLUT, EPSILON_0
 
 
 def validate_charging_equilibrium() -> None:

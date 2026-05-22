@@ -587,9 +587,14 @@ drift/
     prepare/
       workflow.py
       release_kernel.py
-      beach_case_plan.py
-      vdist_jobs.py
-      vdist_runlist.py
+      beach/
+        case_plan.py
+        case_work.py
+        workflow.py
+      vdist/
+        jobs.py
+        runlist.py
+        workflow.py
 
     cli/
       run.py

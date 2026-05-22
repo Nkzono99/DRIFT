@@ -9,12 +9,12 @@ import numpy as np
 
 from drift.io.field_snapshot import FieldSnapshot
 from drift.prepare.csv_table import read_csv_rows
-from drift.prepare.beach_case_assignment import (
+from drift.prepare.beach.assignment import (
     beach_assignment_stats,
     build_beach_assignment_rows,
     select_beach_representatives,
 )
-from drift.prepare.beach_velocity_features import read_axisymmetric_velocity_features
+from drift.prepare.beach.velocity_features import read_axisymmetric_velocity_features
 
 
 PLAN_HEADER = [

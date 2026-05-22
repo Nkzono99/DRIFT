@@ -46,7 +46,7 @@ from drift.io.mpiemses_geometry import (
     import_plasma_toml_finbound_primitives,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
-from drift.prepare.beach_case_plan import build_beach_case_plan
+from drift.prepare.beach.case_plan import build_beach_case_plan
 from drift.prepare.vdist.collect_currents import collect_vdist_currents
 from drift.prepare.vdist.import_currents import import_vdist_currents
 from drift.prepare.release_kernel import build_simple_release_kernel

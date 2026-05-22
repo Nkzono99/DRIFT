@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from drift.config import section as _section
-from drift.prepare.beach_workflow import BeachCasePlanSettings
+from drift.prepare.beach.workflow import BeachCasePlanSettings
 from drift.prepare.config_values import existing_or_none
 from drift.prepare.config_values import existing_output_path
 from drift.prepare.config_values import existing_workspace_path

@@ -1,7 +1,7 @@
 """Prepare-phase workflows for building DRIFT input products."""
 
-from .beach_case_plan import build_beach_case_plan
-from .beach_case_work import build_beach_case_work
+from .beach.case_plan import build_beach_case_plan
+from .beach.case_work import build_beach_case_work
 from .release_kernel import build_simple_release_kernel
 from .vdist.collect_currents import collect_vdist_currents
 from .vdist.import_currents import import_vdist_currents

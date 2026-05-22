@@ -155,26 +155,14 @@ def build_beach_case_plan(
     assignment.parent.mkdir(parents=True, exist_ok=True)
 
     assignment_stats = _assignment_stats(assignment_rows, n_reps)
-    with plan.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(PLAN_HEADER)
-        for case_id, face in enumerate(representative_indices):
-            writer.writerow(_plan_csv_row(case_id, int(face), rows[int(face)], priority, assignment_stats[case_id]))
-
-    with assignment.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(ASSIGNMENT_HEADER)
-        for row in assignment_rows:
-            writer.writerow(
-                [
-                    int(row["face_id"]),
-                    int(row["case_id"]),
-                    int(row["representative_face"]),
-                    int(row["rank"]),
-                    _float(row["distance"]),
-                    _float(row["weight"]),
-                ]
-            )
+    _write_plan_csv(
+        plan,
+        representative_indices=representative_indices,
+        rows=rows,
+        priority=priority,
+        assignment_stats=assignment_stats,
+    )
+    _write_assignment_csv(assignment, assignment_rows)
 
     return BeachCasePlanSummary(
         representative_count=n_reps,
@@ -249,6 +237,38 @@ def _surface_feature_matrix(
         )
     features = _standardize(np.asarray(raw_features, dtype=np.float64))
     return features, rows, priority
+
+
+def _write_plan_csv(
+    path: Path,
+    *,
+    representative_indices: np.ndarray,
+    rows: list[dict[str, float]],
+    priority: np.ndarray,
+    assignment_stats: dict[int, tuple[int, float, float]],
+) -> None:
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(PLAN_HEADER)
+        for case_id, face in enumerate(representative_indices):
+            writer.writerow(_plan_csv_row(case_id, int(face), rows[int(face)], priority, assignment_stats[case_id]))
+
+
+def _write_assignment_csv(path: Path, rows: list[dict[str, float]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(ASSIGNMENT_HEADER)
+        for row in rows:
+            writer.writerow(
+                [
+                    int(row["face_id"]),
+                    int(row["case_id"]),
+                    int(row["representative_face"]),
+                    int(row["rank"]),
+                    _float(row["distance"]),
+                    _float(row["weight"]),
+                ]
+            )
 
 
 def _plan_csv_row(

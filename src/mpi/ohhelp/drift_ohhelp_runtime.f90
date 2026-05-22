@@ -1,5 +1,5 @@
 module drift_ohhelp_runtime
-  use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init, oh3_transbound
+  use drift_ohhelp, only: oh_mycomm, oh_particle, oh2_set_total_particles, oh3_init, oh3_transbound
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY, OHH_PRIMARY_MODE, &
     OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   implicit none
@@ -79,13 +79,13 @@ contains
     if (present(nspec)) state%nspec = max(1, nspec)
     state%maxfrac = OHHELP_MAXFRAC_DEFAULT
     if (present(maxfrac)) state%maxfrac = max(1, min(100, maxfrac))
-    state%maxlocalp = max_particles
+    min_margin = 0
+    if (present(min_particle_margin)) min_margin = max(0, min_particle_margin)
+    state%maxlocalp = max_particles + min_margin
     if (present(global_particle_limit)) then
-      min_margin = max(1, max_particles)
-      if (present(min_particle_margin)) min_margin = max(1, min_particle_margin)
       state%maxlocalp = max( &
-        max_particles, &
-        ohhelp_initial_max_local_particles(global_particle_limit, product(nodes), state%maxfrac, min_margin) &
+        state%maxlocalp, &
+        ohhelp_initial_max_local_particles(global_particle_limit, product(nodes), state%maxfrac, max(1, min_margin)) &
       )
     end if
     state%pcoord = nodes
@@ -199,6 +199,7 @@ contains
       state%bounds, state%ftypes, state%cfields, state%ctypes, state%fsizes, &
       stats_value, repiter_value, verbose_value &
     )
+    call oh2_set_total_particles()
     state%initialized = .true.
   end subroutine initialize_ohhelp_runtime_state
 

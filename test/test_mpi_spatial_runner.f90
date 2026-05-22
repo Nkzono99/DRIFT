@@ -11,11 +11,18 @@ program test_mpi_spatial_runner
   implicit none
 
   type(t_DriftConfig) :: config
+  integer, parameter :: expected_particle_count = 10
   integer :: rank
   integer :: world_size
   integer :: ierr
   integer :: failures
   integer :: total_failures
+  integer :: local_peak_secondary
+  integer :: total_peak_secondary
+  integer :: local_peak_total
+  integer :: max_peak_total
+  integer :: local_refresh_count
+  integer :: total_refresh_count
   logical :: mpi_active
   real(dp) :: source_position(3)
   real(dp) :: source_normal(3)
@@ -58,6 +65,23 @@ program test_mpi_spatial_runner
   call run_configured_simulation(config)
 
   failures = diagnostics_failures(rank)
+  local_peak_secondary = diagnostic_integer(rank, "ohhelp_peak_secondary_count=", -1)
+  local_peak_total = diagnostic_integer(rank, "ohhelp_peak_total_count=", -1)
+  local_refresh_count = diagnostic_integer(rank, "ohhelp_refresh_count=", -1)
+  if (local_peak_secondary < 0) failures = failures + 1
+  if (local_peak_total < 0) failures = failures + 1
+  if (local_refresh_count < 0) failures = failures + 1
+  call MPI_Allreduce(max(0, local_peak_secondary), total_peak_secondary, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
+  if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce secondary diagnostics failed"
+  call MPI_Allreduce(max(0, local_peak_total), max_peak_total, 1, MPI_INTEGER, MPI_MAX, MPI_COMM_WORLD, ierr)
+  if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce peak diagnostics failed"
+  call MPI_Allreduce(max(0, local_refresh_count), total_refresh_count, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
+  if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce refresh diagnostics failed"
+  if (rank == 0) then
+    if (total_peak_secondary <= 0) failures = failures + 1
+    if (max_peak_total <= 0) failures = failures + 1
+    if (total_refresh_count <= 0) failures = failures + 1
+  end if
   if (rank == 0) failures = failures + shared_record_failures() + shared_final_failures()
   call MPI_Allreduce(failures, total_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
   if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce failed"
@@ -146,6 +170,34 @@ contains
     if (.not. has_peak_total) count = count + 1
     if (.not. has_capacity_fraction) count = count + 1
   end function diagnostics_failures
+
+  integer function diagnostic_integer(rank_id, key, missing_value) result(value)
+    integer, intent(in) :: rank_id
+    character(len=*), intent(in) :: key
+    integer, intent(in) :: missing_value
+    character(len=512) :: path
+    character(len=512) :: line
+    integer :: unit
+    integer :: ios
+    logical :: exists
+
+    value = missing_value
+    write (path, '("build/test-mpi-spatial-runner/output/rank_", I6.6, "/drift_diagnostics.txt")') rank_id
+    inquire (file=trim(path), exist=exists)
+    if (.not. exists) return
+
+    open (newunit=unit, file=trim(path), status="old", action="read")
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (index(line, trim(key)) == 1) then
+        read (line(len_trim(key) + 1:), *, iostat=ios) value
+        if (ios /= 0) value = missing_value
+        exit
+      end if
+    end do
+    close (unit)
+  end function diagnostic_integer
 
   integer function shared_record_failures() result(count)
     integer(HID_T) :: file_id
@@ -302,7 +354,7 @@ contains
       return
     end if
     if (rank /= 1) count = count + 1
-    if (dims1(1) <= 0_HSIZE_T) count = count + 1
+    if (dims1(1) /= int(expected_particle_count, HSIZE_T)) count = count + 1
     call h5sclose_f(space_id, hdferr)
     call require_hdf5_ok(hdferr, "h5sclose_f(shared final particles)")
     call h5dclose_f(dataset_id, hdferr)

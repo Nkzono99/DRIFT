@@ -17,6 +17,7 @@ module drift_ohhelp
   public :: oh_mycomm
   public :: oh_particle
   public :: oh2_inject_particle
+  public :: oh2_set_total_particles
   public :: oh3_bcast_field
   public :: oh3_init
   public :: oh3_transbound
@@ -65,6 +66,9 @@ module drift_ohhelp
       import :: oh_particle
       type(oh_particle), intent(in) :: particle
     end subroutine oh2_inject_particle
+
+    subroutine oh2_set_total_particles() bind(C, name="oh2_set_total_particles_")
+    end subroutine oh2_set_total_particles
 
     subroutine oh3_bcast_field(pfld, sfld, ftype) bind(C, name="oh3_bcast_field_")
       import :: c_double, c_int

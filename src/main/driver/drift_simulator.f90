@@ -224,6 +224,8 @@ contains
         total_generated_weight = total_generated_weight + step_generated_weight
         generated_charge = generated_charge + step_generated_charge
         generated_volume = generated_volume + step_generated_volume
+      end if
+      if (source_emission_step_active(config, launch_table, step)) then
         call transbound_ohhelp_particle_buffer( &
           ohhelp_state, particles, particle_count, ownership_field_grid, config%dt, ohhelp_mode, ohhelp_refresh_required, &
           refresh_counts=.false. &
@@ -354,6 +356,22 @@ contains
     peak_secondary_count = max(peak_secondary_count, secondary_count)
     peak_total_count = max(peak_total_count, total_count)
   end subroutine update_ohhelp_particle_profile
+
+  logical function source_emission_step_active(config, launch_table, step) result(active)
+    type(t_DriftConfig), intent(in) :: config
+    type(t_LaunchTable), intent(in) :: launch_table
+    integer, intent(in) :: step
+    integer :: end_step
+
+    active = .false.
+    if (config%macro_particles_per_step <= 0) return
+    if (.not. launch_table%enabled) return
+    if (launch_table%count <= 0 .or. launch_table%total_rate <= 0.0_dp) return
+    if (step < config%source_start_step) return
+    end_step = config%source_end_step
+    if (end_step < 0) end_step = config%max_steps
+    active = step <= end_step
+  end function source_emission_step_active
 
   subroutine read_release_kernel_if_available(config, launch_table)
     type(t_DriftConfig), intent(in) :: config

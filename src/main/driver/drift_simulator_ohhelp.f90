@@ -7,8 +7,9 @@ module drift_simulator_ohhelp
     copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
     reduce_ohhelp_region_flux, t_OhhelpRegionSet
   use drift_ohhelp_runtime, only: t_OhhelpRuntimeState, transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
-  use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, restore_dust_particle_payload_from_ohhelp, &
-    restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
+  use drift_ohhelp_spatial, only: append_particles_to_ohhelp_primary, dust_particle_to_ohhelp, &
+    restore_dust_particle_payload_from_ohhelp, &
+    restore_particles_from_ohhelp_buffer
   use drift_particle, only: t_DustParticle
   use drift_particle_storage, only: ensure_particle_capacity
   use drift_simulation_particles, only: advance_particle_state, t_ParticleAdvanceOptions
@@ -17,6 +18,8 @@ module drift_simulator_ohhelp
   private
 
   public :: advance_ohhelp_particle_buffer
+  public :: compact_ohhelp_particle_view_to_inactive
+  public :: materialize_ohhelp_particle_view
   public :: prepare_ohhelp_for_output
   public :: sync_ohhelp_particles_before_advance
   public :: transbound_ohhelp_particle_buffer
@@ -62,10 +65,8 @@ contains
     integer, intent(out) :: region_first(OHHELP_REGION_COUNT)
     integer, intent(out) :: region_last(OHHELP_REGION_COUNT)
 
-    call configure_ohhelp_region_particle_ranges(regions, ohhelp_state%pbase, region_active, region_first, region_last)
-    call sync_particles_to_ohhelp_buffer_by_region_ranges( &
-      particles, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, &
-      region_active, region_first, region_last, primary_append_first=primary_append_first, dt=dt &
+    call append_particles_to_ohhelp_primary( &
+      particles, primary_append_first, particle_count, field_grid, nodes, ohhelp_state%pbuf, ohhelp_state%pbase, dt=dt &
     )
     call update_ohhelp_particle_counts(ohhelp_state)
     call configure_ohhelp_region_particle_ranges(regions, ohhelp_state%pbase, region_active, region_first, region_last)
@@ -151,7 +152,7 @@ contains
 
     ohhelp_state%pbase = [0, primary_count, active_count]
     call update_ohhelp_particle_counts(ohhelp_state)
-    call restore_ohhelp_particle_view(ohhelp_state, ownership_field_grid, particles, particle_count, inactive_particles, inactive_count, dt)
+    call store_inactive_particle_view(particles, particle_count, inactive_particles, inactive_count)
   end subroutine advance_ohhelp_particle_buffer
 
   subroutine transbound_ohhelp_particle_buffer( &
@@ -174,7 +175,7 @@ contains
     inactive_count = 0
     call preserve_inactive_particles(particles, particle_count, inactive_particles, inactive_count)
     newmode = transbound_ohhelp_runtime_state(ohhelp_state, currmode)
-    call restore_ohhelp_particle_view(ohhelp_state, field_grid, particles, particle_count, inactive_particles, inactive_count, dt)
+    call store_inactive_particle_view(particles, particle_count, inactive_particles, inactive_count)
     if (newmode == OHH_REQUIRES_BCAST) then
       refresh_required = .true.
       currmode = OHH_SECONDARY_MODE
@@ -183,20 +184,45 @@ contains
     end if
   end subroutine transbound_ohhelp_particle_buffer
 
-  subroutine restore_ohhelp_particle_view(ohhelp_state, field_grid, particles, particle_count, inactive_particles, inactive_count, dt)
+  subroutine materialize_ohhelp_particle_view(ohhelp_state, field_grid, particles, particle_count, dt)
     type(t_OhhelpRuntimeState), intent(in) :: ohhelp_state
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_DustParticle), allocatable, intent(inout) :: particles(:)
     integer, intent(inout) :: particle_count
-    type(t_DustParticle), intent(in) :: inactive_particles(:)
-    integer, intent(in) :: inactive_count
     real(dp), intent(in) :: dt
+    type(t_DustParticle), allocatable :: inactive_particles(:)
+    integer :: inactive_count
 
+    allocate (inactive_particles(max(1, particle_count)))
+    inactive_count = 0
+    call preserve_inactive_particles(particles, particle_count, inactive_particles, inactive_count)
     call ensure_particle_capacity(particles, ohhelp_state%pbase(3) + inactive_count)
-    if (inactive_count > 0) particles(1:inactive_count) = inactive_particles(1:inactive_count)
     particle_count = inactive_count
     call restore_particles_from_ohhelp_buffer(ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt)
-  end subroutine restore_ohhelp_particle_view
+  end subroutine materialize_ohhelp_particle_view
+
+  subroutine compact_ohhelp_particle_view_to_inactive(particles, particle_count)
+    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
+    integer, intent(inout) :: particle_count
+    type(t_DustParticle), allocatable :: inactive_particles(:)
+    integer :: inactive_count
+
+    allocate (inactive_particles(max(1, particle_count)))
+    inactive_count = 0
+    call preserve_inactive_particles(particles, particle_count, inactive_particles, inactive_count)
+    call store_inactive_particle_view(particles, particle_count, inactive_particles, inactive_count)
+  end subroutine compact_ohhelp_particle_view_to_inactive
+
+  subroutine store_inactive_particle_view(particles, particle_count, inactive_particles, inactive_count)
+    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
+    integer, intent(inout) :: particle_count
+    type(t_DustParticle), intent(in) :: inactive_particles(:)
+    integer, intent(in) :: inactive_count
+
+    call ensure_particle_capacity(particles, inactive_count)
+    if (inactive_count > 0) particles(1:inactive_count) = inactive_particles(1:inactive_count)
+    particle_count = inactive_count
+  end subroutine store_inactive_particle_view
 
   subroutine preserve_inactive_particles(particles, particle_count, inactive_particles, inactive_count)
     type(t_DustParticle), intent(in) :: particles(:)

@@ -1,5 +1,5 @@
 module drift_ohhelp_runtime
-  use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init, oh3_transbound, ohhelp_max_local_particles
+  use drift_ohhelp, only: oh_mycomm, oh_particle, oh3_init, oh3_transbound
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY, OHH_PRIMARY_MODE, &
     OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   implicit none
@@ -78,7 +78,7 @@ contains
       if (present(min_particle_margin)) min_margin = max(1, min_particle_margin)
       state%maxlocalp = max( &
         max_particles, &
-        ohhelp_max_local_particles(global_particle_limit, state%maxfrac, min_margin) &
+        ohhelp_initial_max_local_particles(global_particle_limit, product(nodes), state%maxfrac, min_margin) &
       )
     end if
     state%pcoord = nodes
@@ -175,6 +175,25 @@ contains
     )
     state%initialized = .true.
   end subroutine initialize_ohhelp_runtime_state
+
+  integer function ohhelp_initial_max_local_particles(global_particle_limit, node_count, maxfrac, minmargin) result(maxlocalp)
+    integer(kind=8), intent(in) :: global_particle_limit
+    integer, intent(in) :: node_count
+    integer, intent(in) :: maxfrac
+    integer, intent(in) :: minmargin
+    integer(kind=8) :: base_per_rank
+    integer(kind=8) :: imbalance_margin
+    integer(kind=8) :: capacity
+
+    if (global_particle_limit <= 0) error stop "OhHelp global particle limit must be positive"
+    if (node_count <= 0) error stop "OhHelp node count must be positive"
+    if (maxfrac <= 0 .or. maxfrac > 100) error stop "OhHelp maxfrac must be in [1, 100]"
+    base_per_rank = (global_particle_limit - 1_8) / int(node_count, kind=8) + 1_8
+    imbalance_margin = (base_per_rank * int(maxfrac, kind=8) - 1_8) / 100_8 + 1_8
+    capacity = base_per_rank + max(imbalance_margin, int(max(1, minmargin), kind=8))
+    if (capacity > int(huge(maxlocalp), kind=8)) error stop "OhHelp particle capacity exceeds integer range"
+    maxlocalp = int(capacity)
+  end function ohhelp_initial_max_local_particles
 
   integer function transbound_ohhelp_runtime_state(state, currmode, stats) result(newmode)
     type(t_OhhelpRuntimeState), intent(inout) :: state

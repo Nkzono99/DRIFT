@@ -25,8 +25,9 @@ module drift_simulator
   use drift_simulation_source, only: inject_particles
   use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
     write_text_diagnostics
-  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, prepare_ohhelp_for_output, &
-    sync_ohhelp_particles_before_advance, transbound_ohhelp_particle_buffer
+  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, compact_ohhelp_particle_view_to_inactive, &
+    materialize_ohhelp_particle_view, prepare_ohhelp_for_output, sync_ohhelp_particles_before_advance, &
+    transbound_ohhelp_particle_buffer
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_flux_accumulator_spatial
@@ -112,6 +113,7 @@ contains
     logical :: particle_records_enabled
     logical :: spatial_enabled
     logical :: ohhelp_enabled
+    logical :: ohhelp_particles_materialized
     logical :: ohhelp_refresh_required
     logical :: ohhelp_region_active(OHHELP_REGION_COUNT)
     integer :: size_bin_count
@@ -121,21 +123,15 @@ contains
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call configure_particle_advance_options(config, particle_options)
-    write (0, *) "DRIFT_MPI_DEBUG before resolve_parallel_runtime"
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size)
-    write (0, *) "DRIFT_MPI_DEBUG after resolve_parallel_runtime", mpi_rank, mpi_world_size
     local_macro_particles_per_step = config%macro_particles_per_step
     call initialize_random_seed(config%random_seed, mpi_rank)
-    write (0, *) "DRIFT_MPI_DEBUG before read_release"
     call read_release_kernel_if_available(config, launch_table)
-    write (0, *) "DRIFT_MPI_DEBUG after read_release", mpi_rank
     if (mpi_world_size > 1) then
-      write (0, *) "DRIFT_MPI_DEBUG before field metadata", mpi_rank
       call read_field_snapshot_metadata_if_available(trim(config%field_snapshot), field_grid)
     else
       call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     end if
-    write (0, *) "DRIFT_MPI_DEBUG after field read", mpi_rank
     if (field_grid%enabled) global_field_grid = field_grid
     if (mpi_world_size > 1 .and. .not. field_grid%enabled) then
       error stop "spatial_ohhelp MPI execution requires fields.field_snapshot"
@@ -147,7 +143,6 @@ contains
       config%output_directory, mpi_rank, mpi_world_size, rank_directory_enabled, output_directory &
     )
     if (spatial_enabled) then
-      write (0, *) "DRIFT_MPI_DEBUG before spatial setup", mpi_rank
       call initialize_spatial_decomposition( &
         field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1 &
       )
@@ -156,7 +151,6 @@ contains
       if (mpi_world_size > 1 .and. launch_table%enabled) then
         if (launch_table%total_rate <= 0.0_dp) local_macro_particles_per_step = 0
       end if
-      write (0, *) "DRIFT_MPI_DEBUG after spatial setup", mpi_rank
     end if
     if (spatial_enabled) then
       call read_charging_lut_spatial_if_available(config, field_grid, spatial_decomp, local_charging_table)
@@ -210,6 +204,7 @@ contains
       )
     end if
     particle_count = 0
+    ohhelp_particles_materialized = .false.
     next_particle_id = mpi_rank * configured_particle_id_stride(config, local_macro_particles_per_step) + 1
     total_generated_weight = 0.0_dp
     total_escape_weight = 0.0_dp
@@ -225,6 +220,10 @@ contains
     call ensure_output_directory(trim(output_directory))
 
     do step = 0, config%max_steps
+      if (ohhelp_enabled .and. ohhelp_particles_materialized) then
+        call compact_ohhelp_particle_view_to_inactive(particles, particle_count)
+        ohhelp_particles_materialized = .false.
+      end if
       old_particle_count = particle_count
       required_particle_capacity = particle_count + max(0, local_macro_particles_per_step)
       call ensure_particle_capacity(particles, required_particle_capacity)
@@ -246,6 +245,14 @@ contains
             call accumulate_grid_generation_cic(flux, particles(iparticle), use_atomic=.false.)
           end if
         end do
+        if (ohhelp_enabled) then
+          call sync_ohhelp_particles_before_advance( &
+            ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
+            ohhelp_regions, old_particle_count + 1, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
+          )
+          call compact_ohhelp_particle_view_to_inactive(particles, particle_count)
+          ohhelp_particles_materialized = .false.
+        end if
       end if
 
       if (ohhelp_enabled) then
@@ -256,7 +263,15 @@ contains
       end if
       if (particle_records_enabled .and. &
           should_record_particle_step(step, config%max_steps, particle_record_interval)) then
+        if (ohhelp_enabled) then
+          call materialize_ohhelp_particle_view(ohhelp_state, ownership_field_grid, particles, particle_count, config%dt)
+          ohhelp_particles_materialized = .true.
+        end if
         call append_trajectory_snapshot(trajectory_history, particles, particle_count, real(step, dp) * config%dt, flux)
+        if (ohhelp_enabled) then
+          call compact_ohhelp_particle_view_to_inactive(particles, particle_count)
+          ohhelp_particles_materialized = .false.
+        end if
       end if
       if (mod(step, max(1, config%output_interval)) == 0) then
         call append_flux_record(flux, step)
@@ -310,6 +325,10 @@ contains
       end if
     end do
 
+    if (ohhelp_enabled .and. .not. ohhelp_particles_materialized) then
+      call materialize_ohhelp_particle_view(ohhelp_state, ownership_field_grid, particles, particle_count, config%dt)
+      ohhelp_particles_materialized = .true.
+    end if
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     call particle_weighted_means( &
       particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &

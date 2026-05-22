@@ -10,7 +10,6 @@ module drift_ohhelp
   use iso_c_binding, only: c_double, c_int
   use mpi, only: MPI_DOUBLE_PRECISION, MPI_SUM
   use ohhelp1, only: oh1_reduce
-  use ohhelp2, only: oh2_max_local_particles
   use oh_type, only: oh_mycomm, oh_particle, OH_PCL_ALIVE
   implicit none
   private
@@ -19,7 +18,6 @@ module drift_ohhelp
   public :: oh_particle
   public :: oh3_init
   public :: oh3_transbound
-  public :: ohhelp_max_local_particles
   public :: ohhelp_reduce_real_sum
 
   interface
@@ -62,14 +60,6 @@ module drift_ohhelp
   end interface
 
 contains
-
-  integer function ohhelp_max_local_particles(global_particle_limit, maxfrac, minmargin) result(maxlocalp)
-    integer(kind=8), intent(in) :: global_particle_limit
-    integer, intent(in) :: maxfrac
-    integer, intent(in) :: minmargin
-
-    maxlocalp = oh2_max_local_particles(max(1_8, global_particle_limit), max(1, maxfrac), max(1, minmargin))
-  end function ohhelp_max_local_particles
 
   subroutine ohhelp_reduce_real_sum(primary, secondary)
     real(c_double), intent(inout) :: primary(:)

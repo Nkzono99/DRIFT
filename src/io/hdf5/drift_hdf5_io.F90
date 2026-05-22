@@ -203,7 +203,7 @@ contains
     mean_particle_weight, escape_boundary_count, escape_boundary_charge &
   )
     use HDF5
-    use mpi
+    include 'mpif.h'
     character(len=*), intent(in) :: path
     type(t_FluxAccumulator), intent(in) :: flux
     integer, intent(in) :: global_shape(3)
@@ -313,7 +313,7 @@ contains
 
   subroutine flush_dust_record_hdf5_spatial_mpi(path, flux, global_shape, global_lower, global_spacing, step, record_index)
     use HDF5
-    use mpi
+    include 'mpif.h'
     character(len=*), intent(in) :: path
     type(t_FluxAccumulator), intent(in) :: flux
     integer, intent(in) :: global_shape(3)
@@ -739,7 +739,7 @@ contains
   end subroutine close_dataset_write_ids
 
   subroutine require_mpi_ok(status, context)
-    use mpi
+    include 'mpif.h'
     integer, intent(in) :: status
     character(len=*), intent(in) :: context
 

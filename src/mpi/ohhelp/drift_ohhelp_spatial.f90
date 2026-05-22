@@ -12,6 +12,7 @@ module drift_ohhelp_spatial
   public :: ohhelp_grid_coordinate
   public :: ohhelp_owner_rank_for_position
   public :: restore_dust_particle_payload_from_ohhelp
+  public :: append_particles_to_ohhelp_primary
   public :: restore_particles_from_ohhelp_buffer
   public :: sync_particles_to_ohhelp_buffer_by_region_ranges
 
@@ -73,6 +74,56 @@ contains
       end do
     end subroutine pack_particle_range
   end subroutine sync_particles_to_ohhelp_buffer_by_region_ranges
+
+  subroutine append_particles_to_ohhelp_primary(particles, first_particle, last_particle, field_grid, nodes, pbuf, pbase, dt)
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: first_particle
+    integer, intent(in) :: last_particle
+    type(t_FieldGrid), intent(in) :: field_grid
+    integer, intent(in) :: nodes(3)
+    type(oh_particle), intent(inout) :: pbuf(:)
+    integer, intent(inout) :: pbase(3)
+    real(dp), intent(in), optional :: dt
+    type(oh_particle), allocatable :: secondary(:)
+    integer :: active_new_count
+    integer :: secondary_count
+    integer :: primary_count
+    integer :: total_count
+    integer :: write_index
+    integer :: iparticle
+
+    if (any(pbase < 0) .or. pbase(2) > pbase(3)) error stop "invalid OhHelp particle bases"
+    if (pbase(3) > size(pbuf)) error stop "OhHelp particle count outside buffer"
+    if (last_particle < first_particle) return
+    if (first_particle < 1 .or. last_particle > size(particles)) error stop "particle append range outside particle array"
+
+    active_new_count = 0
+    do iparticle = first_particle, last_particle
+      if (particles(iparticle)%status == 0) active_new_count = active_new_count + 1
+    end do
+    if (active_new_count <= 0) return
+    if (pbase(3) + active_new_count > size(pbuf)) error stop "OhHelp particle buffer is too small"
+
+    primary_count = pbase(2)
+    total_count = pbase(3)
+    secondary_count = total_count - primary_count
+    if (secondary_count > 0) then
+      allocate (secondary(secondary_count))
+      secondary = pbuf(primary_count + 1:total_count)
+    end if
+
+    write_index = primary_count
+    do iparticle = first_particle, last_particle
+      if (particles(iparticle)%status /= 0) cycle
+      write_index = write_index + 1
+      call dust_particle_to_ohhelp(particles(iparticle), field_grid, nodes, pbuf(write_index), dt=dt)
+    end do
+    if (secondary_count > 0) then
+      pbuf(write_index + 1:write_index + secondary_count) = secondary
+    end if
+    pbase(2) = primary_count + active_new_count
+    pbase(3) = total_count + active_new_count
+  end subroutine append_particles_to_ohhelp_primary
 
   subroutine restore_particles_from_ohhelp_buffer(pbuf, pbase, field_grid, particles, particle_count, dt)
     type(oh_particle), intent(in) :: pbuf(:)

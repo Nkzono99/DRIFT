@@ -7,7 +7,7 @@ program test_ohhelp_build
   use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
     ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp, &
     restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
-  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer
+  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, materialize_ohhelp_particle_view
   use drift_particle, only: t_DustParticle
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
@@ -246,8 +246,10 @@ contains
     )
 
     call assert_equal_int("OhHelp direct advance active count", state%pbase(3), 1)
-    call assert_equal_int("OhHelp direct advance particle view count", particle_count, 1)
+    call assert_equal_int("OhHelp direct advance inactive view count", particle_count, 0)
     call assert_close("OhHelp direct advance pbuf x", state%pbuf(1)%x, 2.0_dp)
+    call materialize_ohhelp_particle_view(state, ownership_grid, particles, particle_count, dt=0.5_dp)
+    call assert_equal_int("OhHelp direct advance particle view count", particle_count, 1)
     call assert_close_vec("OhHelp direct advance view position", particles(1)%position, [2.0_dp, 0.0_dp, 0.0_dp])
     call clear_ohhelp_runtime_state(state)
   end subroutine test_ohhelp_buffer_advance

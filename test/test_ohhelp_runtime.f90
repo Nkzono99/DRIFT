@@ -47,6 +47,12 @@ contains
     call assert_equal_int("OhHelp no comm-field sentinel", state%cfields(1), -1)
     call assert_equal_int("OhHelp active sdom sentinel lower", state%sdoms(1, 1, 1), 1)
     call assert_equal_int("OhHelp active sdom sentinel upper", state%sdoms(2, 1, 1), 0)
+
+    call configure_ohhelp_runtime_state( &
+      state, global_shape=global_shape, nodes=nodes, periodic_axes=periodic_axes, &
+      max_particles=8, nspec=3, maxfrac=12, global_particle_limit=101_8, min_particle_margin=5 &
+    )
+    call assert_equal_int("OhHelp global capacity uses node count before init", state%maxlocalp, 22)
   end subroutine test_runtime_descriptor
 
   subroutine test_particle_counts()

@@ -10,11 +10,15 @@ module drift_random
   public :: initialize_random_seed
   public :: random_uniform
 
+  integer, parameter :: stream_field_bits = 32
+
   type(c_ptr) :: rng = c_null_ptr
   integer(c_int64_t) :: rng_seed = 0_c_int64_t
   integer(c_int64_t) :: rng_rank = 0_c_int64_t
+  integer(c_int64_t) :: active_seed = huge(0_c_int64_t)
+  integer(c_int64_t) :: active_rank = huge(0_c_int64_t)
 
-!$omp threadprivate(rng)
+!$omp threadprivate(rng, active_seed, active_rank)
 
 contains
 
@@ -33,7 +37,9 @@ contains
   end function random_uniform
 
   subroutine ensure_thread_rng()
-    if (.not. c_associated(rng)) call initialize_thread_rng()
+    if (.not. c_associated(rng) .or. active_seed /= rng_seed .or. active_rank /= rng_rank) then
+      call initialize_thread_rng()
+    end if
   end subroutine ensure_thread_rng
 
   subroutine initialize_thread_rng()
@@ -46,21 +52,19 @@ contains
 #endif
 
     if (c_associated(rng)) call pcg64_destroy(rng)
-    rng = pcg64_create(rng_seed, make_stream_id(rng_seed, rng_rank, thread_id))
+    rng = pcg64_create(rng_seed, make_stream_id(rng_rank, thread_id))
     if (.not. c_associated(rng)) error stop "failed to initialize PCG64 random generator"
+    active_seed = rng_seed
+    active_rank = rng_rank
   end subroutine initialize_thread_rng
 
-  pure integer(c_int64_t) function make_stream_id(seed, rank, thread_id) result(stream_id)
-    integer(c_int64_t), intent(in) :: seed
+  pure integer(c_int64_t) function make_stream_id(rank, thread_id) result(stream_id)
     integer(c_int64_t), intent(in) :: rank
     integer(c_int64_t), intent(in) :: thread_id
-    integer(c_int64_t), parameter :: modulus = huge(0_c_int64_t) / 2_c_int64_t - 1_c_int64_t
-    integer(c_int64_t) :: mixed
 
-    mixed = modulo(abs(seed) * 636413622_c_int64_t + &
-      max(0_c_int64_t, rank) * 144269504_c_int64_t + &
-      max(0_c_int64_t, thread_id) * 104729_c_int64_t + 1_c_int64_t, modulus)
-    stream_id = 2_c_int64_t * mixed + 1_c_int64_t
+    stream_id = ior( &
+      shiftl(max(0_c_int64_t, rank), stream_field_bits), &
+      max(0_c_int64_t, thread_id))
   end function make_stream_id
 
 end module drift_random

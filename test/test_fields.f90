@@ -2,15 +2,18 @@ program test_fields
   use drift_field, only: t_UniformField
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_simulation_fields, only: charging_values_at, electric_at
+  use drift_simulation_fields, only: charging_values_at, charging_values_at_grid_coordinate, electric_at, &
+    electric_at_grid_coordinate
   use drift_simulation_forces, only: update_particle_charge
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_SurfaceMesh
   use test_helpers, only: assert_close, assert_close_vec
   implicit none
 
   call test_electric_component_offsets()
+  call test_electric_grid_coordinate_matches_si_position()
   call test_electric_ohhelp_layout()
   call test_charging_table_trilinear()
+  call test_charging_grid_coordinate_matches_si_position()
   call test_charging_ohhelp_layout()
   call test_charge_update_does_not_apply_runtime_photoemission()
 
@@ -53,6 +56,51 @@ contains
 
     call assert_close_vec("component-offset electric interpolation", electric, [3.5_dp, 25.5_dp, 215.0_dp])
   end subroutine test_electric_component_offsets
+
+  subroutine test_electric_grid_coordinate_matches_si_position()
+    type(t_FieldGrid) :: field_grid
+    type(t_FieldGrid) :: reference_grid
+    type(t_UniformField) :: uniform_field
+    real(dp) :: electric_from_position(3)
+    real(dp) :: electric_from_coordinate(3)
+    real(dp) :: coordinate(3)
+    real(dp) :: position(3)
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: cell
+
+    reference_grid%enabled = .true.
+    reference_grid%shape = [4, 3, 2]
+    reference_grid%lower = [10.0_dp, 20.0_dp, 30.0_dp]
+    reference_grid%spacing = [2.0_dp, 3.0_dp, 5.0_dp]
+    field_grid%enabled = .true.
+    field_grid%shape = [2, 2, 2]
+    field_grid%lower = reference_grid%lower + [2.0_dp, 3.0_dp, 0.0_dp]
+    field_grid%spacing = reference_grid%spacing
+    field_grid%electric_x_offset = [1.0_dp, 0.3_dp, 1.0_dp]
+    field_grid%electric_y_offset = [0.5_dp, 1.5_dp, 1.5_dp]
+    field_grid%electric_z_offset = [0.3_dp, 1.0_dp, 2.5_dp]
+    allocate (field_grid%electric_x(8), field_grid%electric_y(8), field_grid%electric_z(8))
+    do k = 1, 2
+      do j = 1, 2
+        do i = 1, 2
+          cell = i + (j - 1) * 2 + (k - 1) * 4
+          field_grid%electric_x(cell) = real(cell, dp)
+          field_grid%electric_y(cell) = 10.0_dp * real(cell, dp)
+          field_grid%electric_z(cell) = 100.0_dp * real(cell, dp)
+        end do
+      end do
+    end do
+
+    coordinate = [1.75_dp, 1.45_dp, 0.62_dp]
+    position = reference_grid%lower + coordinate * reference_grid%spacing
+    uniform_field%electric = [9.0_dp, 9.0_dp, 9.0_dp]
+    electric_from_position = electric_at(uniform_field, field_grid, position)
+    electric_from_coordinate = electric_at_grid_coordinate(uniform_field, field_grid, reference_grid, coordinate)
+
+    call assert_close_vec("grid-coordinate electric interpolation matches SI", electric_from_coordinate, electric_from_position)
+  end subroutine test_electric_grid_coordinate_matches_si_position
 
   subroutine test_electric_ohhelp_layout()
     type(t_FieldGrid) :: field_grid
@@ -127,6 +175,49 @@ contains
     call assert_close("charging psi trilinear", psi_eq, 1.5_dp)
     call assert_close("charging tau trilinear", tau_q, 15.0_dp)
   end subroutine test_charging_table_trilinear
+
+  subroutine test_charging_grid_coordinate_matches_si_position()
+    type(t_ChargingTable) :: table
+    type(t_FieldGrid) :: reference_grid
+    real(dp) :: psi_position
+    real(dp) :: tau_position
+    real(dp) :: psi_coordinate
+    real(dp) :: tau_coordinate
+    real(dp) :: coordinate(3)
+    real(dp) :: position(3)
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: cell
+
+    reference_grid%enabled = .true.
+    reference_grid%shape = [4, 3, 2]
+    reference_grid%lower = [10.0_dp, 20.0_dp, 30.0_dp]
+    reference_grid%spacing = [2.0_dp, 3.0_dp, 5.0_dp]
+    table%enabled = .true.
+    table%shape = [2, 2, 2]
+    table%nsize = 1
+    table%lower = reference_grid%lower + [2.0_dp, 3.0_dp, 0.0_dp]
+    table%spacing = reference_grid%spacing
+    allocate (table%psi_eq(8), table%tau_q(8))
+    do k = 1, 2
+      do j = 1, 2
+        do i = 1, 2
+          cell = i + (j - 1) * 2 + (k - 1) * 4
+          table%psi_eq(cell) = real(cell, dp)
+          table%tau_q(cell) = 10.0_dp * real(cell, dp)
+        end do
+      end do
+    end do
+
+    coordinate = [1.45_dp, 1.35_dp, 0.55_dp]
+    position = reference_grid%lower + coordinate * reference_grid%spacing
+    call charging_values_at(table, position, 0, psi_position, tau_position)
+    call charging_values_at_grid_coordinate(table, reference_grid, coordinate, 0, psi_coordinate, tau_coordinate)
+
+    call assert_close("grid-coordinate charging psi matches SI", psi_coordinate, psi_position)
+    call assert_close("grid-coordinate charging tau matches SI", tau_coordinate, tau_position)
+  end subroutine test_charging_grid_coordinate_matches_si_position
 
   subroutine test_charging_ohhelp_layout()
     type(t_ChargingTable) :: table

@@ -11,7 +11,8 @@ module drift_simulation_accumulators
   public :: initialize_flux_accumulator, initialize_flux_records, &
     initialize_flux_accumulator_like, merge_flux_accumulator, destroy_flux_accumulator, &
     append_flux_record, &
-    accumulate_flux_segment, accumulate_grid_generation_cic, accumulate_grid_impact_cic, &
+    accumulate_flux_segment, accumulate_flux_segment_values, accumulate_grid_generation_cic, &
+    accumulate_grid_impact_cic, accumulate_grid_impact_values, &
     particle_solid_volume, particle_weighted_means
 
 contains
@@ -138,6 +139,23 @@ contains
     real(dp), intent(in) :: position(3)
     type(t_DustParticle), intent(in) :: particle
     real(dp), intent(inout) :: total_impact_weight
+    call accumulate_grid_impact_values( &
+      flux, position, particle%velocity, particle%radius, particle%charge, particle%weight, particle%size_bin, &
+      total_impact_weight &
+    )
+  end subroutine accumulate_grid_impact_cic
+
+  subroutine accumulate_grid_impact_values( &
+    flux, position, velocity, radius, charge, weight, size_bin, total_impact_weight &
+  )
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in) :: position(3)
+    real(dp), intent(in) :: velocity(3)
+    real(dp), intent(in) :: radius
+    real(dp), intent(in) :: charge
+    real(dp), intent(in) :: weight
+    integer, intent(in) :: size_bin
+    real(dp), intent(inout) :: total_impact_weight
     integer :: item
     integer :: stencil_count
     integer :: slots(8)
@@ -147,18 +165,18 @@ contains
 
     if (.not. flux%enabled) return
     if (.not. allocated(flux%impact_count)) return
-    call build_cic_stencil(flux, position, particle%size_bin, slots, weights, stencil_count)
+    call build_cic_stencil(flux, position, size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
-    solid_volume = particle_solid_volume(particle%radius)
-    speed = sqrt(dot_product(particle%velocity, particle%velocity))
+    solid_volume = particle_solid_volume(radius)
+    speed = sqrt(dot_product(velocity, velocity))
     do item = 1, stencil_count
-      flux%impact_count(slots(item)) = flux%impact_count(slots(item)) + weights(item) * particle%weight
-      flux%impact_charge(slots(item)) = flux%impact_charge(slots(item)) + weights(item) * particle%weight * particle%charge
-      flux%impact_volume(slots(item)) = flux%impact_volume(slots(item)) + weights(item) * particle%weight * solid_volume
-      flux%impact_speed(slots(item)) = flux%impact_speed(slots(item)) + weights(item) * particle%weight * speed
+      flux%impact_count(slots(item)) = flux%impact_count(slots(item)) + weights(item) * weight
+      flux%impact_charge(slots(item)) = flux%impact_charge(slots(item)) + weights(item) * weight * charge
+      flux%impact_volume(slots(item)) = flux%impact_volume(slots(item)) + weights(item) * weight * solid_volume
+      flux%impact_speed(slots(item)) = flux%impact_speed(slots(item)) + weights(item) * weight * speed
     end do
-    total_impact_weight = total_impact_weight + particle%weight
-  end subroutine accumulate_grid_impact_cic
+    total_impact_weight = total_impact_weight + weight
+  end subroutine accumulate_grid_impact_values
 
   subroutine accumulate_grid_cic(flux, position, particle, count_values, charge_values, volume_values)
     type(t_FluxAccumulator), intent(inout) :: flux
@@ -213,6 +231,42 @@ contains
     end do
   end subroutine accumulate_flux_segment
 
+  subroutine accumulate_flux_segment_values( &
+    flux, old_position, position, radius, charge, weight, size_bin, dt, periodic_axes &
+  )
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in) :: old_position(3)
+    real(dp), intent(in) :: position(3)
+    real(dp), intent(in) :: radius
+    real(dp), intent(in) :: charge
+    real(dp), intent(in) :: weight
+    integer, intent(in) :: size_bin
+    real(dp), intent(in) :: dt
+    logical, intent(in) :: periodic_axes(3)
+    real(dp) :: midpoint(3)
+    real(dp) :: displacement(3)
+    real(dp) :: segment_displacement(3)
+    real(dp) :: segment_dt
+    integer :: segment
+    integer :: segment_count
+
+    if (.not. flux%enabled) return
+    displacement = position - old_position
+    call minimum_image_displacement(displacement, flux%lower, flux%upper, periodic_axes)
+    segment_count = flux_segment_count(flux, displacement)
+    segment_dt = dt / real(segment_count, dp)
+    segment_displacement = displacement / real(segment_count, dp)
+
+    do segment = 1, segment_count
+      midpoint = old_position + (real(segment, dp) - 0.5_dp) * segment_displacement
+      call wrap_periodic_point(midpoint, flux%lower, flux%upper, periodic_axes)
+      if (.not. point_inside_domain(midpoint, flux%lower, flux%upper)) cycle
+      call accumulate_flux_midpoint_values( &
+        flux, midpoint, radius, charge, weight, size_bin, segment_dt, segment_displacement &
+      )
+    end do
+  end subroutine accumulate_flux_segment_values
+
   integer function flux_segment_count(flux, displacement) result(count)
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), intent(in) :: displacement(3)
@@ -264,6 +318,48 @@ contains
       flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
     end do
   end subroutine accumulate_flux_midpoint_cic
+
+  subroutine accumulate_flux_midpoint_values(flux, midpoint, radius, charge, weight, size_bin, dt, displacement)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in) :: midpoint(3)
+    real(dp), intent(in) :: radius
+    real(dp), intent(in) :: charge
+    real(dp), intent(in) :: weight
+    integer, intent(in) :: size_bin
+    real(dp), intent(in) :: dt
+    real(dp), intent(in) :: displacement(3)
+    integer :: item
+    integer :: stencil_count
+    integer :: slots(8)
+    real(dp) :: weights(8)
+    real(dp) :: solid_volume
+    real(dp) :: weighted_cell_volume
+    real(dp) :: weighted_count
+    real(dp) :: weighted_charge
+    real(dp) :: weighted_volume
+
+    call build_cic_stencil(flux, midpoint, size_bin, slots, weights, stencil_count)
+    if (stencil_count <= 0) return
+    solid_volume = particle_solid_volume(radius)
+    do item = 1, stencil_count
+      weighted_cell_volume = weights(item) / flux%cell_volume
+      weighted_count = weight * weighted_cell_volume
+      weighted_charge = weighted_count * charge
+      weighted_volume = weighted_count * solid_volume
+      flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
+      flux%rho_q(slots(item)) = flux%rho_q(slots(item)) + weighted_charge * dt
+      flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
+      flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
+      flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
+      flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
+      flux%charge_gamma_x(slots(item)) = flux%charge_gamma_x(slots(item)) + weighted_charge * displacement(1)
+      flux%charge_gamma_y(slots(item)) = flux%charge_gamma_y(slots(item)) + weighted_charge * displacement(2)
+      flux%charge_gamma_z(slots(item)) = flux%charge_gamma_z(slots(item)) + weighted_charge * displacement(3)
+      flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
+      flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
+      flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
+    end do
+  end subroutine accumulate_flux_midpoint_values
 
   subroutine build_cic_stencil(flux, position, size_bin, slots, weights, stencil_count)
     type(t_FluxAccumulator), intent(in) :: flux

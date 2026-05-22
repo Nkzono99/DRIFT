@@ -12,6 +12,7 @@ module drift_ohhelp_particle_codec
 
   public :: dust_particle_to_ohhelp
   public :: ohhelp_grid_coordinate
+  public :: ohhelp_owner_rank_for_coordinate
   public :: ohhelp_owner_rank_for_position
   public :: restore_dust_particle_payload_from_ohhelp
 

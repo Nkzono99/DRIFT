@@ -10,24 +10,14 @@ import numpy as np
 from drift.io.distribution_spec import DistributionSpec
 from drift.io.distribution_spec import decode_hdf5_attr
 from drift.io.metadata import RELEASE_KERNEL_UNITS, annotate_units, write_product_metadata
+from drift.io.release_sampling import LaunchBatch
+from drift.io.release_sampling import sample_release_launches
 
 
 def _optional(group: object, name: str):
     if name not in group:
         return None
     return np.asarray(group[name])
-
-
-@dataclass(frozen=True)
-class LaunchBatch:
-    position: np.ndarray
-    velocity: np.ndarray
-    charge: np.ndarray
-    radius: np.ndarray
-    mass: np.ndarray
-    weight: np.ndarray
-    source_face: np.ndarray
-    size_bin: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -272,90 +262,13 @@ class ReleaseKernels:
         dust_density: float,
         source_scale: float = 1.0,
     ) -> LaunchBatch:
-        if n_particles <= 0:
-            raise ValueError("n_particles must be positive")
-
-        weights = self.source_rate_weights()
-        total_rate = float(np.sum(weights) * float(source_scale))
-        if total_rate <= 0.0:
-            raise ValueError("release kernel has zero total source strength")
-
-        probabilities = np.ravel(weights) / np.sum(weights)
-        flat_index = rng.choice(probabilities.size, size=n_particles, p=probabilities)
-        face_slot, size_slot = np.unravel_index(flat_index, weights.shape)
-        source_face = self.face_id[face_slot]
-        size_bin = self.size_bin[size_slot]
-        radius = self._sample_radius(size_slot, rng)
-        mass = (4.0 / 3.0) * np.pi * radius ** 3 * float(dust_density)
-
-        centers = self.source_position[face_slot]
-        normals = self.source_normal[face_slot]
-        height = self.launch_height[face_slot, size_slot]
-        position = centers + height[:, None] * normals
-
-        rep_slot = self._sample_representative_slots(source_face, rng)
-        speed = self.representative_velocity[rep_slot, size_slot]
-        direction = self._sample_directions(normals, rng)
-        velocity = speed[:, None] * direction
-        charge = self.representative_charge[rep_slot, size_slot]
-        weight = np.full(n_particles, total_rate / float(n_particles), dtype=np.float64)
-
-        return LaunchBatch(
-            position=np.ascontiguousarray(position, dtype=np.float64),
-            velocity=np.ascontiguousarray(velocity, dtype=np.float64),
-            charge=np.ascontiguousarray(charge, dtype=np.float64),
-            radius=np.ascontiguousarray(radius, dtype=np.float64),
-            mass=np.ascontiguousarray(mass, dtype=np.float64),
-            weight=weight,
-            source_face=np.ascontiguousarray(source_face, dtype=np.int64),
-            size_bin=np.ascontiguousarray(size_bin, dtype=np.int64),
+        return sample_release_launches(
+            self,
+            n_particles=n_particles,
+            rng=rng,
+            dust_density=dust_density,
+            source_scale=source_scale,
         )
-
-    def _sample_representative_slots(self, source_face: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        rep_index = {int(rep): slot for slot, rep in enumerate(self.representative_id)}
-        slots = np.zeros(source_face.shape, dtype=np.int64)
-        for index, face in enumerate(source_face):
-            rows = np.where(self.assignment_face_id == int(face))[0]
-            if rows.size == 0:
-                nearest = int(np.argmin(np.abs(self.representative_face_id - int(face))))
-                slots[index] = nearest
-                continue
-            weights = np.maximum(self.assignment_weight[rows], 0.0)
-            if float(np.sum(weights)) <= 0.0:
-                row = rows[0]
-            else:
-                row = int(rng.choice(rows, p=weights / np.sum(weights)))
-            slots[index] = rep_index.get(int(self.assignment_representative_id[row]), 0)
-        return slots
-
-    def _sample_radius(self, size_slot: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        if self.radius_sampling == "bin_center" or self.radius_edges is None:
-            return self.radius[size_slot]
-        lower = self.radius_edges[size_slot]
-        upper = self.radius_edges[size_slot + 1]
-        if np.any(lower <= 0.0) or np.any(upper <= lower):
-            raise ValueError("radius_edges must be positive and strictly increasing for radius sampling")
-        if self.radius_sampling == "uniform":
-            return rng.uniform(lower, upper)
-        if self.radius_sampling == "log_uniform":
-            return np.exp(rng.uniform(np.log(lower), np.log(upper)))
-        raise ValueError(f"unsupported radius_sampling: {self.radius_sampling}")
-
-    def _sample_directions(self, normals: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        normals = _unit_vectors(normals)
-        if self.direction.representation == "surface_normal":
-            return np.ascontiguousarray(normals, dtype=np.float64)
-        if self.direction.representation == "cone":
-            theta_rms = float(self.direction.attrs.get("theta_rms", 0.0))
-            if theta_rms <= 0.0:
-                return np.ascontiguousarray(normals, dtype=np.float64)
-            theta = np.minimum(rng.rayleigh(theta_rms / np.sqrt(2.0), size=normals.shape[0]), 0.5 * np.pi)
-            phi = rng.uniform(0.0, 2.0 * np.pi, size=normals.shape[0])
-            return _directions_from_angles(normals, theta, phi)
-        if self.direction.representation == "histogram":
-            theta, phi = _sample_direction_histogram(self.direction, normals.shape[0], rng)
-            return _directions_from_angles(normals, theta, phi)
-        raise ValueError(f"unsupported launch direction: {self.direction.representation}")
 
 
 def _representative_scalar_values(
@@ -419,52 +332,6 @@ def _normalize_direction_spec(spec: Optional[DistributionSpec]) -> DistributionS
             attrs={},
         )
     raise ValueError(f"unsupported launch direction: {spec.representation}")
-
-
-def _unit_vectors(vectors: np.ndarray) -> np.ndarray:
-    values = np.asarray(vectors, dtype=np.float64)
-    norm = np.linalg.norm(values, axis=1)
-    result = np.zeros_like(values, dtype=np.float64)
-    valid = norm > 0.0
-    result[valid] = values[valid] / norm[valid, None]
-    result[~valid] = np.array([0.0, 0.0, 1.0], dtype=np.float64)
-    return result
-
-
-def _directions_from_angles(normals: np.ndarray, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
-    u, v = _tangent_basis(normals)
-    sin_theta = np.sin(theta)
-    directions = (
-        np.cos(theta)[:, None] * normals
-        + sin_theta[:, None] * np.cos(phi)[:, None] * u
-        + sin_theta[:, None] * np.sin(phi)[:, None] * v
-    )
-    return np.ascontiguousarray(_unit_vectors(directions), dtype=np.float64)
-
-
-def _tangent_basis(normals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    reference = np.tile(np.array([1.0, 0.0, 0.0], dtype=np.float64), (normals.shape[0], 1))
-    near_x = np.abs(np.sum(normals * reference, axis=1)) > 0.9
-    reference[near_x] = np.array([0.0, 1.0, 0.0], dtype=np.float64)
-    u = _unit_vectors(np.cross(normals, reference))
-    v = _unit_vectors(np.cross(normals, u))
-    return u, v
-
-
-def _sample_direction_histogram(
-    spec: DistributionSpec,
-    count: int,
-    rng: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray]:
-    theta_edges = np.asarray(spec.values["theta_bin_edges"], dtype=np.float64)
-    phi_edges = np.asarray(spec.values["phi_bin_edges"], dtype=np.float64)
-    pdf = np.asarray(spec.values["pdf"], dtype=np.float64)
-    probabilities = np.ravel(pdf) / float(np.sum(pdf))
-    flat = rng.choice(probabilities.size, size=count, p=probabilities)
-    theta_bin, phi_bin = np.unravel_index(flat, pdf.shape)
-    theta = rng.uniform(theta_edges[theta_bin], theta_edges[theta_bin + 1])
-    phi = rng.uniform(phi_edges[phi_bin], phi_edges[phi_bin + 1])
-    return theta, phi
 
 
 def _normalize_assignment(

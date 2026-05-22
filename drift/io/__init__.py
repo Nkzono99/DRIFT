@@ -13,7 +13,8 @@ from .mpiemses_geometry import (
 from .mpiemses import (
     load_mpiemses_field_snapshot,
 )
-from .release_kernel import LaunchBatch, ReleaseKernels
+from .release_kernel import ReleaseKernels
+from .release_sampling import LaunchBatch
 
 __all__ = [
     "BeachChargeHistory",

@@ -185,6 +185,9 @@ transbound の active storage は native OhHelp の `pbuf/pbase` で、`pbuf/max
 は初期化時に固定されます。通信 buffer 容量は動的拡張せず、OhHelp の
 `oh2_max_local_particles` による global 予測 + margin から初期 `maxlocalp` を決めます。
 それでも超過した場合は明示停止します。
+rank-local `drift_diagnostics.txt` には `ohhelp_maxlocalp`, final `pbase/sdid`,
+primary/secondary/total の peak particle count, peak capacity fraction, refresh count を
+出し、短い 2-rank 回帰でも rank 間移動と secondary particle range を確認します。
 
 field/charging secondary refresh は filesystem reload ではなく OhHelp broadcast 経路へ移しています。
 `oh3_init` には `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。OhHelp 実行時の
@@ -197,8 +200,9 @@ charging input は local read 化済みで、primary read も z-slice ごとの 
 selection に寄せています。secondary reload は OhHelp broadcast 化済みです。
 2026-05-22 時点で、4.2 GB の実 import `field_snapshot.h5` を 4 MPI ranks で読み、
 `[output] grid_shape = [8, 4, 8]` の coarse shared HDF5 output を書く smoke は
-wall 10 s、最大 RSS 約 1.7 GB で通っています。次の検証は長時間粒子実行での
-load-balance profile と `maxlocalp` margin の確認です。
+wall 10 s、最大 RSS 約 1.7 GB で通っています。2-rank の移動粒子回帰では
+`oh3_transbound` 後の secondary particle range と shared `/particles` final output まで確認しています。
+次の検証は長時間粒子実行での load-balance profile と `maxlocalp` margin の確認です。
 prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。
 
 - dense surface mesh 依存を release / accumulation / collision から外す。

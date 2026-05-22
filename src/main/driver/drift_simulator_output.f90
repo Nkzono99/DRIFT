@@ -18,7 +18,9 @@ contains
     output_directory, particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-    escape_boundary_count, escape_boundary_charge, max_steps, dt &
+    escape_boundary_count, escape_boundary_charge, max_steps, dt, &
+    ohhelp_maxlocalp, ohhelp_final_pbase, ohhelp_sdid, ohhelp_peak_primary_count, &
+    ohhelp_peak_secondary_count, ohhelp_peak_total_count, ohhelp_refresh_count &
   )
     character(len=*), intent(in) :: output_directory
     integer, intent(in) :: particle_count
@@ -37,6 +39,13 @@ contains
     real(dp), intent(in) :: escape_boundary_charge(6)
     integer, intent(in) :: max_steps
     real(dp), intent(in) :: dt
+    integer, intent(in), optional :: ohhelp_maxlocalp
+    integer, intent(in), optional :: ohhelp_final_pbase(3)
+    integer, intent(in), optional :: ohhelp_sdid(2)
+    integer, intent(in), optional :: ohhelp_peak_primary_count
+    integer, intent(in), optional :: ohhelp_peak_secondary_count
+    integer, intent(in), optional :: ohhelp_peak_total_count
+    integer, intent(in), optional :: ohhelp_refresh_count
     integer :: diagnostics_unit
     character(len=512) :: diagnostics_path
 
@@ -60,6 +69,27 @@ contains
     call write_escape_diagnostics(diagnostics_unit, escape_boundary_count, escape_boundary_charge)
     write (diagnostics_unit, "(A,I0)") "max_steps=", max_steps
     write (diagnostics_unit, "(A,ES24.16)") "dt=", dt
+    if (present(ohhelp_maxlocalp)) write (diagnostics_unit, "(A,I0)") "ohhelp_maxlocalp=", ohhelp_maxlocalp
+    if (present(ohhelp_final_pbase)) then
+      write (diagnostics_unit, "(A,3(I0,:,','))") "ohhelp_final_pbase=", ohhelp_final_pbase
+    end if
+    if (present(ohhelp_sdid)) write (diagnostics_unit, "(A,2(I0,:,','))") "ohhelp_sdid=", ohhelp_sdid
+    if (present(ohhelp_peak_primary_count)) then
+      write (diagnostics_unit, "(A,I0)") "ohhelp_peak_primary_count=", ohhelp_peak_primary_count
+    end if
+    if (present(ohhelp_peak_secondary_count)) then
+      write (diagnostics_unit, "(A,I0)") "ohhelp_peak_secondary_count=", ohhelp_peak_secondary_count
+    end if
+    if (present(ohhelp_peak_total_count)) then
+      write (diagnostics_unit, "(A,I0)") "ohhelp_peak_total_count=", ohhelp_peak_total_count
+    end if
+    if (present(ohhelp_maxlocalp) .and. present(ohhelp_peak_total_count)) then
+      if (ohhelp_maxlocalp > 0) then
+        write (diagnostics_unit, "(A,ES24.16)") "ohhelp_peak_capacity_fraction=", &
+          real(ohhelp_peak_total_count, dp) / real(ohhelp_maxlocalp, dp)
+      end if
+    end if
+    if (present(ohhelp_refresh_count)) write (diagnostics_unit, "(A,I0)") "ohhelp_refresh_count=", ohhelp_refresh_count
     close (diagnostics_unit)
   end subroutine write_text_diagnostics
 
@@ -136,7 +166,7 @@ contains
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
     if (rank_directory_enabled .and. spatial_enabled .and. global_flux%enabled) then
       call write_dust_output_hdf5_spatial_mpi( &
-        trim(output_path), flux, global_flux%grid_shape, global_flux%lower, global_flux%spacing, &
+        trim(output_path), particles, particle_count, flux, global_flux%grid_shape, global_flux%lower, global_flux%spacing, &
         total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
         conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
         mean_particle_weight, escape_boundary_count, escape_boundary_charge &

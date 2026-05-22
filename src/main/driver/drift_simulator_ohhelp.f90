@@ -3,7 +3,7 @@ module drift_simulator_ohhelp
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: t_FinboundCollisionGeometry
   use drift_kinds, only: dp
-  use drift_ohhelp, only: oh_particle
+  use drift_ohhelp, only: oh_particle, oh2_inject_particle
   use drift_ohhelp_constants, only: OHHELP_REGION_COUNT, OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, &
     copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
@@ -110,11 +110,10 @@ contains
       generated_charge = generated_charge + particle_weight * particle%charge
       generated_volume = generated_volume + particle_weight * particle_solid_volume(particle%radius)
       call dust_particle_to_ohhelp(particle, ownership_field_grid, nodes, packed_particle, dt=config%dt)
-      call append_ohhelp_particle_to_primary(packed_particle, ohhelp_state%pbuf, ohhelp_state%pbase)
+      call oh2_inject_particle(packed_particle)
       next_particle_id = next_particle_id + 1
       generated_count = generated_count + 1
     end do
-    call update_ohhelp_particle_counts(ohhelp_state)
   end subroutine inject_ohhelp_particles_to_primary
 
   subroutine sync_ohhelp_particles_before_advance( &
@@ -225,7 +224,7 @@ contains
   end subroutine advance_ohhelp_particle_buffer
 
   subroutine transbound_ohhelp_particle_buffer( &
-    ohhelp_state, particles, particle_count, field_grid, dt, currmode, refresh_required &
+    ohhelp_state, particles, particle_count, field_grid, dt, currmode, refresh_required, refresh_counts &
   )
     type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
     type(t_DustParticle), allocatable, intent(inout) :: particles(:)
@@ -234,12 +233,16 @@ contains
     real(dp), intent(in) :: dt
     integer, intent(inout) :: currmode
     logical, intent(out) :: refresh_required
+    logical, intent(in), optional :: refresh_counts
     type(t_DustParticle), allocatable :: inactive_particles(:)
     integer :: inactive_count
     integer :: newmode
+    logical :: update_counts_before_transbound
 
     refresh_required = .false.
-    call update_ohhelp_particle_counts(ohhelp_state)
+    update_counts_before_transbound = .true.
+    if (present(refresh_counts)) update_counts_before_transbound = refresh_counts
+    if (update_counts_before_transbound) call update_ohhelp_particle_counts(ohhelp_state)
     allocate (inactive_particles(max(1, particle_count)))
     inactive_count = 0
     call preserve_inactive_particles(particles, particle_count, inactive_particles, inactive_count)

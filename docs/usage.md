@@ -357,7 +357,7 @@ release/impact/sticking の蓄積は grid へ 1 次 CIC で入れます。可視
 
 MPI 実行は OhHelp 空間分割を使います。streaming `/records` は MPI 対応 HDF5 を必須とし、
 `<output.directory>/dust_output.h5` へ rank-local hyperslab として逐次 flush します。
-final output は rank-local HDF5 へ fallback します。
+final output も同じ shared HDF5 へ grid hyperslab と `/particles` の rank-local slice として集約します。
 
 ## 8. Analysis
 

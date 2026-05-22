@@ -112,6 +112,10 @@ contains
     integer :: ohhelp_mode
     integer :: ohhelp_region_first(OHHELP_REGION_COUNT)
     integer :: ohhelp_region_last(OHHELP_REGION_COUNT)
+    integer :: ohhelp_peak_primary_count
+    integer :: ohhelp_peak_secondary_count
+    integer :: ohhelp_peak_total_count
+    integer :: ohhelp_refresh_count
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call configure_particle_advance_options(config, particle_options)
@@ -181,7 +185,14 @@ contains
     )
     particle_count = 0
     ohhelp_particles_materialized = .false.
-    next_particle_id = mpi_rank * configured_particle_id_stride(config, local_macro_particles_per_step) + 1
+    ohhelp_peak_primary_count = 0
+    ohhelp_peak_secondary_count = 0
+    ohhelp_peak_total_count = 0
+    ohhelp_refresh_count = 0
+    call update_ohhelp_particle_profile( &
+      ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
+    )
+    next_particle_id = mpi_rank * configured_particle_id_stride(config, config%macro_particles_per_step) + 1
     total_generated_weight = 0.0_dp
     total_escape_weight = 0.0_dp
     total_impact_weight = 0.0_dp
@@ -206,10 +217,31 @@ contains
         generated_this_step, local_macro_particles_per_step, particle_weight, step_generated_weight, &
         step_generated_charge, step_generated_volume, ohhelp_regions%flux(OHHELP_PRIMARY) &
       )
+      call update_ohhelp_particle_profile( &
+        ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
+      )
       if (generated_this_step > 0) then
         total_generated_weight = total_generated_weight + step_generated_weight
         generated_charge = generated_charge + step_generated_charge
         generated_volume = generated_volume + step_generated_volume
+        call transbound_ohhelp_particle_buffer( &
+          ohhelp_state, particles, particle_count, ownership_field_grid, config%dt, ohhelp_mode, ohhelp_refresh_required, &
+          refresh_counts=.false. &
+        )
+        call update_ohhelp_particle_profile( &
+          ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
+        )
+        if (ohhelp_refresh_required) then
+          ohhelp_refresh_count = ohhelp_refresh_count + 1
+          call refresh_ohhelp_region_inputs( &
+            ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
+            global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
+            ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
+            charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
+            broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
+          )
+          ohhelp_regions%flux(OHHELP_PRIMARY) = flux
+        end if
       end if
 
       call prepare_ohhelp_for_output( &
@@ -241,6 +273,9 @@ contains
         ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
         ohhelp_regions, old_particle_count + 1, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
       )
+      call update_ohhelp_particle_profile( &
+        ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
+      )
       call advance_ohhelp_particle_buffer( &
         ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
         ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, field, particle_options, &
@@ -250,10 +285,17 @@ contains
         ohhelp_regions%impact_boundary_count, ohhelp_regions%impact_boundary_charge, &
         ohhelp_regions%impact_boundary_volume, ohhelp_regions%total_impact_weight, ohhelp_regions%flux &
       )
+      call update_ohhelp_particle_profile( &
+        ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
+      )
       call transbound_ohhelp_particle_buffer( &
         ohhelp_state, particles, particle_count, ownership_field_grid, config%dt, ohhelp_mode, ohhelp_refresh_required &
       )
+      call update_ohhelp_particle_profile( &
+        ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
+      )
       if (ohhelp_refresh_required) then
+        ohhelp_refresh_count = ohhelp_refresh_count + 1
         call refresh_ohhelp_region_inputs( &
           ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
           global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
@@ -278,7 +320,11 @@ contains
       trim(output_directory), particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-      escape_boundary_count, escape_boundary_charge, config%max_steps, config%dt &
+      escape_boundary_count, escape_boundary_charge, config%max_steps, config%dt, &
+      ohhelp_maxlocalp=ohhelp_state%maxlocalp, ohhelp_final_pbase=ohhelp_state%pbase, &
+      ohhelp_sdid=ohhelp_state%sdid, ohhelp_peak_primary_count=ohhelp_peak_primary_count, &
+      ohhelp_peak_secondary_count=ohhelp_peak_secondary_count, ohhelp_peak_total_count=ohhelp_peak_total_count, &
+      ohhelp_refresh_count=ohhelp_refresh_count &
     )
     call write_hdf5_output_if_requested( &
       config, trim(output_directory), rank_directory_enabled, spatial_enabled, flux_template, &
@@ -291,6 +337,23 @@ contains
     )
     call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
+
+  subroutine update_ohhelp_particle_profile(state, peak_primary_count, peak_secondary_count, peak_total_count)
+    type(t_OhhelpRuntimeState), intent(in) :: state
+    integer, intent(inout) :: peak_primary_count
+    integer, intent(inout) :: peak_secondary_count
+    integer, intent(inout) :: peak_total_count
+    integer :: primary_count
+    integer :: secondary_count
+    integer :: total_count
+
+    primary_count = max(0, state%pbase(2))
+    total_count = max(0, state%pbase(3))
+    secondary_count = max(0, total_count - primary_count)
+    peak_primary_count = max(peak_primary_count, primary_count)
+    peak_secondary_count = max(peak_secondary_count, secondary_count)
+    peak_total_count = max(peak_total_count, total_count)
+  end subroutine update_ohhelp_particle_profile
 
   subroutine read_release_kernel_if_available(config, launch_table)
     type(t_DriftConfig), intent(in) :: config

@@ -5,7 +5,7 @@ program test_mpi_spatial_runner
   use drift_kinds, only: dp
   use drift_mpi_runtime, only: finalize_mpi_runtime, start_mpi_runtime
   use drift_simulator, only: run_configured_simulation
-  use test_helpers, only: require_hdf5_ok, write_minimal_charging_lut, write_minimal_field_snapshot, &
+  use test_helpers, only: require_hdf5_ok, write_field_snapshot_file, write_minimal_charging_lut, &
     write_minimal_release_kernel
   use mpi
   implicit none
@@ -19,6 +19,10 @@ program test_mpi_spatial_runner
   logical :: mpi_active
   real(dp) :: source_position(3)
   real(dp) :: source_normal(3)
+  real(dp) :: x(4)
+  real(dp) :: y(1)
+  real(dp) :: z(1)
+  real(dp) :: field_values(4, 1, 1)
 
   rank = 0
   world_size = 1
@@ -33,13 +37,18 @@ program test_mpi_spatial_runner
   if (rank == 0) then
     call execute_command_line("rm -rf build/test-mpi-spatial-runner")
     call execute_command_line("mkdir -p build/test-mpi-spatial-runner")
-    call write_minimal_field_snapshot("build/test-mpi-spatial-runner/field_snapshot.h5")
+    x = [0.0_dp, 1.0_dp, 2.0_dp, 3.0_dp]
+    y = [0.0_dp]
+    z = [0.0_dp]
+    field_values = 0.0_dp
+    call write_field_snapshot_file("build/test-mpi-spatial-runner/field_snapshot.h5", x, y, z, &
+      field_values, field_values, field_values)
     source_position = [0.0_dp, 0.0_dp, 0.0_dp]
-    source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
+    source_normal = [1.0_dp, 0.0_dp, 0.0_dp]
     call write_minimal_release_kernel( &
-      "build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 0.0_dp, 0.0_dp &
+      "build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 1.0_dp, 0.0_dp &
     )
-    call write_minimal_charging_lut("build/test-mpi-spatial-runner/charging_lut.h5", 2)
+    call write_minimal_charging_lut("build/test-mpi-spatial-runner/charging_lut.h5", 4)
     call write_config("build/test-mpi-spatial-runner/drift.toml")
   end if
   call MPI_Barrier(MPI_COMM_WORLD, ierr)
@@ -48,7 +57,7 @@ program test_mpi_spatial_runner
   call read_drift_config("build/test-mpi-spatial-runner/drift.toml", config)
   call run_configured_simulation(config)
 
-  failures = 0
+  failures = diagnostics_failures(rank)
   if (rank == 0) failures = failures + shared_record_failures() + shared_final_failures()
   call MPI_Allreduce(failures, total_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
   if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce failed"
@@ -70,8 +79,8 @@ contains
 
     open (newunit=unit, file=trim(path), status="replace", action="write")
     write (unit, "(A)") "[time]"
-    write (unit, "(A)") "dt = 0.1"
-    write (unit, "(A)") "max_steps = 1"
+    write (unit, "(A)") "dt = 0.6"
+    write (unit, "(A)") "max_steps = 4"
     write (unit, "(A)") "output_interval = 1"
     write (unit, "(A)") "[fields]"
     write (unit, "(A)") "field_snapshot = ""build/test-mpi-spatial-runner/field_snapshot.h5"""
@@ -93,6 +102,50 @@ contains
     write (unit, "(A)") "nodes = [2, 1, 1]"
     close (unit)
   end subroutine write_config
+
+  integer function diagnostics_failures(rank_id) result(count)
+    integer, intent(in) :: rank_id
+    character(len=512) :: path
+    character(len=512) :: line
+    integer :: unit
+    integer :: ios
+    logical :: exists
+    logical :: has_maxlocalp
+    logical :: has_pbase
+    logical :: has_sdid
+    logical :: has_peak_total
+    logical :: has_capacity_fraction
+
+    count = 0
+    write (path, '("build/test-mpi-spatial-runner/output/rank_", I6.6, "/drift_diagnostics.txt")') rank_id
+    inquire (file=trim(path), exist=exists)
+    if (.not. exists) then
+      count = count + 1
+      return
+    end if
+
+    has_maxlocalp = .false.
+    has_pbase = .false.
+    has_sdid = .false.
+    has_peak_total = .false.
+    has_capacity_fraction = .false.
+    open (newunit=unit, file=trim(path), status="old", action="read")
+    do
+      read (unit, "(A)", iostat=ios) line
+      if (ios /= 0) exit
+      if (index(line, "ohhelp_maxlocalp=") == 1) has_maxlocalp = .true.
+      if (index(line, "ohhelp_final_pbase=") == 1) has_pbase = .true.
+      if (index(line, "ohhelp_sdid=") == 1) has_sdid = .true.
+      if (index(line, "ohhelp_peak_total_count=") == 1) has_peak_total = .true.
+      if (index(line, "ohhelp_peak_capacity_fraction=") == 1) has_capacity_fraction = .true.
+    end do
+    close (unit)
+    if (.not. has_maxlocalp) count = count + 1
+    if (.not. has_pbase) count = count + 1
+    if (.not. has_sdid) count = count + 1
+    if (.not. has_peak_total) count = count + 1
+    if (.not. has_capacity_fraction) count = count + 1
+  end function diagnostics_failures
 
   integer function shared_record_failures() result(count)
     integer(HID_T) :: file_id
@@ -183,7 +236,9 @@ contains
     integer(HID_T) :: dataset_id
     integer(HID_T) :: space_id
     integer(HSIZE_T) :: dims(4)
+    integer(HSIZE_T) :: dims1(1)
     integer(HSIZE_T) :: maxdims(4)
+    integer(HSIZE_T) :: maxdims1(1)
     integer :: hdferr
     integer :: rank
     logical :: exists
@@ -224,6 +279,37 @@ contains
     call require_hdf5_ok(hdferr, "h5sclose_f(shared final)")
     call h5dclose_f(dataset_id, hdferr)
     call require_hdf5_ok(hdferr, "h5dclose_f(shared final)")
+    call h5dopen_f(file_id, "/particles/particle_id", dataset_id, hdferr)
+    if (hdferr /= 0) then
+      count = count + 1
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dget_space_f(shared final particles)")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_hdf5_ok(hdferr, "h5sget_simple_extent_ndims_f(shared final particles)")
+    dims1 = 0_HSIZE_T
+    maxdims1 = 0_HSIZE_T
+    call h5sget_simple_extent_dims_f(space_id, dims1, maxdims1, hdferr)
+    if (hdferr < 0) then
+      count = count + 1
+      call h5sclose_f(space_id, hdferr)
+      call h5dclose_f(dataset_id, hdferr)
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    if (rank /= 1) count = count + 1
+    if (dims1(1) <= 0_HSIZE_T) count = count + 1
+    call h5sclose_f(space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5sclose_f(shared final particles)")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dclose_f(shared final particles)")
+    call h5dopen_f(file_id, "/particles/status", dataset_id, hdferr)
+    if (hdferr /= 0) count = count + 1
+    if (hdferr == 0) call h5dclose_f(dataset_id, hdferr)
     call h5fclose_f(file_id, hdferr)
     call require_hdf5_ok(hdferr, "h5fclose_f(shared final)")
     call h5close_f(hdferr)

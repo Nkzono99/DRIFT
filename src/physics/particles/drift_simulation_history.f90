@@ -1,4 +1,5 @@
 module drift_simulation_history
+  use drift_flux_accumulator_ops, only: flux_cell_id
   use drift_kinds, only: dp
   use drift_particle, only: particle_potential, t_DustParticle
   use drift_simulation_types, only: t_FluxAccumulator, t_TrajectoryHistory
@@ -95,7 +96,7 @@ contains
       history%vz(iparticle, record) = particles(iparticle)%velocity(3)
       history%q(iparticle, record) = particles(iparticle)%charge
       history%psi(iparticle, record) = particle_potential(particles(iparticle))
-      history%cell_id(iparticle, record) = trajectory_cell_id(flux, particles(iparticle)%position)
+      history%cell_id(iparticle, record) = flux_cell_id(flux, particles(iparticle)%position)
     end do
   end subroutine append_trajectory_snapshot
 
@@ -140,22 +141,5 @@ contains
     history%psi(1:old_capacity, :) = old_psi(1:old_capacity, :)
     history%cell_id(1:old_capacity, :) = old_cell_id(1:old_capacity, :)
   end subroutine grow_history_arrays
-
-  integer function trajectory_cell_id(flux, position) result(cell_id)
-    type(t_FluxAccumulator), intent(in) :: flux
-    real(dp), intent(in) :: position(3)
-    integer :: ijk(3)
-    integer :: axis
-
-    cell_id = -1
-    if (.not. flux%enabled) return
-    if (any(position < flux%lower) .or. any(position > flux%upper)) return
-    do axis = 1, 3
-      ijk(axis) = int(floor((position(axis) - flux%lower(axis)) / flux%spacing(axis))) + 1
-      ijk(axis) = max(1, min(flux%grid_shape(axis), ijk(axis)))
-    end do
-    cell_id = ijk(1) + (ijk(2) - 1) * flux%grid_shape(1) + &
-      (ijk(3) - 1) * flux%grid_shape(1) * flux%grid_shape(2) - 1
-  end function trajectory_cell_id
 
 end module drift_simulation_history

@@ -1,5 +1,6 @@
 module drift_hdf5_io
   use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
+  use drift_flux_accumulator_ops, only: flux_cell_id
   use drift_kinds, only: dp
   use drift_particle, only: particle_potential, t_DustParticle
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, &
@@ -975,7 +976,7 @@ contains
       return
     end if
     do iparticle = 1, particle_count
-      matrix(iparticle, 1) = trajectory_cell_id(flux, particles(iparticle)%position)
+      matrix(iparticle, 1) = flux_cell_id(flux, particles(iparticle)%position)
     end do
   end subroutine fill_trajectory_cell_matrix
 
@@ -1675,23 +1676,6 @@ contains
     end do
   end subroutine spatial_flux_start
 #endif
-
-  integer function trajectory_cell_id(flux, position) result(cell_id)
-    type(t_FluxAccumulator), intent(in) :: flux
-    real(dp), intent(in) :: position(3)
-    integer :: ijk(3)
-    integer :: axis
-
-    cell_id = -1
-    if (.not. flux%enabled) return
-    if (any(position < flux%lower) .or. any(position > flux%upper)) return
-    do axis = 1, 3
-      ijk(axis) = int(floor((position(axis) - flux%lower(axis)) / flux%spacing(axis))) + 1
-      ijk(axis) = max(1, min(flux%grid_shape(axis), ijk(axis)))
-    end do
-    cell_id = ijk(1) + (ijk(2) - 1) * flux%grid_shape(1) + &
-      (ijk(3) - 1) * flux%grid_shape(1) * flux%grid_shape(2) - 1
-  end function trajectory_cell_id
 
   character(len=16) function status_name(status) result(name)
     integer, intent(in) :: status

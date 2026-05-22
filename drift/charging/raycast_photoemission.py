@@ -330,35 +330,6 @@ class PhotoelectronRaycastModel:
             candidates = candidates[candidates != int(ignore_face)]
         return not _segment_hits_triangles(start, end, index.triangles[candidates])
 
-    def projected_area(
-        self,
-        *,
-        radius: float,
-        surface_normal: Optional[np.ndarray] = None,
-    ) -> float:
-        area = np.pi * float(radius) ** 2
-        if self.decrease_current_according_to_incident_angle and surface_normal is not None:
-            area *= self.incidence_cosine(surface_normal)
-        return float(area)
-
-    def charge_increment(
-        self,
-        *,
-        position: np.ndarray,
-        radius: float,
-        dt: float,
-        surface: SurfaceMesh,
-        source_face: Optional[int] = None,
-    ) -> float:
-        normal = None
-        ignore_face = None
-        if source_face is not None and 0 <= int(source_face) < surface.nfaces:
-            ignore_face = int(source_face)
-            normal = surface.face_normal[ignore_face]
-        if not self.is_illuminated(position, surface, ignore_face=ignore_face):
-            return 0.0
-        return float(dt) * self.current_density * self.projected_area(radius=radius, surface_normal=normal)
-
     def surface_illumination(
         self,
         surface: SurfaceMesh,

@@ -112,11 +112,7 @@
         "current_density": {
           "type": "number",
           "minimum": 0,
-          "description": "Raycast explicit charging current density in A/m2."
-        },
-        "explicit_charging": {
-          "type": "boolean",
-          "description": "Apply explicit dQ from raycast illumination during time integration."
+          "description": "Photoelectron current density in A/m2 used by prepare/vdist current-balance LUT generation."
         },
         "plasma_toml": {
           "type": "string",

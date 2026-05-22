@@ -92,12 +92,11 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。Fortran の equilibrium/relaxation は loadable な `charging_lut`, `release_kernels`, `field_snapshot` が必須。 |
 | `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。Fortran runner はこの明示パスが存在する場合に `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。prepare/release builder で明示指定する。 |
-| `[photoemission] current_density` | real | `0` | prepare/pipeline / Fortran | A/m2 | raycast explicit charging の電流密度。 |
-| `[photoemission] explicit_charging` | logical | `false` | prepare/pipeline / Fortran | - | 太陽照射・遮蔽を使う明示的 `dQ`。 |
+| `[photoemission] current_density` | real | `0` | prepare/pipeline | A/m2 | current-balance LUT に入れる光電子電流密度。 |
 | `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
 | `[photoemission] species_index` | integer | - | prepare | - | MPIEMSES3D の `nflag_emit = 2` species index。`import-mpiemses` が記録する。 |
 | `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | real | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | prepare | deg | MPIEMSES3D raycast 条件。 |
-| `[photoemission] decrease_current_according_to_incident_angle` | logical | `true` | prepare / Fortran | - | 入射角で projected area を減らすか。 |
+| `[photoemission] decrease_current_according_to_incident_angle` | logical | `true` | prepare | - | 入射角で projected area を減らすか。 |
 | `[photoemission] periodic_raycast`, `max_periodic_shift` | logical / real | `false` / `0` | prepare | grid | MPIEMSES3D raycast の周期複製条件。 |
 | `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | pipeline / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
 | `[forces] electrostatic` | logical | `true` | pipeline / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |

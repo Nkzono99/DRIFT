@@ -508,9 +508,9 @@ contains
     write (unit, "(A)") "    c = f.create_group('charging_lut')"
     write (unit, "(A)") "    nnode = 8"
     write (unit, "(A)") "    c.create_dataset('psi_grid', data=np.array([-1.0, 0.0, 1.0], dtype=np.float64))"
-    write (unit, "(A)") "    c.create_dataset('j_e', data=np.zeros((nnode, 3), dtype=np.float64))"
+    write (unit, "(A)") "    c.create_dataset('j_e', data=np.tile(np.array([-1.0, -1.0, -1.0]), (nnode, 1)))"
     write (unit, "(A)") "    c.create_dataset('j_i', data=np.zeros((nnode, 3), dtype=np.float64))"
-    write (unit, "(A)") "    c.create_dataset('psi_eq', data=np.zeros((nnode, 1), dtype=np.float64))"
+    write (unit, "(A)") "    c.create_dataset('j_photo', data=np.tile(np.array([0.0, 0.5, 1.5]), (nnode, 1)))"
     write (unit, "(A)") "    c.create_dataset('tau_Q', data=np.ones((nnode, 1), dtype=np.float64))"
     close (unit)
 
@@ -567,7 +567,8 @@ contains
     write (unit, "(A)") "    assert np.allclose(area, 0.02), area"
     write (unit, "(A)") "    assert np.all(f['particles/source_face'][...] == 0)"
     write (unit, "(A)") "    assert np.allclose(f['particles/size'][...], 2.0e-6)"
-    write (unit, "(A)") "    assert np.allclose(f['trajectory/Q'][...], 0.0)"
+    write (unit, "(A)") "    q_eq = 4.0 * np.pi * 8.8541878128e-12 * 2.0e-6 * 0.5"
+    write (unit, "(A)") "    assert np.any(np.isclose(f['trajectory/Q'][...], q_eq)), f['trajectory/Q'][...]"
     write (unit, "(A)") "    generated = f['grid_accumulation/generated_count'][...]"
     write (unit, "(A)") "    assert np.sum(generated) > 0.0"
     close (unit)

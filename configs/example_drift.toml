@@ -26,8 +26,7 @@ density = 3000.0
 [charging]
 # "equilibrium" sets Q=Q_eq(x) each step. "relaxation" evolves
 # dQ/dt=(Q_eq-Q)/tau_Q when charging_lut.h5 provides tau_Q.
-# "explicit" keeps Q and applies explicit source terms such as raycast
-# photoelectron charging.
+# "explicit" keeps the release charge fixed and does not add runtime currents.
 # Use "equilibrium" or "relaxation" only when charging_lut, release_kernels,
 # and field_snapshot are available.
 mode = "fixed"
@@ -36,10 +35,8 @@ mode = "fixed"
 
 [photoemission]
 current_density = 1.0e-5
-# Optional MPIEMSES3D-style raycast photoelectron charging.
-# Set explicit_charging = true with [charging].mode = "explicit" or "relaxation"
-# to apply dQ = dt * current_density * projected_area when the particle is sunlit.
-explicit_charging = false
+# MPIEMSES3D-style photoelectron settings used by prepare/vdist when building
+# charging_lut.h5. The Fortran runner reads the resulting psi_eq from the LUT.
 # plasma_toml = "plasma.toml"
 # current_density = 1.0e-5
 # ray_zenith_angle_deg = 0.0

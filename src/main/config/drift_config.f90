@@ -43,9 +43,6 @@ module drift_config
     real(dp) :: dust_density = 0.0_dp
     character(len=256) :: charging_mode = "fixed"
     character(len=256) :: charging_lut = ""
-    logical :: photoemission_explicit_charging = .false.
-    real(dp) :: photoemission_current_density = 0.0_dp
-    logical :: photoemission_decrease_current = .true.
     real(dp) :: source_scale = 1.0_dp
     integer :: macro_particles_per_step = 0
     integer :: source_start_step = 0
@@ -187,12 +184,6 @@ contains
       call parse_string(value, config%charging_mode)
     case ("charging.charging_lut")
       call parse_string(value, config%charging_lut)
-    case ("photoemission.explicit_charging")
-      call parse_logical(value, config%photoemission_explicit_charging)
-    case ("photoemission.current_density")
-      call parse_real(value, config%photoemission_current_density)
-    case ("photoemission.decrease_current_according_to_incident_angle")
-      call parse_logical(value, config%photoemission_decrease_current)
     case ("source.scale")
       call parse_real(value, config%source_scale)
     case ("source.macro_particles_per_step")
@@ -219,6 +210,7 @@ contains
       call parse_integer_vector3(value, config%parallel_nodes)
     case ( &
         "fields.plasma_toml", "fields.emses_output_directory", "charging.surface_charging_lut", &
+        "photoemission.current_density", "photoemission.decrease_current_according_to_incident_angle", &
         "photoemission.plasma_toml", "photoemission.species_index", "photoemission.ray_zenith_angle_deg", &
         "photoemission.ray_azimuth_angle_deg", "photoemission.periodic_raycast", &
         "photoemission.max_periodic_shift", "vdist.psi_grid", "vdist.command_template", "vdist.workdir", &

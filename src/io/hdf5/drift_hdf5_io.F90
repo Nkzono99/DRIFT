@@ -547,6 +547,9 @@ contains
     real(dp), allocatable :: psi_grid(:)
     real(dp), allocatable :: j_e(:, :)
     real(dp), allocatable :: j_i(:, :)
+    real(dp), allocatable :: j_photo(:, :)
+    real(dp), allocatable :: j_total(:, :)
+    real(dp), allocatable :: net_current_density(:, :)
     real(dp), allocatable :: psi_eq(:, :)
     real(dp), allocatable :: tau_q(:, :)
     real(dp), allocatable :: radius(:)
@@ -570,6 +573,16 @@ contains
     call read_real64_1d_dataset(lut_file, "/charging_lut/psi_grid", psi_grid)
     call read_real64_2d_dataset(lut_file, "/charging_lut/j_e", j_e)
     call read_real64_2d_dataset(lut_file, "/charging_lut/j_i", j_i)
+    if (link_exists(lut_file, "/charging_lut/j_photo")) then
+      call read_real64_2d_dataset(lut_file, "/charging_lut/j_photo", j_photo)
+    else
+      allocate (j_photo(0, 0))
+    end if
+    if (link_exists(lut_file, "/charging_lut/j_total")) then
+      call read_real64_2d_dataset(lut_file, "/charging_lut/j_total", j_total)
+    else
+      allocate (j_total(0, 0))
+    end if
     if (link_exists(lut_file, "/charging_lut/psi_eq")) then
       call read_node_size_dataset(lut_file, "/charging_lut/psi_eq", psi_eq)
     else
@@ -591,6 +604,13 @@ contains
     nnode = product(field_grid%shape)
     nsize = size(radius)
     if (size(j_e, 1) < nnode .or. size(j_i, 1) < nnode) error stop "charging_lut node count is smaller than field grid"
+    allocate (net_current_density(nnode, size(psi_grid)))
+    if (size(j_total, 1) >= nnode) then
+      net_current_density = j_total(1:nnode, :)
+    else
+      net_current_density = j_e(1:nnode, :) + j_i(1:nnode, :)
+      if (size(j_photo, 1) >= nnode) net_current_density = net_current_density + j_photo(1:nnode, :)
+    end if
     allocate (table%psi_eq(nnode * nsize), table%tau_q(nnode * nsize))
     table%shape = field_grid%shape
     table%nsize = nsize
@@ -602,7 +622,7 @@ contains
         if (size(psi_eq, 1) >= node) then
           psi = psi_eq(node, min(size_slot, max(1, size(psi_eq, 2))))
         else
-          psi = equilibrium_psi_from_currents(psi_grid, j_e(node, :), j_i(node, :), radius(size_slot))
+          psi = equilibrium_psi_from_current_density(psi_grid, net_current_density(node, :))
         end if
         table%psi_eq(slot) = psi
         if (size(tau_q, 1) >= node) then
@@ -2028,26 +2048,22 @@ contains
       link_exists(file_id, "/diagnostics")
   end function has_final_output_groups
 
-  real(dp) function equilibrium_psi_from_currents(psi_grid, electron, ion, radius) result(psi)
+  real(dp) function equilibrium_psi_from_current_density(psi_grid, current_density) result(psi)
     real(dp), intent(in) :: psi_grid(:)
-    real(dp), intent(in) :: electron(:)
-    real(dp), intent(in) :: ion(:)
-    real(dp), intent(in) :: radius
+    real(dp), intent(in) :: current_density(:)
     real(dp) :: current0
     real(dp) :: current1
-    real(dp) :: area
     integer :: i
     integer :: best
 
-    area = acos(-1.0_dp) * radius**2
     best = 1
     do i = 1, size(psi_grid)
-      if (abs(area * (electron(i) + ion(i))) < abs(area * (electron(best) + ion(best)))) best = i
+      if (abs(current_density(i)) < abs(current_density(best))) best = i
     end do
     psi = psi_grid(best)
     do i = 1, size(psi_grid) - 1
-      current0 = area * (electron(i) + ion(i))
-      current1 = area * (electron(i + 1) + ion(i + 1))
+      current0 = current_density(i)
+      current1 = current_density(i + 1)
       if (current0 == 0.0_dp) then
         psi = psi_grid(i)
         return
@@ -2057,7 +2073,7 @@ contains
         return
       end if
     end do
-  end function equilibrium_psi_from_currents
+  end function equilibrium_psi_from_current_density
 
   subroutine assign_field_grid(x, y, z, ex, ey, ez, ex_offset, ey_offset, ez_offset, field_grid)
     real(dp), intent(in) :: x(:)

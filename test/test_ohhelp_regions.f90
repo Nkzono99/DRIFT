@@ -394,9 +394,7 @@ contains
       field=field, gravity=zero_vector, dt=1.0_dp, particle_parallel=.false., &
       field_grid=regions%field_grid, charging_table=charging_disabled, &
       charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
-      explicit_photoemission=.false., photoemission_current_density=0.0_dp, &
-      photoemission_decrease_current=.true., electrostatic_enabled=.true., &
-      polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
+      electrostatic_enabled=.true., polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
       image_enabled=.false., image_factor=0.0_dp, image_min_distance=0.0_dp, &
       ion_drag_enabled=.false., ion_drag_velocity=zero_vector, ion_drag_density=0.0_dp, &
       ion_drag_ion_mass=1.0_dp, ion_drag_coefficient=0.0_dp, ion_drag_thermal_speed=0.0_dp, &
@@ -462,9 +460,7 @@ contains
       field=field, gravity=zero_vector, dt=1.0_dp, particle_parallel=.false., &
       field_grid=regions%field_grid, charging_table=charging_disabled, &
       charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
-      explicit_photoemission=.false., photoemission_current_density=0.0_dp, &
-      photoemission_decrease_current=.true., electrostatic_enabled=.false., &
-      polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
+      electrostatic_enabled=.false., polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
       image_enabled=.false., image_factor=0.0_dp, image_min_distance=0.0_dp, &
       ion_drag_enabled=.false., ion_drag_velocity=zero_vector, ion_drag_density=0.0_dp, &
       ion_drag_ion_mass=1.0_dp, ion_drag_coefficient=0.0_dp, ion_drag_thermal_speed=0.0_dp, &

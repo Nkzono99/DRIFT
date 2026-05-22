@@ -133,7 +133,6 @@ def _photoemission_config_from_plasma_toml(plasma_toml: Path, plasma_output: Pat
     if azimuth is None or float(azimuth) == 9999.0:
         azimuth = _species_float(species_entries[0] if species_entries else {}, "vdthxy", 180.0) - 180.0
     return {
-        "explicit_charging": bool(current_density > 0.0),
         "plasma_toml": _path_for_config(plasma_output),
         "current_density": float(current_density),
         "ray_zenith_angle_deg": float(zenith),
@@ -267,7 +266,6 @@ def _section_lines(section: str | None, values: dict[str, Any]) -> list[str]:
         "fields": ["field_snapshot", "plasma_toml", "emses_output_directory"],
         "domain": ["lower", "upper", "periodic_axes"],
         "photoemission": [
-            "explicit_charging",
             "plasma_toml",
             "current_density",
             "ray_zenith_angle_deg",

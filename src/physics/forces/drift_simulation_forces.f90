@@ -4,7 +4,7 @@ module drift_simulation_forces
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_fields, only: charging_values_at, electric_at
-  use drift_simulation_geometry, only: nearest_surface_point, surface_index_for_source, vector_norm
+  use drift_simulation_geometry, only: nearest_surface_point, vector_norm
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_SurfaceMesh
   implicit none
   private
@@ -13,15 +13,11 @@ module drift_simulation_forces
 contains
 
   subroutine update_particle_charge( &
-      particle, charging_table, charging_mode, surface, explicit_photoemission, current_density, decrease_current, dt &
+      particle, charging_table, charging_mode, dt &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
-    type(t_SurfaceMesh), intent(in) :: surface
-    logical, intent(in) :: explicit_photoemission
-    real(dp), intent(in) :: current_density
-    logical, intent(in) :: decrease_current
     real(dp), intent(in) :: dt
     real(dp) :: q_eq
     real(dp) :: psi_eq
@@ -42,9 +38,6 @@ contains
         end if
       end if
     end if
-    if (explicit_photoemission) then
-      particle%charge = particle%charge + photoelectron_charge_increment(surface, particle, current_density, decrease_current, dt)
-    end if
   end subroutine update_particle_charge
 
   pure real(dp) function equilibrium_charge_for_radius(radius, psi_eq) result(charge)
@@ -59,30 +52,6 @@ contains
       charge = 0.0_dp
     end if
   end function equilibrium_charge_for_radius
-
-  real(dp) function photoelectron_charge_increment(surface, particle, current_density, decrease_current, dt) result(dq)
-    type(t_SurfaceMesh), intent(in) :: surface
-    type(t_DustParticle), intent(in) :: particle
-    real(dp), intent(in) :: current_density
-    logical, intent(in) :: decrease_current
-    real(dp), intent(in) :: dt
-    real(dp), parameter :: pi = acos(-1.0_dp)
-    real(dp) :: projected_area
-    real(dp) :: cosine
-    integer :: face
-
-    dq = 0.0_dp
-    if (current_density == 0.0_dp .or. dt <= 0.0_dp .or. particle%radius <= 0.0_dp) return
-    cosine = 1.0_dp
-    if (surface%enabled) then
-      face = surface_index_for_source(surface, particle%source_face)
-      if (face <= 0) return
-      if (surface%illumination_flag(face) == 0) return
-      if (decrease_current) cosine = max(0.0_dp, cos(surface%solar_incidence_angle(face)))
-    end if
-    projected_area = pi * particle%radius**2 * cosine
-    dq = dt * current_density * projected_area
-  end function photoelectron_charge_increment
 
   subroutine advance_particle_with_runtime_field( &
     particle, uniform_field, field_grid, surface_mesh, gravity, dt, electrostatic_enabled, &

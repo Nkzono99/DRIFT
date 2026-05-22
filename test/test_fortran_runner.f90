@@ -13,7 +13,6 @@ program test_fortran_runner
   logical :: found_escape_boundary
   logical :: found_mean_flight_time
   logical :: found_mean_velocity
-  logical :: found_photoelectron_charge
   logical :: found_impact_rate
   logical :: found_electrostatic_disabled
   logical :: found_ion_drag_velocity
@@ -25,12 +24,10 @@ program test_fortran_runner
   character(len=*), parameter :: impact_path = "build/test_fortran_runner_impact.toml"
   character(len=*), parameter :: electrostatic_path = "build/test_fortran_runner_no_electrostatic.toml"
   character(len=*), parameter :: ion_drag_path = "build/test_fortran_runner_ion_drag.toml"
-  character(len=*), parameter :: photo_path = "build/test_fortran_runner_photo.toml"
   character(len=*), parameter :: release_path = "build/test_fortran_runner_release.h5"
   character(len=*), parameter :: impact_release_path = "build/test_fortran_runner_impact_release.h5"
   character(len=*), parameter :: electrostatic_release_path = "build/test_fortran_runner_no_electrostatic_release.h5"
   character(len=*), parameter :: ion_drag_release_path = "build/test_fortran_runner_ion_drag_release.h5"
-  character(len=*), parameter :: photo_release_path = "build/test_fortran_runner_photo_release.h5"
 
   call ensure_directory("build")
   source_position = [0.0_dp, 0.0_dp, 0.0_dp]
@@ -229,46 +226,6 @@ program test_fortran_runner
   end do
   close (unit)
   call assert_true("ion drag accelerates Fortran particle", found_ion_drag_velocity)
-
-  source_position = [0.0_dp, 0.0_dp, 1.0_dp]
-  source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
-  call write_minimal_release_kernel(photo_release_path, source_position, source_normal, 0.0_dp, 0.0_dp, radius=1.0_dp)
-  open (newunit=unit, file=photo_path, status="replace", action="write")
-  write (unit, "(A)") "[time]"
-  write (unit, "(A)") "dt = 1.0"
-  write (unit, "(A)") "max_steps = 1"
-  write (unit, "(A)") "output_interval = 1"
-  write (unit, "(A)") "[fields]"
-  write (unit, "(A)") "electric = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, 0.0]"
-  write (unit, "(A)") "[dust]"
-  write (unit, "(A)") "density = 0.238732414637843"
-  write (unit, "(A)") "[photoemission]"
-  write (unit, "(A)") "explicit_charging = true"
-  write (unit, "(A)") "current_density = 2.0"
-  write (unit, "(A)") "[source]"
-  write (unit, "(A)") "scale = 1.0"
-  write (unit, "(A)") "macro_particles_per_step = 1"
-  write (unit, "(A)") "end_step = 0"
-  write (unit, "(A)") "release_kernels = """//photo_release_path//""""
-  write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-photo-output"""
-  close (unit)
-
-  call read_drift_config(photo_path, config)
-  call run_configured_simulation(config)
-
-  open (newunit=unit, file="build/drift-photo-output/drift_diagnostics.txt", status="old", action="read")
-  found_photoelectron_charge = .false.
-  do
-    read (unit, "(A)", iostat=ios) line
-    if (ios /= 0) exit
-    if (index(line, "mean_charge=") == 1 .and. index(line, "6.2831853071795862E+00") > 0) &
-      found_photoelectron_charge = .true.
-  end do
-  close (unit)
-  call assert_true("explicit photoelectron charge increment", found_photoelectron_charge)
 
   print *, "test_fortran_runner: all tests passed."
 end program test_fortran_runner

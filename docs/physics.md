@@ -14,7 +14,7 @@ DRIFT は forward のテスト粒子手法を基本にします。ダスト粒�
 | 軌道積分 | prepare/解析のみ | leapfrog + Boris pusher | `src/physics/particles/drift_simulation_particles.f90`, `src/core/utils/drift_integrator.f90` |
 | 格子電磁場 | HDF5 `field_snapshot.h5` を生成・検査 | `field_snapshot.h5` の E と設定 B を使用 | `drift/io/field_snapshot.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/fields/drift_simulation_fields.f90` |
 | 表面衝突 | `drift.io.mpiemses_geometry` で finbound primitives と surface mesh を作り、`field_snapshot.h5` に保存 | `field_snapshot.h5` の finbound primitives で `finbound%check_collision`、surface mesh も同 product から読む | `drift/io/mpiemses_geometry.py`, `drift/io/mpiemses.py`, `src/physics/collision/drift_finbound_collision.f90`, `src/physics/particles/drift_simulation_particles.f90` |
-| 帯電 | charging LUT を生成・検査 | fixed, equilibrium, relaxation, explicit photoelectron | `drift/io/charging_lut.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/forces/drift_simulation_forces.f90` |
+| 帯電 | charging LUT を生成・検査 | fixed, equilibrium, relaxation | `drift/io/charging_lut.py`, `src/io/hdf5/drift_hdf5_io.F90`, `src/physics/forces/drift_simulation_forces.f90` |
 | 追加力 | パラメータと surface mesh を準備 | polarization, image, ion drag, near-surface | `src/physics/forces/drift_simulation_forces.f90` |
 | BEACH release kernel | 実装済み | 代表 kernel と assignment を Fortran が sampling | `drift/release/`, `drift/prepare/release_kernel.py` |
 | vdist prepare | grid/surface/both を実装済み | Python が LUT を生成 | `drift/prepare/workflow.py`, `drift/prepare/vdist_jobs.py` |
@@ -148,7 +148,7 @@ Q_eq = 4 pi eps0 a psi_eq
 | `fixed` | Fortran runner で初期電荷を保つ。 |
 | `equilibrium` | 各 step で `Q = Q_eq(x)`。 |
 | `relaxation` | `Q(t+dt) = Q_eq + (Q(t)-Q_eq) exp(-dt/tau_Q)`。 |
-| `explicit` | Fortran runner で初期電荷を保ち、設定された explicit source term を足す。 |
+| `explicit` | Fortran runner で初期電荷を保つ。runtime current は足さない。 |
 
 `tau_Q <= 0` または未指定の場合、relaxation は equilibrium にフォールバックします。
 Fortran runner では HDF5 LUT から得た `psi_eq` を使い、
@@ -164,15 +164,9 @@ P_escape = exp(-psi/E_escape) (psi > 0)
 ```
 
 です。`E_escape` は Python の current-balance helper 内のモデル定数で、
-`drift.toml` の設定キーではありません。raycast explicit charging では surface
-mesh に対して太陽方向へ ray を飛ばし、
-遮蔽されない場合だけ
-
-```text
-dQ = dt * current_density * pi a^2 * cos(theta)
-```
-
-を加えます。`cos(theta)` 補正は `plasma.toml` の emission 設定または明示設定に従います。
+`drift.toml` の設定キーではありません。光電子電流は prepare/vdist 段階で
+`j_photo` または `j_total` に含め、`psi_eq` を作り直してから Fortran runner に渡します。
+runner は `dQ = I_photo dt` のような explicit 後足しをしません。
 
 主要パラメータ:
 
@@ -180,8 +174,7 @@ dQ = dt * current_density * pi a^2 * cos(theta)
 | --- | --- | --- |
 | `[charging] mode` | `"fixed"` Fortran, `"equilibrium"` Python config 経路 | 帯電更新モード。 |
 | `[charging] charging_lut` | 未設定 | `charging_lut.h5`。 |
-| `[photoemission] current_density` | `0` | 光電子 current density。 |
-| `[photoemission] explicit_charging` | `false` | raycast による explicit `dQ` を有効化。 |
+| `[photoemission] current_density` | `0` | prepare/vdist で current-balance LUT に入れる光電子 current density。 |
 | `[photoemission] species_index` | 未設定 | MPIEMSES3D の `nflag_emit = 2` species index。 |
 | `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | raycast の太陽方向。 |
 | `[photoemission] decrease_current_according_to_incident_angle` | `true` | 入射角補正を使うか。 |

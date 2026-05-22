@@ -10,7 +10,7 @@ program test_fields
 
   call test_electric_component_offsets()
   call test_charging_table_trilinear()
-  call test_photoemission_incidence_scaling()
+  call test_charge_update_does_not_apply_runtime_photoemission()
 
   print *, "test_fields: all tests passed."
 
@@ -83,33 +83,14 @@ contains
     call assert_close("charging tau trilinear", tau_q, 15.0_dp)
   end subroutine test_charging_table_trilinear
 
-  subroutine test_photoemission_incidence_scaling()
+  subroutine test_charge_update_does_not_apply_runtime_photoemission()
     type(t_DustParticle) :: particle
     type(t_ChargingTable) :: charging_table
-    type(t_SurfaceMesh) :: surface
-    real(dp), parameter :: pi = acos(-1.0_dp)
-
-    surface%enabled = .true.
-    surface%nfaces = 1
-    allocate (surface%face_id(1), surface%illumination_flag(1), surface%solar_incidence_angle(1))
-    surface%face_id = [7]
-    surface%illumination_flag = [1]
-    surface%solar_incidence_angle = [acos(0.5_dp)]
 
     particle%radius = 1.0_dp
     particle%source_face = 7
-    particle%charge = 0.0_dp
-    call update_particle_charge( &
-      particle, charging_table, "fixed", surface, explicit_photoemission=.true., &
-      current_density=2.0_dp, decrease_current=.true., dt=1.0_dp &
-    )
-    call assert_close("photoemission cosine scaling", particle%charge, pi)
-
-    particle%charge = 0.0_dp
-    call update_particle_charge( &
-      particle, charging_table, "fixed", surface, explicit_photoemission=.true., &
-      current_density=2.0_dp, decrease_current=.false., dt=1.0_dp &
-    )
-    call assert_close("photoemission no cosine scaling", particle%charge, 2.0_dp * pi)
-  end subroutine test_photoemission_incidence_scaling
+    particle%charge = 3.0_dp
+    call update_particle_charge(particle, charging_table, "fixed", dt=1.0_dp)
+    call assert_close("fixed charge has no runtime photoemission increment", particle%charge, 3.0_dp)
+  end subroutine test_charge_update_does_not_apply_runtime_photoemission
 end program test_fields

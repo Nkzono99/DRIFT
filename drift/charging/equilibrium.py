@@ -86,24 +86,6 @@ class EquilibriumChargingModel:
         node = self._node_for(position, source_face=source_face)
         return self.lut.relaxation_time(node, size_bin=size_bin)
 
-    def photoelectron_charge_increment(
-        self,
-        position: np.ndarray,
-        radius: float,
-        elapsed: float,
-        *,
-        source_face: Optional[int] = None,
-    ) -> float:
-        if self.raycast_photoemission is None:
-            return 0.0
-        return self.raycast_photoemission.charge_increment(
-            position=position,
-            radius=radius,
-            dt=elapsed,
-            surface=self.field.surface,
-            source_face=source_face,
-        )
-
     def _node_for(self, position: np.ndarray, *, source_face: Optional[int] = None) -> int:
         node = self.field.nearest_grid_node_index(position)
         if self._lut_matches_field_grid():

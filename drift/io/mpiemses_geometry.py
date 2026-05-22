@@ -64,6 +64,15 @@ class _PlaneCircleHoleParams:
     height: float
 
 
+@dataclass(frozen=True)
+class _ZHoleParams:
+    lower: np.ndarray
+    center: np.ndarray
+    upper: np.ndarray
+    radius: float
+    height: float
+
+
 def _mesh_resolution(target_length: float | None) -> float | None:
     if target_length is None:
         return None
@@ -866,14 +875,11 @@ def _cylinder_hole_primitives(
     zu: float,
     tag: int,
 ) -> list[FinboundPrimitive]:
-    center = [0.5 * (xl + xu), 0.5 * (yl + yu), zl]
-    radius = 0.5 * (xu - xl)
-    height = zu - zl
-    top = [center[0], center[1], zu]
+    params = _z_hole_params(xl, xu, yl, yu, zl, zu)
     return [
-        _primitive("plane_circle_hole_z", tag, [*top, radius]),
-        _primitive("cylinder_z", tag, [*center, radius, height]),
-        _primitive("circle_z", tag, [*center, radius]),
+        _primitive("plane_circle_hole_z", tag, [*params.upper.tolist(), params.radius]),
+        _primitive("cylinder_z", tag, [*params.lower.tolist(), params.radius, params.height]),
+        _primitive("circle_z", tag, [*params.lower.tolist(), params.radius]),
     ]
 
 
@@ -889,16 +895,12 @@ def _hyperboloid_hole_primitives(
 ) -> list[FinboundPrimitive]:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for hyperboloid-hole")
-    center = [0.5 * (xl + xu), 0.5 * (yl + yu), 0.5 * (zl + zu)]
-    bottom = [center[0], center[1], zl]
-    top = [center[0], center[1], zu]
-    max_radius = 0.5 * (xu - xl)
-    min_radius = rcurv * max_radius
-    height = zu - zl
+    params = _z_hole_params(xl, xu, yl, yu, zl, zu)
+    min_radius = rcurv * params.radius
     return [
-        _primitive("plane_circle_hole_z", tag, [*top, max_radius]),
-        _primitive("hyperboloid_z", tag, [*center, max_radius, min_radius, height]),
-        _primitive("circle_z", tag, [*bottom, max_radius]),
+        _primitive("plane_circle_hole_z", tag, [*params.upper.tolist(), params.radius]),
+        _primitive("hyperboloid_z", tag, [*params.center.tolist(), params.radius, min_radius, params.height]),
+        _primitive("circle_z", tag, [*params.lower.tolist(), params.radius]),
     ]
 
 
@@ -914,16 +916,12 @@ def _ellipsoid_hole_primitives(
 ) -> list[FinboundPrimitive]:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for ellipsoid-hole")
-    center = [0.5 * (xl + xu), 0.5 * (yl + yu), 0.5 * (zl + zu)]
-    bottom = [center[0], center[1], zl]
-    top = [center[0], center[1], zu]
-    min_radius = 0.5 * (xu - xl)
-    max_radius = rcurv * min_radius
-    height = zu - zl
+    params = _z_hole_params(xl, xu, yl, yu, zl, zu)
+    max_radius = rcurv * params.radius
     return [
-        _primitive("plane_circle_hole_z", tag, [*top, min_radius]),
-        _primitive("ellipsoid_z", tag, [*center, min_radius, max_radius, height]),
-        _primitive("circle_z", tag, [*bottom, min_radius]),
+        _primitive("plane_circle_hole_z", tag, [*params.upper.tolist(), params.radius]),
+        _primitive("ellipsoid_z", tag, [*params.center.tolist(), params.radius, max_radius, params.height]),
+        _primitive("circle_z", tag, [*params.lower.tolist(), params.radius]),
     ]
 
 
@@ -1010,16 +1008,19 @@ def _cylinder_hole_mesh(
     domain: tuple[float, float, float],
     target_length: float | None,
 ) -> SurfaceMesh:
-    center = np.array([0.5 * (xl + xu), 0.5 * (yl + yu), zl], dtype=np.float64)
-    radius = 0.5 * (xu - xl)
-    height = zu - zl
-    top = center.copy()
-    top[2] = zu
+    params = _z_hole_params(xl, xu, yl, yu, zl, zu)
     return _combine_meshes(
         [
-            _plane_with_circle_mesh(top, radius, "z", domain, target_length=target_length),
-            _cylinder_mesh(center, radius, height, "z", open_side=True, target_length=target_length),
-            _disk_mesh(center, radius, "z", target_length=target_length),
+            _plane_with_circle_mesh(params.upper, params.radius, "z", domain, target_length=target_length),
+            _cylinder_mesh(
+                params.lower,
+                params.radius,
+                params.height,
+                "z",
+                open_side=True,
+                target_length=target_length,
+            ),
+            _disk_mesh(params.lower, params.radius, "z", target_length=target_length),
         ]
     )
 
@@ -1037,22 +1038,20 @@ def _hyperboloid_hole_mesh(
 ) -> SurfaceMesh:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for hyperboloid-hole")
-    center = np.array([0.5 * (xl + xu), 0.5 * (yl + yu), zl], dtype=np.float64)
-    max_radius = 0.5 * (xu - xl)
-    min_radius = rcurv * max_radius
-    height = zu - zl
+    params = _z_hole_params(xl, xu, yl, yu, zl, zu)
+    min_radius = rcurv * params.radius
 
     def radius_at(fraction: float) -> float:
         u = 2.0 * fraction - 1.0
-        return float(np.sqrt(min_radius * min_radius + (max_radius * max_radius - min_radius * min_radius) * u * u))
+        return float(
+            np.sqrt(min_radius * min_radius + (params.radius * params.radius - min_radius * min_radius) * u * u)
+        )
 
-    top = center.copy()
-    top[2] = zu
     return _combine_meshes(
         [
-            _plane_with_circle_mesh(top, max_radius, "z", domain, target_length=target_length),
-            _axisymmetric_z_mesh(center, height, radius_at, target_length=target_length),
-            _disk_mesh(center, max_radius, "z", target_length=target_length),
+            _plane_with_circle_mesh(params.upper, params.radius, "z", domain, target_length=target_length),
+            _axisymmetric_z_mesh(params.lower, params.height, radius_at, target_length=target_length),
+            _disk_mesh(params.lower, params.radius, "z", target_length=target_length),
         ]
     )
 
@@ -1070,23 +1069,41 @@ def _ellipsoid_hole_mesh(
 ) -> SurfaceMesh:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for ellipsoid-hole")
-    center = np.array([0.5 * (xl + xu), 0.5 * (yl + yu), zl], dtype=np.float64)
-    min_radius = 0.5 * (xu - xl)
-    max_radius = rcurv * min_radius
-    height = zu - zl
+    params = _z_hole_params(xl, xu, yl, yu, zl, zu)
+    max_radius = rcurv * params.radius
 
     def radius_at(fraction: float) -> float:
         u = 2.0 * fraction - 1.0
-        return float(min_radius + (max_radius - min_radius) * np.sqrt(max(0.0, 1.0 - u * u)))
+        return float(params.radius + (max_radius - params.radius) * np.sqrt(max(0.0, 1.0 - u * u)))
 
-    top = center.copy()
-    top[2] = zu
     return _combine_meshes(
         [
-            _plane_with_circle_mesh(top, min_radius, "z", domain, target_length=target_length),
-            _axisymmetric_z_mesh(center, height, radius_at, target_length=target_length),
-            _disk_mesh(center, min_radius, "z", target_length=target_length),
+            _plane_with_circle_mesh(params.upper, params.radius, "z", domain, target_length=target_length),
+            _axisymmetric_z_mesh(params.lower, params.height, radius_at, target_length=target_length),
+            _disk_mesh(params.lower, params.radius, "z", target_length=target_length),
         ]
+    )
+
+
+def _z_hole_params(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+) -> _ZHoleParams:
+    x_center = 0.5 * (xl + xu)
+    y_center = 0.5 * (yl + yu)
+    lower = np.array([x_center, y_center, zl], dtype=np.float64)
+    center = np.array([x_center, y_center, 0.5 * (zl + zu)], dtype=np.float64)
+    upper = np.array([x_center, y_center, zu], dtype=np.float64)
+    return _ZHoleParams(
+        lower=lower,
+        center=center,
+        upper=upper,
+        radius=0.5 * (xu - xl),
+        height=zu - zl,
     )
 
 

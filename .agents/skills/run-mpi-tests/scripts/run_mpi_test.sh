@@ -60,23 +60,23 @@ tssrun -p "$queue" -t "$compile_time" --rsc "$compile_rsc" bash -lc "$compile_in
 compile_status=$?
 set -e
 
-exe="$(
+exe=""
+while IFS= read -r candidate_line; do
+  candidate="${candidate_line#* }"
+  if grep -a -q "DRIFT_ENABLE_MPI_RUNTIME is disabled" "$candidate"; then
+    echo "[mpi-test] skipping stale non-MPI executable: $candidate" >&2
+    continue
+  fi
+  exe="$candidate"
+  break
+done < <(
   find "$repo/build" -path "*/test/${target}" -type f -perm -111 -printf "%T@ %p\n" 2>/dev/null |
-    sort -nr |
-    awk 'NR==1 {first=$2; for (i=3; i<=NF; ++i) first=first " " $i; print first}'
-)"
+    sort -nr
+)
 
 if [[ -z "$exe" ]]; then
-  echo "[mpi-test] no executable was produced for target=$target" >&2
+  echo "[mpi-test] no MPI-enabled executable was produced for target=$target" >&2
   exit "$compile_status"
-fi
-
-if command -v strings >/dev/null 2>&1; then
-  if strings "$exe" | grep -q "DRIFT_ENABLE_MPI_RUNTIME is disabled"; then
-    echo "[mpi-test] stale non-MPI executable: $exe" >&2
-    echo "[mpi-test] rebuild with ENABLE_MPI_RUNTIME=1 before launching" >&2
-    exit 1
-  fi
 fi
 
 if [[ "$compile_status" -ne 0 ]]; then

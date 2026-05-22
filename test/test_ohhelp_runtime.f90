@@ -1,6 +1,7 @@
 program test_ohhelp_runtime
   use drift_ohhelp_runtime, only: clear_ohhelp_runtime_state, configure_ohhelp_runtime_state, &
-    t_OhhelpRuntimeState, update_ohhelp_particle_counts
+    OHHELP_FIELD_CHARGING, OHHELP_FIELD_COUNT, OHHELP_FIELD_ELECTRIC, t_OhhelpRuntimeState, &
+    update_ohhelp_particle_counts
   use test_helpers, only: assert_equal_int, assert_true
   implicit none
 
@@ -44,7 +45,11 @@ contains
     call assert_equal_int("OhHelp histogram nodes", size(state%nphgram, 1), 6)
     call assert_equal_int("OhHelp histogram species", size(state%nphgram, 2), 3)
     call assert_equal_int("OhHelp histogram regions", size(state%nphgram, 3), 2)
-    call assert_equal_int("OhHelp no comm-field sentinel", state%cfields(1), -1)
+    call assert_equal_int("OhHelp field count", size(state%fsizes, 3), OHHELP_FIELD_COUNT)
+    call assert_equal_int("OhHelp electric ftype element size", state%ftypes(1, OHHELP_FIELD_ELECTRIC), 3)
+    call assert_equal_int("OhHelp electric ftype bcast lower", state%ftypes(4, OHHELP_FIELD_ELECTRIC), -1)
+    call assert_equal_int("OhHelp charging ftype element size", state%ftypes(1, OHHELP_FIELD_CHARGING), 6)
+    call assert_equal_int("OhHelp no border comm-field sentinel", state%cfields(1), -1)
     call assert_equal_int("OhHelp active sdom sentinel lower", state%sdoms(1, 1, 1), 1)
     call assert_equal_int("OhHelp active sdom sentinel upper", state%sdoms(2, 1, 1), 0)
 

@@ -45,7 +45,8 @@ Python 側の Fortran 実行 pipeline は削除済みで、dust simulation は `
 この方針では、粒子位置は field grid の index 座標、速度は 1 step あたりの grid displacement、
 電場・磁場・電荷・質量・電位・電流密度は一貫した係数で正規化します。OhHelp の
 `oh_particle%x/y/z/vx/vy/vz` はすでにこの grid/step 正規化に近い表現なので、
-将来的に OhHelp 実行時の active storage を `pbuf` へ寄せる際の自然な内部表現になります。
+OhHelp 実行時の active storage は `pbuf/pbase` へ寄せており、この正規化境界を通して
+`t_DustParticle` の SI view と往復します。
 一方で、`dust_output.h5`、text diagnostics、Python analysis、BEACH/vdist 連携は SI product を
 標準境界として維持します。
 

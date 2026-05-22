@@ -9,6 +9,10 @@ module drift_ohhelp_runtime
   integer, parameter :: OHHELP_PERIODIC_BOUNDARY = 1
   integer, parameter :: OHHELP_OPEN_BOUNDARY = 2
   integer, parameter :: OHHELP_BOUNDARY_KIND_COUNT = 2
+  integer, parameter :: OHHELP_FIELD_ELECTRIC = 1
+  integer, parameter :: OHHELP_FIELD_CHARGING = 2
+  integer, parameter :: OHHELP_FIELD_COUNT = 2
+  integer, parameter :: OHHELP_FTYPE_ENTRY_COUNT = 7
 
   type :: t_OhhelpRuntimeState
     logical :: configured = .false.
@@ -36,6 +40,9 @@ module drift_ohhelp_runtime
   end type t_OhhelpRuntimeState
 
   public :: OHHELP_MAXFRAC_DEFAULT
+  public :: OHHELP_FIELD_CHARGING
+  public :: OHHELP_FIELD_COUNT
+  public :: OHHELP_FIELD_ELECTRIC
   public :: t_OhhelpRuntimeState
   public :: clear_ohhelp_runtime_state
   public :: configure_ohhelp_runtime_state
@@ -97,10 +104,10 @@ contains
     allocate (state%totalp(state%nspec, OHHELP_REGION_COUNT))
     allocate (state%sdoms(2, 3, nnode))
     allocate (state%bounds(2, 3, nnode))
-    allocate (state%ftypes(7, 1))
+    allocate (state%ftypes(OHHELP_FTYPE_ENTRY_COUNT, OHHELP_FIELD_COUNT + 1))
     allocate (state%cfields(1))
     allocate (state%ctypes(3, 2, state%nbound, 1))
-    allocate (state%fsizes(2, 3, 1))
+    allocate (state%fsizes(2, 3, OHHELP_FIELD_COUNT))
 
     state%nphgram = 0
     state%totalp = 0
@@ -109,10 +116,29 @@ contains
     state%cfields = -1
     state%ctypes = 0
     state%fsizes = 0
+    call configure_ohhelp_field_types(state%ftypes, state%nspec)
     state%nbor = 0
     state%nbor(1, 1, 1) = -1
     call set_active_sdom_sentinel(state%sdoms)
   end subroutine configure_ohhelp_runtime_state
+
+  subroutine configure_ohhelp_field_types(ftypes, nspec)
+    integer, intent(out) :: ftypes(:, :)
+    integer, intent(in) :: nspec
+
+    if (size(ftypes, 1) /= OHHELP_FTYPE_ENTRY_COUNT) error stop "OhHelp ftype entry count mismatch"
+    if (size(ftypes, 2) < OHHELP_FIELD_COUNT + 1) error stop "OhHelp ftype table is too small"
+    if (nspec <= 0) error stop "OhHelp field type nspec must be positive"
+
+    ftypes = 0
+    ! [element-size, extent-lower, extent-upper, bcast-lower, bcast-upper, reduce-lower, reduce-upper]
+    ! The electric field packs Ex/Ey/Ez together and follows the MPIEMSES3D FEB
+    ! descriptor shape so secondary field refresh can use OhHelp bcast once
+    ! DRIFT flat slices are bridged through fsizes-aware scratch buffers.
+    ftypes(:, OHHELP_FIELD_ELECTRIC) = [3, -1, 2, -1, 2, 0, 0]
+    ftypes(:, OHHELP_FIELD_CHARGING) = [2 * nspec, 0, 0, -1, 2, 0, 0]
+    ftypes(1, OHHELP_FIELD_COUNT + 1) = 0
+  end subroutine configure_ohhelp_field_types
 
   subroutine clear_ohhelp_runtime_state(state)
     type(t_OhhelpRuntimeState), intent(inout) :: state

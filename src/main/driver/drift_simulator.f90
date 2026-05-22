@@ -200,7 +200,8 @@ contains
         ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
         global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
         ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
-        charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel) &
+        charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
+        broadcast_secondary=.true. &
       )
     end if
     particle_count = 0
@@ -318,7 +319,8 @@ contains
             ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
             global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
             ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
-            charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel) &
+            charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
+            broadcast_secondary=.true. &
           )
           ohhelp_regions%flux(OHHELP_PRIMARY) = flux
         end if

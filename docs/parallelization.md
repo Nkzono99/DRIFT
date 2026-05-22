@@ -25,16 +25,17 @@ MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / seco
     MPI-HDF5 file へ集約する。
 
 field input は MPI/spatial 実行時に `/grid/x,y,z` と component offset だけを metadata として読み、
-`Ex/Ey/Ez` は primary と OhHelp secondary region ごとに HDF5 hyperslab で読む経路へ移行済みです。
-charging LUT も primary と OhHelp secondary region ごとに必要 node row block だけを HDF5 から読み、
-`psi_eq/tau_Q` の global product を rank 数分複製しない経路へ移行済みです。
+primary region の `Ex/Ey/Ez` は HDF5 hyperslab で読みます。OhHelp secondary region は
+runtime 本線では filesystem から再読込せず、owner primary から OhHelp communicator の
+real broadcast 経路で更新します。charging LUT も primary だけ必要 node row block を HDF5 から読み、
+secondary の `psi_eq/tau_Q` は同じ broadcast refresh で満たすため、global product を rank 数分
+複製しません。
 
 OhHelp の `oh_particle` には DRIFT の粒子 payload を持たせていますが、`x/y/z` と `vx/vy/vz` は
-OhHelp の grid-normalized coordinate/step velocity です。一方、`t_DustParticle` は SI 単位の
-position/velocity を持ちます。この変換は `drift_internal_units` の grid/step unit 係数を使い、
+OhHelp の grid-normalized coordinate/step velocity です。OhHelp 経路では active loop の主記憶を
+`pbuf/pbase` に寄せ、SI 単位の `t_DustParticle` view は入出力や非 OhHelp 経路との境界でだけ
+materialize します。この変換は `drift_internal_units` の grid/step unit 係数を使い、
 `drift_ohhelp_particle_codec` に閉じ込めています。
-OhHelp 実行時に active storage を `pbuf` へ寄せる場合も、SI/grid-normalized の境界をここに
-残す方針です。
 
 ## OhHelp 移行の対象
 
@@ -69,18 +70,20 @@ secondary subdomain へ分散できても、その後の力評価と蓄積が ol
 参照してしまうため不正です。
 
 DRIFT ではこの構造を `t_OhhelpRegionSet` に実装しています。field grid と charging LUT は必要領域だけの
-HDF5 local read に移しました。次は secondary refresh を filesystem reload から OhHelp broadcast へ寄せる段階です。
+HDF5 local read に移し、`oh3_transbound` 後に secondary が必要になった場合は OhHelp broadcast 経路で
+primary から secondary buffer を更新します。
 
 方針は次の通りです。
 
 - 初期 primary region は HDF5 hyperslab read で rank-local に読む。実装済み。
-- `oh3_transbound` 後に secondary が必要になった場合は、MPIEMSES3D と同様に
-  `oh3_bcast_field(primary, secondary, ftype)` で owner primary から helper secondary へ
-  grid-like product を配る。現状の field secondary refresh は HDF5 hyperslab fallback。
+- `oh3_transbound` 後に secondary が必要になった場合は、owner primary から helper secondary へ
+  field/charging product を配る。現状は DRIFT の flat slice 配列を OhHelp communicator の
+  real broadcast に pack/unpack し、`oh3_bcast_field` そのものを使うための field descriptor も
+  runtime に登録している。
 - `field_grid` の `Ex/Ey/Ez` と `charging_table` の `psi_eq/tau_q` は OhHelp field type として
-  登録できる形へ寄せる。`finbound` primitive は小さければ global metadata のまま持ち、
+  登録済み。次は flat arrays を `fsizes` lower-bound 付き dense buffer へ寄せる。`finbound` primitive は小さければ global metadata のまま持ち、
   collision cache だけ region-local に作る。
-- HDF5 hyperslab reload は restart/fallback と、OhHelp field registration が未対応の product 用に残す。
+- HDF5 hyperslab reload は initial primary load、restart/fallback、OhHelp field registration が未対応の product 用に残す。
 
 この方針を採る理由は、secondary は「owner primary の subdomain を一時的に支援する実行領域」なので、
 共有 filesystem から各 helper rank が読み直すより、OhHelp communicator 上で owner primary から
@@ -107,13 +110,13 @@ rank-local 化の対象は次です。
    - config に `[parallel].nodes = [nx, ny, nz]` を追加する。
    - `nodes` 積が MPI communicator size と一致しない場合は起動時に停止する。
    - まず load balancing なしで、global grid から local bounds と ghost bounds を決める。
-3. Grid product を local allocation に変える。部分実装。
+3. Grid product を local allocation に変える。実装済み、layout 最適化は継続。
    - field は metadata-only global read + HDF5 hyperslab local read に移行済み。
    - charging は HDF5 row-block local read に移行済み。
    - flux accumulator は local slab を使う。
    - particle 位置は SI 座標のまま保持し、lookup 時だけ local fractional coordinate に変換する。
    - output は local hyperslab write + flush を本線にする。
-   - 次に OhHelp `oh3_bcast_field` secondary refresh へ置き換える。
+   - runtime 本線の secondary field/charging refresh は OhHelp communicator broadcast へ移行済み。
 4. 粒子 ownership と migration を入れる。実装済み。
    - release source は `oh3_map_particle_to_subdomain` で owner rank を決め、owner だけが粒子を生成する。
    - step 後に subdomain 外へ出た粒子を migration buffer へ移し、OhHelp-compatible owner へ送る。
@@ -182,16 +185,18 @@ native OhHelp の `pbuf/maxlocalp` が初期化時に固定されるため、通
 OhHelp の `oh2_max_local_particles` による global 予測 + margin から初期 `maxlocalp` を決めます。
 それでも超過した場合は明示停止します。
 
-未完の最適化は、field/charging secondary refresh の filesystem reload を
-なくすことです。次の実装では `oh3_init` の `ftypes/cfields/fsizes` を DRIFT の
-`Ex/Ey/Ez/psi_eq/tau_q` に合わせて設定し、secondary 有効化時に `oh3_bcast_field` で primary から
-secondary へ配ります。初期 load と fallback には HDF5 hyperslab read を使います。
+field/charging secondary refresh は filesystem reload ではなく OhHelp broadcast 経路へ移しています。
+`oh3_init` には `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。ただし DRIFT の
+runtime field storage はまだ flat arrays なので、現状の refresh は `oh3_bcast_field` と同じ
+OhHelp family communicator broadcast primitive へ pack/unpack しています。次の最適化は、
+MPIEMSES3D と同様に `fsizes` lower-bound 付き dense buffer を直接持ち、
+`oh3_bcast_field(primary, secondary, ftype)` へ直結することです。
 
 ## 近い上限見積もり
 
-charging input は local read 化済みですが、row-block read は subdomain の y-z row 数に比例して
-HDF5 read call が増えます。最終的には OhHelp broadcast refresh と batched hyperslab selection で
-filesystem への細かい reload を減らす必要があります。
+charging input は local read 化済みですが、primary row-block read は subdomain の y-z row 数に比例して
+HDF5 read call が増えます。secondary reload は OhHelp broadcast 化済みなので、残る I/O 最適化は
+primary 側の batched hyperslab selection です。
 prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。
 
 - dense surface mesh 依存を release / accumulation / collision から外す。

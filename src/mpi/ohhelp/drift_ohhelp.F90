@@ -9,15 +9,17 @@
 module drift_ohhelp
   use iso_c_binding, only: c_double, c_int
   use mpi, only: MPI_DOUBLE_PRECISION, MPI_SUM
-  use ohhelp1, only: oh1_reduce
+  use ohhelp1, only: oh1_broadcast, oh1_reduce
   use oh_type, only: oh_mycomm, oh_particle, OH_PCL_ALIVE
   implicit none
   private
   public :: OH_PCL_ALIVE
   public :: oh_mycomm
   public :: oh_particle
+  public :: oh3_bcast_field
   public :: oh3_init
   public :: oh3_transbound
+  public :: ohhelp_broadcast_real
   public :: ohhelp_reduce_real_sum
 
   interface
@@ -57,9 +59,36 @@ module drift_ohhelp
       integer(c_int), intent(in) :: currmode
       integer(c_int), intent(in) :: stats
     end function oh3_transbound
+
+    subroutine oh3_bcast_field(pfld, sfld, ftype) bind(C, name="oh3_bcast_field_")
+      import :: c_double, c_int
+      real(c_double), intent(in) :: pfld
+      real(c_double), intent(out) :: sfld
+      integer(c_int), intent(in) :: ftype
+    end subroutine oh3_bcast_field
   end interface
 
 contains
+
+  subroutine ohhelp_broadcast_real(primary, secondary)
+    real(c_double), intent(inout) :: primary(:)
+    real(c_double), intent(inout) :: secondary(:)
+    real(c_double) :: primary_dummy(1)
+    real(c_double) :: secondary_dummy(1)
+
+    primary_dummy = 0.0_c_double
+    secondary_dummy = 0.0_c_double
+    if (size(primary) > 0 .and. size(secondary) > 0) then
+      call oh1_broadcast(primary(1), secondary(1), size(primary), size(secondary), &
+        MPI_DOUBLE_PRECISION, MPI_DOUBLE_PRECISION)
+    else if (size(primary) > 0) then
+      call oh1_broadcast(primary(1), secondary_dummy(1), size(primary), 0, &
+        MPI_DOUBLE_PRECISION, MPI_DOUBLE_PRECISION)
+    else if (size(secondary) > 0) then
+      call oh1_broadcast(primary_dummy(1), secondary(1), 0, size(secondary), &
+        MPI_DOUBLE_PRECISION, MPI_DOUBLE_PRECISION)
+    end if
+  end subroutine ohhelp_broadcast_real
 
   subroutine ohhelp_reduce_real_sum(primary, secondary)
     real(c_double), intent(inout) :: primary(:)

@@ -127,6 +127,8 @@ contains
     type(oh_particle) :: particle
     integer :: pbase(3)
 
+    call reset_ohhelp_particles(pbuf)
+    call reset_ohhelp_particle(particle)
     pbase = [0, 1, 3]
     pbuf(1)%pid = 10
     pbuf(2)%pid = 20
@@ -142,6 +144,42 @@ contains
     call assert_equal_int("single append preserves secondary first", pbuf(3)%pid, 20)
     call assert_equal_int("single append preserves secondary last", pbuf(4)%pid, 30)
   end subroutine test_ohhelp_single_primary_append
+
+  subroutine reset_ohhelp_particles(particles)
+    type(oh_particle), intent(out) :: particles(:)
+    integer :: i
+
+    do i = 1, size(particles)
+      call reset_ohhelp_particle(particles(i))
+    end do
+  end subroutine reset_ohhelp_particles
+
+  subroutine reset_ohhelp_particle(particle)
+    type(oh_particle), intent(out) :: particle
+
+    particle%x = 0.0_dp
+    particle%y = 0.0_dp
+    particle%z = 0.0_dp
+    particle%vx = 0.0_dp
+    particle%vy = 0.0_dp
+    particle%vz = 0.0_dp
+    particle%radius = 0.0_dp
+    particle%mass = 0.0_dp
+    particle%charge = 0.0_dp
+    particle%weight = 0.0_dp
+    particle%source_time = 0.0_dp
+    particle%flight_time = 0.0_dp
+    particle%flight_distance = 0.0_dp
+    particle%source_area = 0.0_dp
+    particle%pid = 0
+    particle%preside = 0
+    particle%trace_id = 0
+    particle%nid = 0
+    particle%spec = 0
+    particle%source_face = 0
+    particle%size_bin = 0
+    particle%status = 0
+  end subroutine reset_ohhelp_particle
 
   subroutine test_ohhelp_buffer_sync()
     type(t_FieldGrid) :: field_grid

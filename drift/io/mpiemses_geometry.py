@@ -56,6 +56,14 @@ class _CircleParams:
     axis: str
 
 
+@dataclass(frozen=True)
+class _PlaneCircleHoleParams:
+    lower: np.ndarray
+    upper: np.ndarray
+    radius: float
+    height: float
+
+
 def _mesh_resolution(target_length: float | None) -> float | None:
     if target_length is None:
         return None
@@ -540,23 +548,14 @@ def _cylinder_primitives(
 
 
 def _box_primitives(shape: object, tag: int) -> list[FinboundPrimitive]:
-    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
     return [
-        _axis_rectangle_primitive("z", [xmin, ymin, zmin], xmax - xmin, ymax - ymin, tag),
-        _axis_rectangle_primitive("z", [xmin, ymin, zmax], xmax - xmin, ymax - ymin, tag),
-        _axis_rectangle_primitive("x", [xmin, ymin, zmin], ymax - ymin, zmax - zmin, tag),
-        _axis_rectangle_primitive("x", [xmax, ymin, zmin], ymax - ymin, zmax - zmin, tag),
-        _axis_rectangle_primitive("y", [xmin, ymin, zmin], zmax - zmin, xmax - xmin, tag),
-        _axis_rectangle_primitive("y", [xmin, ymax, zmin], zmax - zmin, xmax - xmin, tag),
+        _axis_rectangle_primitive(axis, origin, width_a, width_b, tag)
+        for axis, origin, width_a, width_b in _box_face_specs(shape)
     ]
 
 
 def _quad_primitives(corners: object, tag: int) -> list[FinboundPrimitive]:
-    array = np.asarray(corners, dtype=np.float64)
-    if array.shape == (3, 4):
-        array = array.T
-    if array.shape != (4, 3):
-        raise ValueError("rectangle_corners must have shape (3,4) or (4,3)")
+    array = _quad_corners(corners)
     return [
         _primitive("triangle", tag, array[[0, 1, 2], :].reshape(-1).tolist()),
         _primitive("triangle", tag, array[[0, 2, 3], :].reshape(-1).tolist()),
@@ -588,11 +587,7 @@ def _rectangle_plane(shape: object, *, target_length: float | None = None) -> Su
 
 
 def _quad_mesh(corners: object, *, target_length: float | None = None) -> SurfaceMesh:
-    array = np.asarray(corners, dtype=np.float64)
-    if array.shape == (3, 4):
-        array = array.T
-    if array.shape != (4, 3):
-        raise ValueError("rectangle_corners must have shape (3,4) or (4,3)")
+    array = _quad_corners(corners)
     nu = _segment_count(
         max(float(np.linalg.norm(array[1] - array[0])), float(np.linalg.norm(array[2] - array[3]))),
         target_length,
@@ -620,6 +615,15 @@ def _quad_mesh(corners: object, *, target_length: float | None = None) -> Surfac
             faces.append([a, b, c])
             faces.append([a, c, d])
     return SurfaceMesh.from_arrays(vertices=np.asarray(vertices), faces=np.asarray(faces, dtype=np.int64))
+
+
+def _quad_corners(corners: object) -> np.ndarray:
+    array = np.asarray(corners, dtype=np.float64)
+    if array.shape == (3, 4):
+        array = array.T
+    if array.shape != (4, 3):
+        raise ValueError("rectangle_corners must have shape (3,4) or (4,3)")
+    return array
 
 
 def _axis_rectangle_mesh(
@@ -1087,17 +1091,24 @@ def _ellipsoid_hole_mesh(
 
 
 def _box_mesh(shape: object, *, target_length: float | None = None) -> SurfaceMesh:
-    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
     return _combine_meshes(
         [
-            _rectangle_plane([xmin, xmax, ymin, ymax, zmin, zmin], target_length=target_length),
-            _rectangle_plane([xmin, xmax, ymin, ymax, zmax, zmax], target_length=target_length),
-            _rectangle_plane([xmin, xmin, ymin, ymax, zmin, zmax], target_length=target_length),
-            _rectangle_plane([xmax, xmax, ymin, ymax, zmin, zmax], target_length=target_length),
-            _rectangle_plane([xmin, xmax, ymin, ymin, zmin, zmax], target_length=target_length),
-            _rectangle_plane([xmin, xmax, ymax, ymax, zmin, zmax], target_length=target_length),
+            _axis_rectangle_mesh(axis, origin, width_a, width_b, target_length)
+            for axis, origin, width_a, width_b in _box_face_specs(shape)
         ]
     )
+
+
+def _box_face_specs(shape: object) -> list[tuple[str, list[float], float, float]]:
+    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
+    return [
+        ("z", [xmin, ymin, zmin], xmax - xmin, ymax - ymin),
+        ("z", [xmin, ymin, zmax], xmax - xmin, ymax - ymin),
+        ("x", [xmin, ymin, zmin], ymax - ymin, zmax - zmin),
+        ("x", [xmax, ymin, zmin], ymax - ymin, zmax - zmin),
+        ("y", [xmin, ymin, zmin], zmax - zmin, xmax - xmin),
+        ("y", [xmin, ymax, zmin], zmax - zmin, xmax - xmin),
+    ]
 
 
 def _sphere_mesh(
@@ -1446,22 +1457,13 @@ def _plane_with_circle_hole_primitives(
     domain: tuple[float, float, float],
     tag: int,
 ) -> list[FinboundPrimitive]:
-    zlower = _entry_value(entry, "plane_with_circle_hole_zlower", None)
-    height = _entry_value(entry, "plane_with_circle_hole_height", None)
-    radius = _entry_value(entry, "plane_with_circle_hole_radius", None)
-    if zlower is None or height is None or radius is None:
+    params = _plane_with_circle_hole_params(entry, domain)
+    if params is None:
         return []
-    zlower = float(zlower)
-    height = float(height)
-    radius = float(radius)
-    if height <= 0.0 or radius <= 0.0:
-        raise ValueError("plane-with-circle-hole height and radius must be positive")
-    lower = [0.5 * domain[0], 0.5 * domain[1], zlower]
-    upper = [lower[0], lower[1], zlower + height]
     return [
-        _primitive("plane_circle_hole_z", tag, [*upper, radius]),
-        _primitive("cylinder_z", tag, [*lower, radius, height]),
-        _primitive("plane_circle_hole_z", tag, [*lower, radius]),
+        _primitive("plane_circle_hole_z", tag, [*params.upper.tolist(), params.radius]),
+        _primitive("cylinder_z", tag, [*params.lower.tolist(), params.radius, params.height]),
+        _primitive("plane_circle_hole_z", tag, [*params.lower.tolist(), params.radius]),
     ]
 
 
@@ -1470,6 +1472,29 @@ def _plane_with_circle_hole_surface_mesh(
     domain: tuple[float, float, float],
     target_length: float | None,
 ) -> Optional[SurfaceMesh]:
+    params = _plane_with_circle_hole_params(entry, domain)
+    if params is None:
+        return None
+    return _combine_meshes(
+        [
+            _plane_with_circle_mesh(params.upper, params.radius, "z", domain, target_length=target_length),
+            _cylinder_mesh(
+                params.lower,
+                params.radius,
+                params.height,
+                "z",
+                open_side=True,
+                target_length=target_length,
+            ),
+            _plane_with_circle_mesh(params.lower, params.radius, "z", domain, target_length=target_length),
+        ]
+    )
+
+
+def _plane_with_circle_hole_params(
+    entry: dict,
+    domain: tuple[float, float, float],
+) -> Optional[_PlaneCircleHoleParams]:
     zlower = _entry_value(entry, "plane_with_circle_hole_zlower", None)
     height = _entry_value(entry, "plane_with_circle_hole_height", None)
     radius = _entry_value(entry, "plane_with_circle_hole_radius", None)
@@ -1483,13 +1508,7 @@ def _plane_with_circle_hole_surface_mesh(
     lower = np.array([0.5 * domain[0], 0.5 * domain[1], zlower], dtype=np.float64)
     upper = lower.copy()
     upper[2] = zlower + height
-    return _combine_meshes(
-        [
-            _plane_with_circle_mesh(upper, radius, "z", domain, target_length=target_length),
-            _cylinder_mesh(lower, radius, height, "z", open_side=True, target_length=target_length),
-            _plane_with_circle_mesh(lower, radius, "z", domain, target_length=target_length),
-        ]
-    )
+    return _PlaneCircleHoleParams(lower=lower, upper=upper, radius=radius, height=height)
 
 
 def _plane_axes(axis: str) -> tuple[int, int]:

@@ -1,24 +1,30 @@
 module drift_simulator_ohhelp
+  use drift_config, only: t_DriftConfig
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: t_FinboundCollisionGeometry
   use drift_kinds, only: dp
+  use drift_ohhelp, only: oh_particle
   use drift_ohhelp_constants, only: OHHELP_REGION_COUNT, OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, &
     copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
     reduce_ohhelp_region_flux, t_OhhelpRegionSet
   use drift_ohhelp_runtime, only: t_OhhelpRuntimeState, transbound_ohhelp_runtime_state, update_ohhelp_particle_counts
-  use drift_ohhelp_spatial, only: append_particles_to_ohhelp_primary, dust_particle_to_ohhelp, &
+  use drift_ohhelp_spatial, only: append_ohhelp_particle_to_primary, append_particles_to_ohhelp_primary, &
+    dust_particle_to_ohhelp, &
     restore_dust_particle_payload_from_ohhelp, &
     restore_particles_from_ohhelp_buffer
   use drift_particle, only: t_DustParticle
   use drift_particle_storage, only: ensure_particle_capacity
+  use drift_simulation_accumulators, only: accumulate_grid_generation_cic, particle_solid_volume
   use drift_simulation_particles, only: advance_particle_state, t_ParticleAdvanceOptions
-  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
+  use drift_simulation_source, only: fill_particle_from_launch_table
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_SurfaceMesh
   implicit none
   private
 
   public :: advance_ohhelp_particle_buffer
   public :: compact_ohhelp_particle_view_to_inactive
+  public :: inject_ohhelp_particles_to_primary
   public :: materialize_ohhelp_particle_view
   public :: prepare_ohhelp_for_output
   public :: sync_ohhelp_particles_before_advance
@@ -48,6 +54,67 @@ contains
       impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
     )
   end subroutine prepare_ohhelp_for_output
+
+  subroutine inject_ohhelp_particles_to_primary( &
+    config, launch_table, ohhelp_state, ownership_field_grid, nodes, next_particle_id, step, generated_count, &
+    local_macro_particles_per_step, particle_weight, generated_weight, generated_charge, generated_volume, flux &
+  )
+    type(t_DriftConfig), intent(in) :: config
+    type(t_LaunchTable), intent(inout) :: launch_table
+    type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
+    type(t_FieldGrid), intent(in) :: ownership_field_grid
+    integer, intent(in) :: nodes(3)
+    integer, intent(inout) :: next_particle_id
+    integer, intent(in) :: step
+    integer, intent(out) :: generated_count
+    integer, intent(in) :: local_macro_particles_per_step
+    real(dp), intent(out) :: particle_weight
+    real(dp), intent(out) :: generated_weight
+    real(dp), intent(out) :: generated_charge
+    real(dp), intent(out) :: generated_volume
+    type(t_FluxAccumulator), intent(inout) :: flux
+    type(t_DustParticle) :: particle
+    type(oh_particle) :: packed_particle
+    integer :: emit_count
+    integer :: end_step
+    integer :: i
+
+    generated_count = 0
+    particle_weight = 0.0_dp
+    generated_weight = 0.0_dp
+    generated_charge = 0.0_dp
+    generated_volume = 0.0_dp
+    if (config%macro_particles_per_step <= 0 .or. local_macro_particles_per_step <= 0) return
+    if (.not. launch_table%enabled) error stop "source.release_kernels is required for dust release"
+    if (launch_table%count <= 0 .or. launch_table%total_rate <= 0.0_dp) return
+    if (step < config%source_start_step) return
+    end_step = config%source_end_step
+    if (end_step < 0) end_step = config%max_steps
+    if (step > end_step) return
+    if (.not. allocated(ohhelp_state%pbuf)) error stop "OhHelp particle buffer is not allocated"
+
+    emit_count = local_macro_particles_per_step
+    do i = 1, emit_count
+      particle = t_DustParticle()
+      call fill_particle_from_launch_table(config, launch_table, particle, particle_weight, local_macro_particles_per_step)
+      if (particle_weight < 0.0_dp) exit
+      particle%id = next_particle_id
+      particle%weight = particle_weight
+      particle%source_time = real(step, dp) * config%dt
+      particle%flight_time = 0.0_dp
+      particle%flight_distance = 0.0_dp
+      particle%status = 0
+      call accumulate_grid_generation_cic(flux, particle, use_atomic=.false.)
+      generated_weight = generated_weight + particle_weight
+      generated_charge = generated_charge + particle_weight * particle%charge
+      generated_volume = generated_volume + particle_weight * particle_solid_volume(particle%radius)
+      call dust_particle_to_ohhelp(particle, ownership_field_grid, nodes, packed_particle, dt=config%dt)
+      call append_ohhelp_particle_to_primary(packed_particle, ohhelp_state%pbuf, ohhelp_state%pbase)
+      next_particle_id = next_particle_id + 1
+      generated_count = generated_count + 1
+    end do
+    call update_ohhelp_particle_counts(ohhelp_state)
+  end subroutine inject_ohhelp_particles_to_primary
 
   subroutine sync_ohhelp_particles_before_advance( &
     ohhelp_state, particles, particle_count, field_grid, nodes, dt, regions, primary_append_first, &

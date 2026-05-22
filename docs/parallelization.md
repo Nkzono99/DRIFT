@@ -77,11 +77,10 @@ primary から secondary buffer を更新します。
 
 - 初期 primary region は HDF5 hyperslab read で rank-local に読む。実装済み。
 - `oh3_transbound` 後に secondary が必要になった場合は、owner primary から helper secondary へ
-  field/charging product を配る。現状は DRIFT の flat slice 配列を OhHelp communicator の
-  real broadcast に pack/unpack し、`oh3_bcast_field` そのものを使うための field descriptor も
-  runtime に登録している。
+  field/charging product を配る。現状は DRIFT の flat slice 配列を `fsizes` lower-bound 付き
+  scratch buffer に pack/unpack し、OhHelp field descriptor と `oh3_bcast_field` で配る。
 - `field_grid` の `Ex/Ey/Ez` と `charging_table` の `psi_eq/tau_q` は OhHelp field type として
-  登録済み。次は flat arrays を `fsizes` lower-bound 付き dense buffer へ寄せる。`finbound` primitive は小さければ global metadata のまま持ち、
+  登録済み。`finbound` primitive は小さければ global metadata のまま持ち、
   collision cache だけ region-local に作る。
 - HDF5 hyperslab reload は initial primary load、restart/fallback、OhHelp field registration が未対応の product 用に残す。
 
@@ -170,12 +169,15 @@ rank-local 化の対象は次です。
 
 接続済みの部分は release source の spatial compact、primary/secondary region state、
 native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` 上の active particle advance、
-field HDF5 hyperslab load、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と
-final output hyperslab 集約です。
+field HDF5 hyperslab load、charging row-block load、secondary field/charging `oh3_bcast_field`
+refresh、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と final output hyperslab
+集約です。
 
-OhHelp 実行では、advance と transbound の active storage は native `pbuf/pbase` です。
-`t_DustParticle(:)` は source injection、trajectory/history、diagnostics/output の SI view として
-境界で復元します。`advance_ohhelp_particle_buffer` は `pbuf` の active 粒子を 1 粒子ずつ
+OhHelp 実行では、source injection、advance、transbound の active storage は native `pbuf/pbase` です。
+`t_DustParticle(:)` は inactive particle と trajectory/history、diagnostics/output の SI view として
+境界で復元します。source injection は一時的な `t_DustParticle` view で launch table を sample し、
+その場で `oh_particle` へ変換して primary `pbuf` に挿入します。`advance_ohhelp_particle_buffer` は
+`pbuf` の active 粒子を 1 粒子ずつ
 `t_DustParticle` view に戻して `advance_particle_state` を通し、active のまま残ったものだけを
 `pbuf` に詰め直します。stuck/escaped になった粒子は `particles(:)` view 側へ退避し、
 `oh3_transbound` へは渡しません。
@@ -187,10 +189,10 @@ OhHelp の `oh2_max_local_particles` による global 予測 + margin から初�
 
 field/charging secondary refresh は filesystem reload ではなく OhHelp broadcast 経路へ移しています。
 `oh3_init` には `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。ただし DRIFT の
-runtime field storage はまだ flat arrays なので、現状の refresh は `oh3_bcast_field` と同じ
-OhHelp family communicator broadcast primitive へ pack/unpack しています。次の最適化は、
-MPIEMSES3D と同様に `fsizes` lower-bound 付き dense buffer を直接持ち、
-`oh3_bcast_field(primary, secondary, ftype)` へ直結することです。
+runtime field storage はまだ flat arrays なので、現状の refresh は `fsizes` lower-bound 付き
+scratch buffer を作り、そこへ flat arrays を pack して `oh3_bcast_field(primary, secondary, ftype)` を
+呼びます。次の最適化は、MPIEMSES3D と同様に runtime field storage 自体を `fsizes` lower-bound 付き
+dense buffer に寄せ、scratch pack/unpack を減らすことです。
 
 ## 近い上限見積もり
 

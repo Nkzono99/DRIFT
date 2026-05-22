@@ -26,8 +26,8 @@ module drift_simulator
   use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
     write_text_diagnostics
   use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, compact_ohhelp_particle_view_to_inactive, &
-    materialize_ohhelp_particle_view, prepare_ohhelp_for_output, sync_ohhelp_particles_before_advance, &
-    transbound_ohhelp_particle_buffer
+    inject_ohhelp_particles_to_primary, materialize_ohhelp_particle_view, prepare_ohhelp_for_output, &
+    sync_ohhelp_particles_before_advance, transbound_ohhelp_particle_buffer
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_flux_accumulator_spatial
@@ -201,7 +201,7 @@ contains
         global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
         ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
         charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
-        broadcast_secondary=.true. &
+        broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
       )
     end if
     particle_count = 0
@@ -226,33 +226,29 @@ contains
         ohhelp_particles_materialized = .false.
       end if
       old_particle_count = particle_count
-      required_particle_capacity = particle_count + max(0, local_macro_particles_per_step)
-      call ensure_particle_capacity(particles, required_particle_capacity)
-      call inject_particles( &
-        config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
-        local_macro_particles_per_step, particle_weight, step_generated_weight, step_generated_charge, &
-        step_generated_volume &
-      )
+      if (ohhelp_enabled) then
+        call inject_ohhelp_particles_to_primary( &
+          config, launch_table, ohhelp_state, ownership_field_grid, config%parallel_nodes, next_particle_id, step, &
+          generated_this_step, local_macro_particles_per_step, particle_weight, step_generated_weight, &
+          step_generated_charge, step_generated_volume, ohhelp_regions%flux(OHHELP_PRIMARY) &
+        )
+      else
+        required_particle_capacity = particle_count + max(0, local_macro_particles_per_step)
+        call ensure_particle_capacity(particles, required_particle_capacity)
+        call inject_particles( &
+          config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
+          local_macro_particles_per_step, particle_weight, step_generated_weight, step_generated_charge, &
+          step_generated_volume &
+        )
+      end if
       if (generated_this_step > 0) then
         total_generated_weight = total_generated_weight + step_generated_weight
         generated_charge = generated_charge + step_generated_charge
         generated_volume = generated_volume + step_generated_volume
-        do iparticle = old_particle_count + 1, particle_count
-          if (ohhelp_enabled) then
-            call accumulate_grid_generation_cic( &
-              ohhelp_regions%flux(OHHELP_PRIMARY), particles(iparticle), use_atomic=.false. &
-            )
-          else
+        if (.not. ohhelp_enabled) then
+          do iparticle = old_particle_count + 1, particle_count
             call accumulate_grid_generation_cic(flux, particles(iparticle), use_atomic=.false.)
-          end if
-        end do
-        if (ohhelp_enabled) then
-          call sync_ohhelp_particles_before_advance( &
-            ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
-            ohhelp_regions, old_particle_count + 1, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
-          )
-          call compact_ohhelp_particle_view_to_inactive(particles, particle_count)
-          ohhelp_particles_materialized = .false.
+          end do
         end if
       end if
 
@@ -320,7 +316,7 @@ contains
             global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
             ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
             charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
-            broadcast_secondary=.true. &
+            broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
           )
           ohhelp_regions%flux(OHHELP_PRIMARY) = flux
         end if

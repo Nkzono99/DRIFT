@@ -4,7 +4,7 @@ program test_ohhelp_build
   use drift_kinds, only: dp
   use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle
   use drift_ohhelp_runtime, only: clear_ohhelp_runtime_state, configure_ohhelp_runtime_state, t_OhhelpRuntimeState
-  use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
+  use drift_ohhelp_spatial, only: append_ohhelp_particle_to_primary, dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
     ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp, &
     restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, materialize_ohhelp_particle_view
@@ -16,6 +16,7 @@ program test_ohhelp_build
 
   call test_ohhelp_particle_adapter()
   call test_ohhelp_particle_payload_roundtrip()
+  call test_ohhelp_single_primary_append()
   call test_ohhelp_buffer_sync()
   call test_ohhelp_buffer_advance()
 
@@ -120,6 +121,27 @@ contains
     call assert_equal_int("OhHelp payload source face", restored%source_face, particle%source_face)
     call assert_equal_int("OhHelp payload size bin", restored%size_bin, particle%size_bin)
   end subroutine test_ohhelp_particle_payload_roundtrip
+
+  subroutine test_ohhelp_single_primary_append()
+    type(oh_particle) :: pbuf(4)
+    type(oh_particle) :: particle
+    integer :: pbase(3)
+
+    pbase = [0, 1, 3]
+    pbuf(1)%pid = 10
+    pbuf(2)%pid = 20
+    pbuf(3)%pid = 30
+    particle%pid = 99
+
+    call append_ohhelp_particle_to_primary(particle, pbuf, pbase)
+
+    call assert_equal_int("single append primary count", pbase(2), 2)
+    call assert_equal_int("single append total count", pbase(3), 4)
+    call assert_equal_int("single append existing primary", pbuf(1)%pid, 10)
+    call assert_equal_int("single append inserted primary", pbuf(2)%pid, 99)
+    call assert_equal_int("single append preserves secondary first", pbuf(3)%pid, 20)
+    call assert_equal_int("single append preserves secondary last", pbuf(4)%pid, 30)
+  end subroutine test_ohhelp_single_primary_append
 
   subroutine test_ohhelp_buffer_sync()
     type(t_FieldGrid) :: field_grid

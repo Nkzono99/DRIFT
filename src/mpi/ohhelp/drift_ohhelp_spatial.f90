@@ -12,6 +12,7 @@ module drift_ohhelp_spatial
   public :: ohhelp_grid_coordinate
   public :: ohhelp_owner_rank_for_position
   public :: restore_dust_particle_payload_from_ohhelp
+  public :: append_ohhelp_particle_to_primary
   public :: append_particles_to_ohhelp_primary
   public :: restore_particles_from_ohhelp_buffer
   public :: sync_particles_to_ohhelp_buffer_by_region_ranges
@@ -124,6 +125,27 @@ contains
     pbase(2) = primary_count + active_new_count
     pbase(3) = total_count + active_new_count
   end subroutine append_particles_to_ohhelp_primary
+
+  subroutine append_ohhelp_particle_to_primary(particle, pbuf, pbase)
+    type(oh_particle), intent(in) :: particle
+    type(oh_particle), intent(inout) :: pbuf(:)
+    integer, intent(inout) :: pbase(3)
+    integer :: primary_count
+    integer :: total_count
+    integer :: secondary_count
+
+    if (any(pbase < 0) .or. pbase(2) > pbase(3)) error stop "invalid OhHelp particle bases"
+    primary_count = pbase(2)
+    total_count = pbase(3)
+    secondary_count = total_count - primary_count
+    if (total_count + 1 > size(pbuf)) error stop "OhHelp particle buffer is too small"
+    if (secondary_count > 0) then
+      pbuf(primary_count + 2:total_count + 1) = pbuf(primary_count + 1:total_count)
+    end if
+    pbuf(primary_count + 1) = particle
+    pbase(2) = primary_count + 1
+    pbase(3) = total_count + 1
+  end subroutine append_ohhelp_particle_to_primary
 
   subroutine restore_particles_from_ohhelp_buffer(pbuf, pbase, field_grid, particles, particle_count, dt)
     type(oh_particle), intent(in) :: pbuf(:)

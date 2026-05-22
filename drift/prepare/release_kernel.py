@@ -18,11 +18,14 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
+from drift.prepare.release_distributions import has_explicit_scalar_distribution
+from drift.prepare.release_distributions import launch_direction_from_config
+from drift.prepare.release_distributions import scalar_distribution_from_launch
+from drift.prepare.release_distributions import velocity_distribution_from_samples
 from drift.prepare.release_assignment import ReleaseAssignment
 from drift.prepare.release_assignment import read_release_assignment
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
-from drift.release.stochastic import weighted_histogram_distribution
 
 
 @dataclass(frozen=True)
@@ -87,9 +90,9 @@ def build_simple_release_kernel(
     charge = float(launch.get("charge", 0.0))
     adhesion_model = AdhesionModel.from_config(adhesion)
     diagnostics = adhesion_diagnostics(adhesion_model, radii, face_id.size)
-    velocity = _scalar_distribution_from_launch(launch, prefix="speed", default=speed)
-    charge_distribution = _scalar_distribution_from_launch(launch, prefix="charge", default=charge)
-    direction = _launch_direction_from_config(launch)
+    velocity = scalar_distribution_from_launch(launch, prefix="speed", default=speed)
+    charge_distribution = scalar_distribution_from_launch(launch, prefix="charge", default=charge)
+    direction = launch_direction_from_config(launch)
     beach_results = _build_beach_release_results(
         inputs.beach_paths,
         beach,
@@ -128,11 +131,11 @@ def build_simple_release_kernel(
                 j_emit *= release_allowed
     use_beach_velocity_samples = (
         beach_result.velocity_samples.size
-        and not _has_explicit_scalar_distribution(launch, "speed")
+        and not has_explicit_scalar_distribution(launch, "speed")
         and (("speed" not in launch) or speed <= 0.0)
     )
     if use_beach_velocity_samples:
-        velocity = _velocity_distribution_from_samples(
+        velocity = velocity_distribution_from_samples(
             beach_result.velocity_samples,
             weights=beach_result.sample_weight,
             default=speed,
@@ -534,116 +537,6 @@ def _as_bool(value: object) -> bool:
     if isinstance(value, str):
         return value.strip().lower() not in {"0", "false", "no", "off"}
     return bool(value)
-
-
-def _velocity_distribution_from_samples(
-    samples: np.ndarray,
-    *,
-    weights: np.ndarray | None = None,
-    default: float,
-) -> DistributionSpec:
-    representation, values = weighted_histogram_distribution(
-        samples,
-        weights,
-        bins=16,
-        default=default,
-    )
-    if representation == "constant":
-        return DistributionSpec.constant(float(values["value"]))
-    return DistributionSpec(
-        representation=representation,
-        values=values,
-        attrs={},
-    )
-
-
-def _scalar_distribution_from_launch(
-    launch: dict[str, object],
-    *,
-    prefix: str,
-    default: float,
-) -> DistributionSpec:
-    edges_key = f"{prefix}_bin_edges"
-    pdf_key = f"{prefix}_pdf"
-    if edges_key in launch or pdf_key in launch:
-        if edges_key not in launch or pdf_key not in launch:
-            raise ValueError(f"launch {prefix} histogram requires {edges_key} and {pdf_key}")
-        return DistributionSpec(
-            representation="histogram",
-            values={
-                "bin_edges": np.asarray(launch[edges_key], dtype=np.float64),
-                "pdf": np.asarray(launch[pdf_key], dtype=np.float64),
-            },
-            attrs={},
-        )
-
-    representation = str(launch.get(f"{prefix}_distribution", "constant"))
-    if representation == "constant":
-        return DistributionSpec.constant(default)
-    if representation == "lognormal":
-        return DistributionSpec(
-            representation="lognormal",
-            values={},
-            attrs={
-                "mean": float(launch.get(f"{prefix}_mean", default)),
-                "sigma_ln": float(launch.get(f"{prefix}_sigma_ln", 0.0)),
-            },
-        )
-    if representation == "normal":
-        return DistributionSpec(
-            representation="normal",
-            values={},
-            attrs={
-                "mean": float(launch.get(f"{prefix}_mean", default)),
-                "std": float(launch.get(f"{prefix}_std", 0.0)),
-            },
-        )
-    raise ValueError(f"unsupported launch {prefix}_distribution: {representation}")
-
-
-def _has_explicit_scalar_distribution(launch: dict[str, object], prefix: str) -> bool:
-    return any(
-        key in launch
-        for key in (
-            f"{prefix}_distribution",
-            f"{prefix}_bin_edges",
-            f"{prefix}_pdf",
-            f"{prefix}_mean",
-            f"{prefix}_sigma_ln",
-            f"{prefix}_std",
-        )
-    )
-
-
-def _launch_direction_from_config(launch: dict[str, object]) -> DistributionSpec:
-    representation = str(launch.get("direction", "surface_normal"))
-    if representation == "surface_normal":
-        return DistributionSpec(representation="surface_normal", values={}, attrs={})
-    if representation == "cone":
-        if "direction_theta_rms" in launch:
-            raise ValueError("launch cone direction uses direction_theta_rms_deg")
-        theta = float(np.deg2rad(float(launch.get("direction_theta_rms_deg", 0.0))))
-        return DistributionSpec(representation="cone", values={}, attrs={"theta_rms": theta})
-    if representation == "histogram":
-        if "theta_bin_edges" in launch or "phi_bin_edges" in launch:
-            raise ValueError("launch direction histogram uses direction_theta_bin_edges and direction_phi_bin_edges")
-        if "direction_theta_bin_edges" not in launch or "direction_phi_bin_edges" not in launch:
-            raise ValueError(
-                "launch direction histogram requires direction_theta_bin_edges and direction_phi_bin_edges"
-            )
-        theta_edges = np.asarray(launch["direction_theta_bin_edges"], dtype=np.float64)
-        phi_edges = np.asarray(launch["direction_phi_bin_edges"], dtype=np.float64)
-        pdf = np.asarray(launch["direction_pdf"], dtype=np.float64)
-        return DistributionSpec(
-            representation="histogram",
-            values={
-                "theta_bin_edges": theta_edges,
-                "phi_bin_edges": phi_edges,
-                "pdf": pdf,
-            },
-            attrs={},
-        )
-    raise ValueError(f"unsupported launch direction: {representation}")
 
 
 __all__ = ["build_simple_release_kernel"]

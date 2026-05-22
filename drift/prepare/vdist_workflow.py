@@ -51,6 +51,8 @@ class _VdistTargetPaths:
     workdir: str
     workdir_path: Path
     lut_output_key: str
+    max_targets: int | None
+    selection: str
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,8 @@ class _VdistRequest:
     needed: bool
     paths: dict[str, Path]
     input_key: str
+    max_targets: int | None
+    selection: str
 
 
 def prepare_requested_vdist_luts(
@@ -96,12 +100,7 @@ def prepare_requested_vdist_luts(
         _prepare_vdist_target(
             manifest,
             field_for_tables=field_for_tables,
-            target=request.target,
-            jobs_path=request.paths["jobs"],
-            runlist_path=request.paths["runlist"],
-            execution_path=request.paths["execution"],
-            currents_path=request.paths["currents"],
-            lut_path=lut_path,
+            request=request,
             plasma=plasma,
             settings=settings,
             execute=execute,
@@ -137,8 +136,22 @@ def _vdist_requests(
     needs_grid_vdist = settings.target_mode in {"grid", "both"} and charging_lut is None
     needs_surface_vdist = settings.target_mode in {"surface", "both"} and surface_charging_lut is None
     return (
-        _VdistRequest("grid", needs_grid_vdist, paths.grid, "charging_lut"),
-        _VdistRequest("surface", needs_surface_vdist, paths.surface, "surface_charging_lut"),
+        _VdistRequest(
+            "grid",
+            needs_grid_vdist,
+            paths.grid,
+            "charging_lut",
+            settings.max_grid_targets,
+            settings.grid_selection,
+        ),
+        _VdistRequest(
+            "surface",
+            needs_surface_vdist,
+            paths.surface,
+            "surface_charging_lut",
+            settings.max_surface_targets,
+            settings.surface_selection,
+        ),
     )
 
 
@@ -216,12 +229,7 @@ def _prepare_vdist_target(
     manifest: dict[str, Any],
     *,
     field_for_tables: Path,
-    target: str,
-    jobs_path: Path,
-    runlist_path: Path,
-    execution_path: Path,
-    currents_path: Path,
-    lut_path: Path,
+    request: _VdistRequest,
     plasma: Path | None,
     settings: VdistPrepareSettings,
     execute: bool,
@@ -229,12 +237,7 @@ def _prepare_vdist_target(
     progress: Callable[[str], None] | None = None,
 ) -> None:
     target_paths = _vdist_target_paths(
-        target=target,
-        jobs_path=jobs_path,
-        runlist_path=runlist_path,
-        execution_path=execution_path,
-        currents_path=currents_path,
-        lut_path=lut_path,
+        request=request,
         vdist_workdir=settings.workdir,
     )
     _record_and_build_vdist_jobs(
@@ -269,25 +272,23 @@ def _prepare_vdist_target(
 
 def _vdist_target_paths(
     *,
-    target: str,
-    jobs_path: Path,
-    runlist_path: Path,
-    execution_path: Path,
-    currents_path: Path,
-    lut_path: Path,
+    request: _VdistRequest,
     vdist_workdir: str | None,
 ) -> _VdistTargetPaths:
+    target = request.target
     target_workdir = _target_vdist_workdir(vdist_workdir, target)
     return _VdistTargetPaths(
         target=target,
-        jobs_path=jobs_path,
-        runlist_path=runlist_path,
-        execution_path=execution_path,
-        currents_path=currents_path,
-        lut_path=lut_path,
+        jobs_path=request.paths["jobs"],
+        runlist_path=request.paths["runlist"],
+        execution_path=request.paths["execution"],
+        currents_path=request.paths["currents"],
+        lut_path=request.paths["lut"],
         workdir=target_workdir,
-        workdir_path=_runlist_workdir_for_manifest(runlist_path, target_workdir),
-        lut_output_key="charging_lut" if target == "grid" else "surface_charging_lut",
+        workdir_path=_runlist_workdir_for_manifest(request.paths["runlist"], target_workdir),
+        lut_output_key=request.input_key,
+        max_targets=request.max_targets,
+        selection=request.selection,
     )
 
 
@@ -323,10 +324,8 @@ def _record_and_build_vdist_jobs(
             "field_snapshot": field_for_tables,
             "targets": target,
             "input_units": settings.input_units,
-            "max_grid_targets": settings.max_grid_targets if target == "grid" else None,
-            "max_surface_targets": settings.max_surface_targets if target == "surface" else None,
-            "grid_selection": settings.grid_selection if target == "grid" else None,
-            "surface_selection": settings.surface_selection if target == "surface" else None,
+            f"max_{target}_targets": target_paths.max_targets,
+            f"{target}_selection": target_paths.selection,
         },
         outputs={"vdist_jobs": target_paths.jobs_path},
         notes=f"Builds {target} targets with background phi/E context for vdist-solver-fortran.",
@@ -340,10 +339,10 @@ def _record_and_build_vdist_jobs(
             velocity_range_config=settings.velocity_range_config,
             input_unit_system=settings.input_units,
             plasma_toml=None if plasma is None else str(plasma),
-            max_grid_targets=settings.max_grid_targets if target == "grid" else None,
-            grid_selection=settings.grid_selection,
-            max_surface_targets=settings.max_surface_targets if target == "surface" else None,
-            surface_selection=settings.surface_selection,
+            max_grid_targets=target_paths.max_targets if target == "grid" else None,
+            grid_selection=target_paths.selection if target == "grid" else settings.grid_selection,
+            max_surface_targets=target_paths.max_targets if target == "surface" else None,
+            surface_selection=target_paths.selection if target == "surface" else settings.surface_selection,
         )
         last_step(manifest)["status"] = "done"
 

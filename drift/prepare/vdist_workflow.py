@@ -10,9 +10,9 @@ from drift.prepare.import_vdist_currents import import_vdist_currents
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
 from drift.prepare.manifest import run_status
-from drift.prepare.paths import vdist_runner_paths
 from drift.prepare.run_vdist_runlist import run_vdist_runlist
 from drift.prepare.vdist_jobs import build_vdist_jobs
+from drift.prepare.vdist_runner import write_vdist_runner
 from drift.prepare.vdist_runlist import build_vdist_runlist
 
 
@@ -208,60 +208,8 @@ def _record_and_write_vdist_runner(
         },
         notes="Writes the aggregate vdist job entry point for scheduler submission.",
     )
-    _write_vdist_runner(paths.output, targets=targets, progress=progress)
+    write_vdist_runner(paths.output, targets=targets, progress=progress)
     last_step(manifest)["status"] = "done"
-
-
-def _write_vdist_runner(
-    output: Path,
-    *,
-    targets: tuple[str, ...],
-    progress: Callable[[str], None] | None = None,
-) -> None:
-    paths = vdist_runner_paths(output)
-    paths["workdir"].mkdir(parents=True, exist_ok=True)
-    target_lines = "\n".join(f'run_one "{target}"' for target in targets)
-    script = "\n".join(
-        [
-            "#!/usr/bin/env bash",
-            "set -euo pipefail",
-            'ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
-            'KEEP_GOING="${DRIFT_VDIST_KEEP_GOING:-1}"',
-            "",
-            "run_one() {",
-            '  local target="$1"',
-            '  local runlist="$ROOT/$target/runlist.csv"',
-            '  local log="$ROOT/$target/execution.csv"',
-            '  if [[ ! -f "$runlist" ]]; then',
-            '    echo "missing $target vdist runlist: $runlist" >&2',
-            "    return 1",
-            "  fi",
-            '  echo "run $target vdist: $runlist"',
-            '  if [[ "$KEEP_GOING" == "1" || "$KEEP_GOING" == "true" ]]; then',
-            '    drift run-vdist-runlist --runlist "$runlist" --log "$log" --keep-going',
-            "  else",
-            '    drift run-vdist-runlist --runlist "$runlist" --log "$log"',
-            "  fi",
-            "}",
-            "",
-            target_lines,
-            "",
-        ]
-    )
-    job = "\n".join(
-        [
-            "#!/usr/bin/env bash",
-            "set -euo pipefail",
-            'cd "$(dirname "${BASH_SOURCE[0]}")"',
-            "bash ./run_vdist.sh",
-            "",
-        ]
-    )
-    _progress(progress, f"writing aggregate vdist runner {paths['job']}")
-    paths["script"].write_text(script, encoding="utf-8")
-    paths["job"].write_text(job, encoding="utf-8")
-    paths["script"].chmod(0o755)
-    paths["job"].chmod(0o755)
 
 
 def _prepare_vdist_target(

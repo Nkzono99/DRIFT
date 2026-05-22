@@ -845,22 +845,7 @@ def _dent_rectangle_hole_primitives(
 ) -> list[FinboundPrimitive]:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for dent-rectangle-hole")
-    wx, wy, wz = xu - xl, yu - yl, zu - zl
-    xmidl = 0.5 * (xl + xu) - 0.5 * wx * rcurv
-    xmidu = xmidl + wx * rcurv
-    ymidl = 0.5 * (yl + yu) - 0.5 * wy * rcurv
-    ymidu = ymidl + wy * rcurv
-    zmid = zl + 0.5 * wz
-    quads = [
-        [[xl, yu, zu], [xmidl, ymidu, zmid], [xmidl, ymidl, zmid], [xl, yl, zu]],
-        [[xl, yl, zu], [xmidl, ymidl, zmid], [xmidu, ymidl, zmid], [xu, yl, zu]],
-        [[xu, yl, zu], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zu]],
-        [[xu, yu, zu], [xmidu, ymidu, zmid], [xmidl, ymidu, zmid], [xl, yu, zu]],
-        [[xl, yu, zl], [xmidl, ymidu, zmid], [xmidl, ymidl, zmid], [xl, yl, zl]],
-        [[xl, yl, zl], [xmidl, ymidl, zmid], [xmidu, ymidl, zmid], [xu, yl, zl]],
-        [[xu, yl, zl], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zl]],
-        [[xu, yu, zl], [xmidu, ymidu, zmid], [xmidl, ymidu, zmid], [xl, yu, zl]],
-    ]
+    wx, wy, quads = _dent_rectangle_hole_quads(xl, xu, yl, yu, zl, zu, rcurv)
     primitives = [_axis_rectangle_primitive("z", [xl, yl, zl], wx, wy, tag)]
     for quad in quads:
         primitives.extend(_quad_primitives(quad, tag))
@@ -974,13 +959,32 @@ def _dent_rectangle_hole_mesh(
 ) -> SurfaceMesh:
     if rcurv <= 0.0:
         raise ValueError("rcurv must be positive for dent-rectangle-hole")
+    wx, wy, quads = _dent_rectangle_hole_quads(xl, xu, yl, yu, zl, zu, rcurv)
+    return _combine_meshes(
+        [
+            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy, target_length),
+            *[_quad_mesh(quad, target_length=target_length) for quad in quads],
+            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain, target_length),
+        ]
+    )
+
+
+def _dent_rectangle_hole_quads(
+    xl: float,
+    xu: float,
+    yl: float,
+    yu: float,
+    zl: float,
+    zu: float,
+    rcurv: float,
+) -> tuple[float, float, list[list[list[float]]]]:
     wx, wy, wz = xu - xl, yu - yl, zu - zl
     xmidl = 0.5 * (xl + xu) - 0.5 * wx * rcurv
     xmidu = xmidl + wx * rcurv
     ymidl = 0.5 * (yl + yu) - 0.5 * wy * rcurv
     ymidu = ymidl + wy * rcurv
     zmid = zl + 0.5 * wz
-    quads = [
+    return wx, wy, [
         [[xl, yu, zu], [xmidl, ymidu, zmid], [xmidl, ymidl, zmid], [xl, yl, zu]],
         [[xl, yl, zu], [xmidl, ymidl, zmid], [xmidu, ymidl, zmid], [xu, yl, zu]],
         [[xu, yl, zu], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zu]],
@@ -990,13 +994,6 @@ def _dent_rectangle_hole_mesh(
         [[xu, yl, zl], [xmidu, ymidl, zmid], [xmidu, ymidu, zmid], [xu, yu, zl]],
         [[xu, yu, zl], [xmidu, ymidu, zmid], [xmidl, ymidu, zmid], [xl, yu, zl]],
     ]
-    return _combine_meshes(
-        [
-            _axis_rectangle_mesh("z", [xl, yl, zl], wx, wy, target_length),
-            *[_quad_mesh(quad, target_length=target_length) for quad in quads],
-            _cap_with_rectangle_hole_mesh(xl, xu, yl, yu, zu, domain, target_length),
-        ]
-    )
 
 
 def _cylinder_hole_mesh(

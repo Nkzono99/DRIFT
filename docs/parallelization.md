@@ -29,6 +29,12 @@ field input は MPI/spatial 実行時に `/grid/x,y,z` と component offset だ�
 charging LUT はまだ global product read + region-local slice なので、次の memory 上限は
 `psi_eq/tau_Q` の rank 数分複製です。
 
+OhHelp の `oh_particle` には DRIFT の粒子 payload を持たせていますが、`x/y/z` と `vx/vy/vz` は
+OhHelp の grid-normalized coordinate/step velocity です。一方、`t_DustParticle` は SI 単位の
+position/velocity を持ちます。この変換は `drift_ohhelp_particle_codec` に閉じ込めています。
+OhHelp 実行時に active storage を `pbuf` へ寄せる場合も、SI/grid-normalized の境界をここに
+残す方針です。
+
 ## OhHelp 移行の対象
 
 MPIEMSES3D では `ohhelp-for-fpm` を `fpm.toml` に直接依存として追加し、
@@ -140,10 +146,12 @@ rank-local 化の対象は次です。
 - `fpm.toml` は vendored `lib/ohhelpf` を直接依存に持つ。
 - `src/mpi/ohhelp/drift_ohhelp.F90` は OhHelp 型と定数を DRIFT-local boundary として公開する。
   OhHelp communicator 上の flux reduce wrapper もここに閉じ込める。
-- `src/mpi/ohhelp/drift_ohhelp_spatial.f90` は DRIFT 粒子を OhHelp の grid coordinate と
-  `oh_particle%nid` へ写像し、spatial owner 判定の実経路から使う。DRIFT full payload は
-  vendored `oh_particle` に直接保持する。DRIFT active particles と native `pbuf/pbase` の
-  compact/restore もここで行う。
+- `src/mpi/ohhelp/drift_ohhelp_particle_codec.f90` は DRIFT 粒子と OhHelp `oh_particle` の
+  payload 変換を担当する。`oh_particle%x/y/z/vx/vy/vz` は OhHelp 用の grid-normalized state、
+  DRIFT 側の `t_DustParticle%position/velocity` は SI state として扱う。
+- `src/mpi/ohhelp/drift_ohhelp_spatial.f90` は DRIFT active particles と native `pbuf/pbase` の
+  compact/restore、spatial owner adapter を担当する。DRIFT full payload は vendored
+  `oh_particle` に直接保持する。
 - `src/mpi/ohhelp/drift_ohhelp_regions.f90` は OhHelp の `sdid(1:2)` と
   `sdoms(:, :, sdid(ps)+1)` から primary/secondary の DRIFT `t_SpatialDecomposition` を作り、
   field/charging/flux を 2 region に slice し、finbound collision geometry を region-local
@@ -160,6 +168,12 @@ rank-local 化の対象は次です。
 native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` restore、region-local particle advance、
 field HDF5 hyperslab load、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と
 final output hyperslab 集約です。
+
+現状は OhHelp step の前後で `t_DustParticle(:)` と `pbuf` を同期するため、active 粒子 state が
+一時的に二重管理になります。最終的には OhHelp 実行時だけ `pbuf` を active storage とし、
+serial runner や diagnostics へ渡す境界で `t_DustParticle` view に変換するのが望ましいです。
+ただし inactive/stuck/escaped 粒子の record、SI 単位で書く diagnostics、既存の serial test を
+壊さないように、codec と spatial compact/restore を分離したうえで段階的に移行します。
 
 serial 実行では粒子配列は source injection 前に必要容量へ拡張します。OhHelp 実行では
 native OhHelp の `pbuf/maxlocalp` が初期化時に固定されるため、通信 buffer 容量は動的拡張せず、

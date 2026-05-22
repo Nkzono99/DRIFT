@@ -20,12 +20,16 @@ contains
     tau_q = 0.0_dp
     if (.not. charging_table%enabled) return
     size_index = max(1, min(charging_table%nsize, size_bin + 1))
-    psi_eq = interpolate_table_size_slice( &
-      charging_table%psi_eq, charging_table%shape, charging_table%lower, charging_table%spacing, size_index, position &
-    )
-    tau_q = interpolate_table_size_slice( &
-      charging_table%tau_q, charging_table%shape, charging_table%lower, charging_table%spacing, size_index, position &
-    )
+    if (charging_table%ohhelp_layout .and. allocated(charging_table%charging_ohhelp)) then
+      call interpolate_ohhelp_charging_table(charging_table, position, size_index, psi_eq, tau_q)
+    else
+      psi_eq = interpolate_table_size_slice( &
+        charging_table%psi_eq, charging_table%shape, charging_table%lower, charging_table%spacing, size_index, position &
+      )
+      tau_q = interpolate_table_size_slice( &
+        charging_table%tau_q, charging_table%shape, charging_table%lower, charging_table%spacing, size_index, position &
+      )
+    end if
   end subroutine charging_values_at
 
   function electric_at(uniform_field, field_grid, position) result(electric)
@@ -52,13 +56,96 @@ contains
       return
     end if
 
-    component_lower = field_grid%lower + field_grid%electric_x_offset
-    electric(1) = interpolate_flat_grid(field_grid%electric_x, field_grid%shape, component_lower, field_grid%spacing, position)
-    component_lower = field_grid%lower + field_grid%electric_y_offset
-    electric(2) = interpolate_flat_grid(field_grid%electric_y, field_grid%shape, component_lower, field_grid%spacing, position)
-    component_lower = field_grid%lower + field_grid%electric_z_offset
-    electric(3) = interpolate_flat_grid(field_grid%electric_z, field_grid%shape, component_lower, field_grid%spacing, position)
+    if (field_grid%ohhelp_layout .and. allocated(field_grid%electric_ohhelp)) then
+      component_lower = field_grid%lower + field_grid%electric_x_offset
+      electric(1) = interpolate_ohhelp_field_component(field_grid, 1, component_lower, position)
+      component_lower = field_grid%lower + field_grid%electric_y_offset
+      electric(2) = interpolate_ohhelp_field_component(field_grid, 2, component_lower, position)
+      component_lower = field_grid%lower + field_grid%electric_z_offset
+      electric(3) = interpolate_ohhelp_field_component(field_grid, 3, component_lower, position)
+    else
+      component_lower = field_grid%lower + field_grid%electric_x_offset
+      electric(1) = interpolate_flat_grid(field_grid%electric_x, field_grid%shape, component_lower, field_grid%spacing, position)
+      component_lower = field_grid%lower + field_grid%electric_y_offset
+      electric(2) = interpolate_flat_grid(field_grid%electric_y, field_grid%shape, component_lower, field_grid%spacing, position)
+      component_lower = field_grid%lower + field_grid%electric_z_offset
+      electric(3) = interpolate_flat_grid(field_grid%electric_z, field_grid%shape, component_lower, field_grid%spacing, position)
+    end if
   end function interpolate_field_grid
+
+  real(dp) function interpolate_ohhelp_field_component(field_grid, component, lower, position) result(value)
+    type(t_FieldGrid), intent(in) :: field_grid
+    integer, intent(in) :: component
+    real(dp), intent(in) :: lower(3)
+    real(dp), intent(in) :: position(3)
+    integer :: i0(3)
+    integer :: i1(3)
+    integer :: index3(3)
+    integer :: ix
+    integer :: iy
+    integer :: iz
+    real(dp) :: frac(3)
+    real(dp) :: weight
+
+    value = 0.0_dp
+    if (component < lbound(field_grid%electric_ohhelp, 1) .or. component > ubound(field_grid%electric_ohhelp, 1)) return
+    call interpolation_bounds(field_grid%shape, lower, field_grid%spacing, position, i0, i1, frac)
+    do iz = 0, 1
+      index3(3) = merge(i1(3), i0(3), iz == 1)
+      do iy = 0, 1
+        index3(2) = merge(i1(2), i0(2), iy == 1)
+        do ix = 0, 1
+          index3(1) = merge(i1(1), i0(1), ix == 1)
+          weight = interpolation_weight(frac, ix, iy, iz)
+          if (weight <= 0.0_dp) cycle
+          value = value + weight * field_grid%electric_ohhelp( &
+            component, field_grid%ohhelp_lower(1) + index3(1) - 1, &
+            field_grid%ohhelp_lower(2) + index3(2) - 1, field_grid%ohhelp_lower(3) + index3(3) - 1 &
+          )
+        end do
+      end do
+    end do
+  end function interpolate_ohhelp_field_component
+
+  subroutine interpolate_ohhelp_charging_table(charging_table, position, size_index, psi_eq, tau_q)
+    type(t_ChargingTable), intent(in) :: charging_table
+    real(dp), intent(in) :: position(3)
+    integer, intent(in) :: size_index
+    real(dp), intent(out) :: psi_eq
+    real(dp), intent(out) :: tau_q
+    integer :: i0(3)
+    integer :: i1(3)
+    integer :: index3(3)
+    integer :: ix
+    integer :: iy
+    integer :: iz
+    real(dp) :: frac(3)
+    real(dp) :: weight
+
+    psi_eq = 0.0_dp
+    tau_q = 0.0_dp
+    if (size_index < 1 .or. size_index > charging_table%ohhelp_nspec) return
+    call interpolation_bounds(charging_table%shape, charging_table%lower, charging_table%spacing, position, i0, i1, frac)
+    do iz = 0, 1
+      index3(3) = merge(i1(3), i0(3), iz == 1)
+      do iy = 0, 1
+        index3(2) = merge(i1(2), i0(2), iy == 1)
+        do ix = 0, 1
+          index3(1) = merge(i1(1), i0(1), ix == 1)
+          weight = interpolation_weight(frac, ix, iy, iz)
+          if (weight <= 0.0_dp) cycle
+          psi_eq = psi_eq + weight * charging_table%charging_ohhelp( &
+            size_index, charging_table%ohhelp_lower(1) + index3(1) - 1, &
+            charging_table%ohhelp_lower(2) + index3(2) - 1, charging_table%ohhelp_lower(3) + index3(3) - 1 &
+          )
+          tau_q = tau_q + weight * charging_table%charging_ohhelp( &
+            charging_table%ohhelp_nspec + size_index, charging_table%ohhelp_lower(1) + index3(1) - 1, &
+            charging_table%ohhelp_lower(2) + index3(2) - 1, charging_table%ohhelp_lower(3) + index3(3) - 1 &
+          )
+        end do
+      end do
+    end do
+  end subroutine interpolate_ohhelp_charging_table
 
   real(dp) function interpolate_table_size_slice(values, shape, lower, spacing, size_index, position) result(value)
     real(dp), intent(in) :: values(:)

@@ -83,9 +83,13 @@ module drift_simulation_types
     real(dp) :: electric_x_offset(3) = 0.0_dp
     real(dp) :: electric_y_offset(3) = 0.0_dp
     real(dp) :: electric_z_offset(3) = 0.0_dp
+    logical :: ohhelp_layout = .false.
+    integer :: ohhelp_lower(3) = [0, 0, 0]
+    integer :: ohhelp_upper(3) = [-1, -1, -1]
     real(dp), allocatable :: electric_x(:)
     real(dp), allocatable :: electric_y(:)
     real(dp), allocatable :: electric_z(:)
+    real(dp), allocatable :: electric_ohhelp(:, :, :, :)
   end type t_FieldGrid
 
   type :: t_ChargingTable
@@ -94,8 +98,13 @@ module drift_simulation_types
     integer :: nsize = 0
     real(dp) :: lower(3) = 0.0_dp
     real(dp) :: spacing(3) = 1.0_dp
+    logical :: ohhelp_layout = .false.
+    integer :: ohhelp_lower(3) = [0, 0, 0]
+    integer :: ohhelp_upper(3) = [-1, -1, -1]
+    integer :: ohhelp_nspec = 0
     real(dp), allocatable :: psi_eq(:)
     real(dp), allocatable :: tau_q(:)
+    real(dp), allocatable :: charging_ohhelp(:, :, :, :)
   end type t_ChargingTable
 
   type :: t_SurfaceMesh

@@ -133,8 +133,8 @@ contains
     ftypes = 0
     ! [element-size, extent-lower, extent-upper, bcast-lower, bcast-upper, reduce-lower, reduce-upper]
     ! The electric field packs Ex/Ey/Ez together and follows the MPIEMSES3D FEB
-    ! descriptor shape so secondary field refresh can use OhHelp bcast once
-    ! DRIFT flat slices are bridged through fsizes-aware scratch buffers.
+    ! descriptor shape so secondary field refresh can use OhHelp bcast directly
+    ! on the persistent fsizes-aware region buffers.
     ftypes(:, OHHELP_FIELD_ELECTRIC) = [3, -1, 2, -1, 2, 0, 0]
     ftypes(:, OHHELP_FIELD_CHARGING) = [2 * nspec, 0, 0, -1, 2, 0, 0]
     ftypes(1, OHHELP_FIELD_COUNT + 1) = 0

@@ -27,6 +27,9 @@ contains
     target%electric_x_offset = source%electric_x_offset
     target%electric_y_offset = source%electric_y_offset
     target%electric_z_offset = source%electric_z_offset
+    target%ohhelp_layout = .false.
+    target%ohhelp_lower = [0, 0, 0]
+    target%ohhelp_upper = [-1, -1, -1]
   end subroutine copy_field_grid_geometry
 
   subroutine slice_field_grid_spatial(source, decomp, target, include_ghost)
@@ -186,9 +189,13 @@ contains
     field_grid%electric_x_offset = 0.0_dp
     field_grid%electric_y_offset = 0.0_dp
     field_grid%electric_z_offset = 0.0_dp
+    field_grid%ohhelp_layout = .false.
+    field_grid%ohhelp_lower = [0, 0, 0]
+    field_grid%ohhelp_upper = [-1, -1, -1]
     if (allocated(field_grid%electric_x)) deallocate (field_grid%electric_x)
     if (allocated(field_grid%electric_y)) deallocate (field_grid%electric_y)
     if (allocated(field_grid%electric_z)) deallocate (field_grid%electric_z)
+    if (allocated(field_grid%electric_ohhelp)) deallocate (field_grid%electric_ohhelp)
   end subroutine reset_field_grid
 
   subroutine reset_charging_table(table)
@@ -199,7 +206,12 @@ contains
     table%nsize = 0
     table%lower = 0.0_dp
     table%spacing = 1.0_dp
+    table%ohhelp_layout = .false.
+    table%ohhelp_lower = [0, 0, 0]
+    table%ohhelp_upper = [-1, -1, -1]
+    table%ohhelp_nspec = 0
     if (allocated(table%psi_eq)) deallocate (table%psi_eq)
     if (allocated(table%tau_q)) deallocate (table%tau_q)
+    if (allocated(table%charging_ohhelp)) deallocate (table%charging_ohhelp)
   end subroutine reset_charging_table
 end module drift_spatial_grid_slices

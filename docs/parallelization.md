@@ -26,10 +26,9 @@ MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / seco
 
 field input は MPI/spatial 実行時に `/grid/x,y,z` と component offset だけを metadata として読み、
 primary region の `Ex/Ey/Ez` は HDF5 hyperslab で読みます。OhHelp secondary region は
-runtime 本線では filesystem から再読込せず、owner primary から OhHelp communicator の
-real broadcast 経路で更新します。charging LUT も primary だけ必要 node row block を HDF5 から読み、
-secondary の `psi_eq/tau_Q` は同じ broadcast refresh で満たすため、global product を rank 数分
-複製しません。
+runtime 本線では filesystem から再読込せず、owner primary から `oh3_bcast_field` で更新します。
+charging LUT も primary だけ必要 node row block を HDF5 から読み、secondary の `psi_eq/tau_Q` は
+同じ broadcast refresh で満たすため、global product を rank 数分複製しません。
 
 OhHelp の `oh_particle` には DRIFT の粒子 payload を持たせていますが、`x/y/z` と `vx/vy/vz` は
 OhHelp の grid-normalized coordinate/step velocity です。OhHelp 経路では active loop の主記憶を
@@ -77,8 +76,8 @@ primary から secondary buffer を更新します。
 
 - 初期 primary region は HDF5 hyperslab read で rank-local に読む。実装済み。
 - `oh3_transbound` 後に secondary が必要になった場合は、owner primary から helper secondary へ
-  field/charging product を配る。現状は DRIFT の flat slice 配列を `fsizes` lower-bound 付き
-  scratch buffer に pack/unpack し、OhHelp field descriptor と `oh3_bcast_field` で配る。
+  field/charging product を配る。現状は region state が `fsizes` lower-bound 付きの persistent
+  dense buffer を持ち、OhHelp field descriptor と `oh3_bcast_field` で配る。
 - `field_grid` の `Ex/Ey/Ez` と `charging_table` の `psi_eq/tau_q` は OhHelp field type として
   登録済み。`finbound` primitive は小さければ global metadata のまま持ち、
   collision cache だけ region-local に作る。
@@ -188,11 +187,9 @@ OhHelp の `oh2_max_local_particles` による global 予測 + margin から初�
 それでも超過した場合は明示停止します。
 
 field/charging secondary refresh は filesystem reload ではなく OhHelp broadcast 経路へ移しています。
-`oh3_init` には `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。ただし DRIFT の
-runtime field storage はまだ flat arrays なので、現状の refresh は `fsizes` lower-bound 付き
-scratch buffer を作り、そこへ flat arrays を pack して `oh3_bcast_field(primary, secondary, ftype)` を
-呼びます。次の最適化は、MPIEMSES3D と同様に runtime field storage 自体を `fsizes` lower-bound 付き
-dense buffer に寄せ、scratch pack/unpack を減らすことです。
+`oh3_init` には `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。OhHelp 実行時の
+region input は `fsizes` lower-bound 付き dense buffer を保持し、lookup もこの storage を直接使います。
+既存の flat arrays は non-OhHelp 経路と HDF5/slice helper 境界に残しています。
 
 ## 近い上限見積もり
 

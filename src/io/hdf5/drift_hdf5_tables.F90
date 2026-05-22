@@ -49,8 +49,13 @@ contains
     table%nsize = 0
     table%lower = 0.0_dp
     table%spacing = 1.0_dp
+    table%ohhelp_layout = .false.
+    table%ohhelp_lower = [0, 0, 0]
+    table%ohhelp_upper = [-1, -1, -1]
+    table%ohhelp_nspec = 0
     if (allocated(table%psi_eq)) deallocate (table%psi_eq)
     if (allocated(table%tau_q)) deallocate (table%tau_q)
+    if (allocated(table%charging_ohhelp)) deallocate (table%charging_ohhelp)
   end subroutine reset_charging_table
 
   subroutine read_release_kernel_sampler_hdf5( &

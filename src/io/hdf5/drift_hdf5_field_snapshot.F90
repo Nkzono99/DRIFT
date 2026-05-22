@@ -23,9 +23,13 @@ contains
     field_grid%electric_x_offset = 0.0_dp
     field_grid%electric_y_offset = 0.0_dp
     field_grid%electric_z_offset = 0.0_dp
+    field_grid%ohhelp_layout = .false.
+    field_grid%ohhelp_lower = [0, 0, 0]
+    field_grid%ohhelp_upper = [-1, -1, -1]
     if (allocated(field_grid%electric_x)) deallocate (field_grid%electric_x)
     if (allocated(field_grid%electric_y)) deallocate (field_grid%electric_y)
     if (allocated(field_grid%electric_z)) deallocate (field_grid%electric_z)
+    if (allocated(field_grid%electric_ohhelp)) deallocate (field_grid%electric_ohhelp)
   end subroutine reset_field_grid
 
   subroutine read_field_snapshot_hdf5(path, field_grid)

@@ -165,10 +165,11 @@ contains
     do ps = 1, OHHELP_REGION_COUNT
       if (.not. regions%active(ps)) cycle
       call load_ohhelp_region_field_input( &
-        ps, regions, field_grid, with_ghost, use_broadcast, field_snapshot_path &
+        ps, regions, field_grid, with_ghost, use_broadcast, field_snapshot_path, ohhelp_fsizes &
       )
       call load_ohhelp_region_charging_input( &
-        ps, regions, field_grid, charging_table, with_ghost, use_broadcast, charging_lut_path, release_kernel_path &
+        ps, regions, field_grid, charging_table, with_ghost, use_broadcast, charging_lut_path, release_kernel_path, &
+        ohhelp_fsizes, ohhelp_nspec &
       )
       if (flux%enabled) then
         call slice_flux_accumulator_spatial(flux, regions%decomp(ps), regions%flux(ps), include_ghost=.false.)
@@ -181,17 +182,23 @@ contains
     end if
   end subroutine slice_ohhelp_region_inputs
 
-  subroutine load_ohhelp_region_field_input(ps, regions, field_grid, with_ghost, use_broadcast, field_snapshot_path)
+  subroutine load_ohhelp_region_field_input( &
+    ps, regions, field_grid, with_ghost, use_broadcast, field_snapshot_path, ohhelp_fsizes &
+  )
     integer, intent(in) :: ps
     type(t_OhhelpRegionSet), intent(inout) :: regions
     type(t_FieldGrid), intent(in) :: field_grid
     logical, intent(in) :: with_ghost
     logical, intent(in) :: use_broadcast
     character(len=*), intent(in), optional :: field_snapshot_path
+    integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
 
     if (.not. field_grid%enabled) return
     if (use_broadcast .and. ps == OHHELP_SECONDARY) then
-      call allocate_field_grid_for_decomp(field_grid, regions%decomp(ps), regions%field_grid(ps), include_ghost=with_ghost)
+      call allocate_field_grid_for_decomp( &
+        field_grid, regions%decomp(ps), regions%field_grid(ps), include_ghost=with_ghost, &
+        ohhelp_fsizes=ohhelp_fsizes &
+      )
       return
     end if
     if (present(field_snapshot_path)) then
@@ -199,14 +206,25 @@ contains
         call read_field_snapshot_hdf5_spatial( &
           trim(field_snapshot_path), regions%decomp(ps), regions%field_grid(ps), include_ghost=with_ghost &
         )
+        if (use_broadcast .and. present(ohhelp_fsizes)) then
+          call promote_field_grid_to_ohhelp_storage( &
+            regions%field_grid(ps), regions%decomp(ps), ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC) &
+          )
+        end if
         return
       end if
     end if
     call slice_field_grid_spatial(field_grid, regions%decomp(ps), regions%field_grid(ps), include_ghost=with_ghost)
+    if (use_broadcast .and. present(ohhelp_fsizes)) then
+      call promote_field_grid_to_ohhelp_storage( &
+        regions%field_grid(ps), regions%decomp(ps), ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC) &
+      )
+    end if
   end subroutine load_ohhelp_region_field_input
 
   subroutine load_ohhelp_region_charging_input( &
-    ps, regions, field_grid, charging_table, with_ghost, use_broadcast, charging_lut_path, release_kernel_path &
+    ps, regions, field_grid, charging_table, with_ghost, use_broadcast, charging_lut_path, release_kernel_path, &
+    ohhelp_fsizes, ohhelp_nspec &
   )
     integer, intent(in) :: ps
     type(t_OhhelpRegionSet), intent(inout) :: regions
@@ -216,24 +234,37 @@ contains
     logical, intent(in) :: use_broadcast
     character(len=*), intent(in), optional :: charging_lut_path
     character(len=*), intent(in), optional :: release_kernel_path
+    integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
+    integer, intent(in), optional :: ohhelp_nspec
+    integer :: nspec
 
     if (charging_table%enabled) then
+      nspec = max(1, charging_table%nsize)
+      if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
       if (use_broadcast .and. ps == OHHELP_SECONDARY) then
         call allocate_charging_table_for_decomp( &
-          charging_table, regions%decomp(ps), regions%charging_table(ps), include_ghost=with_ghost &
+          charging_table, regions%decomp(ps), regions%charging_table(ps), include_ghost=with_ghost, &
+          ohhelp_fsizes=ohhelp_fsizes, ohhelp_nspec=nspec &
         )
       else
         call slice_charging_table_spatial( &
           charging_table, regions%decomp(ps), regions%charging_table(ps), include_ghost=with_ghost &
         )
+        if (use_broadcast .and. present(ohhelp_fsizes)) then
+          call promote_charging_table_to_ohhelp_storage( &
+            regions%charging_table(ps), regions%decomp(ps), ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), nspec &
+          )
+        end if
       end if
     else if (present(charging_lut_path) .and. present(release_kernel_path)) then
       if (len_trim(charging_lut_path) <= 0 .or. len_trim(release_kernel_path) <= 0) return
       if (use_broadcast .and. ps == OHHELP_SECONDARY) then
         if (regions%charging_table(OHHELP_PRIMARY)%enabled) then
+          nspec = max(1, regions%charging_table(OHHELP_PRIMARY)%nsize)
+          if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
           call allocate_charging_table_like_primary( &
             regions%charging_table(OHHELP_PRIMARY), field_grid, regions%decomp(ps), regions%charging_table(ps), &
-            include_ghost=with_ghost &
+            include_ghost=with_ghost, ohhelp_fsizes=ohhelp_fsizes, ohhelp_nspec=nspec &
           )
         end if
       else
@@ -241,6 +272,13 @@ contains
           trim(charging_lut_path), trim(release_kernel_path), field_grid, regions%decomp(ps), &
           regions%charging_table(ps), include_ghost=with_ghost &
         )
+        if (use_broadcast .and. present(ohhelp_fsizes)) then
+          nspec = max(1, regions%charging_table(ps)%nsize)
+          if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
+          call promote_charging_table_to_ohhelp_storage( &
+            regions%charging_table(ps), regions%decomp(ps), ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), nspec &
+          )
+        end if
       end if
     end if
   end subroutine load_ohhelp_region_charging_input
@@ -250,25 +288,28 @@ contains
     integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
     real(dp), allocatable :: primary(:)
     real(dp), allocatable :: secondary(:)
-    real(dp), allocatable :: primary_ohhelp(:, :, :, :)
-    real(dp), allocatable :: secondary_ohhelp(:, :, :, :)
+    real(dp), allocatable :: secondary_dummy(:, :, :, :)
 
     if (.not. regions%active(OHHELP_PRIMARY)) return
     if (.not. regions%field_grid(OHHELP_PRIMARY)%enabled) return
     if (present(ohhelp_fsizes)) then
-      call allocate_ohhelp_field_buffer(ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3, primary_ohhelp)
-      call pack_field_grid_to_ohhelp_buffer( &
-        regions%field_grid(OHHELP_PRIMARY), regions%decomp(OHHELP_PRIMARY), primary_ohhelp &
+      call promote_field_grid_to_ohhelp_storage( &
+        regions%field_grid(OHHELP_PRIMARY), regions%decomp(OHHELP_PRIMARY), &
+        ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC) &
       )
       if (regions%active(OHHELP_SECONDARY) .and. regions%field_grid(OHHELP_SECONDARY)%enabled) then
-        call allocate_ohhelp_field_buffer(ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3, secondary_ohhelp)
+        call ensure_field_grid_ohhelp_storage( &
+          regions%field_grid(OHHELP_SECONDARY), ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3 &
+        )
+        call oh3_bcast_field( &
+          regions%field_grid(OHHELP_PRIMARY)%electric_ohhelp(1, 0, 0, 0), &
+          regions%field_grid(OHHELP_SECONDARY)%electric_ohhelp(1, 0, 0, 0), OHHELP_FIELD_ELECTRIC &
+        )
       else
-        allocate (secondary_ohhelp(3, 0:0, 0:0, 0:0))
-      end if
-      call oh3_bcast_field(primary_ohhelp(1, 0, 0, 0), secondary_ohhelp(1, 0, 0, 0), OHHELP_FIELD_ELECTRIC)
-      if (regions%active(OHHELP_SECONDARY) .and. regions%field_grid(OHHELP_SECONDARY)%enabled) then
-        call unpack_field_grid_from_ohhelp_buffer( &
-          secondary_ohhelp, regions%decomp(OHHELP_SECONDARY), regions%field_grid(OHHELP_SECONDARY) &
+        allocate (secondary_dummy(3, 0:0, 0:0, 0:0))
+        call oh3_bcast_field( &
+          regions%field_grid(OHHELP_PRIMARY)%electric_ohhelp(1, 0, 0, 0), secondary_dummy(1, 0, 0, 0), &
+          OHHELP_FIELD_ELECTRIC &
         )
       end if
       return
@@ -290,8 +331,7 @@ contains
     integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
     integer, intent(in), optional :: ohhelp_nspec
     integer :: nspec
-    real(dp), allocatable :: primary_ohhelp(:, :, :, :)
-    real(dp), allocatable :: secondary_ohhelp(:, :, :, :)
+    real(dp), allocatable :: secondary_dummy(:, :, :, :)
 
     if (.not. regions%active(OHHELP_PRIMARY)) return
     if (.not. regions%charging_table(OHHELP_PRIMARY)%enabled) return
@@ -306,19 +346,23 @@ contains
           error stop "secondary charging table nsize exceeds OhHelp species count"
         end if
       end if
-      call allocate_ohhelp_field_buffer(ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, primary_ohhelp)
-      call pack_charging_table_to_ohhelp_buffer( &
-        regions%charging_table(OHHELP_PRIMARY), regions%decomp(OHHELP_PRIMARY), nspec, primary_ohhelp &
+      call promote_charging_table_to_ohhelp_storage( &
+        regions%charging_table(OHHELP_PRIMARY), regions%decomp(OHHELP_PRIMARY), &
+        ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), nspec &
       )
       if (regions%active(OHHELP_SECONDARY) .and. regions%charging_table(OHHELP_SECONDARY)%enabled) then
-        call allocate_ohhelp_field_buffer(ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, secondary_ohhelp)
+        call ensure_charging_table_ohhelp_storage( &
+          regions%charging_table(OHHELP_SECONDARY), ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec &
+        )
+        call oh3_bcast_field( &
+          regions%charging_table(OHHELP_PRIMARY)%charging_ohhelp(1, 0, 0, 0), &
+          regions%charging_table(OHHELP_SECONDARY)%charging_ohhelp(1, 0, 0, 0), OHHELP_FIELD_CHARGING &
+        )
       else
-        allocate (secondary_ohhelp(2 * nspec, 0:0, 0:0, 0:0))
-      end if
-      call oh3_bcast_field(primary_ohhelp(1, 0, 0, 0), secondary_ohhelp(1, 0, 0, 0), OHHELP_FIELD_CHARGING)
-      if (regions%active(OHHELP_SECONDARY) .and. regions%charging_table(OHHELP_SECONDARY)%enabled) then
-        call unpack_charging_table_from_ohhelp_buffer( &
-          secondary_ohhelp, regions%decomp(OHHELP_SECONDARY), nspec, regions%charging_table(OHHELP_SECONDARY) &
+        allocate (secondary_dummy(2 * nspec, 0:0, 0:0, 0:0))
+        call oh3_bcast_field( &
+          regions%charging_table(OHHELP_PRIMARY)%charging_ohhelp(1, 0, 0, 0), secondary_dummy(1, 0, 0, 0), &
+          OHHELP_FIELD_CHARGING &
         )
       end if
       return
@@ -331,11 +375,12 @@ contains
       regions%active(OHHELP_SECONDARY) .and. regions%charging_table(OHHELP_SECONDARY)%enabled)
   end subroutine broadcast_ohhelp_region_charging_input
 
-  subroutine allocate_field_grid_for_decomp(source, decomp, target, include_ghost)
+  subroutine allocate_field_grid_for_decomp(source, decomp, target, include_ghost, ohhelp_fsizes)
     type(t_FieldGrid), intent(in) :: source
     type(t_SpatialDecomposition), intent(in) :: decomp
     type(t_FieldGrid), intent(inout) :: target
     logical, intent(in) :: include_ghost
+    integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
     integer :: lower(3)
     integer :: upper(3)
     integer :: extent(3)
@@ -352,21 +397,28 @@ contains
     target%electric_x_offset = source%electric_x_offset
     target%electric_y_offset = source%electric_y_offset
     target%electric_z_offset = source%electric_z_offset
+    if (present(ohhelp_fsizes)) then
+      call ensure_field_grid_ohhelp_storage(target, ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3)
+      return
+    end if
     allocate (target%electric_x(product(extent)), target%electric_y(product(extent)), target%electric_z(product(extent)))
     target%electric_x = 0.0_dp
     target%electric_y = 0.0_dp
     target%electric_z = 0.0_dp
   end subroutine allocate_field_grid_for_decomp
 
-  subroutine allocate_charging_table_for_decomp(source, decomp, target, include_ghost)
+  subroutine allocate_charging_table_for_decomp(source, decomp, target, include_ghost, ohhelp_fsizes, ohhelp_nspec)
     type(t_ChargingTable), intent(in) :: source
     type(t_SpatialDecomposition), intent(in) :: decomp
     type(t_ChargingTable), intent(inout) :: target
     logical, intent(in) :: include_ghost
+    integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
+    integer, intent(in), optional :: ohhelp_nspec
     integer :: lower(3)
     integer :: upper(3)
     integer :: extent(3)
     integer :: ncell
+    integer :: nspec
 
     call reset_charging_table_storage(target)
     if (.not. source%enabled) return
@@ -378,22 +430,34 @@ contains
     target%nsize = source%nsize
     target%lower = source%lower + real(lower - 1, dp) * source%spacing
     target%spacing = source%spacing
+    if (present(ohhelp_fsizes)) then
+      nspec = max(1, source%nsize)
+      if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
+      if (source%nsize > nspec) error stop "charging table nsize exceeds OhHelp species count"
+      call ensure_charging_table_ohhelp_storage(target, ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec)
+      return
+    end if
     ncell = product(extent)
     allocate (target%psi_eq(ncell * max(1, source%nsize)), target%tau_q(ncell * max(1, source%nsize)))
     target%psi_eq = 0.0_dp
     target%tau_q = 0.0_dp
   end subroutine allocate_charging_table_for_decomp
 
-  subroutine allocate_charging_table_like_primary(primary, field_grid, decomp, target, include_ghost)
+  subroutine allocate_charging_table_like_primary( &
+    primary, field_grid, decomp, target, include_ghost, ohhelp_fsizes, ohhelp_nspec &
+  )
     type(t_ChargingTable), intent(in) :: primary
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_SpatialDecomposition), intent(in) :: decomp
     type(t_ChargingTable), intent(inout) :: target
     logical, intent(in) :: include_ghost
+    integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
+    integer, intent(in), optional :: ohhelp_nspec
     integer :: lower(3)
     integer :: upper(3)
     integer :: extent(3)
     integer :: ncell
+    integer :: nspec
 
     call reset_charging_table_storage(target)
     if (.not. primary%enabled) return
@@ -405,6 +469,13 @@ contains
     target%nsize = primary%nsize
     target%lower = field_grid%lower + real(lower - 1, dp) * field_grid%spacing
     target%spacing = field_grid%spacing
+    if (present(ohhelp_fsizes)) then
+      nspec = max(1, primary%nsize)
+      if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
+      if (primary%nsize > nspec) error stop "primary charging table nsize exceeds OhHelp species count"
+      call ensure_charging_table_ohhelp_storage(target, ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec)
+      return
+    end if
     ncell = product(extent)
     allocate (target%psi_eq(ncell * max(1, primary%nsize)), target%tau_q(ncell * max(1, primary%nsize)))
     target%psi_eq = 0.0_dp
@@ -443,6 +514,103 @@ contains
     buffer = 0.0_dp
   end subroutine allocate_ohhelp_field_buffer
 
+  subroutine ensure_field_grid_ohhelp_storage(field_grid, fsizes, component_count)
+    type(t_FieldGrid), intent(inout) :: field_grid
+    integer, intent(in) :: fsizes(:, :)
+    integer, intent(in) :: component_count
+
+    if (allocated(field_grid%electric_ohhelp)) then
+      if (size(field_grid%electric_ohhelp, 1) == component_count .and. &
+          lbound(field_grid%electric_ohhelp, 2) == fsizes(1, 1) .and. &
+          ubound(field_grid%electric_ohhelp, 2) == fsizes(2, 1) .and. &
+          lbound(field_grid%electric_ohhelp, 3) == fsizes(1, 2) .and. &
+          ubound(field_grid%electric_ohhelp, 3) == fsizes(2, 2) .and. &
+          lbound(field_grid%electric_ohhelp, 4) == fsizes(1, 3) .and. &
+          ubound(field_grid%electric_ohhelp, 4) == fsizes(2, 3)) then
+        continue
+      else
+        deallocate (field_grid%electric_ohhelp)
+      end if
+    end if
+    if (.not. allocated(field_grid%electric_ohhelp)) then
+      call allocate_ohhelp_field_buffer(fsizes, component_count, field_grid%electric_ohhelp)
+    end if
+    field_grid%ohhelp_layout = .true.
+    field_grid%ohhelp_lower = fsizes(1, 1:3)
+    field_grid%ohhelp_upper = fsizes(2, 1:3)
+  end subroutine ensure_field_grid_ohhelp_storage
+
+  subroutine ensure_charging_table_ohhelp_storage(table, fsizes, component_count, nspec)
+    type(t_ChargingTable), intent(inout) :: table
+    integer, intent(in) :: fsizes(:, :)
+    integer, intent(in) :: component_count
+    integer, intent(in) :: nspec
+
+    if (allocated(table%charging_ohhelp)) then
+      if (size(table%charging_ohhelp, 1) == component_count .and. &
+          lbound(table%charging_ohhelp, 2) == fsizes(1, 1) .and. &
+          ubound(table%charging_ohhelp, 2) == fsizes(2, 1) .and. &
+          lbound(table%charging_ohhelp, 3) == fsizes(1, 2) .and. &
+          ubound(table%charging_ohhelp, 3) == fsizes(2, 2) .and. &
+          lbound(table%charging_ohhelp, 4) == fsizes(1, 3) .and. &
+          ubound(table%charging_ohhelp, 4) == fsizes(2, 3)) then
+        continue
+      else
+        deallocate (table%charging_ohhelp)
+      end if
+    end if
+    if (.not. allocated(table%charging_ohhelp)) then
+      call allocate_ohhelp_field_buffer(fsizes, component_count, table%charging_ohhelp)
+    end if
+    table%ohhelp_layout = .true.
+    table%ohhelp_lower = fsizes(1, 1:3)
+    table%ohhelp_upper = fsizes(2, 1:3)
+    table%ohhelp_nspec = nspec
+  end subroutine ensure_charging_table_ohhelp_storage
+
+  subroutine promote_field_grid_to_ohhelp_storage(field_grid, decomp, fsizes)
+    type(t_FieldGrid), intent(inout) :: field_grid
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    integer, intent(in) :: fsizes(:, :)
+
+    if (.not. field_grid%enabled) return
+    if (allocated(field_grid%electric_ohhelp) .and. .not. allocated(field_grid%electric_x)) return
+    call ensure_field_grid_ohhelp_storage(field_grid, fsizes, 3)
+    field_grid%electric_ohhelp = 0.0_dp
+    call pack_field_grid_to_ohhelp_buffer(field_grid, decomp, field_grid%electric_ohhelp)
+    call drop_field_grid_flat_storage(field_grid)
+  end subroutine promote_field_grid_to_ohhelp_storage
+
+  subroutine promote_charging_table_to_ohhelp_storage(table, decomp, fsizes, nspec)
+    type(t_ChargingTable), intent(inout) :: table
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    integer, intent(in) :: fsizes(:, :)
+    integer, intent(in) :: nspec
+
+    if (.not. table%enabled) return
+    if (table%nsize > nspec) error stop "charging table nsize exceeds OhHelp species count"
+    if (allocated(table%charging_ohhelp) .and. .not. allocated(table%psi_eq)) return
+    call ensure_charging_table_ohhelp_storage(table, fsizes, 2 * nspec, nspec)
+    table%charging_ohhelp = 0.0_dp
+    call pack_charging_table_to_ohhelp_buffer(table, decomp, nspec, table%charging_ohhelp)
+    call drop_charging_table_flat_storage(table)
+  end subroutine promote_charging_table_to_ohhelp_storage
+
+  subroutine drop_field_grid_flat_storage(field_grid)
+    type(t_FieldGrid), intent(inout) :: field_grid
+
+    if (allocated(field_grid%electric_x)) deallocate (field_grid%electric_x)
+    if (allocated(field_grid%electric_y)) deallocate (field_grid%electric_y)
+    if (allocated(field_grid%electric_z)) deallocate (field_grid%electric_z)
+  end subroutine drop_field_grid_flat_storage
+
+  subroutine drop_charging_table_flat_storage(table)
+    type(t_ChargingTable), intent(inout) :: table
+
+    if (allocated(table%psi_eq)) deallocate (table%psi_eq)
+    if (allocated(table%tau_q)) deallocate (table%tau_q)
+  end subroutine drop_charging_table_flat_storage
+
   subroutine pack_field_grid_to_ohhelp_buffer(field_grid, decomp, buffer)
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_SpatialDecomposition), intent(in) :: decomp
@@ -474,38 +642,6 @@ contains
       end do
     end do
   end subroutine pack_field_grid_to_ohhelp_buffer
-
-  subroutine unpack_field_grid_from_ohhelp_buffer(buffer, decomp, field_grid)
-    real(dp), allocatable, intent(in) :: buffer(:, :, :, :)
-    type(t_SpatialDecomposition), intent(in) :: decomp
-    type(t_FieldGrid), intent(inout) :: field_grid
-    integer :: lower(3)
-    integer :: ix
-    integer :: iy
-    integer :: iz
-    integer :: cell
-    integer :: ohx
-    integer :: ohy
-    integer :: ohz
-
-    if (.not. field_grid%enabled) return
-    call require_field_grid_storage(field_grid)
-    call local_grid_lower(field_grid%shape, decomp, lower)
-    do iz = 1, field_grid%shape(3)
-      ohz = lower(3) + iz - 1 - decomp%lower(3)
-      do iy = 1, field_grid%shape(2)
-        ohy = lower(2) + iy - 1 - decomp%lower(2)
-        do ix = 1, field_grid%shape(1)
-          ohx = lower(1) + ix - 1 - decomp%lower(1)
-          call require_ohhelp_buffer_index(buffer, ohx, ohy, ohz)
-          cell = ix + (iy - 1) * field_grid%shape(1) + (iz - 1) * field_grid%shape(1) * field_grid%shape(2)
-          field_grid%electric_x(cell) = buffer(1, ohx, ohy, ohz)
-          field_grid%electric_y(cell) = buffer(2, ohx, ohy, ohz)
-          field_grid%electric_z(cell) = buffer(3, ohx, ohy, ohz)
-        end do
-      end do
-    end do
-  end subroutine unpack_field_grid_from_ohhelp_buffer
 
   subroutine pack_charging_table_to_ohhelp_buffer(table, decomp, nspec, buffer)
     type(t_ChargingTable), intent(in) :: table
@@ -545,46 +681,6 @@ contains
       end do
     end do
   end subroutine pack_charging_table_to_ohhelp_buffer
-
-  subroutine unpack_charging_table_from_ohhelp_buffer(buffer, decomp, nspec, table)
-    real(dp), allocatable, intent(in) :: buffer(:, :, :, :)
-    type(t_SpatialDecomposition), intent(in) :: decomp
-    integer, intent(in) :: nspec
-    type(t_ChargingTable), intent(inout) :: table
-    integer :: lower(3)
-    integer :: ix
-    integer :: iy
-    integer :: iz
-    integer :: cell
-    integer :: slot
-    integer :: isize
-    integer :: ncell
-    integer :: ohx
-    integer :: ohy
-    integer :: ohz
-
-    if (.not. table%enabled) return
-    call require_charging_table_storage(table)
-    if (table%nsize > nspec) error stop "charging table nsize exceeds OhHelp scratch species count"
-    call local_grid_lower(table%shape, decomp, lower)
-    ncell = product(table%shape)
-    do iz = 1, table%shape(3)
-      ohz = lower(3) + iz - 1 - decomp%lower(3)
-      do iy = 1, table%shape(2)
-        ohy = lower(2) + iy - 1 - decomp%lower(2)
-        do ix = 1, table%shape(1)
-          ohx = lower(1) + ix - 1 - decomp%lower(1)
-          call require_ohhelp_buffer_index(buffer, ohx, ohy, ohz)
-          cell = ix + (iy - 1) * table%shape(1) + (iz - 1) * table%shape(1) * table%shape(2)
-          do isize = 1, table%nsize
-            slot = cell + (isize - 1) * ncell
-            table%psi_eq(slot) = buffer(isize, ohx, ohy, ohz)
-            table%tau_q(slot) = buffer(nspec + isize, ohx, ohy, ohz)
-          end do
-        end do
-      end do
-    end do
-  end subroutine unpack_charging_table_from_ohhelp_buffer
 
   subroutine local_grid_lower(shape, decomp, lower)
     integer, intent(in) :: shape(3)
@@ -642,7 +738,7 @@ contains
     if (ix < lbound(buffer, 2) .or. ix > ubound(buffer, 2) .or. &
         iy < lbound(buffer, 3) .or. iy > ubound(buffer, 3) .or. &
         iz < lbound(buffer, 4) .or. iz > ubound(buffer, 4)) then
-      error stop "OhHelp field scratch buffer index is outside descriptor bounds"
+      error stop "OhHelp field buffer index is outside descriptor bounds"
     end if
   end subroutine require_ohhelp_buffer_index
 
@@ -718,9 +814,13 @@ contains
     field_grid%electric_x_offset = 0.0_dp
     field_grid%electric_y_offset = 0.0_dp
     field_grid%electric_z_offset = 0.0_dp
+    field_grid%ohhelp_layout = .false.
+    field_grid%ohhelp_lower = [0, 0, 0]
+    field_grid%ohhelp_upper = [-1, -1, -1]
     if (allocated(field_grid%electric_x)) deallocate (field_grid%electric_x)
     if (allocated(field_grid%electric_y)) deallocate (field_grid%electric_y)
     if (allocated(field_grid%electric_z)) deallocate (field_grid%electric_z)
+    if (allocated(field_grid%electric_ohhelp)) deallocate (field_grid%electric_ohhelp)
   end subroutine reset_field_grid_storage
 
   subroutine reset_charging_table_storage(table)
@@ -731,8 +831,13 @@ contains
     table%nsize = 0
     table%lower = 0.0_dp
     table%spacing = 1.0_dp
+    table%ohhelp_layout = .false.
+    table%ohhelp_lower = [0, 0, 0]
+    table%ohhelp_upper = [-1, -1, -1]
+    table%ohhelp_nspec = 0
     if (allocated(table%psi_eq)) deallocate (table%psi_eq)
     if (allocated(table%tau_q)) deallocate (table%tau_q)
+    if (allocated(table%charging_ohhelp)) deallocate (table%charging_ohhelp)
   end subroutine reset_charging_table_storage
 
   subroutine reduce_ohhelp_region_flux(regions)

@@ -53,6 +53,14 @@ class _VdistTargetPaths:
     lut_output_key: str
 
 
+@dataclass(frozen=True)
+class _VdistRequest:
+    target: str
+    needed: bool
+    paths: dict[str, Path]
+    input_key: str
+
+
 def prepare_requested_vdist_luts(
     manifest: dict[str, Any],
     *,
@@ -67,7 +75,7 @@ def prepare_requested_vdist_luts(
     progress: Callable[[str], None] | None,
 ) -> tuple[Path | None, Path | None]:
     vdist_requests = _vdist_requests(settings, paths, charging_lut, surface_charging_lut)
-    runner_targets = tuple(target for target, needed, _, _ in vdist_requests if needed)
+    runner_targets = tuple(request.target for request in vdist_requests if request.needed)
     if not runner_targets:
         return charging_lut, surface_charging_lut
 
@@ -81,18 +89,18 @@ def prepare_requested_vdist_luts(
         )
         return charging_lut, surface_charging_lut
 
-    for target, needed, target_paths, input_key in vdist_requests:
-        if not needed:
+    for request in vdist_requests:
+        if not request.needed:
             continue
-        lut_path = target_paths["lut"]
+        lut_path = request.paths["lut"]
         _prepare_vdist_target(
             manifest,
             field_for_tables=field_for_tables,
-            target=target,
-            jobs_path=target_paths["jobs"],
-            runlist_path=target_paths["runlist"],
-            execution_path=target_paths["execution"],
-            currents_path=target_paths["currents"],
+            target=request.target,
+            jobs_path=request.paths["jobs"],
+            runlist_path=request.paths["runlist"],
+            execution_path=request.paths["execution"],
+            currents_path=request.paths["currents"],
             lut_path=lut_path,
             plasma=plasma,
             settings=settings,
@@ -101,12 +109,13 @@ def prepare_requested_vdist_luts(
             progress=progress,
         )
         if execute and run_vdist:
-            if input_key == "charging_lut":
-                charging_lut = lut_path
-            else:
-                surface_charging_lut = lut_path
-            manifest["inputs"][input_key] = str(lut_path)
-            manifest["outputs"][input_key] = str(lut_path)
+            charging_lut, surface_charging_lut = _use_generated_vdist_lut(
+                manifest,
+                request=request,
+                lut_path=lut_path,
+                charging_lut=charging_lut,
+                surface_charging_lut=surface_charging_lut,
+            )
 
     if execute:
         _record_and_write_vdist_runner(
@@ -124,13 +133,32 @@ def _vdist_requests(
     paths: VdistPreparePaths,
     charging_lut: Path | None,
     surface_charging_lut: Path | None,
-) -> tuple[tuple[str, bool, dict[str, Path], str], ...]:
+) -> tuple[_VdistRequest, ...]:
     needs_grid_vdist = settings.target_mode in {"grid", "both"} and charging_lut is None
     needs_surface_vdist = settings.target_mode in {"surface", "both"} and surface_charging_lut is None
     return (
-        ("grid", needs_grid_vdist, paths.grid, "charging_lut"),
-        ("surface", needs_surface_vdist, paths.surface, "surface_charging_lut"),
+        _VdistRequest("grid", needs_grid_vdist, paths.grid, "charging_lut"),
+        _VdistRequest("surface", needs_surface_vdist, paths.surface, "surface_charging_lut"),
     )
+
+
+def _use_generated_vdist_lut(
+    manifest: dict[str, Any],
+    *,
+    request: _VdistRequest,
+    lut_path: Path,
+    charging_lut: Path | None,
+    surface_charging_lut: Path | None,
+) -> tuple[Path | None, Path | None]:
+    if request.input_key == "charging_lut":
+        charging_lut = lut_path
+    elif request.input_key == "surface_charging_lut":
+        surface_charging_lut = lut_path
+    else:
+        raise ValueError(f"unsupported vdist LUT input key: {request.input_key}")
+    manifest["inputs"][request.input_key] = str(lut_path)
+    manifest["outputs"][request.input_key] = str(lut_path)
+    return charging_lut, surface_charging_lut
 
 
 def _record_pending_vdist_inputs(

@@ -49,7 +49,7 @@ from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.prepare.beach.case_plan import build_beach_case_plan
 from drift.prepare.vdist.collect_currents import collect_vdist_currents
 from drift.prepare.vdist.import_currents import import_vdist_currents
-from drift.prepare.release_kernel import build_simple_release_kernel
+from drift.prepare.release.kernel import build_simple_release_kernel
 from drift.prepare.vdist.run_runlist import run_vdist_runlist
 from drift.prepare.vdist.jobs import build_vdist_jobs, velocity_range_config_from_mapping
 from drift.prepare.vdist.runlist import build_vdist_runlist

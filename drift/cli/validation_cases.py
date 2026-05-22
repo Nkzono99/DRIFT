@@ -234,7 +234,7 @@ def validate_hdf5_schema() -> None:
 
 
 def validate_beach_release_kernel() -> None:
-    from drift.prepare.release_kernel import build_simple_release_kernel
+    from drift.prepare.release.kernel import build_simple_release_kernel
 
     field = _surface_field()
     object_names = np.asarray([b"bed", b"top_particle"])

@@ -2,7 +2,7 @@
 
 from .beach.case_plan import build_beach_case_plan
 from .beach.case_work import build_beach_case_work
-from .release_kernel import build_simple_release_kernel
+from .release.kernel import build_simple_release_kernel
 from .vdist.collect_currents import collect_vdist_currents
 from .vdist.import_currents import import_vdist_currents
 from .vdist.jobs import build_vdist_jobs, velocity_range_config_from_mapping

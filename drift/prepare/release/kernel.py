@@ -19,13 +19,13 @@ from drift.io.hdf5_schema import (
 )
 from drift.io.distribution_spec import DistributionSpec
 from drift.io.release_kernel import ReleaseKernels
-from drift.prepare.release_distributions import has_explicit_scalar_distribution
-from drift.prepare.release_distributions import launch_direction_from_config
-from drift.prepare.release_distributions import scalar_distribution_from_launch
-from drift.prepare.release_distributions import velocity_distribution_from_samples
-from drift.prepare.release_assignment import ReleaseAssignment
-from drift.prepare.release_assignment import read_release_assignment
-from drift.prepare.release_source_geometry import release_source_geometry
+from drift.prepare.release.distributions import has_explicit_scalar_distribution
+from drift.prepare.release.distributions import launch_direction_from_config
+from drift.prepare.release.distributions import scalar_distribution_from_launch
+from drift.prepare.release.distributions import velocity_distribution_from_samples
+from drift.prepare.release.assignment import ReleaseAssignment
+from drift.prepare.release.assignment import read_release_assignment
+from drift.prepare.release.source_geometry import release_source_geometry
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
 

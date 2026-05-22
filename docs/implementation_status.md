@@ -44,7 +44,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | 領域 | 状況 | 方針 |
 | --- | --- | --- |
-| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` reader は `drift_hdf5_field_snapshot`、surface/finbound reader は `drift_hdf5_geometry`、table reader は `drift_hdf5_tables`、flux output は `drift_hdf5_flux_output` に分離。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。粒子軌道は `[output] particle_records` 指定時のみ、grid density/flux/accumulation は `/records` に出す。spatial mode の streaming `/records` と final output は MPI-HDF5 を必須とし、rank-local slab を shared file の global grid hyperslab へ逐次 flush / aggregate する。 |
+| Fortran native HDF5 input/output | 部分実装 | `src/io/hdf5/drift_hdf5_io.F90`。`field_snapshot.h5` reader は `drift_hdf5_field_snapshot`、surface/finbound reader は `drift_hdf5_geometry`、table reader は `drift_hdf5_tables`、flux output は `drift_hdf5_flux_output` に分離。`field_snapshot.h5` grid/surface、`charging_lut.h5`、source geometry 付き `release_kernels.h5`、combined `dust_output.h5`。final active particle snapshot は `/particles`、grid density/flux/accumulation は `/records` に出す。spatial mode の streaming `/records` と final output は MPI-HDF5 を必須とし、rank-local slab を shared file の global grid hyperslab へ逐次 flush / aggregate する。 |
 | time-dependent / multi-snapshot field | 未実装 | SPEC 上の将来拡張。現状は単一 snapshot。 |
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |

@@ -4,13 +4,12 @@ module drift_hdf5_io
   use drift_hdf5_geometry, only: read_finbound_primitives_hdf5, read_surface_mesh_hdf5
   use drift_hdf5_tables, only: read_charging_lut_table_hdf5, read_charging_lut_table_hdf5_spatial, &
     read_release_kernel_sampler_hdf5
-  use drift_hdf5_common, only: link_exists, require_ok, write_int32_1d_dataset, write_int32_2d_output_dataset, &
-    write_real64_1d_output_dataset, write_real64_2d_output_dataset, write_real64_scalar_dataset, &
-    write_string_1d_dataset, write_string_attribute
+  use drift_hdf5_common, only: link_exists, require_ok, write_int32_1d_dataset, &
+    write_real64_1d_output_dataset, write_real64_scalar_dataset, write_string_1d_dataset, write_string_attribute
   use drift_hdf5_flux_output, only: initialize_global_flux_metadata, write_flux_output_groups
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_simulation_types, only: t_FluxAccumulator, t_TrajectoryHistory
+  use drift_simulation_types, only: t_FluxAccumulator
   implicit none
   private
   public :: read_field_snapshot_hdf5
@@ -114,7 +113,7 @@ contains
   end function record_step_for_flush
 
   subroutine write_dust_output_hdf5( &
-    path, particles, particle_count, history, flux, &
+    path, particles, particle_count, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
     escape_boundary_count, escape_boundary_charge &
@@ -123,7 +122,6 @@ contains
     character(len=*), intent(in) :: path
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
-    type(t_TrajectoryHistory), intent(in) :: history
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), intent(in) :: total_generated_weight
     real(dp), intent(in) :: total_impact_weight
@@ -166,14 +164,6 @@ contains
     call write_particles_group(group_id, particles, particle_count)
     call h5gclose_f(group_id, hdferr)
     call require_ok(hdferr, "h5gclose_f(/particles)")
-
-    if (allocated(history%record_count)) then
-      call h5gcreate_f(file_id, "/trajectory", group_id, hdferr)
-      call require_ok(hdferr, "h5gcreate_f(/trajectory)")
-      call write_trajectory_group(group_id, particle_count, history)
-      call h5gclose_f(group_id, hdferr)
-      call require_ok(hdferr, "h5gclose_f(/trajectory)")
-    end if
 
     call write_flux_output_groups(file_id, flux, "")
 
@@ -553,101 +543,6 @@ contains
     call write_string_1d_dataset(group_id, "status", statuses)
   end subroutine write_particles_group
 
-  subroutine write_trajectory_group(group_id, particle_count, history)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    integer, intent(in) :: particle_count
-    type(t_TrajectoryHistory), intent(in) :: history
-    integer, allocatable :: record_count(:)
-    integer, allocatable :: int_matrix(:, :)
-    real(dp), allocatable :: matrix(:, :)
-    integer :: max_records
-
-    max_records = 1
-    if (allocated(history%record_count)) then
-      if (particle_count > 0) max_records = max(1, maxval(history%record_count(1:particle_count)))
-    end if
-    allocate (record_count(particle_count), matrix(particle_count, max_records), int_matrix(particle_count, max_records))
-    record_count = 0
-    matrix = 0.0_dp
-    int_matrix = -1
-    if (allocated(history%record_count) .and. particle_count > 0) then
-      record_count = history%record_count(1:particle_count)
-    end if
-    call write_int32_1d_dataset(group_id, "record_count", record_count)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "t", matrix)
-    call write_real64_2d_output_dataset(group_id, "t", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "x", matrix)
-    call write_real64_2d_output_dataset(group_id, "x", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "y", matrix)
-    call write_real64_2d_output_dataset(group_id, "y", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "z", matrix)
-    call write_real64_2d_output_dataset(group_id, "z", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "vx", matrix)
-    call write_real64_2d_output_dataset(group_id, "vx", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "vy", matrix)
-    call write_real64_2d_output_dataset(group_id, "vy", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "vz", matrix)
-    call write_real64_2d_output_dataset(group_id, "vz", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "Q", matrix)
-    call write_real64_2d_output_dataset(group_id, "Q", matrix)
-    call fill_trajectory_real_matrix(history, particle_count, max_records, "psi", matrix)
-    call write_real64_2d_output_dataset(group_id, "psi", matrix)
-    call fill_trajectory_cell_matrix(history, particle_count, max_records, int_matrix)
-    call write_int32_2d_output_dataset(group_id, "cell_id", int_matrix)
-  end subroutine write_trajectory_group
-
-  subroutine fill_trajectory_real_matrix(history, particle_count, max_records, name, matrix)
-    type(t_TrajectoryHistory), intent(in) :: history
-    integer, intent(in) :: particle_count
-    integer, intent(in) :: max_records
-    character(len=*), intent(in) :: name
-    real(dp), intent(inout) :: matrix(:, :)
-    integer :: iparticle
-    integer :: count
-
-    matrix = 0.0_dp
-    do iparticle = 1, particle_count
-      count = min(history%record_count(iparticle), max_records)
-      if (count <= 0) cycle
-      select case (trim(name))
-      case ("t")
-        matrix(iparticle, 1:count) = history%t(iparticle, 1:count)
-      case ("x")
-        matrix(iparticle, 1:count) = history%x(iparticle, 1:count)
-      case ("y")
-        matrix(iparticle, 1:count) = history%y(iparticle, 1:count)
-      case ("z")
-        matrix(iparticle, 1:count) = history%z(iparticle, 1:count)
-      case ("vx")
-        matrix(iparticle, 1:count) = history%vx(iparticle, 1:count)
-      case ("vy")
-        matrix(iparticle, 1:count) = history%vy(iparticle, 1:count)
-      case ("vz")
-        matrix(iparticle, 1:count) = history%vz(iparticle, 1:count)
-      case ("Q")
-        matrix(iparticle, 1:count) = history%q(iparticle, 1:count)
-      case ("psi")
-        matrix(iparticle, 1:count) = history%psi(iparticle, 1:count)
-      end select
-    end do
-  end subroutine fill_trajectory_real_matrix
-
-  subroutine fill_trajectory_cell_matrix(history, particle_count, max_records, matrix)
-    type(t_TrajectoryHistory), intent(in) :: history
-    integer, intent(in) :: particle_count
-    integer, intent(in) :: max_records
-    integer, intent(inout) :: matrix(:, :)
-    integer :: iparticle
-    integer :: count
-
-    matrix = -1
-    do iparticle = 1, particle_count
-      count = min(history%record_count(iparticle), max_records)
-      if (count > 0) matrix(iparticle, 1:count) = history%cell_id(iparticle, 1:count)
-    end do
-  end subroutine fill_trajectory_cell_matrix
-
 #ifdef DRIFT_ENABLE_MPI_HDF5
   subroutine write_particles_group_spatial_mpi(group_id, particles, particle_count)
     use HDF5
@@ -993,7 +888,6 @@ contains
     integer(HID_T), intent(in) :: file_id
 
     has_groups = link_exists(file_id, "/particles") .or. &
-      link_exists(file_id, "/trajectory") .or. &
       link_exists(file_id, "/dust_density") .or. &
       link_exists(file_id, "/dust_flux") .or. &
       link_exists(file_id, "/dust_charge_flux") .or. &

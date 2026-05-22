@@ -5,7 +5,7 @@ module drift_simulator_output
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics
-  use drift_simulation_types, only: t_FluxAccumulator, t_TrajectoryHistory
+  use drift_simulation_types, only: t_FluxAccumulator
   implicit none
   private
   public :: flush_hdf5_record_if_requested
@@ -128,7 +128,7 @@ contains
 
   subroutine write_hdf5_output_if_requested( &
     config, output_directory, rank_directory_enabled, spatial_enabled, global_flux, &
-    particles, particle_count, history, flux, &
+    particles, particle_count, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
     mean_particle_weight, escape_boundary_count, escape_boundary_charge &
@@ -140,7 +140,6 @@ contains
     type(t_FluxAccumulator), intent(in) :: global_flux
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
-    type(t_TrajectoryHistory), intent(in) :: history
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), intent(in) :: total_generated_weight
     real(dp), intent(in) :: total_impact_weight
@@ -173,7 +172,7 @@ contains
       )
     else
       call write_dust_output_hdf5( &
-        trim(output_path), particles, particle_count, history, flux, &
+        trim(output_path), particles, particle_count, flux, &
         total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
         conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
         escape_boundary_count, escape_boundary_charge &

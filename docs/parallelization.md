@@ -173,7 +173,7 @@ refresh、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と 
 集約です。
 
 OhHelp 実行では、source injection、advance、transbound の active storage は native `pbuf/pbase` です。
-`t_DustParticle(:)` は trajectory/history、diagnostics/output の SI view として必要な境界でだけ
+`t_DustParticle(:)` は diagnostics/output の SI view として必要な境界でだけ
 一時的に復元します。source injection は一時的な `t_DustParticle` view で launch table を sample し、
 その場で `oh_particle` へ変換して `oh2_inject_particle` に渡します。注入前には DRIFT 側で更新した
 `pbase/totalp/nphgram` を OhHelp C runtime の `totalParts` に同期し、注入後の
@@ -210,7 +210,7 @@ wall 10 s、最大 RSS 約 1.7 GB で通っています。2-rank の移動粒子
 prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。
 
 - dense surface mesh 依存を release / accumulation / collision から外す。
-- particle trajectory は既定で出さず、grid record を逐次 flush する。
+- 個別粒子 trajectory は出さず、grid record を逐次 flush する。
 - grid record は `[output] grid_shape` などで粗視化できるようにする。
 - steady source は `macro_particles_per_step` と source step 範囲で上限を持たせる。
 - 本体実行では空間分割後に local grid output を直接 HDF5 hyperslab へ書く。

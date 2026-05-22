@@ -43,7 +43,7 @@ BEACH
 
 DRIFT
   release kernel 生成
-  dust trajectory / flux / accumulation 計算
+  dust transport / flux / accumulation 計算
 ```
 
 DRIFT は **PIC コードでも VDF solver でも BEACH でもない**。
@@ -397,9 +397,11 @@ F_{\mathrm{elec},n}(z;t),dz
 主要な dust simulation output は combined HDF5 product `dust_output.h5` にまとめる。
 以下の節は同一ファイル内の group 構成を示す。
 
-### 6.1 `/particles`, `/trajectory`
+### 6.1 `/particles`
 
-各 superparticle の metadata と、必要に応じて軌道を保存する。
+runner が最後に保持している active superparticle の metadata を保存する。
+impact / escape / sticking した粒子は grid accumulator と diagnostics に集計し、
+個別粒子履歴は標準 output には含めない。
 
 ```text
 /particles
@@ -410,14 +412,6 @@ F_{\mathrm{elec},n}(z;t),dz
   source_face
   source_time
   status
-
-/trajectory
-  t
-  x, y, z
-  vx, vy, vz
-  Q
-  psi
-  cell_id
 ```
 
 `status` は以下。
@@ -1169,7 +1163,7 @@ max_time
 
 ### 11.2 衝突判定
 
-地形 collision は MPIEMSES3D `finbound` primitive と trajectory segment の
+地形 collision は MPIEMSES3D `finbound` primitive と particle path segment の
 交差判定を本線にする。surface mesh は raycast、image / near-surface 補正、
 可視化の補助 product として使う。
 
@@ -1501,7 +1495,7 @@ steady source に対して、
 - Q E + mg による軌道計算
 - 地形 surface collision
 - stick model
-- trajectory / accumulation / diagnostics 出力
+- particles / accumulation / diagnostics 出力
 ```
 
 ---

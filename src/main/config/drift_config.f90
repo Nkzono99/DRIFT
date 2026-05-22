@@ -17,7 +17,6 @@ module drift_config
     integer :: output_interval = 1
     character(len=256) :: output_directory = "drift_output"
     character(len=256) :: output_hdf5 = ""
-    integer :: output_particle_records = 0
     character(len=256) :: field_snapshot = ""
     real(dp) :: electric_field(3) = 0.0_dp
     real(dp) :: magnetic_field(3) = 0.0_dp
@@ -123,8 +122,6 @@ contains
       call parse_string(value, config%output_directory)
     case ("output.hdf5")
       call parse_string(value, config%output_hdf5)
-    case ("output.particle_records")
-      call parse_integer(value, config%output_particle_records)
     case ("output.grid_shape")
       call parse_integer_vector3(value, config%flux_grid_shape)
       config%flux_grid_shape_configured = .true.

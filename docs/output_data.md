@@ -26,8 +26,9 @@ cell center 座標を保存します。`[output] grid_shape` で field grid よ�
 
 ## `/particles`
 
-`/particles` は粒子ごとの metadata です。粒子軌道の有無に関わらず、
-runner が最後に保持している粒子 metadata を保存します。
+`/particles` は runner が最後に保持している active 粒子 metadata です。
+impact / escape / sticking した粒子は grid accumulator と diagnostics に集計し、
+個別履歴としては保存しません。
 
 | dataset | shape | 単位 | 内容 |
 |---|---:|---|---|
@@ -38,26 +39,7 @@ runner が最後に保持している粒子 metadata を保存します。
 | `source_face` | `(particle)` | 1 | release source id。 |
 | `source_area` | `(particle)` | m^2 | release source が代表する面積。 |
 | `source_time` | `(particle)` | s | 注入時刻。 |
-| `status` | `(particle)` | 1 | `active`, `escaped`, `stuck`, `failed` など。 |
-
-## `/trajectory`
-
-`/trajectory` は optional な粒子軌道 record です。`[output] particle_records = 0`
-では group 自体を作りません。通常の解析では grid output を使い、粒子軌道は
-詳細確認時だけ有効化します。
-
-| dataset | shape | 単位 | 内容 |
-|---|---:|---|---|
-| `record_count` | `(particle)` | 1 | 各粒子の有効 record 数。 |
-| `t` | `(particle, record)` | s | record 時刻。 |
-| `x`, `y`, `z` | `(particle, record)` | m | 粒子位置。 |
-| `vx`, `vy`, `vz` | `(particle, record)` | m/s | 記録位置 `x_n` から次 step へ進む `v_{n+1/2}`。 |
-| `Q` | `(particle, record)` | C | 粒子電荷。 |
-| `psi` | `(particle, record)` | V | 球近似の粒子表面電位。 |
-| `cell_id` | `(particle, record)` | 1 | dust grid cell id。domain 外または grid 無効時は `-1`。 |
-
-`particle_records = N` は最大 record 数です。全 step 保存ではなく、`0`, `max_steps`,
-および等間隔 step から最大 `N` record に間引きます。
+| `status` | `(particle)` | 1 | 通常は `active`。 |
 
 ## `/dust_density`
 

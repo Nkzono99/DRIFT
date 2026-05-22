@@ -10,7 +10,6 @@ from drift.analysis.grid import grid_accumulation_grid as read_grid_accumulation
 from drift.analysis.grid import grid_rows
 from drift.analysis.grid import linear_cell_id
 from drift.analysis.hdf5_utils import dataset_sum
-from drift.analysis.hdf5_utils import decode_strings
 from drift.analysis.hdf5_utils import read_dataset
 from drift.analysis.hdf5_utils import read_group
 from drift.analysis.source_scaling import source_scaling_rows
@@ -35,38 +34,6 @@ class Drift:
 
     def particles(self) -> dict[str, Any]:
         return self._read_group("particles")
-
-    def trajectory(
-        self,
-        *,
-        particle_index: int | None = None,
-        particle_id: int | None = None,
-        trim: bool = True,
-    ) -> dict[str, Any]:
-        with h5py.File(self.product_path(), "r") as handle:
-            if "trajectory" not in handle:
-                raise KeyError("trajectory not recorded; set [output] particle_records > 0")
-            trajectory = handle["trajectory"]
-            if particle_index is None and particle_id is not None:
-                ids = np.asarray(handle["particles/particle_id"])
-                matches = np.flatnonzero(ids == int(particle_id))
-                if matches.size == 0:
-                    raise KeyError(f"particle_id not found: {particle_id}")
-                particle_index = int(matches[0])
-            if particle_index is None:
-                return read_group(trajectory)
-            index = int(particle_index)
-            count = int(trajectory["record_count"][index]) if "record_count" in trajectory else None
-            out: dict[str, Any] = {}
-            for name, dataset in trajectory.items():
-                if dataset.shape == ():
-                    value = dataset[()]
-                elif name != "record_count" and trim and count is not None and len(dataset.shape) > 1:
-                    value = dataset[index, :count]
-                else:
-                    value = dataset[index]
-                out[name] = decode_strings(value)
-            return out
 
     def flux(self, group: str = "dust_flux", name: str | None = None) -> Any:
         with h5py.File(self.product_path(), "r") as handle:

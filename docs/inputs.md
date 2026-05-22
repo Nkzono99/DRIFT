@@ -61,7 +61,7 @@ configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と
 | `[time] dt` | real | 必須 | pipeline / Fortran | s | 積分 step 幅。 |
 | `[time] max_time` | real | `-1` | pipeline / Fortran | s | `max_steps <= 0` の場合に `ceil(max_time/dt)` へ補完。 |
 | `[time] max_steps` | integer | `0` | pipeline / Fortran | step | 最大 step 数。 |
-| `[time] output_interval` | integer | `1` | Fortran | step | dust grid density / flux / accumulation の HDF5 `/records` 出力間隔。粒子軌道は `[output] particle_records` 指定時だけ間引いて出す。 |
+| `[time] output_interval` | integer | `1` | Fortran | step | dust grid density / flux / accumulation の HDF5 `/records` 出力間隔。 |
 
 ## 場・MPIEMSES3D 連携
 
@@ -140,7 +140,6 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[collision] mode` | string | `"stick"` | pipeline / Fortran | 現状実装済みは stick。 |
 | `[output] directory` | path | `"drift_output"` | pipeline / Fortran | HDF5/text 出力先。spatial MPI の `/records` と final output は shared `dust_output.h5` へ書くため MPI-HDF5 が必須。text diagnostics は rank-local directory にも出る。 |
 | `[output] hdf5` | path | `""` | pipeline / Fortran | combined `dust_output.h5` の直接出力先。省略時は `[output] directory/dust_output.h5`。 |
-| `[output] particle_records` | integer | `0` | Fortran | 粒子軌道 record の最大数。`0` は粒子軌道を出さない。grid/surface record は `[time] output_interval` で出る。 |
 | `[output] grid_shape` | integer[3] | `[1,1,1]` | Fortran | dust grid 蓄積格子。field snapshot がある場合は field domain 上の粗視化 grid、未指定時は field grid をそのまま使う。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] nodes` | integer[3] | `[1,1,1]` | Fortran | spatial OhHelp の Cartesian MPI process grid。MPI world size と一致させる。 |
@@ -266,7 +265,7 @@ release when W_elec(t, a) >= W_barrier(a)
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
 | `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline / Fortran | release source の位置・法線・代表面積、size bin ごとの release rate と launch distribution。 |
 | `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
-| `dust_output.h5` | `drift-sim` | analysis / plot | trajectory, flux, accumulation, diagnostics。 |
+| `dust_output.h5` | `drift-sim` | analysis / plot | final active particles, flux, accumulation, diagnostics。 |
 
 Fortran core は `field_snapshot.h5` の格子電場、surface mesh、finbound primitives、
 `release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。

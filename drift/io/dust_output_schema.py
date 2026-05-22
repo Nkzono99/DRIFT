@@ -29,7 +29,7 @@ def validate_dust_output_schema(path: Union[str, Path]) -> None:
         path = path / "dust_output.h5"
     with h5py.File(path, "r") as handle:
         _validate_product_metadata(handle, "drift.dust_output", "dust_output.h5")
-        _validate_particles_and_trajectory(handle)
+        _validate_particles(handle)
         _validate_flux_groups(handle)
         _validate_grid_accumulation(handle)
         _validate_output_grid(handle)
@@ -37,7 +37,7 @@ def validate_dust_output_schema(path: Union[str, Path]) -> None:
         _validate_diagnostics(handle)
 
 
-def _validate_particles_and_trajectory(handle: object) -> None:
+def _validate_particles(handle: object) -> None:
     _require_group(handle, "particles")
     particles = handle["particles"]
     particle_fields = ["particle_id", "weight", "size", "mass", "source_face", "source_area", "source_time", "status"]
@@ -48,21 +48,6 @@ def _validate_particles_and_trajectory(handle: object) -> None:
         if particles[name].shape != (nparticle,):
             raise ValueError(f"/particles/{name} must have shape ({nparticle},)")
     _validate_particle_statuses(particles["status"])
-
-    if "trajectory" not in handle:
-        return
-    trajectory = handle["trajectory"]
-    trajectory_fields = ["record_count", "t", "x", "y", "z", "vx", "vy", "vz", "Q", "psi", "cell_id"]
-    for name in trajectory_fields:
-        _require_dataset(trajectory, name)
-    if trajectory["record_count"].shape != (nparticle,):
-        raise ValueError(f"/trajectory/record_count must have shape ({nparticle},)")
-    record_shape = trajectory["t"].shape
-    if len(record_shape) != 2 or record_shape[0] != nparticle:
-        raise ValueError(f"/trajectory/t must have shape ({nparticle}, n_record)")
-    for name in ["x", "y", "z", "vx", "vy", "vz", "Q", "psi", "cell_id"]:
-        if trajectory[name].shape != record_shape:
-            raise ValueError(f"/trajectory/{name} must have shape {record_shape}")
 
 
 def _validate_particle_statuses(dataset: object) -> None:

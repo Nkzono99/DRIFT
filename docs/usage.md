@@ -345,11 +345,9 @@ HDF5 を flush します。途中でジョブが落ちても、flush 済み reco
 MPIEMSES 由来の field grid に自動で合わせます。粗く出したい場合は `[output] grid_shape` を
 指定します。field snapshot が無い場合も `[output] grid_shape` が蓄積 grid になります。
 
-粒子軌道は重いため、標準では `/trajectory` を作りません。必要なときだけ
-`[output] particle_records = N` を指定します。この場合、最大 `N` 個の step record に間引いて
-`/trajectory/{t,x,y,z,vx,vy,vz,Q,psi,cell_id}` へ保存します。詳細な粒子軌道を
-確認する場合は `[output] particle_records` を指定し、
-`dust_output.h5` の `/trajectory` を読みます。
+個別粒子履歴は容量と OhHelp rank 移動の扱いが重いため、標準 output から外しています。
+最終時刻の active 粒子 metadata は `/particles`、release/impact/sticking は
+`/grid_accumulation` と `/diagnostics` で確認します。
 
 `fields.field_snapshot` に finbound primitives がある場合、衝突判定は finbound を使い、
 release/impact/sticking の蓄積は grid へ 1 次 CIC で入れます。可視化で surface 表示が

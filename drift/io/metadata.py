@@ -97,7 +97,7 @@ BEACH_CHARGE_HISTORY_UNITS = {
     "/snapshots/selected_snapshot_ids": "1",
 }
 
-DUST_TRAJECTORY_UNITS = {
+DUST_PARTICLE_UNITS = {
     "/particles/particle_id": "1",
     "/particles/weight": "1/s",
     "/particles/size": "m",
@@ -106,17 +106,6 @@ DUST_TRAJECTORY_UNITS = {
     "/particles/source_area": "m^2",
     "/particles/source_time": "s",
     "/particles/status": "1",
-    "/trajectory/record_count": "1",
-    "/trajectory/t": "s",
-    "/trajectory/x": "m",
-    "/trajectory/y": "m",
-    "/trajectory/z": "m",
-    "/trajectory/vx": "m/s",
-    "/trajectory/vy": "m/s",
-    "/trajectory/vz": "m/s",
-    "/trajectory/Q": "C",
-    "/trajectory/psi": "V",
-    "/trajectory/cell_id": "1",
 }
 
 DUST_FLUX_UNITS = {
@@ -169,7 +158,7 @@ GRID_RECORD_UNITS = {
 }
 
 DUST_OUTPUT_UNITS = {
-    **DUST_TRAJECTORY_UNITS,
+    **DUST_PARTICLE_UNITS,
     **DUST_FLUX_UNITS,
     **GRID_ACCUMULATION_UNITS,
     **DUST_DIAGNOSTICS_UNITS,
@@ -183,7 +172,7 @@ __all__ = [
     "DUST_DIAGNOSTICS_UNITS",
     "DUST_FLUX_UNITS",
     "DUST_OUTPUT_UNITS",
-    "DUST_TRAJECTORY_UNITS",
+    "DUST_PARTICLE_UNITS",
     "FIELD_SNAPSHOT_UNITS",
     "RELEASE_KERNEL_UNITS",
     "SCHEMA_STATUS",

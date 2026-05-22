@@ -16,7 +16,6 @@ module drift_simulator
   use drift_simulation_accumulators, only: append_flux_record, initialize_flux_accumulator, initialize_flux_records, &
     particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory
-  use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_random, only: initialize_random_seed
   use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
@@ -25,7 +24,7 @@ module drift_simulator
     materialize_ohhelp_particle_view, prepare_ohhelp_for_output, &
     sync_ohhelp_particles_before_advance, transbound_ohhelp_particle_buffer
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
-    t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
+    t_LaunchTable, t_SurfaceMesh
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_flux_accumulator_spatial
   implicit none
   private
@@ -54,9 +53,7 @@ contains
     type(t_DustParticle), allocatable :: output_particles(:)
     integer :: max_particles
     integer(kind=8) :: ohhelp_global_particle_limit
-    integer :: max_records
     integer :: max_output_records
-    integer :: particle_record_interval
     integer :: output_particle_count
     integer :: next_particle_id
     integer :: mpi_rank
@@ -94,7 +91,6 @@ contains
     type(t_FieldGrid) :: ownership_field_grid
     type(t_SurfaceMesh) :: surface_mesh
     type(t_FinboundCollisionGeometry) :: finbound_geometry
-    type(t_TrajectoryHistory) :: trajectory_history
     type(t_ParticleAdvanceOptions) :: particle_options
     type(t_SpatialDecomposition) :: spatial_decomp
     type(t_SpatialDecomposition) :: flux_decomp
@@ -102,7 +98,6 @@ contains
     type(t_OhhelpRegionSet) :: ohhelp_regions
     character(len=512) :: output_directory
     logical :: rank_directory_enabled
-    logical :: particle_records_enabled
     logical :: spatial_enabled
     logical :: ohhelp_refresh_required
     logical :: ohhelp_region_active(OHHELP_REGION_COUNT)
@@ -159,11 +154,7 @@ contains
     max_output_records = configured_output_record_count(config)
     call initialize_flux_records(flux, max_output_records)
     max_particles = configured_initial_particle_capacity(config, local_macro_particles_per_step)
-    particle_records_enabled = config%output_particle_records > 0
-    max_records = configured_particle_max_records(config)
-    particle_record_interval = configured_particle_record_interval(config, max_records)
     allocate (output_particles(max_particles))
-    call initialize_trajectory_history(trajectory_history, max_particles, max_records)
     ohhelp_mode = OHH_PRIMARY_MODE
     ohhelp_global_particle_limit = int( &
       configured_particle_id_stride(config, config%macro_particles_per_step), kind=8 &
@@ -241,15 +232,6 @@ contains
         ohhelp_regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
         impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
       )
-      if (particle_records_enabled .and. &
-          should_record_particle_step(step, config%max_steps, particle_record_interval)) then
-        call materialize_ohhelp_particle_view( &
-          ohhelp_state, ownership_field_grid, output_particles, output_particle_count, config%dt &
-        )
-        call append_trajectory_snapshot( &
-          trajectory_history, output_particles, output_particle_count, real(step, dp) * config%dt, flux &
-        )
-      end if
       if (mod(step, max(1, config%output_interval)) == 0) then
         call append_flux_record(flux, step)
         call flush_hdf5_record_if_requested( &
@@ -320,8 +302,7 @@ contains
     )
     call write_hdf5_output_if_requested( &
       config, trim(output_directory), rank_directory_enabled, spatial_enabled, flux_template, &
-      output_particles, output_particle_count, trajectory_history, &
-      flux, &
+      output_particles, output_particle_count, flux, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &
       mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
@@ -466,16 +447,6 @@ contains
     stride = max(1, local_macro_particles_per_step * configured_source_step_count(config))
   end function configured_particle_id_stride
 
-  integer function configured_particle_max_records(config) result(max_records)
-    type(t_DriftConfig), intent(in) :: config
-
-    if (config%output_particle_records <= 0) then
-      max_records = 0
-    else
-      max_records = min(config%output_particle_records, max(1, config%max_steps + 1))
-    end if
-  end function configured_particle_max_records
-
   integer function configured_output_record_count(config) result(max_records)
     type(t_DriftConfig), intent(in) :: config
     integer :: interval
@@ -484,25 +455,6 @@ contains
     max_records = config%max_steps / interval + 1
     if (mod(config%max_steps, interval) /= 0) max_records = max_records + 1
   end function configured_output_record_count
-
-  integer function configured_particle_record_interval(config, max_records) result(interval)
-    type(t_DriftConfig), intent(in) :: config
-    integer, intent(in) :: max_records
-
-    if (max_records <= 1) then
-      interval = max(1, config%max_steps)
-    else
-      interval = max(1, ceiling(real(max(1, config%max_steps), dp) / real(max_records - 1, dp)))
-    end if
-  end function configured_particle_record_interval
-
-  logical function should_record_particle_step(step, max_steps, interval) result(record)
-    integer, intent(in) :: step
-    integer, intent(in) :: max_steps
-    integer, intent(in) :: interval
-
-    record = step == 0 .or. step == max_steps .or. mod(step, max(1, interval)) == 0
-  end function should_record_particle_step
 
   integer function configured_size_bin_count(launch_table) result(nsize)
     type(t_LaunchTable), intent(in) :: launch_table

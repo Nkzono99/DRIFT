@@ -508,11 +508,6 @@
           "type": "string",
           "description": "Direct path to combined dust_output.h5. When omitted, the runner writes dust_output.h5 under output.directory."
         },
-        "particle_records": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Maximum number of detailed particle trajectory records to retain."
-        },
         "grid_shape": {
           "$ref": "#/definitions/integerVector3",
           "description": "Dust output grid shape. When field_snapshot is present, this samples over the imported field domain; otherwise it defines the accumulation grid directly."

@@ -1745,32 +1745,6 @@ peel_factor = 0.25
 
 
 class DriftAnalysisTests(unittest.TestCase):
-    def test_trajectory_reports_when_not_recorded(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "dust_output.h5"
-            with h5py.File(path, "w") as handle:
-                particles = handle.create_group("particles")
-                particles.create_dataset("particle_id", data=np.array([1], dtype=np.int64))
-            with self.assertRaisesRegex(KeyError, "trajectory not recorded"):
-                Drift(path).trajectory()
-
-    def test_trajectory_particle_slice_trims_records(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "dust_output.h5"
-            with h5py.File(path, "w") as handle:
-                particles = handle.create_group("particles")
-                particles.create_dataset("particle_id", data=np.array([10, 20], dtype=np.int64))
-                trajectory = handle.create_group("trajectory")
-                trajectory.create_dataset("record_count", data=np.array([1, 2], dtype=np.int32))
-                trajectory.create_dataset("t", data=np.array([[0.0, 9.0, 9.0], [0.0, 1.0, 9.0]], dtype=np.float64))
-                trajectory.create_dataset("x", data=np.array([[1.0, 9.0, 9.0], [2.0, 3.0, 9.0]], dtype=np.float64))
-
-            row = Drift(path).trajectory(particle_id=20)
-
-        self.assertEqual(row["record_count"], 2)
-        np.testing.assert_allclose(row["t"], [0.0, 1.0])
-        np.testing.assert_allclose(row["x"], [2.0, 3.0])
-
     def test_grid_accumulation_rows_and_totals_read_hdf5_chunks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "dust_output.h5"

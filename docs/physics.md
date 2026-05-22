@@ -30,7 +30,7 @@ canonical `field_snapshot.h5` に保存します。vdist が EMSES 単位で返�
 
 Fortran は canonical `field_snapshot.h5` の格子電場を直接読めます。
 本線の責務分担は、Python が prepare・変換・解析・可視化、Fortran が
-粒子注入から時間発展までのシミュレーション本体です。Python の trajectory backend と
+粒子注入から時間発展までのシミュレーション本体です。Python の analysis backend と
 Python 側の Fortran 実行 pipeline は削除済みで、dust simulation は `drift-sim` を直接起動します。
 
 現状の DRIFT runner は、canonical HDF5 product と同じ SI 単位を内部状態にも使います。
@@ -78,8 +78,7 @@ v_{n+3/2} = Boris(v_{n+1/2}, E_{n+1}, B_{n+1}, a_extra,n+1, dt)
 
 Fortran runner の出力間隔は `output_interval` で、dust density/flux と surface
 accumulation の累積 record を HDF5 の `/records` に保存します。粒子軌道は重いので
-既定では出さず、`[output] particle_records = N` を指定した場合だけ最大 `N` record に
-間引いて `/trajectory` へ保存します。
+個別粒子 trajectory は本線の出力から外し、final active particles と grid/diagnostic records を保存します。
 
 主要パラメータ:
 
@@ -420,7 +419,7 @@ Fortran 出力:
 
 | 出力 | 内容 |
 | --- | --- |
-| `dust_output.h5` | primary combined HDF5 product。grid/surface records は `/records`、粒子軌道は要求時のみ `/trajectory` に入る。 |
+| `dust_output.h5` | primary combined HDF5 product。final active particles は `/particles`、grid/surface records は `/records` に入る。 |
 | `drift_diagnostics.txt` | escape/impact count, charge, mean flight time など。 |
 
 ## 検証対応

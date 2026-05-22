@@ -20,9 +20,7 @@ module drift_hdf5_common
   public :: require_nonnegative
   public :: require_ok
   public :: write_int32_1d_dataset
-  public :: write_int32_2d_output_dataset
   public :: write_real64_1d_output_dataset
-  public :: write_real64_2d_output_dataset
   public :: write_real64_scalar_dataset
   public :: write_string_1d_dataset
   public :: write_string_attribute
@@ -157,70 +155,6 @@ contains
     call h5tclose_f(type_id, hdferr)
     call require_ok(hdferr, "h5tclose_f")
   end subroutine write_string_1d_dataset
-
-  subroutine write_real64_2d_output_dataset(group_id, name, data)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    real(dp), intent(in) :: data(:, :)
-    real(dp), allocatable :: raw(:, :)
-    integer(HID_T) :: space_id
-    integer(HID_T) :: dataset_id
-    integer(HSIZE_T) :: dims(2)
-    integer :: hdferr
-    integer :: i
-    integer :: j
-
-    allocate (raw(size(data, 2), size(data, 1)))
-    do j = 1, size(data, 2)
-      do i = 1, size(data, 1)
-        raw(j, i) = data(i, j)
-      end do
-    end do
-    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T)]
-    call h5screate_simple_f(2, dims, space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
-    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
-    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
-    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
-    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
-    call h5dclose_f(dataset_id, hdferr)
-    call require_ok(hdferr, "h5dclose_f")
-    call h5sclose_f(space_id, hdferr)
-    call require_ok(hdferr, "h5sclose_f")
-  end subroutine write_real64_2d_output_dataset
-
-  subroutine write_int32_2d_output_dataset(group_id, name, data)
-    use HDF5
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    integer, intent(in) :: data(:, :)
-    integer, allocatable :: raw(:, :)
-    integer(HID_T) :: space_id
-    integer(HID_T) :: dataset_id
-    integer(HSIZE_T) :: dims(2)
-    integer :: hdferr
-    integer :: i
-    integer :: j
-
-    allocate (raw(size(data, 2), size(data, 1)))
-    do j = 1, size(data, 2)
-      do i = 1, size(data, 1)
-        raw(j, i) = data(i, j)
-      end do
-    end do
-    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T)]
-    call h5screate_simple_f(2, dims, space_id, hdferr)
-    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
-    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dataset_id, hdferr)
-    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
-    call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, raw, dims, hdferr)
-    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
-    call h5dclose_f(dataset_id, hdferr)
-    call require_ok(hdferr, "h5dclose_f")
-    call h5sclose_f(space_id, hdferr)
-    call require_ok(hdferr, "h5sclose_f")
-  end subroutine write_int32_2d_output_dataset
 
   subroutine read_real64_1d_dataset(file_id, dataset, data)
     use HDF5

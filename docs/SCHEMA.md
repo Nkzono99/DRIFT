@@ -12,7 +12,7 @@ Initial schema targets:
 - [`beach_charge_history.h5`](../schemas/beach_charge_history.schema.yaml)
 - [`dust_output.h5`](../schemas/dust_output.schema.yaml) with groups `/particles`,
   `/grid_accumulation`, `/dust_density`, `/dust_flux`,
-  `/dust_charge_flux`, `/dust_volume_flux`, optional `/trajectory`, optional `/records`,
+  `/dust_charge_flux`, `/dust_volume_flux`, optional `/records`,
   and `/diagnostics`
 
 The schema files are draft YAML contracts. `python -m drift.cli validate --case hdf5_schema`

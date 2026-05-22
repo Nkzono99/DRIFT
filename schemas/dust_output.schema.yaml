@@ -24,7 +24,6 @@ groups:
     - source_time
     - status
 optional_groups:
-  - /trajectory
   - /records
   /grid_accumulation:
     - generated_count

@@ -173,9 +173,6 @@ representative_count = 16
 [output]
 directory = "run"
 # drift-sim writes directory/dust_output.h5 by default.
-# Particle trajectory records are heavy. Keep 0 for normal grid/surface output.
-# Set to a positive max record count only for detailed trajectory debugging.
-particle_records = 0
 # Optional dust output grid shape. With field_snapshot, this samples over the
 # imported field domain; without field_snapshot, this sets the accumulation grid.
 # grid_shape = [128, 64, 256]

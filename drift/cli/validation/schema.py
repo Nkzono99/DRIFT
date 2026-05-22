@@ -105,9 +105,6 @@ def validate_hdf5_schema() -> None:
 
         _write_synthetic_dust_output(dust_output_path)
         validate_dust_output_schema(dust_output_path)
-        dust_output_without_trajectory_path = tmp_path / "dust_output_without_trajectory.h5"
-        _write_synthetic_dust_output(dust_output_without_trajectory_path, include_trajectory=False)
-        validate_dust_output_schema(dust_output_without_trajectory_path)
 
 
 __all__ = ["validate_hdf5_schema"]

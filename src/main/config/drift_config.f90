@@ -135,25 +135,23 @@ contains
     case ("fields.magnetic")
       call parse_real_vector3(value, config%magnetic_field)
     case ("forces.gravity")
-      if (index(value, "[") > 0) then
-        call parse_real_vector3(value, config%gravity)
-        config%gravity_enabled = .true.
-      else
-        call parse_logical(value, config%gravity_enabled)
-      end if
+      call parse_logical(value, config%gravity_enabled)
+    case ("gravity.acceleration")
+      call parse_real_vector3(value, config%gravity)
+      config%gravity_enabled = .true.
     case ("forces.electrostatic")
       call parse_logical(value, config%force_electrostatic)
     case ("forces.polarization")
       call parse_logical(value, config%force_polarization)
-    case ("forces.polarization_factor")
+    case ("polarization.factor")
       call parse_real(value, config%polarization_factor)
-    case ("forces.polarization_step")
+    case ("polarization.step")
       call parse_real(value, config%polarization_step)
     case ("forces.image_force")
       call parse_logical(value, config%force_image)
-    case ("forces.image_force_factor")
+    case ("image_force.factor")
       call parse_real(value, config%image_force_factor)
-    case ("forces.image_force_min_distance")
+    case ("image_force.min_distance")
       call parse_real(value, config%image_force_min_distance)
     case ("forces.ion_drag")
       call parse_logical(value, config%force_ion_drag)
@@ -288,9 +286,9 @@ contains
     character(len=*), intent(in) :: section
 
     select case (trim(section))
-    case ("", "run", "time", "fields", "dust", "charging", "photoemission", "forces", "ion_drag", &
-        "near_surface", "collision", "domain", "source", "vdist", "vdist_velocity_range", "beach_cases", &
-        "output", "parallel")
+    case ("", "run", "time", "fields", "dust", "charging", "photoemission", "forces", "gravity", &
+        "polarization", "image_force", "ion_drag", "near_surface", "collision", "domain", "source", "vdist", &
+        "vdist_velocity_range", "beach_cases", "output", "parallel")
       known = .true.
     case default
       known = .false.

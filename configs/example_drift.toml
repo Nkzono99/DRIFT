@@ -48,18 +48,14 @@ electrostatic = true
 gravity = true
 # Fortran runner currently implements Q E + Q v x B + m g, polarization,
 # grounded-plane image force, uniform ion drag, and near-surface correction. It
-# accepts gravity=false, a gravity vector, and electrostatic=false for disabling
-# Q E. Force options that need tables validate those inputs during config read.
+# accepts gravity=false and electrostatic=false for disabling those terms.
+# Force options that need tables validate those inputs during config read.
 # Fortran runner supports the conducting-sphere polarization force
-# F_pol = 2*pi*eps0*a^3*polarization_factor*grad(|E|^2).
+# F_pol = 2*pi*eps0*a^3*factor*grad(|E|^2).
 polarization = false
-# polarization_factor = 1.0
-# polarization_step = 1.0
 # Fortran runner supports a grounded-plane image force
 # approximation against the nearest surface triangle.
 image_force = false
-# image_force_factor = 1.0
-# image_force_min_distance = 1.0e-6
 # Fortran runner supports MVP uniform ion-flow drag when
 # the [ion_drag] parameters below are supplied.
 ion_drag = false
@@ -67,6 +63,17 @@ ion_drag = false
 # surface charge density when [near_surface] supplies a Debye length or cutoff
 # distance.
 near_surface = false
+
+[gravity]
+acceleration = [0.0, 0.0, -1.62]
+
+[polarization]
+factor = 1.0
+step = 1.0
+
+[image_force]
+factor = 1.0
+min_distance = 1.0e-6
 
 [ion_drag]
 ion_density = 1.0e6

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import shutil
+from math import sqrt
 from pathlib import Path
 from typing import Any
 
 from drift.charging.photoemission_config import drift_photoemission_section
+from drift.config import load_toml
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 from drift.io.mpiemses_grid import (
     discover_mpiemses_output_directory,
@@ -107,7 +109,32 @@ def _drift_config_sections(
             "upper": [float(field.x[-1]), float(field.y[-1]), float(field.z[-1])],
             "periodic_axes": [bool(value) for value in field.periodic_axes],
         },
+        "forces": {
+            "electrostatic": True,
+            "gravity": True,
+            "polarization": False,
+            "image_force": False,
+            "ion_drag": False,
+            "near_surface": False,
+        },
+        "gravity": _gravity_config_from_plasma_toml(plasma_toml),
+        "polarization": {
+            "factor": 1.0,
+            "step": 0.0,
+        },
+        "image_force": {
+            "factor": 1.0,
+            "min_distance": 0.0,
+        },
+        "near_surface": {
+            "factor": 1.0,
+            "debye_length": 0.0,
+            "cutoff_distance": 0.0,
+        },
     }
+    ion_drag = _ion_drag_config_from_plasma_toml(plasma_toml)
+    if ion_drag:
+        sections["ion_drag"] = ion_drag
     photoemission = _photoemission_config_from_plasma_toml(plasma_toml, plasma_output)
     if photoemission:
         sections["photoemission"] = photoemission
@@ -119,6 +146,49 @@ def _photoemission_config_from_plasma_toml(plasma_toml: Path, plasma_output: Pat
         plasma_toml=plasma_toml,
         plasma_output_path=_path_for_config(plasma_output),
     )
+
+
+def _gravity_config_from_plasma_toml(plasma_toml: Path) -> dict[str, Any]:
+    data = load_toml(str(plasma_toml))
+    physical = data.get("meta", {}).get("physical", {})
+    if isinstance(physical, dict):
+        vector = physical.get("gravity_acceleration_m_s2")
+        if isinstance(vector, list) and len(vector) == 3:
+            return {"acceleration": [float(value) for value in vector]}
+        scalar = physical.get("gravity_m_s2")
+        if scalar is not None:
+            return {"acceleration": [0.0, 0.0, -abs(float(scalar))]}
+    return {"acceleration": [0.0, 0.0, -1.62]}
+
+
+def _ion_drag_config_from_plasma_toml(plasma_toml: Path) -> dict[str, Any]:
+    data = load_toml(str(plasma_toml))
+    physical = data.get("meta", {}).get("physical", {})
+    if not isinstance(physical, dict):
+        return {}
+    species = physical.get("species", [])
+    if not isinstance(species, list):
+        return {}
+    ion = next((entry for entry in species if isinstance(entry, dict) and float(entry.get("qm_sign", 0.0)) > 0.0), None)
+    if ion is None:
+        return {}
+    electron_mass = 9.1093837015e-31
+    elementary_charge = 1.602176634e-19
+    density = float(physical.get("density_m3", 0.0) or 0.0)
+    mass = float(ion.get("mass_kg", 0.0) or 0.0)
+    if mass <= 0.0:
+        mass = float(ion.get("mass_ratio", 1836.152673426) or 1836.152673426) * electron_mass
+    temperature_ev = float(ion.get("temperature_eV", 0.0) or 0.0)
+    thermal_speed = sqrt(max(0.0, elementary_charge * temperature_ev / mass)) if mass > 0.0 else 0.0
+    drift_speed = float(ion.get("drift_velocity_m_s", 0.0) or 0.0)
+    values: dict[str, Any] = {
+        "ion_density": density,
+        "ion_velocity": [0.0, 0.0, drift_speed],
+        "ion_mass": mass,
+        "coefficient": 1.0,
+        "thermal_speed": thermal_speed,
+    }
+    return values
 
 
 def _update_drift_config(path: Path, sections: dict[str, dict[str, Any]]) -> None:
@@ -144,6 +214,8 @@ def _update_drift_config(path: Path, sections: dict[str, dict[str, Any]]) -> Non
             if key in section_pending:
                 output.append(f"{key} = {_toml_value(section_pending.pop(key))}")
                 continue
+            if key in _obsolete_keys_for_section(current_section):
+                continue
         output.append(line)
 
     if current_section in pending:
@@ -164,6 +236,12 @@ def _section_lines(section: str | None, values: dict[str, Any]) -> list[str]:
     order = {
         "fields": ["field_snapshot", "plasma_toml", "emses_output_directory"],
         "domain": ["lower", "upper", "periodic_axes"],
+        "forces": ["electrostatic", "gravity", "polarization", "image_force", "ion_drag", "near_surface"],
+        "gravity": ["acceleration"],
+        "polarization": ["factor", "step"],
+        "image_force": ["factor", "min_distance"],
+        "ion_drag": ["ion_density", "ion_velocity", "ion_mass", "ion_mass_amu", "coefficient", "thermal_speed"],
+        "near_surface": ["factor", "debye_length", "cutoff_distance"],
         "photoemission": [
             "plasma_toml",
             "current_density",
@@ -178,6 +256,17 @@ def _section_lines(section: str | None, values: dict[str, Any]) -> list[str]:
     ordered_keys = [key for key in order if key in values]
     ordered_keys.extend(key for key in values if key not in ordered_keys)
     return [f"{key} = {_toml_value(values[key])}" for key in ordered_keys]
+
+
+def _obsolete_keys_for_section(section: str | None) -> set[str]:
+    if section == "forces":
+        return {
+            "polarization_factor",
+            "polarization_step",
+            "image_force_factor",
+            "image_force_min_distance",
+        }
+    return set()
 
 
 def _toml_value(value: Any) -> str:

@@ -199,7 +199,7 @@ F_pol = 2 pi eps0 a^3 f_pol grad(|E|^2)
 a_pol = F_pol / m
 ```
 
-`grad(|E|^2)` は中心差分です。差分幅は `polarization_step > 0` ならその値、
+`grad(|E|^2)` は中心差分です。差分幅は `[polarization] step > 0` ならその値、
 未指定なら field grid spacing の半分、最後の fallback は `1.0e-6` です。
 `mass <= 0`, `radius <= 0`, `factor == 0` ではゼロです。
 
@@ -212,7 +212,7 @@ a_pol = F_pol / m
 a_image = direction_to_surface * |F_image| / m
 ```
 
-`d = max(raw_distance, image_force_min_distance, tiny)` です。粒子が surface 上に
+`d = max(raw_distance, [image_force] min_distance, tiny)` です。粒子が surface 上に
 ある場合は `-normal` 方向を使います。surface が無い、`Q == 0`, `factor == 0`,
 `mass <= 0` の場合はゼロです。Fortran runner では surface mesh 付きの
 `fields.field_snapshot` が必須です。
@@ -252,13 +252,14 @@ face normal です。`sigma_s == 0`, bad normal, surface なし、`Q == 0`,
 | TOML key | 既定値 | 説明 |
 | --- | --- | --- |
 | `[forces] electrostatic` | `true` | `Q E` を有効化。 |
-| `[forces] gravity` | `[0,0,-1.62]` Fortran | bool false ならゼロ、3 成分なら加速度。 |
+| `[forces] gravity` | `true` | gravity を有効化。 |
+| `[gravity] acceleration` | `[0,0,-1.62]` | gravity acceleration。 |
 | `[forces] polarization` | `false` | polarization force。 |
-| `[forces] polarization_factor` | `1.0` | `F_pol` の倍率。 |
-| `[forces] polarization_step` | 未指定または `0` | 中心差分幅。 |
+| `[polarization] factor` | `1.0` | `F_pol` の倍率。 |
+| `[polarization] step` | 未指定または `0` | 中心差分幅。 |
 | `[forces] image_force` | `false` | grounded-plane image force。 |
-| `[forces] image_force_factor` | `1.0` | image force の倍率。 |
-| `[forces] image_force_min_distance` | `0.0` | `1/d^2` 発散を抑える下限距離。 |
+| `[image_force] factor` | `1.0` | image force の倍率。 |
+| `[image_force] min_distance` | `0.0` | `1/d^2` 発散を抑える下限距離。 |
 | `[forces] ion_drag` | `false` | 一様 ion drag。 |
 | `[ion_drag] ion_density` | `0.0` | `n_i`。有効時は正値必須。 |
 | `[ion_drag] ion_velocity` | `[0,0,0]` | `u_i`。 |

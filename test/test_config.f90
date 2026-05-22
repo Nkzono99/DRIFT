@@ -22,16 +22,20 @@ program test_config
   write (unit, "(A)") "electric = [1.0, 2.0, 3.0]"
   write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[forces]"
-  write (unit, "(A)") "gravity = [0.0, 0.0, -9.8]"
+  write (unit, "(A)") "gravity = true"
   write (unit, "(A)") "electrostatic = true"
   write (unit, "(A)") "polarization = false"
-  write (unit, "(A)") "polarization_factor = 0.75"
-  write (unit, "(A)") "polarization_step = 0.25"
   write (unit, "(A)") "image_force = false"
-  write (unit, "(A)") "image_force_factor = 0.5"
-  write (unit, "(A)") "image_force_min_distance = 0.25"
   write (unit, "(A)") "ion_drag = false"
   write (unit, "(A)") "near_surface = false"
+  write (unit, "(A)") "[gravity]"
+  write (unit, "(A)") "acceleration = [0.0, 0.0, -9.8]"
+  write (unit, "(A)") "[polarization]"
+  write (unit, "(A)") "factor = 0.75"
+  write (unit, "(A)") "step = 0.25"
+  write (unit, "(A)") "[image_force]"
+  write (unit, "(A)") "factor = 0.5"
+  write (unit, "(A)") "min_distance = 0.25"
   write (unit, "(A)") "[near_surface]"
   write (unit, "(A)") "factor = 0.25"
   write (unit, "(A)") "debye_length = 2.0"
@@ -93,7 +97,7 @@ program test_config
   call assert_equal_int("flux grid ny", config%flux_grid_shape(2), 5)
   call assert_equal_int("flux grid nz", config%flux_grid_shape(3), 6)
   call assert_close_vec("gravity", config%gravity, [0.0_dp, 0.0_dp, -9.8_dp])
-  call assert_true("gravity vector enables gravity", config%gravity_enabled)
+  call assert_true("gravity acceleration enables gravity", config%gravity_enabled)
   call assert_true("electrostatic force parsed", config%force_electrostatic)
   call assert_true("polarization force parsed", .not. config%force_polarization)
   call assert_close("polarization factor parsed", config%polarization_factor, 0.75_dp)

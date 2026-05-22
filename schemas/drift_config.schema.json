@@ -156,34 +156,16 @@
           "description": "Enable the Q E force."
         },
         "gravity": {
-          "oneOf": [{"type": "boolean"}, {"$ref": "#/definitions/vector3"}],
-          "description": "Enable default gravity, disable gravity, or set an explicit acceleration vector in m/s2."
+          "type": "boolean",
+          "description": "Enable gravity. Set the acceleration vector in [gravity]."
         },
         "polarization": {
           "type": "boolean",
           "description": "Enable conducting-sphere polarization force."
         },
-        "polarization_factor": {
-          "type": "number",
-          "description": "Multiplier for the polarization force."
-        },
-        "polarization_step": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Finite-difference step for polarization force evaluation."
-        },
         "image_force": {
           "type": "boolean",
           "description": "Enable grounded-plane image-force approximation against the nearest surface triangle."
-        },
-        "image_force_factor": {
-          "type": "number",
-          "description": "Multiplier for the image force."
-        },
-        "image_force_min_distance": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Minimum distance used to regularize image-force evaluation."
         },
         "ion_drag": {
           "type": "boolean",
@@ -192,6 +174,49 @@
         "near_surface": {
           "type": "boolean",
           "description": "Enable near-surface force correction from surface charge density."
+        }
+      }
+    },
+    "gravity": {
+      "type": "object",
+      "description": "Gravity force parameters.",
+      "additionalProperties": false,
+      "properties": {
+        "acceleration": {
+          "$ref": "#/definitions/vector3",
+          "description": "Gravity acceleration vector in m/s2."
+        }
+      }
+    },
+    "polarization": {
+      "type": "object",
+      "description": "Conducting-sphere polarization force parameters.",
+      "additionalProperties": false,
+      "properties": {
+        "factor": {
+          "type": "number",
+          "description": "Multiplier for the polarization force."
+        },
+        "step": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Finite-difference step for polarization force evaluation."
+        }
+      }
+    },
+    "image_force": {
+      "type": "object",
+      "description": "Grounded-plane image-force parameters.",
+      "additionalProperties": false,
+      "properties": {
+        "factor": {
+          "type": "number",
+          "description": "Multiplier for the image force."
+        },
+        "min_distance": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Minimum distance used to regularize image-force evaluation."
         }
       }
     },

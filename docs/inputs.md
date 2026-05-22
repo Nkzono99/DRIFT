@@ -44,7 +44,7 @@
 | `[fields]` | prepare/pipeline / Fortran | 一様場、field snapshot、MPIEMSES3D 出力、plasma.toml。 |
 | `[dust]` | pipeline / Fortran | dust 材料密度。半径 bin と初期電荷は release kernel に保存する。 |
 | `[charging]`, `[photoemission]` | prepare/pipeline / Fortran | LUT 帯電、relaxation、raycast photoemission。 |
-| `[forces]`, `[ion_drag]`, `[near_surface]` | pipeline / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
+| `[forces]`, `[gravity]`, `[polarization]`, `[image_force]`, `[ion_drag]`, `[near_surface]` | pipeline / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
 | `[collision]`, `[domain]` | prepare/pipeline / Fortran | 衝突モデル、finbound、surface mesh、領域境界、周期軸。 |
 | `[source]` | prepare/pipeline / Fortran | 連続注入、release kernel。 |
 | `[vdist]`, `[vdist_velocity_range]` | prepare | vdist job/runlist、current-phi LUT、速度範囲 hint。 |
@@ -71,7 +71,7 @@
 | `[fields] plasma_toml` | path | `"inputs/plasma.toml"` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
 | `[fields] emses_output_directory` | path | `""` | prepare | - | MPIEMSES3D 出力 directory。CLI 指定が最優先。 |
 
-MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で coarse face-level mesh になります。カレントに `drift.toml` がある場合、`[fields]` だけでなく MPIEMSES grid 由来の `[domain] lower/upper/periodic_axes` と、`[emissn] pe_ray_cast` + `nflag_emit = 2` から推定した `[photoemission]` も更新します。
+MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で coarse face-level mesh になります。カレントに `drift.toml` がある場合、`[fields]` だけでなく MPIEMSES grid 由来の `[domain] lower/upper/periodic_axes`、`[emissn] pe_ray_cast` + `nflag_emit = 2` から推定した `[photoemission]`、EMSES 側の物理メタデータから取れる `[gravity]` / `[ion_drag]` の初期値も更新します。
 
 ## ダスト・source・domain
 
@@ -98,14 +98,15 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | real | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | prepare | deg | MPIEMSES3D raycast 条件。 |
 | `[photoemission] decrease_current_according_to_incident_angle` | logical | `true` | prepare | - | 入射角で projected area を減らすか。 |
 | `[photoemission] periodic_raycast`, `max_periodic_shift` | logical / real | `false` / `0` | prepare | grid | MPIEMSES3D raycast の周期複製条件。 |
-| `[forces] gravity` | logical または real[3] | `[0,0,-1.62]` | pipeline / Fortran | m/s2 | `false` は無重力、配列なら加速度。 |
+| `[forces] gravity` | logical | `true` | pipeline / Fortran | - | gravity を有効化。 |
+| `[gravity] acceleration` | real[3] | `[0,0,-1.62]` | pipeline / Fortran | m/s2 | gravity acceleration。 |
 | `[forces] electrostatic` | logical | `true` | pipeline / Fortran | - | `Q E` を有効化。`Q v x B` は別扱いで残る。 |
 | `[forces] polarization` | logical | `false` | pipeline / Fortran | - | 導体球 polarization force。 |
-| `[forces] polarization_factor` | real | `1` | pipeline / Fortran | - | `F_pol` の倍率。 |
-| `[forces] polarization_step` | real | `0` | pipeline / Fortran | m | `grad(|E|^2)` の中心差分幅。 |
+| `[polarization] factor` | real | `1` | pipeline / Fortran | - | `F_pol` の倍率。 |
+| `[polarization] step` | real | `0` | pipeline / Fortran | m | `grad(|E|^2)` の中心差分幅。 |
 | `[forces] image_force` | logical | `false` | Fortran | - | 最近傍 surface を grounded plane とみなす image force。 |
-| `[forces] image_force_factor` | real | `1` | Fortran | - | image force の倍率。 |
-| `[forces] image_force_min_distance` | real | `0` | Fortran | m | `1/d^2` 発散を抑える下限距離。 |
+| `[image_force] factor` | real | `1` | Fortran | - | image force の倍率。 |
+| `[image_force] min_distance` | real | `0` | Fortran | m | `1/d^2` 発散を抑える下限距離。 |
 | `[forces] ion_drag` | logical | `false` | pipeline / Fortran | - | 一様 ion drag。 |
 | `[ion_drag] ion_density` | real | `0` | pipeline / Fortran | 1/m3 | `n_i`。有効時は正値必須。 |
 | `[ion_drag] ion_velocity` | real[3] | `[0,0,0]` | pipeline / Fortran | m/s | `u_i`。 |

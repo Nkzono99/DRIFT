@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Optional, Tuple, Union
+from typing import Iterable, Optional, Union
 
 import h5py
 import numpy as np
@@ -11,6 +11,9 @@ from drift.io.finbound_primitives import FINBOUND_KIND_CODES, FINBOUND_KIND_NAME
 from drift.io.finbound_primitives import FinboundPrimitive
 from drift.io.finbound_primitives import read_finbound_primitives
 from drift.io.finbound_primitives import write_finbound_primitives
+from drift.io.grid_interpolation import axis_index
+from drift.io.grid_interpolation import interp3
+from drift.io.grid_interpolation import interp3_many
 from drift.io.metadata import FIELD_SNAPSHOT_UNITS, annotate_units, write_product_metadata
 from drift.surface.geometry import SurfaceMesh
 
@@ -25,100 +28,6 @@ def _optional_dataset(group: object, name: str):
     if name not in group:
         return None
     return np.asarray(group[name])
-
-
-def _axis_index(axis: np.ndarray, value: float) -> Tuple[int, int, float]:
-    if axis.ndim != 1 or axis.size == 0:
-        raise ValueError("grid axes must be non-empty 1D arrays")
-    if axis.size == 1:
-        return 0, 0, 0.0
-    if value <= axis[0]:
-        return 0, 0, 0.0
-    if value >= axis[-1]:
-        last = axis.size - 1
-        return last, last, 0.0
-    upper = int(np.searchsorted(axis, value, side="right"))
-    lower = upper - 1
-    span = axis[upper] - axis[lower]
-    fraction = 0.0 if span == 0.0 else float((value - axis[lower]) / span)
-    return lower, upper, fraction
-
-
-def _axis_indices(axis: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    if axis.ndim != 1 or axis.size == 0:
-        raise ValueError("grid axes must be non-empty 1D arrays")
-    coordinate = np.asarray(values, dtype=np.float64)
-    if axis.size == 1:
-        zeros = np.zeros(coordinate.shape, dtype=np.int64)
-        return zeros, zeros, np.zeros(coordinate.shape, dtype=np.float64)
-
-    upper = np.searchsorted(axis, coordinate, side="right")
-    upper = np.clip(upper, 1, axis.size - 1).astype(np.int64, copy=False)
-    lower = upper - 1
-    fraction = (coordinate - axis[lower]) / (axis[upper] - axis[lower])
-
-    below = coordinate <= axis[0]
-    above = coordinate >= axis[-1]
-    lower = lower.copy()
-    upper = upper.copy()
-    fraction = fraction.astype(np.float64, copy=True)
-    lower[below] = 0
-    upper[below] = 0
-    fraction[below] = 0.0
-    last = axis.size - 1
-    lower[above] = last
-    upper[above] = last
-    fraction[above] = 0.0
-    return lower, upper, fraction
-
-
-def _interp3(values: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray, position: np.ndarray) -> float:
-    i0, i1, tx = _axis_index(x, float(position[0]))
-    j0, j1, ty = _axis_index(y, float(position[1]))
-    k0, k1, tz = _axis_index(z, float(position[2]))
-
-    c000 = values[i0, j0, k0]
-    c100 = values[i1, j0, k0]
-    c010 = values[i0, j1, k0]
-    c110 = values[i1, j1, k0]
-    c001 = values[i0, j0, k1]
-    c101 = values[i1, j0, k1]
-    c011 = values[i0, j1, k1]
-    c111 = values[i1, j1, k1]
-
-    c00 = c000 * (1.0 - tx) + c100 * tx
-    c10 = c010 * (1.0 - tx) + c110 * tx
-    c01 = c001 * (1.0 - tx) + c101 * tx
-    c11 = c011 * (1.0 - tx) + c111 * tx
-    c0 = c00 * (1.0 - ty) + c10 * ty
-    c1 = c01 * (1.0 - ty) + c11 * ty
-    return float(c0 * (1.0 - tz) + c1 * tz)
-
-
-def _interp3_many(values: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray, positions: np.ndarray) -> np.ndarray:
-    p = np.asarray(positions, dtype=np.float64)
-    if p.ndim != 2 or p.shape[1] != 3:
-        raise ValueError("positions must have shape (n, 3)")
-    i0, i1, tx = _axis_indices(x, p[:, 0])
-    j0, j1, ty = _axis_indices(y, p[:, 1])
-    k0, k1, tz = _axis_indices(z, p[:, 2])
-
-    c000 = values[i0, j0, k0]
-    c100 = values[i1, j0, k0]
-    c010 = values[i0, j1, k0]
-    c110 = values[i1, j1, k0]
-    c001 = values[i0, j0, k1]
-    c101 = values[i1, j0, k1]
-    c011 = values[i0, j1, k1]
-    c111 = values[i1, j1, k1]
-
-    c00 = c000 * (1.0 - tx) + c100 * tx
-    c10 = c010 * (1.0 - tx) + c110 * tx
-    c01 = c001 * (1.0 - tx) + c101 * tx
-    c11 = c011 * (1.0 - tx) + c111 * tx
-    c0 = c00 * (1.0 - ty) + c10 * ty
-    c1 = c01 * (1.0 - ty) + c11 * ty
-    return np.asarray(c0 * (1.0 - tz) + c1 * tz, dtype=np.float64)
 
 
 @dataclass(frozen=True)
@@ -419,31 +328,31 @@ class FieldSnapshot:
 
     def phi_at(self, position: Iterable[float]) -> float:
         p = self.wrap_periodic(position)
-        return _interp3(self.phi, self.x, self.y, self.z, p)
+        return interp3(self.phi, self.x, self.y, self.z, p)
 
     def phi_at_many(self, positions: object) -> np.ndarray:
         p = self.wrap_periodic_points(positions)
-        return _interp3_many(self.phi, self.x, self.y, self.z, p)
+        return interp3_many(self.phi, self.x, self.y, self.z, p)
 
     def electric_field_at(self, position: Iterable[float]) -> np.ndarray:
         p = self.wrap_periodic(position)
         return np.array(
             [
-                _interp3(
+                interp3(
                     self.electric_x,
                     self.x + self.electric_x_offset[0],
                     self.y + self.electric_x_offset[1],
                     self.z + self.electric_x_offset[2],
                     p,
                 ),
-                _interp3(
+                interp3(
                     self.electric_y,
                     self.x + self.electric_y_offset[0],
                     self.y + self.electric_y_offset[1],
                     self.z + self.electric_y_offset[2],
                     p,
                 ),
-                _interp3(
+                interp3(
                     self.electric_z,
                     self.x + self.electric_z_offset[0],
                     self.y + self.electric_z_offset[1],
@@ -458,21 +367,21 @@ class FieldSnapshot:
         p = self.wrap_periodic_points(positions)
         return np.column_stack(
             [
-                _interp3_many(
+                interp3_many(
                     self.electric_x,
                     self.x + self.electric_x_offset[0],
                     self.y + self.electric_x_offset[1],
                     self.z + self.electric_x_offset[2],
                     p,
                 ),
-                _interp3_many(
+                interp3_many(
                     self.electric_y,
                     self.x + self.electric_y_offset[0],
                     self.y + self.electric_y_offset[1],
                     self.z + self.electric_y_offset[2],
                     p,
                 ),
-                _interp3_many(
+                interp3_many(
                     self.electric_z,
                     self.x + self.electric_z_offset[0],
                     self.y + self.electric_z_offset[1],
@@ -486,21 +395,21 @@ class FieldSnapshot:
         p = self.wrap_periodic(position)
         return np.array(
             [
-                _interp3(
+                interp3(
                     self.magnetic_x,
                     self.x + self.magnetic_x_offset[0],
                     self.y + self.magnetic_x_offset[1],
                     self.z + self.magnetic_x_offset[2],
                     p,
                 ),
-                _interp3(
+                interp3(
                     self.magnetic_y,
                     self.x + self.magnetic_y_offset[0],
                     self.y + self.magnetic_y_offset[1],
                     self.z + self.magnetic_y_offset[2],
                     p,
                 ),
-                _interp3(
+                interp3(
                     self.magnetic_z,
                     self.x + self.magnetic_z_offset[0],
                     self.y + self.magnetic_z_offset[1],
@@ -521,9 +430,9 @@ class FieldSnapshot:
     def grid_interpolation_weights(self, position: Iterable[float]) -> tuple[np.ndarray, np.ndarray]:
         p = self.wrap_periodic(position)
         bounds = [
-            _axis_index(self.x, float(p[0])),
-            _axis_index(self.y, float(p[1])),
-            _axis_index(self.z, float(p[2])),
+            axis_index(self.x, float(p[0])),
+            axis_index(self.y, float(p[1])),
+            axis_index(self.z, float(p[2])),
         ]
         entries: dict[int, float] = {}
         for iz in range(2):

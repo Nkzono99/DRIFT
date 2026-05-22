@@ -8,6 +8,7 @@ import numpy as np
 
 from drift.analysis.dataset import Drift
 from drift.io.field_snapshot import FieldSnapshot
+from drift.io.grid_interpolation import interp3
 
 
 Projection = Literal["xy", "xz", "yz"]
@@ -40,7 +41,7 @@ def plot_surface_quantity(
     centers = np.asarray(field.surface.face_center, dtype=np.float64)
     x, y, z = _output_grid_axes(output_path, grid_values.shape, field.x, field.y, field.z)
     face_values = np.asarray(
-        [_interp3(grid_values, x, y, z, center) for center in centers],
+        [interp3(grid_values, x, y, z, center) for center in centers],
         dtype=np.float64,
     )
     x_axis, y_axis = _projection_axes(projection)
@@ -123,44 +124,6 @@ def _resampled_axis(axis: np.ndarray, count: int) -> np.ndarray:
     upper = lower + spacing * float(axis.size)
     cell = (upper - lower) / float(count)
     return lower + (np.arange(count, dtype=np.float64) + 0.5) * cell
-
-
-def _axis_index(axis: np.ndarray, value: float) -> tuple[int, int, float]:
-    if axis.ndim != 1 or axis.size == 0:
-        raise ValueError("grid axes must be non-empty 1D arrays")
-    if axis.size == 1:
-        return 0, 0, 0.0
-    if value <= axis[0]:
-        return 0, 0, 0.0
-    if value >= axis[-1]:
-        last = axis.size - 1
-        return last, last, 0.0
-    upper = int(np.searchsorted(axis, value, side="right"))
-    lower = upper - 1
-    span = axis[upper] - axis[lower]
-    fraction = 0.0 if span == 0.0 else float((value - axis[lower]) / span)
-    return lower, upper, fraction
-
-
-def _interp3(values: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray, position: np.ndarray) -> float:
-    i0, i1, tx = _axis_index(x, float(position[0]))
-    j0, j1, ty = _axis_index(y, float(position[1]))
-    k0, k1, tz = _axis_index(z, float(position[2]))
-    c000 = values[i0, j0, k0]
-    c100 = values[i1, j0, k0]
-    c010 = values[i0, j1, k0]
-    c110 = values[i1, j1, k0]
-    c001 = values[i0, j0, k1]
-    c101 = values[i1, j0, k1]
-    c011 = values[i0, j1, k1]
-    c111 = values[i1, j1, k1]
-    c00 = c000 * (1.0 - tx) + c100 * tx
-    c10 = c010 * (1.0 - tx) + c110 * tx
-    c01 = c001 * (1.0 - tx) + c101 * tx
-    c11 = c011 * (1.0 - tx) + c111 * tx
-    c0 = c00 * (1.0 - ty) + c10 * ty
-    c1 = c01 * (1.0 - ty) + c11 * ty
-    return float(c0 * (1.0 - tz) + c1 * tz)
 
 
 __all__ = ["Projection", "plot_surface_quantity"]

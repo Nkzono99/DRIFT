@@ -9,12 +9,12 @@ from drift.surface.mesh_helpers import combine_meshes
 from drift.surface.mesh_helpers import mesh_resolution
 from drift.surface.mesh_helpers import quad_corners
 from drift.surface.mesh_helpers import segment_count
-from drift.surface.mesh_round import annular_disk_mesh
-from drift.surface.mesh_round import axisymmetric_z_mesh
-from drift.surface.mesh_round import cylinder_mesh
-from drift.surface.mesh_round import disk_mesh
-from drift.surface.mesh_round import plane_with_circle_mesh
-from drift.surface.mesh_round import sphere_mesh
+from drift.surface.mesh_axisymmetric import annular_disk_mesh
+from drift.surface.mesh_axisymmetric import axisymmetric_z_mesh
+from drift.surface.mesh_axisymmetric import cylinder_mesh
+from drift.surface.mesh_axisymmetric import disk_mesh
+from drift.surface.mesh_axisymmetric import sphere_mesh
+from drift.surface.mesh_plane_holes import plane_with_circle_mesh
 
 
 def rectangle_mesh(shape: object, target_length: float | None) -> SurfaceMesh:

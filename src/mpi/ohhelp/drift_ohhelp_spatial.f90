@@ -91,15 +91,13 @@ contains
     if (particle_count < 0 .or. particle_count > size(particles)) error stop "particle_count outside particle array"
 
     active_count = pbase(3)
-    inactive_count = 0
-    allocate (inactive_particles(max(0, particle_count)))
-    do iparticle = 1, particle_count
-      if (particles(iparticle)%status == 0) cycle
-      inactive_count = inactive_count + 1
-      inactive_particles(inactive_count) = particles(iparticle)
-    end do
+    inactive_count = inactive_particle_count(particles, particle_count)
     if (active_count + inactive_count > size(particles)) error stop "particle array is too small for OhHelp restore"
 
+    if (inactive_count > 0) then
+      allocate (inactive_particles(inactive_count))
+      call copy_inactive_particles(particles, particle_count, inactive_particles)
+    end if
     do iparticle = 1, active_count
       call restore_dust_particle_payload_from_ohhelp(pbuf(iparticle), field_grid, particles(iparticle), dt=dt)
     end do
@@ -108,4 +106,30 @@ contains
     end do
     particle_count = active_count + inactive_count
   end subroutine restore_particles_from_ohhelp_buffer
+
+  pure integer function inactive_particle_count(particles, particle_count) result(count)
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    integer :: iparticle
+
+    count = 0
+    do iparticle = 1, particle_count
+      if (particles(iparticle)%status /= 0) count = count + 1
+    end do
+  end function inactive_particle_count
+
+  pure subroutine copy_inactive_particles(particles, particle_count, inactive_particles)
+    type(t_DustParticle), intent(in) :: particles(:)
+    integer, intent(in) :: particle_count
+    type(t_DustParticle), intent(out) :: inactive_particles(:)
+    integer :: inactive_count
+    integer :: iparticle
+
+    inactive_count = 0
+    do iparticle = 1, particle_count
+      if (particles(iparticle)%status == 0) cycle
+      inactive_count = inactive_count + 1
+      inactive_particles(inactive_count) = particles(iparticle)
+    end do
+  end subroutine copy_inactive_particles
 end module drift_ohhelp_spatial

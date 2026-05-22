@@ -1,5 +1,5 @@
 module drift_spatial_grid_slices
-  use drift_domain_decomposition, only: global_cell_from_local_index, t_SpatialDecomposition
+  use drift_domain_decomposition, only: global_cell_from_local_index, linear_cell_index, t_SpatialDecomposition
   use drift_flux_accumulator_ops, only: allocate_flux_storage, copy_flux_slot_values
   use drift_kinds, only: dp
   use drift_simulation_accumulators, only: destroy_flux_accumulator
@@ -58,7 +58,7 @@ contains
     allocate (target%electric_x(product(extent)), target%electric_y(product(extent)), target%electric_z(product(extent)))
     do local_cell = 1, product(extent)
       global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
-      global_slot = linear_cell(source%shape, global_cell)
+      global_slot = linear_cell_index(global_cell, source%shape)
       target%electric_x(local_cell) = source%electric_x(global_slot)
       target%electric_y(local_cell) = source%electric_y(global_slot)
       target%electric_z(local_cell) = source%electric_z(global_slot)
@@ -98,7 +98,7 @@ contains
     do isize = 1, max(1, source%nsize)
       do local_cell = 1, local_ncell
         global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
-        global_slot = linear_cell(source%shape, global_cell)
+        global_slot = linear_cell_index(global_cell, source%shape)
         target%psi_eq(local_cell + (isize - 1) * local_ncell) = source%psi_eq(global_slot + (isize - 1) * global_ncell)
         target%tau_q(local_cell + (isize - 1) * local_ncell) = source%tau_q(global_slot + (isize - 1) * global_ncell)
       end do
@@ -148,7 +148,7 @@ contains
     do isize = 1, max(1, source%nsize)
       do local_cell = 1, local_ncell
         global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
-        global_slot = linear_cell(source%grid_shape, global_cell)
+        global_slot = linear_cell_index(global_cell, source%grid_shape)
         local_slot = local_cell + (isize - 1) * local_ncell
         global_slot = global_slot + (isize - 1) * product(source%grid_shape)
         call copy_flux_slot_values(source, global_slot, target, local_slot)
@@ -202,11 +202,4 @@ contains
     if (allocated(table%psi_eq)) deallocate (table%psi_eq)
     if (allocated(table%tau_q)) deallocate (table%tau_q)
   end subroutine reset_charging_table
-
-  pure integer function linear_cell(shape, cell) result(index)
-    integer, intent(in) :: shape(3)
-    integer, intent(in) :: cell(3)
-
-    index = cell(1) + (cell(2) - 1) * shape(1) + (cell(3) - 1) * shape(1) * shape(2)
-  end function linear_cell
 end module drift_spatial_grid_slices

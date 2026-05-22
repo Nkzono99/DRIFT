@@ -11,7 +11,6 @@ module drift_mpi_runtime
 
 #ifdef DRIFT_ENABLE_MPI_RUNTIME
   logical :: runtime_started_by_drift = .false.
-  logical :: runtime_active = .false.
 #endif
 
 contains
@@ -49,7 +48,6 @@ contains
     if (ierr /= MPI_SUCCESS) return
     call MPI_Comm_size(MPI_COMM_WORLD, world_size, ierr)
     if (ierr /= MPI_SUCCESS) return
-    runtime_active = .true.
     active = .true.
 #else
     active = .false.
@@ -65,7 +63,6 @@ contains
     call MPI_Finalized(finalized, ierr)
     if (ierr == MPI_SUCCESS .and. .not. finalized) call MPI_Finalize(ierr)
     runtime_started_by_drift = .false.
-    runtime_active = .false.
 #endif
   end subroutine finalize_mpi_runtime
 

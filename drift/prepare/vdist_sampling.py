@@ -10,6 +10,12 @@ from drift.io.field_snapshot import FieldSnapshot
 from drift.prepare.representatives import FeatureNormalizer, inverse_distance_weights, weighted_rows
 
 
+_GRID_SCORE_WEIGHTS = np.asarray([1.0, 1.7, -2.3, 3.1, -4.3, 5.9, -6.7, 7.3, -8.1], dtype=np.float64)
+_SURFACE_SCORE_WEIGHTS = np.asarray(
+    [1.0, 1.7, -2.3, 3.1, -4.3, 5.9, -6.7, 7.3, -8.1, 9.7, -10.3], dtype=np.float64
+)
+
+
 def select_grid_target_ids(
     field: FieldSnapshot,
     *,
@@ -25,31 +31,12 @@ def select_grid_target_ids(
     if method == "all":
         return np.arange(total, dtype=np.int64)
 
-    candidate_count = min(total, max(4096, min(200000, requested * 32)))
-    candidates = np.unique(np.linspace(0, total - 1, candidate_count, dtype=np.int64))
+    candidates = _selection_candidates(total, requested)
     features = grid_features_for_target_ids(field, candidates)
     normalizer = FeatureNormalizer.from_features(features)
     normalized = normalizer.transform(features)
-
-    selected: set[int] = set()
-    for column in range(normalized.shape[1]):
-        selected.add(int(candidates[int(np.argmin(normalized[:, column]))]))
-        selected.add(int(candidates[int(np.argmax(normalized[:, column]))]))
-
-    weights = np.asarray([1.0, 1.7, -2.3, 3.1, -4.3, 5.9, -6.7, 7.3, -8.1], dtype=np.float64)
-    score = normalized @ weights[: normalized.shape[1]]
-    order = np.argsort(score)
-    slots = np.linspace(0, order.size - 1, requested, dtype=np.int64)
-    for slot in slots:
-        selected.add(int(candidates[int(order[int(slot)])]))
-        if len(selected) >= requested:
-            break
-    if len(selected) < requested:
-        for candidate in candidates:
-            selected.add(int(candidate))
-            if len(selected) >= requested:
-                break
-    return np.asarray(sorted(selected)[:requested], dtype=np.int64)
+    score = normalized @ np.resize(_GRID_SCORE_WEIGHTS, normalized.shape[1])
+    return _select_feature_stratified_targets(candidates, normalized, score, requested)
 
 
 def select_surface_target_ids(
@@ -67,35 +54,16 @@ def select_surface_target_ids(
     if method == "all":
         return np.arange(total, dtype=np.int64)
 
-    candidate_count = min(total, max(4096, min(200000, requested * 32)))
-    candidates = np.unique(np.linspace(0, total - 1, candidate_count, dtype=np.int64))
+    candidates = _selection_candidates(total, requested)
     features = surface_features_for_target_ids(field, candidates)
     normalizer = FeatureNormalizer.from_features(features)
     normalized = normalizer.transform(features)
 
-    selected: set[int] = set()
-    for column in range(normalized.shape[1]):
-        selected.add(int(candidates[int(np.argmin(normalized[:, column]))]))
-        selected.add(int(candidates[int(np.argmax(normalized[:, column]))]))
-
     area = np.asarray(field.surface.face_area[candidates], dtype=np.float64)
     area = np.nan_to_num(area, nan=0.0, posinf=0.0, neginf=0.0)
     area_score = area / float(np.max(area)) if area.size and np.max(area) > 0.0 else np.zeros(area.shape)
-    base_weights = np.asarray([1.0, 1.7, -2.3, 3.1, -4.3, 5.9, -6.7, 7.3, -8.1, 9.7, -10.3], dtype=np.float64)
-    weights = np.resize(base_weights, normalized.shape[1])
-    score = normalized @ weights + 0.5 * area_score
-    order = np.argsort(score)
-    slots = np.linspace(0, order.size - 1, requested, dtype=np.int64)
-    for slot in slots:
-        selected.add(int(candidates[int(order[int(slot)])]))
-        if len(selected) >= requested:
-            break
-    if len(selected) < requested:
-        for candidate in candidates:
-            selected.add(int(candidate))
-            if len(selected) >= requested:
-                break
-    return np.asarray(sorted(selected)[:requested], dtype=np.int64)
+    score = normalized @ np.resize(_SURFACE_SCORE_WEIGHTS, normalized.shape[1]) + 0.5 * area_score
+    return _select_feature_stratified_targets(candidates, normalized, score, requested)
 
 
 def grid_features_for_target_ids(field: FieldSnapshot, target_ids: np.ndarray) -> np.ndarray:
@@ -174,8 +142,9 @@ def interpolate_grid_charging_lut(
         return sparse_lut
     if ids.size != sparse_lut.node_count:
         raise ValueError("target_id count must match sparse charging LUT node count")
-    normalizer = FeatureNormalizer.from_features(grid_features_for_target_ids(field, ids))
-    representative = normalizer.transform(grid_features_for_target_ids(field, ids))
+    representative_features = grid_features_for_target_ids(field, ids)
+    normalizer = FeatureNormalizer.from_features(representative_features)
+    representative = normalizer.transform(representative_features)
     tree = cKDTree(representative)
     k = max(1, min(int(neighbors), ids.size))
     shape = (total, sparse_lut.psi_grid.size)
@@ -187,6 +156,7 @@ def interpolate_grid_charging_lut(
     psi_eq = None if sparse_lut.psi_eq is None else np.empty((total, *sparse_lut.psi_eq.shape[1:]), dtype=np.float64)
     status = None if sparse_lut.equilibrium_status is None else np.empty(total, dtype=np.int32)
     error = None if sparse_lut.statistical_error is None else np.empty(shape, dtype=np.float64)
+    source_total = _source_total_current_density(sparse_lut)
 
     for start in range(0, total, int(chunk_size)):
         stop = min(start + int(chunk_size), total)
@@ -201,11 +171,6 @@ def interpolate_grid_charging_lut(
         j_i[start:stop] = weighted_rows(weight, sparse_lut.ion_current_density[index])
         if j_photo is not None and sparse_lut.photoelectron_current_density is not None:
             j_photo[start:stop] = weighted_rows(weight, sparse_lut.photoelectron_current_density[index])
-        source_total = sparse_lut.total_current_density
-        if source_total is None:
-            source_total = sparse_lut.electron_current_density + sparse_lut.ion_current_density
-            if sparse_lut.photoelectron_current_density is not None:
-                source_total = source_total + sparse_lut.photoelectron_current_density
         j_total[start:stop] = weighted_rows(weight, source_total[index])
         if tau_q is not None and sparse_lut.tau_q is not None:
             tau_q[start:stop] = weighted_rows(weight, sparse_lut.tau_q[index])
@@ -263,11 +228,7 @@ def interpolate_surface_charging_lut(
     status = None if sparse_lut.equilibrium_status is None else np.empty(total, dtype=np.int32)
     error = None if sparse_lut.statistical_error is None else np.empty(shape, dtype=np.float64)
 
-    source_total = sparse_lut.total_current_density
-    if source_total is None:
-        source_total = sparse_lut.electron_current_density + sparse_lut.ion_current_density
-        if sparse_lut.photoelectron_current_density is not None:
-            source_total = source_total + sparse_lut.photoelectron_current_density
+    source_total = _source_total_current_density(sparse_lut)
     for start in range(0, total, int(chunk_size)):
         stop = min(start + int(chunk_size), total)
         chunk_ids = np.arange(start, stop, dtype=np.int64)
@@ -309,6 +270,46 @@ def _unit_rows(values: np.ndarray) -> np.ndarray:
     norm = np.linalg.norm(values, axis=1)
     safe = np.where(norm > 0.0, norm, 1.0)
     return values / safe[:, None]
+
+
+def _selection_candidates(total: int, requested: int) -> np.ndarray:
+    candidate_count = min(total, max(4096, min(200000, requested * 32)))
+    return np.unique(np.linspace(0, total - 1, candidate_count, dtype=np.int64))
+
+
+def _select_feature_stratified_targets(
+    candidates: np.ndarray,
+    normalized: np.ndarray,
+    score: np.ndarray,
+    requested: int,
+) -> np.ndarray:
+    selected: set[int] = set()
+    for column in range(normalized.shape[1]):
+        selected.add(int(candidates[int(np.argmin(normalized[:, column]))]))
+        selected.add(int(candidates[int(np.argmax(normalized[:, column]))]))
+
+    order = np.argsort(score)
+    slots = np.linspace(0, order.size - 1, requested, dtype=np.int64)
+    for slot in slots:
+        selected.add(int(candidates[int(order[int(slot)])]))
+        if len(selected) >= requested:
+            break
+    if len(selected) < requested:
+        for candidate in candidates:
+            selected.add(int(candidate))
+            if len(selected) >= requested:
+                break
+    return np.asarray(sorted(selected)[:requested], dtype=np.int64)
+
+
+def _source_total_current_density(sparse_lut: ChargingLUT) -> np.ndarray:
+    source_total = sparse_lut.total_current_density
+    if source_total is not None:
+        return source_total
+    source_total = sparse_lut.electron_current_density + sparse_lut.ion_current_density
+    if sparse_lut.photoelectron_current_density is not None:
+        source_total = source_total + sparse_lut.photoelectron_current_density
+    return source_total
 
 
 def _optional_grid_values(values: np.ndarray | None, i: np.ndarray, j: np.ndarray, k: np.ndarray) -> np.ndarray:

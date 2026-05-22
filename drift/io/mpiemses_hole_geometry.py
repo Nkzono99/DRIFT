@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Optional
 
 import numpy as np
 
+from drift.io.finbound_builder import axis_rectangle_primitive as _axis_rectangle_primitive
+from drift.io.finbound_builder import primitive as _primitive
+from drift.io.finbound_builder import quad_primitives as _quad_primitives
+from drift.io.finbound_builder import rectangle_shape_primitives as _rectangle_shape_primitives
 from drift.io.finbound_primitives import FinboundPrimitive
 from drift.surface.geometry import SurfaceMesh
 from drift.surface.mesh_primitives import axis_point as _axis_point
@@ -15,7 +19,6 @@ from drift.surface.mesh_primitives import combine_meshes as _combine_meshes
 from drift.surface.mesh_primitives import cylinder_mesh as _cylinder_mesh
 from drift.surface.mesh_primitives import disk_mesh as _disk_mesh
 from drift.surface.mesh_primitives import plane_with_circle_mesh as _plane_with_circle_mesh
-from drift.surface.mesh_primitives import quad_corners as _quad_corners
 from drift.surface.mesh_primitives import quad_mesh as _quad_mesh
 
 
@@ -197,7 +200,7 @@ def _cap_with_rectangle_hole_primitives(
     primitives: list[FinboundPrimitive] = []
     for shape in shapes:
         try:
-            primitives.extend(_rectangle_shape_primitive(shape, tag))
+            primitives.extend(_rectangle_shape_primitives(shape, tag))
         except ValueError:
             continue
     return primitives
@@ -483,42 +486,6 @@ def _plane_with_circle_hole_params(
     upper = lower.copy()
     upper[2] = zlower + height
     return _PlaneCircleHoleParams(lower=lower, upper=upper, radius=radius, height=height)
-
-
-def _rectangle_shape_primitive(shape: object, tag: int) -> list[FinboundPrimitive]:
-    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
-    if abs(zmax - zmin) <= 1.0e-12:
-        return [_axis_rectangle_primitive("z", [xmin, ymin, zmin], xmax - xmin, ymax - ymin, tag)]
-    if abs(xmax - xmin) <= 1.0e-12:
-        return [_axis_rectangle_primitive("x", [xmin, ymin, zmin], ymax - ymin, zmax - zmin, tag)]
-    if abs(ymax - ymin) <= 1.0e-12:
-        return [_axis_rectangle_primitive("y", [xmin, ymin, zmin], zmax - zmin, xmax - xmin, tag)]
-    raise ValueError("rectangle_shape must be flat for finbound primitive export")
-
-
-def _axis_rectangle_primitive(axis: str, origin: object, w1: float, w2: float, tag: int) -> FinboundPrimitive:
-    if w1 <= 0.0 or w2 <= 0.0:
-        raise ValueError("rectangle widths must be positive")
-    return _primitive(f"rectangle_{axis}", tag, [*_vector3(origin), float(w1), float(w2)])
-
-
-def _quad_primitives(corners: object, tag: int) -> list[FinboundPrimitive]:
-    array = _quad_corners(corners)
-    return [
-        _primitive("triangle", tag, array[[0, 1, 2], :].reshape(-1).tolist()),
-        _primitive("triangle", tag, array[[0, 2, 3], :].reshape(-1).tolist()),
-    ]
-
-
-def _primitive(kind: str, tag: int, params: Iterable[float]) -> FinboundPrimitive:
-    return FinboundPrimitive(kind=kind, tag=int(tag), params=tuple(float(value) for value in params))
-
-
-def _vector3(value: object) -> list[float]:
-    values = list(np.asarray(value, dtype=np.float64).reshape(-1))
-    if len(values) != 3:
-        raise ValueError("expected a 3-vector")
-    return [float(v) for v in values]
 
 
 __all__ = [

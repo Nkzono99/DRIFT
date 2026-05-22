@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Optional, Union
+from typing import Optional, Union
 
 import numpy as np
 
+from drift.io.finbound_builder import axis_rectangle_primitive as _axis_rectangle_primitive
+from drift.io.finbound_builder import primitive as _primitive
+from drift.io.finbound_builder import quad_primitives as _quad_primitives
+from drift.io.finbound_builder import rectangle_shape_primitives as _rectangle_shape_primitives
+from drift.io.finbound_builder import vector3 as _vector3
 from drift.io.finbound_primitives import FinboundPrimitive
 from drift.io.mpiemses_boundary_config import AXES as _AXES
 from drift.io.mpiemses_boundary_config import HOLE_BOUNDARY_TYPES as _HOLE_BOUNDARY_TYPES
@@ -30,9 +35,9 @@ from drift.surface.mesh_primitives import box_mesh as _box_mesh
 from drift.surface.mesh_primitives import combine_meshes as _combine_meshes
 from drift.surface.mesh_primitives import cylinder_mesh as _cylinder_mesh
 from drift.surface.mesh_primitives import disk_mesh as _disk_mesh
+from drift.surface.mesh_primitives import is_degenerate_box as _is_degenerate_box
 from drift.surface.mesh_primitives import mesh_resolution as _mesh_resolution
 from drift.surface.mesh_primitives import plane_with_circle_mesh as _plane_with_circle_mesh
-from drift.surface.mesh_primitives import quad_corners as _quad_corners
 from drift.surface.mesh_primitives import quad_mesh as _quad_mesh
 from drift.surface.mesh_primitives import rectangle_mesh as _rectangle_mesh
 from drift.surface.mesh_primitives import rectangle_or_box_mesh as _rectangle_or_box
@@ -445,17 +450,6 @@ def _entry_value(entry: dict, key: str, default: object = None) -> object:
     return entry.get(key, default)
 
 
-def _primitive(kind: str, tag: int, params: Iterable[float]) -> FinboundPrimitive:
-    return FinboundPrimitive(kind=kind, tag=int(tag), params=tuple(float(value) for value in params))
-
-
-def _vector3(value: object) -> list[float]:
-    values = [float(item) for item in value]  # type: ignore[arg-type]
-    if len(values) < 3:
-        raise ValueError("finbound primitive origin must have three coordinates")
-    return values[:3]
-
-
 def _axis_suffix(name: str) -> str:
     axis = name[-1]
     if axis not in _AXES:
@@ -470,29 +464,14 @@ def _rectangle_primitives(shape: object, tag: int) -> list[FinboundPrimitive]:
         raise ValueError("rectangle_shape upper bounds must be greater than or equal to lower bounds")
     if sum(abs(width) <= 1.0e-12 for width in widths) != 1:
         raise ValueError("rectangle_shape must have exactly one zero-thickness axis")
-    return _rectangle_shape_primitive(values, tag)
+    return _rectangle_shape_primitives(values, tag, require_flat=False)
 
 
 def _rectangle_or_box_primitives(shape: object, tag: int) -> list[FinboundPrimitive]:
     values = [float(v) for v in shape]
-    if _is_degenerate(values):
-        return _rectangle_shape_primitive(values, tag)
+    if _is_degenerate_box(values):
+        return _rectangle_shape_primitives(values, tag, require_flat=False)
     return _box_primitives(values, tag)
-
-
-def _rectangle_shape_primitive(shape: object, tag: int) -> list[FinboundPrimitive]:
-    xmin, xmax, ymin, ymax, zmin, zmax = [float(v) for v in shape]
-    if abs(zmax - zmin) <= 1.0e-12:
-        return [_axis_rectangle_primitive("z", [xmin, ymin, zmin], xmax - xmin, ymax - ymin, tag)]
-    if abs(xmax - xmin) <= 1.0e-12:
-        return [_axis_rectangle_primitive("x", [xmin, ymin, zmin], ymax - ymin, zmax - zmin, tag)]
-    return [_axis_rectangle_primitive("y", [xmin, ymin, zmin], zmax - zmin, xmax - xmin, tag)]
-
-
-def _axis_rectangle_primitive(axis: str, origin: object, w1: float, w2: float, tag: int) -> FinboundPrimitive:
-    if w1 <= 0.0 or w2 <= 0.0:
-        raise ValueError("rectangle widths must be positive")
-    return _primitive(f"rectangle_{axis}", tag, [*_vector3(origin), float(w1), float(w2)])
 
 
 def _cylinder_primitives(
@@ -547,14 +526,6 @@ def _box_primitives(shape: object, tag: int) -> list[FinboundPrimitive]:
     return [
         _axis_rectangle_primitive(axis, origin, width_a, width_b, tag)
         for axis, origin, width_a, width_b in _box_face_specs(shape)
-    ]
-
-
-def _quad_primitives(corners: object, tag: int) -> list[FinboundPrimitive]:
-    array = _quad_corners(corners)
-    return [
-        _primitive("triangle", tag, array[[0, 1, 2], :].reshape(-1).tolist()),
-        _primitive("triangle", tag, array[[0, 2, 3], :].reshape(-1).tolist()),
     ]
 
 

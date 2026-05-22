@@ -190,6 +190,7 @@ contains
 
     if (.not. regions%active(OHHELP_PRIMARY)) return
     if (.not. regions%flux(OHHELP_PRIMARY)%enabled) return
+    if (.not. regions%active(OHHELP_SECONDARY)) return
 
     call reduce_flux_storage(regions%flux(OHHELP_PRIMARY), regions%flux(OHHELP_SECONDARY), reduce_region_flux_array)
     call zero_flux_storage(regions%flux(OHHELP_SECONDARY))

@@ -1,17 +1,23 @@
 program test_ohhelp_build
+  use drift_field, only: t_UniformField
+  use drift_finbound_collision, only: t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle
+  use drift_ohhelp_runtime, only: clear_ohhelp_runtime_state, configure_ohhelp_runtime_state, t_OhhelpRuntimeState
   use drift_ohhelp_spatial, only: dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
     ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp, &
     restore_particles_from_ohhelp_buffer, sync_particles_to_ohhelp_buffer_by_region_ranges
+  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer
   use drift_particle, only: t_DustParticle
-  use drift_simulation_types, only: t_FieldGrid
+  use drift_simulation_particles, only: t_ParticleAdvanceOptions
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int
   implicit none
 
   call test_ohhelp_particle_adapter()
   call test_ohhelp_particle_payload_roundtrip()
   call test_ohhelp_buffer_sync()
+  call test_ohhelp_buffer_advance()
 
   print *, "test_ohhelp_build: all tests passed."
 
@@ -172,5 +178,78 @@ contains
     call assert_equal_int("OhHelp restore inactive status", restored(3)%status, 2)
     call assert_close_vec("OhHelp restore secondary position", restored(2)%position, [16.0_dp, 25.0_dp, 0.0_dp])
   end subroutine test_ohhelp_buffer_sync
+
+  subroutine test_ohhelp_buffer_advance()
+    type(t_OhhelpRuntimeState) :: state
+    type(t_FieldGrid) :: ownership_grid
+    type(t_FieldGrid) :: region_grid(2)
+    type(t_ChargingTable) :: charging_table(2)
+    type(t_FluxAccumulator) :: flux(2)
+    type(t_FinboundCollisionGeometry) :: finbound(2)
+    type(t_SurfaceMesh) :: surface_mesh
+    type(t_UniformField) :: field
+    type(t_ParticleAdvanceOptions) :: options
+    type(t_DustParticle), allocatable :: particles(:)
+    type(t_DustParticle) :: particle
+    real(dp) :: escape_boundary_count(6, 2)
+    real(dp) :: escape_boundary_charge(6, 2)
+    real(dp) :: impact_boundary_count(6, 2)
+    real(dp) :: impact_boundary_charge(6, 2)
+    real(dp) :: impact_boundary_volume(6, 2)
+    real(dp) :: total_escape_weight(2)
+    real(dp) :: total_impact_weight(2)
+    logical :: periodic_axes(3)
+    logical :: region_active(2)
+    integer :: region_first(2)
+    integer :: region_last(2)
+    integer :: particle_count
+    integer :: nodes(3)
+
+    nodes = [1, 1, 1]
+    periodic_axes = [.false., .false., .false.]
+    ownership_grid%enabled = .true.
+    ownership_grid%shape = [8, 1, 1]
+    ownership_grid%lower = [0.0_dp, 0.0_dp, 0.0_dp]
+    ownership_grid%spacing = [1.0_dp, 1.0_dp, 1.0_dp]
+    call configure_ohhelp_runtime_state(state, ownership_grid%shape, nodes, periodic_axes, 4, nspec=1)
+
+    allocate (particles(4))
+    particles = t_DustParticle()
+    particle%id = 201
+    particle%position = [1.0_dp, 0.0_dp, 0.0_dp]
+    particle%velocity = [2.0_dp, 0.0_dp, 0.0_dp]
+    particle%mass = 1.0_dp
+    particle%weight = 1.0_dp
+    particle%status = 0
+    call dust_particle_to_ohhelp(particle, ownership_grid, nodes, state%pbuf(1), dt=0.5_dp)
+    state%pbase = [0, 1, 1]
+    particles(1) = particle
+    particle_count = 1
+
+    options%dt = 0.5_dp
+    options%electrostatic_enabled = .false.
+    escape_boundary_count = 0.0_dp
+    escape_boundary_charge = 0.0_dp
+    impact_boundary_count = 0.0_dp
+    impact_boundary_charge = 0.0_dp
+    impact_boundary_volume = 0.0_dp
+    total_escape_weight = 0.0_dp
+    total_impact_weight = 0.0_dp
+    region_active = [.true., .false.]
+    region_first = [1, 1]
+    region_last = [1, 0]
+    call advance_ohhelp_particle_buffer( &
+      state, particles, particle_count, ownership_grid, nodes, 0.5_dp, region_active, region_first, region_last, &
+      field, options, region_grid, charging_table, "constant", surface_mesh, finbound, &
+      escape_boundary_count, escape_boundary_charge, total_escape_weight, impact_boundary_count, &
+      impact_boundary_charge, impact_boundary_volume, total_impact_weight, flux &
+    )
+
+    call assert_equal_int("OhHelp direct advance active count", state%pbase(3), 1)
+    call assert_equal_int("OhHelp direct advance particle view count", particle_count, 1)
+    call assert_close("OhHelp direct advance pbuf x", state%pbuf(1)%x, 2.0_dp)
+    call assert_close_vec("OhHelp direct advance view position", particles(1)%position, [2.0_dp, 0.0_dp, 0.0_dp])
+    call clear_ohhelp_runtime_state(state)
+  end subroutine test_ohhelp_buffer_advance
 
 end program test_ohhelp_build

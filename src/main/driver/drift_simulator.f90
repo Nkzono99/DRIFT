@@ -20,14 +20,13 @@ module drift_simulator
     particle_weight_by_status, particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
-  use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions, &
-    t_ParticleAdvanceOptions
+  use drift_simulation_particles, only: advance_active_particles, t_ParticleAdvanceOptions
   use drift_random, only: initialize_random_seed
   use drift_simulation_source, only: inject_particles
   use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
     write_text_diagnostics
-  use drift_simulator_ohhelp, only: prepare_ohhelp_for_output, sync_ohhelp_particles_before_advance, &
-    transbound_particles_ohhelp
+  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, prepare_ohhelp_for_output, &
+    sync_ohhelp_particles_before_advance, transbound_ohhelp_particle_buffer
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_flux_accumulator_spatial
@@ -122,15 +121,21 @@ contains
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call configure_particle_advance_options(config, particle_options)
+    write (0, *) "DRIFT_MPI_DEBUG before resolve_parallel_runtime"
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size)
+    write (0, *) "DRIFT_MPI_DEBUG after resolve_parallel_runtime", mpi_rank, mpi_world_size
     local_macro_particles_per_step = config%macro_particles_per_step
     call initialize_random_seed(config%random_seed, mpi_rank)
+    write (0, *) "DRIFT_MPI_DEBUG before read_release"
     call read_release_kernel_if_available(config, launch_table)
+    write (0, *) "DRIFT_MPI_DEBUG after read_release", mpi_rank
     if (mpi_world_size > 1) then
+      write (0, *) "DRIFT_MPI_DEBUG before field metadata", mpi_rank
       call read_field_snapshot_metadata_if_available(trim(config%field_snapshot), field_grid)
     else
       call read_field_snapshot_if_available(trim(config%field_snapshot), field_grid)
     end if
+    write (0, *) "DRIFT_MPI_DEBUG after field read", mpi_rank
     if (field_grid%enabled) global_field_grid = field_grid
     if (mpi_world_size > 1 .and. .not. field_grid%enabled) then
       error stop "spatial_ohhelp MPI execution requires fields.field_snapshot"
@@ -142,6 +147,7 @@ contains
       config%output_directory, mpi_rank, mpi_world_size, rank_directory_enabled, output_directory &
     )
     if (spatial_enabled) then
+      write (0, *) "DRIFT_MPI_DEBUG before spatial setup", mpi_rank
       call initialize_spatial_decomposition( &
         field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1 &
       )
@@ -150,6 +156,7 @@ contains
       if (mpi_world_size > 1 .and. launch_table%enabled) then
         if (launch_table%total_rate <= 0.0_dp) local_macro_particles_per_step = 0
       end if
+      write (0, *) "DRIFT_MPI_DEBUG after spatial setup", mpi_rank
     end if
     if (spatial_enabled) then
       call read_charging_lut_spatial_if_available(config, field_grid, spatial_decomp, local_charging_table)
@@ -220,7 +227,7 @@ contains
     do step = 0, config%max_steps
       old_particle_count = particle_count
       required_particle_capacity = particle_count + max(0, local_macro_particles_per_step)
-      if (.not. ohhelp_enabled) call ensure_particle_capacity(particles, required_particle_capacity)
+      call ensure_particle_capacity(particles, required_particle_capacity)
       call inject_particles( &
         config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
         local_macro_particles_per_step, particle_weight, step_generated_weight, step_generated_charge, &
@@ -269,15 +276,14 @@ contains
           ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
           ohhelp_regions, old_particle_count + 1, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
         )
-        call advance_active_particles_for_regions( &
-          particles, particle_count, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, &
-          field, particle_options, &
-          ohhelp_regions%field_grid, ohhelp_regions%charging_table, trim(config%charging_mode), &
-          surface_mesh, ohhelp_regions%finbound_geometry, &
-          ohhelp_regions%escape_boundary_count, ohhelp_regions%escape_boundary_charge, &
-          ohhelp_regions%total_escape_weight, ohhelp_regions%impact_boundary_count, &
-          ohhelp_regions%impact_boundary_charge, ohhelp_regions%impact_boundary_volume, &
-          ohhelp_regions%total_impact_weight, ohhelp_regions%flux &
+        call advance_ohhelp_particle_buffer( &
+          ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
+          ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, field, particle_options, &
+          ohhelp_regions%field_grid, ohhelp_regions%charging_table, trim(config%charging_mode), surface_mesh, &
+          ohhelp_regions%finbound_geometry, ohhelp_regions%escape_boundary_count, &
+          ohhelp_regions%escape_boundary_charge, ohhelp_regions%total_escape_weight, &
+          ohhelp_regions%impact_boundary_count, ohhelp_regions%impact_boundary_charge, &
+          ohhelp_regions%impact_boundary_volume, ohhelp_regions%total_impact_weight, ohhelp_regions%flux &
         )
       else
         call advance_active_particles( &
@@ -289,9 +295,8 @@ contains
         )
       end if
       if (ohhelp_enabled) then
-        call transbound_particles_ohhelp( &
-          ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
-          ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, ohhelp_mode, ohhelp_refresh_required &
+        call transbound_ohhelp_particle_buffer( &
+          ohhelp_state, particles, particle_count, ownership_field_grid, config%dt, ohhelp_mode, ohhelp_refresh_required &
         )
         if (ohhelp_refresh_required) then
           call refresh_ohhelp_region_inputs( &

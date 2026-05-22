@@ -6,7 +6,7 @@ program test_ohhelp_regions
   use drift_kinds, only: dp
   use drift_ohhelp, only: oh_particle
   use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, copy_ohhelp_primary_flux_to_local, &
-    refresh_ohhelp_region_inputs, t_OhhelpRegionSet
+    reduce_ohhelp_region_flux, refresh_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_ohhelp_spatial, only: sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_simulation_particles, only: advance_active_particles_for_regions, t_ParticleAdvanceOptions
@@ -250,6 +250,7 @@ contains
     call assert_true("refresh secondary active", refreshed%active(2))
     call assert_true("refresh secondary field enabled", refreshed%field_grid(2)%enabled)
     call assert_region_finbound("refresh secondary finbound clone", refreshed%finbound_geometry(2))
+    call test_reduce_without_secondary_skips_ohhelp(refreshed)
 
     refresh_sdid = [1, -1]
     call refresh_ohhelp_region_inputs( &
@@ -265,6 +266,16 @@ contains
     call destroy_finbound_geometry(refreshed%finbound_geometry(1))
     call destroy_finbound_geometry(refreshed%finbound_geometry(2))
   end subroutine test_region_refresh
+
+  subroutine test_reduce_without_secondary_skips_ohhelp(regions)
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+    real(dp) :: before
+
+    regions%active(2) = .false.
+    before = regions%flux(1)%generated_count(1)
+    call reduce_ohhelp_region_flux(regions)
+    call assert_close("reduce without secondary keeps primary flux", regions%flux(1)%generated_count(1), before)
+  end subroutine test_reduce_without_secondary_skips_ohhelp
 
   subroutine test_primary_flux_copy(regions)
     type(t_OhhelpRegionSet), intent(in) :: regions

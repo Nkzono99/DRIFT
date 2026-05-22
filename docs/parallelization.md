@@ -166,16 +166,16 @@ rank-local 化の対象は次です。
   `parallel.nodes` の product は MPI world size と一致している必要があります。
 
 接続済みの部分は release source の spatial compact、primary/secondary region state、
-native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` restore、region-local particle advance、
+native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` 上の active particle advance、
 field HDF5 hyperslab load、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と
 final output hyperslab 集約です。
 
-現状は OhHelp step の前後で `t_DustParticle(:)` と `pbuf` を同期するため、active 粒子 state が
-一時的に二重管理になります。最終的には OhHelp 実行時だけ `pbuf` を active storage とし、
-serial runner や diagnostics へ渡す境界で `t_DustParticle` view に変換するのが望ましいです。
-ただし inactive/stuck/escaped 粒子の record、SI 単位で書く diagnostics、既存の serial test を
-壊さないように、internal unit layer、codec、spatial compact/restore を分離したうえで段階的に
-移行します。
+OhHelp 実行では、advance と transbound の active storage は native `pbuf/pbase` です。
+`t_DustParticle(:)` は source injection、trajectory/history、diagnostics/output の SI view として
+境界で復元します。`advance_ohhelp_particle_buffer` は `pbuf` の active 粒子を 1 粒子ずつ
+`t_DustParticle` view に戻して `advance_particle_state` を通し、active のまま残ったものだけを
+`pbuf` に詰め直します。stuck/escaped になった粒子は `particles(:)` view 側へ退避し、
+`oh3_transbound` へは渡しません。
 
 serial 実行では粒子配列は source injection 前に必要容量へ拡張します。OhHelp 実行では
 native OhHelp の `pbuf/maxlocalp` が初期化時に固定されるため、通信 buffer 容量は動的拡張せず、

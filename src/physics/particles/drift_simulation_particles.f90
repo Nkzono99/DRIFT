@@ -11,56 +11,56 @@ module drift_simulation_particles
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   implicit none
   private
+  public :: t_ParticleAdvanceOptions
   public :: advance_active_particles
   public :: advance_active_particles_for_regions
+
+  type :: t_ParticleAdvanceOptions
+    real(dp) :: gravity(3) = 0.0_dp
+    real(dp) :: dt = 0.0_dp
+    logical :: particle_parallel = .true.
+    logical :: electrostatic_enabled = .true.
+    logical :: polarization_enabled = .false.
+    real(dp) :: polarization_factor = 1.0_dp
+    real(dp) :: polarization_step = 0.0_dp
+    logical :: image_enabled = .false.
+    real(dp) :: image_factor = 1.0_dp
+    real(dp) :: image_min_distance = 0.0_dp
+    logical :: ion_drag_enabled = .false.
+    real(dp) :: ion_drag_velocity(3) = 0.0_dp
+    real(dp) :: ion_drag_density = 0.0_dp
+    real(dp) :: ion_drag_ion_mass = 0.0_dp
+    real(dp) :: ion_drag_coefficient = 1.0_dp
+    real(dp) :: ion_drag_thermal_speed = 0.0_dp
+    logical :: near_surface_enabled = .false.
+    real(dp) :: near_surface_factor = 1.0_dp
+    real(dp) :: near_surface_debye_length = 0.0_dp
+    real(dp) :: near_surface_cutoff_distance = 0.0_dp
+    logical :: domain_configured = .false.
+    real(dp) :: domain_lower(3) = 0.0_dp
+    real(dp) :: domain_upper(3) = 0.0_dp
+    logical :: periodic_axes(3) = [.false., .false., .false.]
+    character(len=256) :: collision_mode = "stick"
+  end type t_ParticleAdvanceOptions
 
 contains
 
   subroutine advance_active_particles( &
-    particles, particle_count, field, gravity, dt, particle_parallel, &
+    particles, particle_count, field, options, &
     field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
-    electrostatic_enabled, polarization_enabled, polarization_factor, polarization_step, &
-    image_enabled, image_factor, image_min_distance, &
-    ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
-    ion_drag_coefficient, ion_drag_thermal_speed, &
-    near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
-    domain_configured, domain_lower, domain_upper, periodic_axes, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
-    collision_mode, flux, first_particle, last_particle &
+    flux, first_particle, last_particle &
   )
     type(t_DustParticle), intent(inout) :: particles(:)
     integer, intent(in) :: particle_count
     type(t_UniformField), intent(in) :: field
-    real(dp), intent(in) :: gravity(3)
-    real(dp), intent(in) :: dt
-    logical, intent(in) :: particle_parallel
+    type(t_ParticleAdvanceOptions), intent(in) :: options
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
     type(t_SurfaceMesh), intent(inout) :: surface_mesh
     type(t_FinboundCollisionGeometry), intent(in) :: finbound_geometry
-    logical, intent(in) :: electrostatic_enabled
-    logical, intent(in) :: polarization_enabled
-    real(dp), intent(in) :: polarization_factor
-    real(dp), intent(in) :: polarization_step
-    logical, intent(in) :: image_enabled
-    real(dp), intent(in) :: image_factor
-    real(dp), intent(in) :: image_min_distance
-    logical, intent(in) :: ion_drag_enabled
-    real(dp), intent(in) :: ion_drag_velocity(3)
-    real(dp), intent(in) :: ion_drag_density
-    real(dp), intent(in) :: ion_drag_ion_mass
-    real(dp), intent(in) :: ion_drag_coefficient
-    real(dp), intent(in) :: ion_drag_thermal_speed
-    logical, intent(in) :: near_surface_enabled
-    real(dp), intent(in) :: near_surface_factor
-    real(dp), intent(in) :: near_surface_debye_length
-    real(dp), intent(in) :: near_surface_cutoff_distance
-    logical, intent(in) :: domain_configured
-    real(dp), intent(in) :: domain_lower(3)
-    real(dp), intent(in) :: domain_upper(3)
-    logical, intent(in) :: periodic_axes(3)
     real(dp), intent(inout) :: escape_boundary_count(6)
     real(dp), intent(inout) :: escape_boundary_charge(6)
     real(dp), intent(inout) :: total_escape_weight
@@ -68,7 +68,6 @@ contains
     real(dp), intent(inout) :: impact_boundary_charge(6)
     real(dp), intent(inout) :: impact_boundary_volume(6)
     real(dp), intent(inout) :: total_impact_weight
-    character(len=*), intent(in) :: collision_mode
     type(t_FluxAccumulator), intent(inout) :: flux
     integer, intent(in), optional :: first_particle
     integer, intent(in), optional :: last_particle
@@ -90,15 +89,10 @@ contains
     if (present(last_particle)) last_active_particle = min(particle_count, last_particle)
     if (last_active_particle < first_active_particle) return
 
-    if (particle_parallel) then
+    if (options%particle_parallel) then
       !$omp parallel default(none) &
-      !$omp& shared(particles, particle_count, field, gravity, dt, &
+      !$omp& shared(particles, particle_count, field, options, &
       !$omp& field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
-      !$omp& electrostatic_enabled, polarization_enabled, polarization_factor, polarization_step, &
-      !$omp& image_enabled, image_factor, image_min_distance, &
-      !$omp& ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, &
-      !$omp& ion_drag_thermal_speed, near_surface_enabled, near_surface_factor, near_surface_debye_length, &
-      !$omp& near_surface_cutoff_distance, domain_configured, domain_lower, domain_upper, periodic_axes, collision_mode, &
       !$omp& first_active_particle, last_active_particle, &
       !$omp& escape_boundary_count, escape_boundary_charge, total_escape_weight, &
       !$omp& impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, flux) &
@@ -117,7 +111,8 @@ contains
       !$omp do
       do iparticle = first_active_particle, last_active_particle
         call advance_one_particle( &
-          iparticle, thread_flux, thread_escape_boundary_count, thread_escape_boundary_charge, thread_total_escape_weight, &
+          iparticle, thread_flux, thread_escape_boundary_count, thread_escape_boundary_charge, &
+          thread_total_escape_weight, &
           thread_impact_boundary_count, thread_impact_boundary_charge, thread_impact_boundary_volume, &
           thread_total_impact_weight, .false. &
         )
@@ -174,12 +169,16 @@ contains
       if (particles(iparticle)%status /= 0) return
 
       old_position = particles(iparticle)%position
-      call update_particle_charge(particles(iparticle), charging_table, charging_mode, dt)
+      call update_particle_charge(particles(iparticle), charging_table, charging_mode, options%dt)
       call advance_particle_with_runtime_field( &
-        particles(iparticle), field, field_grid, surface_mesh, gravity, dt, electrostatic_enabled, &
-        polarization_enabled, polarization_factor, polarization_step, image_enabled, image_factor, image_min_distance, &
-        ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &
-        near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance &
+        particles(iparticle), field, field_grid, surface_mesh, options%gravity, options%dt, &
+        options%electrostatic_enabled, &
+        options%polarization_enabled, options%polarization_factor, options%polarization_step, options%image_enabled, &
+        options%image_factor, options%image_min_distance, options%ion_drag_enabled, options%ion_drag_velocity, &
+        options%ion_drag_density, options%ion_drag_ion_mass, options%ion_drag_coefficient, &
+        options%ion_drag_thermal_speed, &
+        options%near_surface_enabled, options%near_surface_factor, options%near_surface_debye_length, &
+        options%near_surface_cutoff_distance &
       )
       if (finbound_geometry%enabled) then
         call first_finbound_intersection( &
@@ -187,25 +186,29 @@ contains
         )
         if (finbound_tag > 0) then
           call record_surface_impact( &
-            particles(iparticle), accum_flux, old_position, hit_position, hit_fraction, dt, periodic_axes, &
+            particles(iparticle), accum_flux, old_position, hit_position, hit_fraction, options%dt, &
+            options%periodic_axes, &
             local_impact_weight, atomic_updates &
           )
           return
         end if
       end if
 
-      if (domain_configured) then
+      if (options%domain_configured) then
         call first_domain_boundary_intersection( &
-          old_position, particles(iparticle)%position, domain_lower, domain_upper, periodic_axes, &
+          old_position, particles(iparticle)%position, options%domain_lower, options%domain_upper, &
+          options%periodic_axes, &
           boundary, hit_position, hit_fraction &
         )
         if (boundary > 0) then
           particles(iparticle)%position = hit_position
           displacement = hit_position - old_position
-          segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * dt
+          segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * options%dt
           particles(iparticle)%flight_time = particles(iparticle)%flight_time + segment_dt
           particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + vector_norm(displacement)
-          call accumulate_flux_segment(accum_flux, old_position, particles(iparticle), segment_dt, periodic_axes, atomic_updates)
+          call accumulate_flux_segment( &
+            accum_flux, old_position, particles(iparticle), segment_dt, options%periodic_axes, atomic_updates &
+          )
           call record_domain_boundary_event( &
             particles(iparticle), accum_flux, hit_position, boundary, local_escape_count, local_escape_charge, &
             local_escape_weight, local_impact_count, local_impact_charge, local_impact_volume, local_impact_weight, &
@@ -217,14 +220,18 @@ contains
 
       displacement = particles(iparticle)%position - old_position
       segment_length = vector_norm(displacement)
-      particles(iparticle)%flight_time = particles(iparticle)%flight_time + dt
+      particles(iparticle)%flight_time = particles(iparticle)%flight_time + options%dt
       particles(iparticle)%flight_distance = particles(iparticle)%flight_distance + segment_length
-      call accumulate_flux_segment(accum_flux, old_position, particles(iparticle), dt, periodic_axes, atomic_updates)
-      if (.not. domain_configured) return
+      call accumulate_flux_segment( &
+        accum_flux, old_position, particles(iparticle), options%dt, options%periodic_axes, atomic_updates &
+      )
+      if (.not. options%domain_configured) return
 
-      call apply_domain_boundary(particles(iparticle), domain_lower, domain_upper, periodic_axes, boundary)
+      call apply_domain_boundary( &
+        particles(iparticle), options%domain_lower, options%domain_upper, options%periodic_axes, boundary &
+      )
       if (boundary <= 0) return
-      hit_position = max(domain_lower, min(domain_upper, particles(iparticle)%position))
+      hit_position = max(options%domain_lower, min(options%domain_upper, particles(iparticle)%position))
       call record_domain_boundary_event( &
         particles(iparticle), accum_flux, hit_position, boundary, local_escape_count, local_escape_charge, &
         local_escape_weight, local_impact_count, local_impact_charge, local_impact_volume, local_impact_weight, &
@@ -250,11 +257,12 @@ contains
       logical, intent(in) :: atomic_updates
 
       particle%position = hit_position
-      if (is_sticking_boundary(boundary, collision_mode)) then
+      if (is_sticking_boundary(boundary, options%collision_mode)) then
         particle%status = 2
         local_impact_count(boundary) = local_impact_count(boundary) + particle%weight
         local_impact_charge(boundary) = local_impact_charge(boundary) + particle%weight * particle%charge
-        local_impact_volume(boundary) = local_impact_volume(boundary) + particle%weight * particle_solid_volume(particle%radius)
+        local_impact_volume(boundary) = local_impact_volume(boundary) + &
+          particle%weight * particle_solid_volume(particle%radius)
         call accumulate_grid_impact_cic(accum_flux, hit_position, particle, local_impact_weight, atomic_updates)
       else
         particle%status = 1
@@ -307,7 +315,8 @@ contains
     end subroutine first_domain_boundary_intersection
 
     subroutine record_surface_impact( &
-      particle, accum_flux, old_position, hit_position, hit_fraction, dt, periodic_axes, local_impact_weight, atomic_updates &
+      particle, accum_flux, old_position, hit_position, hit_fraction, dt, periodic_axes, local_impact_weight, &
+      atomic_updates &
     )
       type(t_DustParticle), intent(inout) :: particle
       type(t_FluxAccumulator), intent(inout) :: accum_flux
@@ -333,17 +342,11 @@ contains
   end subroutine advance_active_particles
 
   subroutine advance_active_particles_for_regions( &
-    particles, particle_count, region_active, region_first, region_last, field, gravity, dt, &
-    particle_parallel, field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
-    electrostatic_enabled, polarization_enabled, polarization_factor, polarization_step, &
-    image_enabled, image_factor, image_min_distance, &
-    ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, &
-    ion_drag_coefficient, ion_drag_thermal_speed, &
-    near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
-    domain_configured, domain_lower, domain_upper, periodic_axes, &
+    particles, particle_count, region_active, region_first, region_last, field, options, &
+    field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
     impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
-    collision_mode, flux &
+    flux &
   )
     type(t_DustParticle), intent(inout) :: particles(:)
     integer, intent(in) :: particle_count
@@ -351,35 +354,12 @@ contains
     integer, intent(in) :: region_first(:)
     integer, intent(in) :: region_last(:)
     type(t_UniformField), intent(in) :: field
-    real(dp), intent(in) :: gravity(3)
-    real(dp), intent(in) :: dt
-    logical, intent(in) :: particle_parallel
+    type(t_ParticleAdvanceOptions), intent(in) :: options
     type(t_FieldGrid), intent(in) :: field_grid(:)
     type(t_ChargingTable), intent(in) :: charging_table(:)
     character(len=*), intent(in) :: charging_mode
     type(t_SurfaceMesh), intent(inout) :: surface_mesh
     type(t_FinboundCollisionGeometry), intent(in) :: finbound_geometry(:)
-    logical, intent(in) :: electrostatic_enabled
-    logical, intent(in) :: polarization_enabled
-    real(dp), intent(in) :: polarization_factor
-    real(dp), intent(in) :: polarization_step
-    logical, intent(in) :: image_enabled
-    real(dp), intent(in) :: image_factor
-    real(dp), intent(in) :: image_min_distance
-    logical, intent(in) :: ion_drag_enabled
-    real(dp), intent(in) :: ion_drag_velocity(3)
-    real(dp), intent(in) :: ion_drag_density
-    real(dp), intent(in) :: ion_drag_ion_mass
-    real(dp), intent(in) :: ion_drag_coefficient
-    real(dp), intent(in) :: ion_drag_thermal_speed
-    logical, intent(in) :: near_surface_enabled
-    real(dp), intent(in) :: near_surface_factor
-    real(dp), intent(in) :: near_surface_debye_length
-    real(dp), intent(in) :: near_surface_cutoff_distance
-    logical, intent(in) :: domain_configured
-    real(dp), intent(in) :: domain_lower(3)
-    real(dp), intent(in) :: domain_upper(3)
-    logical, intent(in) :: periodic_axes(3)
     real(dp), intent(inout) :: escape_boundary_count(:, :)
     real(dp), intent(inout) :: escape_boundary_charge(:, :)
     real(dp), intent(inout) :: total_escape_weight(:)
@@ -387,7 +367,6 @@ contains
     real(dp), intent(inout) :: impact_boundary_charge(:, :)
     real(dp), intent(inout) :: impact_boundary_volume(:, :)
     real(dp), intent(inout) :: total_impact_weight(:)
-    character(len=*), intent(in) :: collision_mode
     type(t_FluxAccumulator), intent(inout) :: flux(:)
     integer :: region
     integer :: region_count
@@ -411,17 +390,12 @@ contains
       if (.not. region_active(region)) cycle
       if (region_last(region) < region_first(region)) cycle
       call advance_active_particles( &
-        particles, particle_count, field, gravity, dt, particle_parallel, &
+        particles, particle_count, field, options, &
         field_grid(region), charging_table(region), charging_mode, surface_mesh, finbound_geometry(region), &
-        electrostatic_enabled, polarization_enabled, polarization_factor, polarization_step, &
-        image_enabled, image_factor, image_min_distance, &
-        ion_drag_enabled, ion_drag_velocity, ion_drag_density, ion_drag_ion_mass, ion_drag_coefficient, ion_drag_thermal_speed, &
-        near_surface_enabled, near_surface_factor, near_surface_debye_length, near_surface_cutoff_distance, &
-        domain_configured, domain_lower, domain_upper, periodic_axes, &
         escape_boundary_count(:, region), escape_boundary_charge(:, region), total_escape_weight(region), &
         impact_boundary_count(:, region), impact_boundary_charge(:, region), impact_boundary_volume(:, region), &
         total_impact_weight(region), &
-        collision_mode, flux(region), first_particle=region_first(region), last_particle=region_last(region) &
+        flux(region), first_particle=region_first(region), last_particle=region_last(region) &
       )
     end do
   end subroutine advance_active_particles_for_regions

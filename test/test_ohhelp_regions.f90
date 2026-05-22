@@ -1,6 +1,7 @@
 program test_ohhelp_regions
   use drift_field, only: t_UniformField
-  use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, first_finbound_intersection, &
+  use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, &
+    first_finbound_intersection, &
     t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_ohhelp, only: oh_particle
@@ -8,7 +9,7 @@ program test_ohhelp_regions
     refresh_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_ohhelp_spatial, only: sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
-  use drift_simulation_particles, only: advance_active_particles_for_regions
+  use drift_simulation_particles, only: advance_active_particles_for_regions, t_ParticleAdvanceOptions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
   implicit none
@@ -33,7 +34,8 @@ program test_ohhelp_regions
   call initialize_finbound(finbound_geometry)
   call refresh_ohhelp_region_inputs( &
     regions, global_shape=global_shape, nodes=nodes, sdid=sdid, sdoms=sdoms, field_grid=field_grid, &
-    charging_table=charging_table, flux=flux, finbound_geometry=finbound_geometry, ghost_width=1, include_ghost=.false. &
+    charging_table=charging_table, flux=flux, finbound_geometry=finbound_geometry, &
+    ghost_width=1, include_ghost=.false. &
   )
 
   call assert_true("primary region active", regions%active(1))
@@ -343,6 +345,7 @@ contains
     type(t_ChargingTable) :: charging_disabled(2)
     type(t_FinboundCollisionGeometry) :: finbound_disabled(2)
     type(t_FluxAccumulator) :: flux_disabled(2)
+    type(t_ParticleAdvanceOptions) :: options
     real(dp) :: escape_boundary_count(6, 2)
     real(dp) :: escape_boundary_charge(6, 2)
     real(dp) :: impact_boundary_count(6, 2)
@@ -351,8 +354,6 @@ contains
     real(dp) :: total_escape_weight(2)
     real(dp) :: total_impact_weight(2)
     real(dp) :: zero_vector(3)
-    real(dp) :: domain_lower(3)
-    real(dp) :: domain_upper(3)
     logical :: periodic_axes(3)
     logical :: active(2)
     integer :: first(2)
@@ -385,27 +386,23 @@ contains
     total_escape_weight = 0.0_dp
     total_impact_weight = 0.0_dp
     zero_vector = 0.0_dp
-    domain_lower = 0.0_dp
-    domain_upper = 0.0_dp
     periodic_axes = .false.
+    options%dt = 1.0_dp
+    options%particle_parallel = .false.
+    options%gravity = zero_vector
+    options%electrostatic_enabled = .true.
+    options%periodic_axes = periodic_axes
 
     call advance_active_particles_for_regions( &
       particles, particle_count=2, region_active=active, region_first=first, region_last=last, &
-      field=field, gravity=zero_vector, dt=1.0_dp, particle_parallel=.false., &
+      field=field, options=options, &
       field_grid=regions%field_grid, charging_table=charging_disabled, &
       charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
-      electrostatic_enabled=.true., polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
-      image_enabled=.false., image_factor=0.0_dp, image_min_distance=0.0_dp, &
-      ion_drag_enabled=.false., ion_drag_velocity=zero_vector, ion_drag_density=0.0_dp, &
-      ion_drag_ion_mass=1.0_dp, ion_drag_coefficient=0.0_dp, ion_drag_thermal_speed=0.0_dp, &
-      near_surface_enabled=.false., near_surface_factor=0.0_dp, near_surface_debye_length=0.0_dp, &
-      near_surface_cutoff_distance=0.0_dp, domain_configured=.false., &
-      domain_lower=domain_lower, domain_upper=domain_upper, periodic_axes=periodic_axes, &
       escape_boundary_count=escape_boundary_count, &
       escape_boundary_charge=escape_boundary_charge, total_escape_weight=total_escape_weight, &
       impact_boundary_count=impact_boundary_count, impact_boundary_charge=impact_boundary_charge, &
       impact_boundary_volume=impact_boundary_volume, total_impact_weight=total_impact_weight, &
-      collision_mode="stick", flux=flux_disabled &
+      flux=flux_disabled &
     )
 
     call assert_close("primary region particle velocity", particles(1)%velocity(1), 1.0_dp)
@@ -420,6 +417,7 @@ contains
     type(t_ChargingTable) :: charging_disabled(2)
     type(t_FinboundCollisionGeometry) :: finbound_disabled(2)
     type(t_FluxAccumulator) :: flux_disabled(2)
+    type(t_ParticleAdvanceOptions) :: options
     real(dp) :: escape_boundary_count(6, 2)
     real(dp) :: escape_boundary_charge(6, 2)
     real(dp) :: impact_boundary_count(6, 2)
@@ -444,6 +442,15 @@ contains
     field%magnetic = 0.0_dp
     zero_vector = 0.0_dp
     periodic_axes = .false.
+    options%dt = 1.0_dp
+    options%particle_parallel = .false.
+    options%gravity = zero_vector
+    options%electrostatic_enabled = .false.
+    options%domain_configured = .true.
+    options%domain_lower = [0.0_dp, 0.0_dp, 0.0_dp]
+    options%domain_upper = [1.0_dp, 1.0_dp, 1.0_dp]
+    options%periodic_axes = periodic_axes
+    options%collision_mode = "open"
     active = [.false., .true.]
     first = [1, 1]
     last = [0, 1]
@@ -457,21 +464,14 @@ contains
 
     call advance_active_particles_for_regions( &
       particles, particle_count=1, region_active=active, region_first=first, region_last=last, &
-      field=field, gravity=zero_vector, dt=1.0_dp, particle_parallel=.false., &
+      field=field, options=options, &
       field_grid=regions%field_grid, charging_table=charging_disabled, &
       charging_mode="fixed", surface_mesh=surface_mesh, finbound_geometry=finbound_disabled, &
-      electrostatic_enabled=.false., polarization_enabled=.false., polarization_factor=0.0_dp, polarization_step=0.0_dp, &
-      image_enabled=.false., image_factor=0.0_dp, image_min_distance=0.0_dp, &
-      ion_drag_enabled=.false., ion_drag_velocity=zero_vector, ion_drag_density=0.0_dp, &
-      ion_drag_ion_mass=1.0_dp, ion_drag_coefficient=0.0_dp, ion_drag_thermal_speed=0.0_dp, &
-      near_surface_enabled=.false., near_surface_factor=0.0_dp, near_surface_debye_length=0.0_dp, &
-      near_surface_cutoff_distance=0.0_dp, domain_configured=.true., &
-      domain_lower=[0.0_dp, 0.0_dp, 0.0_dp], domain_upper=[1.0_dp, 1.0_dp, 1.0_dp], periodic_axes=periodic_axes, &
       escape_boundary_count=escape_boundary_count, &
       escape_boundary_charge=escape_boundary_charge, total_escape_weight=total_escape_weight, &
       impact_boundary_count=impact_boundary_count, impact_boundary_charge=impact_boundary_charge, &
       impact_boundary_volume=impact_boundary_volume, total_impact_weight=total_impact_weight, &
-      collision_mode="open", flux=flux_disabled &
+      flux=flux_disabled &
     )
 
     call assert_close("secondary escape boundary count", escape_boundary_count(2, 2), 4.0_dp)

@@ -18,9 +18,11 @@ module drift_simulator
     particle_weight_by_status, particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
-  use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions
+  use drift_simulation_particles, only: advance_active_particles, advance_active_particles_for_regions, &
+    t_ParticleAdvanceOptions
   use drift_simulation_source, only: inject_particles, initialize_random_seed
-  use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, write_text_diagnostics
+  use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
+    write_text_diagnostics
   use drift_simulator_ohhelp, only: prepare_ohhelp_for_output, sync_ohhelp_particles_before_advance, &
     transbound_particles_ohhelp
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
@@ -101,6 +103,7 @@ contains
     type(t_SurfaceMesh) :: surface_mesh
     type(t_FinboundCollisionGeometry) :: finbound_geometry
     type(t_TrajectoryHistory) :: trajectory_history
+    type(t_ParticleAdvanceOptions) :: particle_options
     type(t_SpatialDecomposition) :: spatial_decomp
     type(t_OhhelpRuntimeState) :: ohhelp_state
     type(t_OhhelpRegionSet) :: ohhelp_regions
@@ -117,6 +120,7 @@ contains
     integer :: ohhelp_region_last(OHHELP_REGION_COUNT)
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
+    call configure_particle_advance_options(config, particle_options)
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size)
     local_macro_particles_per_step = config%macro_particles_per_step
     call initialize_random_seed(config%random_seed, mpi_rank)
@@ -129,9 +133,13 @@ contains
     spatial_enabled = field_grid%enabled .and. mpi_world_size > 1
     ohhelp_enabled = spatial_enabled
     rank_directory_enabled = mpi_world_size > 1
-    call effective_output_directory(config%output_directory, mpi_rank, mpi_world_size, rank_directory_enabled, output_directory)
+    call effective_output_directory( &
+      config%output_directory, mpi_rank, mpi_world_size, rank_directory_enabled, output_directory &
+    )
     if (spatial_enabled) then
-      call initialize_spatial_decomposition(field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1)
+      call initialize_spatial_decomposition( &
+        field_grid%shape, config%parallel_nodes, mpi_rank, spatial_decomp, ghost_width=1 &
+      )
       call copy_field_grid_geometry(field_grid, ownership_field_grid)
       call configure_launch_table_spatial(launch_table, field_grid, mpi_rank, config%parallel_nodes)
       if (mpi_world_size > 1 .and. launch_table%enabled) then
@@ -182,7 +190,8 @@ contains
       call initialize_ohhelp_runtime_state(ohhelp_state)
       call refresh_ohhelp_region_inputs( &
         ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
-        global_field_grid, global_charging_table, flux_template, finbound_geometry, ghost_width=1, include_ghost=.true. &
+        global_field_grid, global_charging_table, flux_template, finbound_geometry, &
+        ghost_width=1, include_ghost=.true. &
       )
     end if
     particle_count = 0
@@ -206,7 +215,8 @@ contains
       if (.not. ohhelp_enabled) call ensure_particle_capacity(particles, required_particle_capacity)
       call inject_particles( &
         config, launch_table, particles, particle_count, next_particle_id, step, generated_this_step, &
-        local_macro_particles_per_step, particle_weight, step_generated_weight, step_generated_charge, step_generated_volume &
+        local_macro_particles_per_step, particle_weight, step_generated_weight, step_generated_charge, &
+        step_generated_volume &
       )
       if (generated_this_step > 0) then
         total_generated_weight = total_generated_weight + step_generated_weight
@@ -214,7 +224,9 @@ contains
         generated_volume = generated_volume + step_generated_volume
         do iparticle = old_particle_count + 1, particle_count
           if (ohhelp_enabled) then
-            call accumulate_grid_generation_cic(ohhelp_regions%flux(OHHELP_PRIMARY), particles(iparticle), use_atomic=.false.)
+            call accumulate_grid_generation_cic( &
+              ohhelp_regions%flux(OHHELP_PRIMARY), particles(iparticle), use_atomic=.false. &
+            )
           else
             call accumulate_grid_generation_cic(flux, particles(iparticle), use_atomic=.false.)
           end if
@@ -227,7 +239,8 @@ contains
           impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
         )
       end if
-      if (particle_records_enabled .and. should_record_particle_step(step, config%max_steps, particle_record_interval)) then
+      if (particle_records_enabled .and. &
+          should_record_particle_step(step, config%max_steps, particle_record_interval)) then
         call append_trajectory_snapshot(trajectory_history, particles, particle_count, real(step, dp) * config%dt, flux)
       end if
       if (mod(step, max(1, config%output_interval)) == 0) then
@@ -250,36 +263,21 @@ contains
         )
         call advance_active_particles_for_regions( &
           particles, particle_count, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, &
-          field, config%gravity, config%dt, config%particle_parallel, &
+          field, particle_options, &
           ohhelp_regions%field_grid, ohhelp_regions%charging_table, trim(config%charging_mode), &
           surface_mesh, ohhelp_regions%finbound_geometry, &
-          config%force_electrostatic, config%force_polarization, config%polarization_factor, config%polarization_step, &
-          config%force_image, config%image_force_factor, config%image_force_min_distance, &
-          config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
-          config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
-          config%force_near_surface, config%near_surface_factor, config%near_surface_debye_length, &
-          config%near_surface_cutoff_distance, &
-          config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
           ohhelp_regions%escape_boundary_count, ohhelp_regions%escape_boundary_charge, &
           ohhelp_regions%total_escape_weight, ohhelp_regions%impact_boundary_count, &
           ohhelp_regions%impact_boundary_charge, ohhelp_regions%impact_boundary_volume, &
-          ohhelp_regions%total_impact_weight, &
-          trim(config%collision_mode), ohhelp_regions%flux &
+          ohhelp_regions%total_impact_weight, ohhelp_regions%flux &
         )
       else
         call advance_active_particles( &
-          particles, particle_count, field, config%gravity, config%dt, config%particle_parallel, &
+          particles, particle_count, field, particle_options, &
           field_grid, charging_table, trim(config%charging_mode), surface_mesh, finbound_geometry, &
-          config%force_electrostatic, config%force_polarization, config%polarization_factor, config%polarization_step, &
-          config%force_image, config%image_force_factor, config%image_force_min_distance, &
-          config%force_ion_drag, config%ion_drag_velocity, config%ion_drag_density, &
-          config%ion_drag_ion_mass, config%ion_drag_coefficient, config%ion_drag_thermal_speed, &
-          config%force_near_surface, config%near_surface_factor, config%near_surface_debye_length, &
-          config%near_surface_cutoff_distance, &
-          config%domain_configured, config%domain_lower, config%domain_upper, config%periodic_axes, &
           escape_boundary_count, escape_boundary_charge, total_escape_weight, &
           impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, &
-          trim(config%collision_mode), flux &
+          flux &
         )
       end if
       if (ohhelp_enabled) then
@@ -290,7 +288,8 @@ contains
         if (ohhelp_refresh_required) then
           call refresh_ohhelp_region_inputs( &
             ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
-            global_field_grid, global_charging_table, flux_template, finbound_geometry, ghost_width=1, include_ghost=.true. &
+            global_field_grid, global_charging_table, flux_template, finbound_geometry, &
+            ghost_width=1, include_ghost=.true. &
           )
           ohhelp_regions%flux(OHHELP_PRIMARY) = flux
         end if
@@ -299,7 +298,8 @@ contains
 
     total_active_weight = particle_weight_by_status(particles, particle_count, 0)
     call particle_weighted_means( &
-      particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, mean_particle_weight &
+      particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      mean_particle_weight &
     )
     call write_text_diagnostics( &
       trim(output_directory), particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
@@ -318,6 +318,37 @@ contains
     )
     call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
+
+  subroutine configure_particle_advance_options(config, options)
+    type(t_DriftConfig), intent(in) :: config
+    type(t_ParticleAdvanceOptions), intent(out) :: options
+
+    options%gravity = config%gravity
+    options%dt = config%dt
+    options%particle_parallel = config%particle_parallel
+    options%electrostatic_enabled = config%force_electrostatic
+    options%polarization_enabled = config%force_polarization
+    options%polarization_factor = config%polarization_factor
+    options%polarization_step = config%polarization_step
+    options%image_enabled = config%force_image
+    options%image_factor = config%image_force_factor
+    options%image_min_distance = config%image_force_min_distance
+    options%ion_drag_enabled = config%force_ion_drag
+    options%ion_drag_velocity = config%ion_drag_velocity
+    options%ion_drag_density = config%ion_drag_density
+    options%ion_drag_ion_mass = config%ion_drag_ion_mass
+    options%ion_drag_coefficient = config%ion_drag_coefficient
+    options%ion_drag_thermal_speed = config%ion_drag_thermal_speed
+    options%near_surface_enabled = config%force_near_surface
+    options%near_surface_factor = config%near_surface_factor
+    options%near_surface_debye_length = config%near_surface_debye_length
+    options%near_surface_cutoff_distance = config%near_surface_cutoff_distance
+    options%domain_configured = config%domain_configured
+    options%domain_lower = config%domain_lower
+    options%domain_upper = config%domain_upper
+    options%periodic_axes = config%periodic_axes
+    options%collision_mode = config%collision_mode
+  end subroutine configure_particle_advance_options
 
   subroutine read_release_kernel_if_available(config, launch_table)
     type(t_DriftConfig), intent(in) :: config
@@ -367,7 +398,9 @@ contains
     if (.not. field_grid%enabled) return
     if (len_trim(config%charging_lut) == 0 .or. len_trim(config%source_release_kernel) == 0) return
 
-    call read_charging_lut_table_hdf5(trim(config%charging_lut), trim(config%source_release_kernel), field_grid, charging_table)
+    call read_charging_lut_table_hdf5( &
+      trim(config%charging_lut), trim(config%source_release_kernel), field_grid, charging_table &
+    )
   end subroutine read_charging_lut_if_available
 
   subroutine read_surface_mesh_if_available(path, surface_mesh)

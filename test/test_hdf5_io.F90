@@ -15,6 +15,7 @@ program test_hdf5_io
 
   call test_dust_output_write()
   call test_dust_output_without_particle_records()
+  call test_dust_output_zero_trajectory_records()
   call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
   call test_python_field_snapshot_read()
@@ -139,6 +140,71 @@ contains
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)
   end subroutine test_dust_output_without_particle_records
+
+  subroutine test_dust_output_zero_trajectory_records()
+    character(len=*), parameter :: path = "build/test_hdf5_io_dust_output_zero_trajectory_records.h5"
+    type(t_DustParticle) :: particles(1)
+    type(t_FluxAccumulator) :: flux
+    type(t_TrajectoryHistory) :: history
+    integer(HID_T) :: file_id
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims1(1)
+    integer(HSIZE_T) :: maxdims1(1)
+    integer(HSIZE_T) :: dims2(2)
+    integer(HSIZE_T) :: maxdims2(2)
+    integer :: hdferr
+    integer :: record_count(1)
+    real(dp) :: escape_boundary_count(6)
+    real(dp) :: escape_boundary_charge(6)
+
+    particles(1)%id = 42
+    particles(1)%position = [1.0_dp, 2.0_dp, 3.0_dp]
+    particles(1)%velocity = [0.5_dp, 0.0_dp, -0.5_dp]
+    particles(1)%radius = 1.0e-6_dp
+    particles(1)%mass = 1.0_dp
+    particles(1)%weight = 2.0_dp
+    particles(1)%source_area = 0.25_dp
+    particles(1)%status = 0
+    call initialize_trajectory_history(history, 1, 1)
+    escape_boundary_count = 0.0_dp
+    escape_boundary_charge = 0.0_dp
+    call write_dust_output_hdf5( &
+      path, particles, 1, history, flux, &
+      2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, &
+      0.0_dp, 0.0_dp, 0.0_dp, 0.5_dp, &
+      escape_boundary_count, escape_boundary_charge &
+    )
+
+    call h5open_f(hdferr)
+    call h5fopen_f(path, H5F_ACC_RDONLY_F, file_id, hdferr)
+    call assert_equal_int("dust_output zero trajectory h5fopen", hdferr, 0)
+    call h5dopen_f(file_id, "/trajectory/record_count", dataset_id, hdferr)
+    call assert_equal_int("dust_output zero trajectory record_count", hdferr, 0)
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call assert_equal_int("dust_output zero trajectory record_count space", hdferr, 0)
+    call h5sget_simple_extent_dims_f(space_id, dims1, maxdims1, hdferr)
+    call assert_true("dust_output zero trajectory record_count dims status", hdferr >= 0)
+    call assert_equal_int("dust_output zero trajectory record_count length", int(dims1(1)), 1)
+    call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, record_count, dims1, hdferr)
+    call assert_equal_int("dust_output zero trajectory record_count read", hdferr, 0)
+    call assert_equal_int("dust_output zero trajectory preserves zero count", record_count(1), 0)
+    call h5sclose_f(space_id, hdferr)
+    call h5dclose_f(dataset_id, hdferr)
+
+    call h5dopen_f(file_id, "/trajectory/x", dataset_id, hdferr)
+    call assert_equal_int("dust_output zero trajectory x", hdferr, 0)
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call assert_equal_int("dust_output zero trajectory x space", hdferr, 0)
+    call h5sget_simple_extent_dims_f(space_id, dims2, maxdims2, hdferr)
+    call assert_true("dust_output zero trajectory x dims status", hdferr >= 0)
+    call assert_equal_int("dust_output zero trajectory x nparticle", int(dims2(2)), 1)
+    call assert_equal_int("dust_output zero trajectory x padded nrecord", int(dims2(1)), 1)
+    call h5sclose_f(space_id, hdferr)
+    call h5dclose_f(dataset_id, hdferr)
+    call h5fclose_f(file_id, hdferr)
+    call h5close_f(hdferr)
+  end subroutine test_dust_output_zero_trajectory_records
 
   subroutine test_runner_default_hdf5_output()
     character(len=*), parameter :: config_path = "build/test_hdf5_default_output.toml"

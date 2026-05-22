@@ -1,11 +1,10 @@
 module drift_hdf5_io
   use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
-  use drift_flux_accumulator_ops, only: flux_cell_id
   use drift_hdf5_common, only: dataset_rank, link_exists, read_optional_real64_attribute, require_nonnegative, &
     require_ok, write_int32_1d_dataset, write_int32_2d_output_dataset, write_real64_1d_output_dataset, &
     write_real64_2d_output_dataset, write_real64_scalar_dataset, write_string_1d_dataset, write_string_attribute
   use drift_kinds, only: dp
-  use drift_particle, only: particle_potential, t_DustParticle
+  use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
   implicit none
@@ -695,7 +694,7 @@ contains
     if (allocated(history%record_count)) then
       call h5gcreate_f(file_id, "/trajectory", group_id, hdferr)
       call require_ok(hdferr, "h5gcreate_f(/trajectory)")
-      call write_trajectory_group(group_id, particles, particle_count, history, flux)
+      call write_trajectory_group(group_id, particle_count, history)
       call h5gclose_f(group_id, hdferr)
       call require_ok(hdferr, "h5gclose_f(/trajectory)")
     end if
@@ -914,13 +913,11 @@ contains
     call write_string_1d_dataset(group_id, "status", statuses)
   end subroutine write_particles_group
 
-  subroutine write_trajectory_group(group_id, particles, particle_count, history, flux)
+  subroutine write_trajectory_group(group_id, particle_count, history)
     use HDF5
     integer(HID_T), intent(in) :: group_id
-    type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     type(t_TrajectoryHistory), intent(in) :: history
-    type(t_FluxAccumulator), intent(in) :: flux
     integer, allocatable :: record_count(:)
     integer, allocatable :: int_matrix(:, :)
     real(dp), allocatable :: matrix(:, :)
@@ -937,114 +934,77 @@ contains
     if (allocated(history%record_count) .and. particle_count > 0) then
       record_count = history%record_count(1:particle_count)
     end if
-    where (record_count <= 0) record_count = 1
     call write_int32_1d_dataset(group_id, "record_count", record_count)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "t", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "t", matrix)
     call write_real64_2d_output_dataset(group_id, "t", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "x", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "x", matrix)
     call write_real64_2d_output_dataset(group_id, "x", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "y", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "y", matrix)
     call write_real64_2d_output_dataset(group_id, "y", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "z", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "z", matrix)
     call write_real64_2d_output_dataset(group_id, "z", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "vx", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "vx", matrix)
     call write_real64_2d_output_dataset(group_id, "vx", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "vy", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "vy", matrix)
     call write_real64_2d_output_dataset(group_id, "vy", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "vz", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "vz", matrix)
     call write_real64_2d_output_dataset(group_id, "vz", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "Q", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "Q", matrix)
     call write_real64_2d_output_dataset(group_id, "Q", matrix)
-    call fill_trajectory_real_matrix(history, particles, particle_count, max_records, "psi", matrix)
+    call fill_trajectory_real_matrix(history, particle_count, max_records, "psi", matrix)
     call write_real64_2d_output_dataset(group_id, "psi", matrix)
-    call fill_trajectory_cell_matrix(history, particles, particle_count, max_records, flux, int_matrix)
+    call fill_trajectory_cell_matrix(history, particle_count, max_records, int_matrix)
     call write_int32_2d_output_dataset(group_id, "cell_id", int_matrix)
   end subroutine write_trajectory_group
 
-  subroutine fill_trajectory_real_matrix(history, particles, particle_count, max_records, name, matrix)
+  subroutine fill_trajectory_real_matrix(history, particle_count, max_records, name, matrix)
     type(t_TrajectoryHistory), intent(in) :: history
-    type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     integer, intent(in) :: max_records
     character(len=*), intent(in) :: name
     real(dp), intent(inout) :: matrix(:, :)
     integer :: iparticle
-    integer :: record
     integer :: count
 
     matrix = 0.0_dp
-    if (allocated(history%record_count)) then
-      do iparticle = 1, particle_count
-        count = min(history%record_count(iparticle), max_records)
-        if (count <= 0) cycle
-        select case (trim(name))
-        case ("t")
-          matrix(iparticle, 1:count) = history%t(iparticle, 1:count)
-        case ("x")
-          matrix(iparticle, 1:count) = history%x(iparticle, 1:count)
-        case ("y")
-          matrix(iparticle, 1:count) = history%y(iparticle, 1:count)
-        case ("z")
-          matrix(iparticle, 1:count) = history%z(iparticle, 1:count)
-        case ("vx")
-          matrix(iparticle, 1:count) = history%vx(iparticle, 1:count)
-        case ("vy")
-          matrix(iparticle, 1:count) = history%vy(iparticle, 1:count)
-        case ("vz")
-          matrix(iparticle, 1:count) = history%vz(iparticle, 1:count)
-        case ("Q")
-          matrix(iparticle, 1:count) = history%q(iparticle, 1:count)
-        case ("psi")
-          matrix(iparticle, 1:count) = history%psi(iparticle, 1:count)
-        end select
-      end do
-      return
-    end if
     do iparticle = 1, particle_count
-      record = 1
+      count = min(history%record_count(iparticle), max_records)
+      if (count <= 0) cycle
       select case (trim(name))
       case ("t")
-        matrix(iparticle, record) = particles(iparticle)%source_time + particles(iparticle)%flight_time
+        matrix(iparticle, 1:count) = history%t(iparticle, 1:count)
       case ("x")
-        matrix(iparticle, record) = particles(iparticle)%position(1)
+        matrix(iparticle, 1:count) = history%x(iparticle, 1:count)
       case ("y")
-        matrix(iparticle, record) = particles(iparticle)%position(2)
+        matrix(iparticle, 1:count) = history%y(iparticle, 1:count)
       case ("z")
-        matrix(iparticle, record) = particles(iparticle)%position(3)
+        matrix(iparticle, 1:count) = history%z(iparticle, 1:count)
       case ("vx")
-        matrix(iparticle, record) = particles(iparticle)%velocity(1)
+        matrix(iparticle, 1:count) = history%vx(iparticle, 1:count)
       case ("vy")
-        matrix(iparticle, record) = particles(iparticle)%velocity(2)
+        matrix(iparticle, 1:count) = history%vy(iparticle, 1:count)
       case ("vz")
-        matrix(iparticle, record) = particles(iparticle)%velocity(3)
+        matrix(iparticle, 1:count) = history%vz(iparticle, 1:count)
       case ("Q")
-        matrix(iparticle, record) = particles(iparticle)%charge
+        matrix(iparticle, 1:count) = history%q(iparticle, 1:count)
       case ("psi")
-        matrix(iparticle, record) = particle_potential(particles(iparticle))
+        matrix(iparticle, 1:count) = history%psi(iparticle, 1:count)
       end select
     end do
   end subroutine fill_trajectory_real_matrix
 
-  subroutine fill_trajectory_cell_matrix(history, particles, particle_count, max_records, flux, matrix)
+  subroutine fill_trajectory_cell_matrix(history, particle_count, max_records, matrix)
     type(t_TrajectoryHistory), intent(in) :: history
-    type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     integer, intent(in) :: max_records
-    type(t_FluxAccumulator), intent(in) :: flux
     integer, intent(inout) :: matrix(:, :)
     integer :: iparticle
     integer :: count
 
     matrix = -1
-    if (allocated(history%record_count)) then
-      do iparticle = 1, particle_count
-        count = min(history%record_count(iparticle), max_records)
-        if (count > 0) matrix(iparticle, 1:count) = history%cell_id(iparticle, 1:count)
-      end do
-      return
-    end if
     do iparticle = 1, particle_count
-      matrix(iparticle, 1) = flux_cell_id(flux, particles(iparticle)%position)
+      count = min(history%record_count(iparticle), max_records)
+      if (count > 0) matrix(iparticle, 1:count) = history%cell_id(iparticle, 1:count)
     end do
   end subroutine fill_trajectory_cell_matrix
 

@@ -4,6 +4,7 @@ module drift_integrator
   use drift_particle, only: t_DustParticle
   implicit none
   private
+  real(dp), parameter :: zero_vector(3) = [0.0_dp, 0.0_dp, 0.0_dp]
 
   public :: cross_product
   public :: boris_leapfrog_velocity_update
@@ -73,7 +74,7 @@ contains
 
     position = position + dt * velocity
     velocity = boris_leapfrog_velocity_update( &
-      velocity, charge, mass, electric_field, magnetic_field, extra_acceleration=[0.0_dp, 0.0_dp, 0.0_dp], dt=dt &
+      velocity, charge, mass, electric_field, magnetic_field, extra_acceleration=zero_vector, dt=dt &
     )
   end subroutine advance_uniform
 
@@ -85,7 +86,7 @@ contains
     particle%position = particle%position + dt * particle%velocity
     particle%velocity = boris_leapfrog_velocity_update( &
       particle%velocity, particle%charge, particle%mass, field%electric, field%magnetic, &
-      extra_acceleration=[0.0_dp, 0.0_dp, 0.0_dp], dt=dt &
+      extra_acceleration=zero_vector, dt=dt &
     )
   end subroutine advance_uniform_particle
 

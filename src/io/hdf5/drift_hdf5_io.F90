@@ -337,20 +337,13 @@ contains
     real(dp), allocatable :: representative_charge(:, :)
     real(dp), allocatable :: assignment_weight(:)
     real(dp), allocatable :: assignment_distance(:)
-    integer, allocatable :: assignment_count(:)
-    integer, allocatable :: assignment_next(:)
     integer :: face_slot
     integer :: size_slot
-    integer :: rep_slot
-    integer :: assignment_row
-    integer :: assignment_slot
     integer :: flat
     integer :: nface
     integer :: nsize
     integer :: nrep
     integer :: nassign
-    integer :: nvalid_assign
-    real(dp) :: cumulative
 
     call reset_launch_table(table)
     if (len_trim(release_path) == 0) return
@@ -388,17 +381,11 @@ contains
     nsize = size(size_bin)
     nrep = size(representative_id)
     nassign = size(assignment_face_id)
-    if (any(shape(j_emit) /= [nface, nsize])) error stop "release_kernels J_emit shape mismatch"
-    if (any(shape(source_position) /= [nface, 3])) error stop "release_kernels source_position shape mismatch"
-    if (any(shape(source_normal) /= [nface, 3])) error stop "release_kernels source_normal shape mismatch"
-    if (size(source_area) /= nface) error stop "release_kernels source_area shape mismatch"
-    if (size(radius) /= nsize) error stop "release_kernels radius shape mismatch"
-    if (size(representative_face_id) /= nrep) error stop "release_kernels representative shape mismatch"
-    if (any(shape(representative_velocity) /= [nrep, nsize])) error stop "release_kernels velocity shape mismatch"
-    if (any(shape(representative_charge) /= [nrep, nsize])) error stop "release_kernels charge shape mismatch"
-    if (size(assignment_representative_id) /= nassign .or. size(assignment_rank) /= nassign .or. &
-      size(assignment_weight) /= nassign .or. size(assignment_distance) /= nassign) &
-      error stop "release_kernels assignment shape mismatch"
+    call validate_release_kernel_shapes( &
+      nface, nsize, nrep, nassign, source_position, source_normal, source_area, radius, representative_face_id, &
+      representative_velocity, representative_charge, j_emit, assignment_representative_id, assignment_rank, &
+      assignment_weight, assignment_distance &
+    )
     table%enabled = .true.
     table%count = nface
     table%nsize = nsize
@@ -436,9 +423,32 @@ contains
       end do
     end do
 
-    allocate (assignment_count(nface), assignment_next(nface))
+    call build_release_assignment_index( &
+      table, face_id, representative_id, assignment_face_id, assignment_representative_id, assignment_weight &
+    )
+  end subroutine read_release_kernel_sampler_hdf5
+
+  subroutine build_release_assignment_index( &
+    table, face_id, representative_id, assignment_face_id, assignment_representative_id, assignment_weight &
+  )
+    type(t_LaunchTable), intent(inout) :: table
+    integer, intent(in) :: face_id(:)
+    integer, intent(in) :: representative_id(:)
+    integer, intent(in) :: assignment_face_id(:)
+    integer, intent(in) :: assignment_representative_id(:)
+    real(dp), intent(in) :: assignment_weight(:)
+    integer, allocatable :: assignment_count(:)
+    integer, allocatable :: assignment_next(:)
+    integer :: face_slot
+    integer :: rep_slot
+    integer :: assignment_row
+    integer :: assignment_slot
+    integer :: nvalid_assign
+    real(dp) :: cumulative
+
+    allocate (assignment_count(size(face_id)), assignment_next(size(face_id)))
     assignment_count = 0
-    do assignment_row = 1, nassign
+    do assignment_row = 1, size(assignment_face_id)
       face_slot = find_integer_slot(face_id, assignment_face_id(assignment_row))
       if (face_slot <= 0) cycle
       rep_slot = find_integer_slot(representative_id, assignment_representative_id(assignment_row))
@@ -451,14 +461,14 @@ contains
     table%nassign = nvalid_assign
     allocate (table%assignment_rep_slot(nvalid_assign), table%assignment_cdf(nvalid_assign))
     assignment_slot = 1
-    do face_slot = 1, nface
+    do face_slot = 1, size(face_id)
       if (assignment_count(face_slot) <= 0) cycle
       table%assignment_start(face_slot) = assignment_slot
       table%assignment_end(face_slot) = assignment_slot + assignment_count(face_slot) - 1
       assignment_slot = table%assignment_end(face_slot) + 1
     end do
     assignment_next = table%assignment_start
-    do assignment_row = 1, nassign
+    do assignment_row = 1, size(assignment_face_id)
       face_slot = find_integer_slot(face_id, assignment_face_id(assignment_row))
       if (face_slot <= 0) cycle
       rep_slot = find_integer_slot(representative_id, assignment_representative_id(assignment_row))
@@ -474,7 +484,42 @@ contains
       table%assignment_cdf(assignment_slot) = cumulative
       assignment_next(face_slot) = assignment_slot + 1
     end do
-  end subroutine read_release_kernel_sampler_hdf5
+  end subroutine build_release_assignment_index
+
+  subroutine validate_release_kernel_shapes( &
+    nface, nsize, nrep, nassign, source_position, source_normal, source_area, radius, representative_face_id, &
+    representative_velocity, representative_charge, j_emit, assignment_representative_id, assignment_rank, &
+    assignment_weight, assignment_distance &
+  )
+    integer, intent(in) :: nface
+    integer, intent(in) :: nsize
+    integer, intent(in) :: nrep
+    integer, intent(in) :: nassign
+    real(dp), intent(in) :: source_position(:, :)
+    real(dp), intent(in) :: source_normal(:, :)
+    real(dp), intent(in) :: source_area(:)
+    real(dp), intent(in) :: radius(:)
+    integer, intent(in) :: representative_face_id(:)
+    real(dp), intent(in) :: representative_velocity(:, :)
+    real(dp), intent(in) :: representative_charge(:, :)
+    real(dp), intent(in) :: j_emit(:, :)
+    integer, intent(in) :: assignment_representative_id(:)
+    integer, intent(in) :: assignment_rank(:)
+    real(dp), intent(in) :: assignment_weight(:)
+    real(dp), intent(in) :: assignment_distance(:)
+
+    if (any(shape(j_emit) /= [nface, nsize])) error stop "release_kernels J_emit shape mismatch"
+    if (any(shape(source_position) /= [nface, 3])) error stop "release_kernels source_position shape mismatch"
+    if (any(shape(source_normal) /= [nface, 3])) error stop "release_kernels source_normal shape mismatch"
+    if (size(source_area) /= nface) error stop "release_kernels source_area shape mismatch"
+    if (size(radius) /= nsize) error stop "release_kernels radius shape mismatch"
+    if (size(representative_face_id) /= nrep) error stop "release_kernels representative shape mismatch"
+    if (any(shape(representative_velocity) /= [nrep, nsize])) error stop "release_kernels velocity shape mismatch"
+    if (any(shape(representative_charge) /= [nrep, nsize])) error stop "release_kernels charge shape mismatch"
+    if (size(assignment_representative_id) /= nassign .or. size(assignment_rank) /= nassign .or. &
+      size(assignment_weight) /= nassign .or. size(assignment_distance) /= nassign) &
+      error stop "release_kernels assignment shape mismatch"
+  end subroutine validate_release_kernel_shapes
 
   integer function find_integer_slot(values, target) result(slot)
     integer, intent(in) :: values(:)

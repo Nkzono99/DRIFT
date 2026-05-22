@@ -8,14 +8,20 @@ program test_simulator
 
   type(t_DustParticle) :: particle
   type(t_DriftSimulation) :: simulation
+  real(dp) :: initial_position(3)
+  real(dp) :: initial_velocity(3)
+  real(dp) :: zero_field(3)
 
+  initial_position = [0.0_dp, 0.0_dp, 0.0_dp]
+  initial_velocity = [1.0_dp, 0.0_dp, 0.0_dp]
+  zero_field = [0.0_dp, 0.0_dp, 0.0_dp]
   particle = make_dust_particle( &
-    [0.0_dp, 0.0_dp, 0.0_dp], &
-    [1.0_dp, 0.0_dp, 0.0_dp], &
+    initial_position, &
+    initial_velocity, &
     mass=1.0_dp, &
     charge=0.0_dp &
   )
-  simulation%field = t_UniformField(electric=[0.0_dp, 0.0_dp, 0.0_dp], magnetic=[0.0_dp, 0.0_dp, 0.0_dp])
+  simulation%field = t_UniformField(electric=zero_field, magnetic=zero_field)
   simulation%dt = 0.25_dp
 
   call run_uniform_steps(particle, simulation, 4)
@@ -25,4 +31,3 @@ program test_simulator
 
   print *, "test_simulator: all tests passed."
 end program test_simulator
-

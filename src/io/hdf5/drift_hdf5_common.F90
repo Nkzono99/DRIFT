@@ -1,0 +1,304 @@
+module drift_hdf5_common
+  use drift_kinds, only: dp
+  implicit none
+  private
+  public :: dataset_rank
+  public :: link_exists
+  public :: read_optional_real64_attribute
+  public :: require_nonnegative
+  public :: require_ok
+  public :: write_int32_1d_dataset
+  public :: write_int32_2d_output_dataset
+  public :: write_real64_1d_output_dataset
+  public :: write_real64_2d_output_dataset
+  public :: write_real64_scalar_dataset
+  public :: write_string_1d_dataset
+  public :: write_string_attribute
+
+contains
+
+  subroutine write_string_attribute(object_id, name, value)
+    use HDF5
+    integer(HID_T), intent(in) :: object_id
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in) :: value
+    integer(HID_T) :: type_id
+    integer(HID_T) :: space_id
+    integer(HID_T) :: attr_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [1_HSIZE_T]
+    call h5screate_f(H5S_SCALAR_F, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_f(attribute)")
+    call h5tcopy_f(H5T_FORTRAN_S1, type_id, hdferr)
+    call require_ok(hdferr, "h5tcopy_f(attribute)")
+    call h5tset_size_f(type_id, int(max(1, len_trim(value)), SIZE_T), hdferr)
+    call require_ok(hdferr, "h5tset_size_f(attribute)")
+    call h5acreate_f(object_id, trim(name), type_id, space_id, attr_id, hdferr)
+    call require_ok(hdferr, "h5acreate_f("//trim(name)//")")
+    call h5awrite_f(attr_id, type_id, trim(value), dims, hdferr)
+    call require_ok(hdferr, "h5awrite_f("//trim(name)//")")
+    call h5aclose_f(attr_id, hdferr)
+    call require_ok(hdferr, "h5aclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5tclose_f(type_id, hdferr)
+    call require_ok(hdferr, "h5tclose_f")
+  end subroutine write_string_attribute
+
+  subroutine write_real64_scalar_dataset(group_id, name, value)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: value
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [1_HSIZE_T]
+    call h5screate_f(H5S_SCALAR_F, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, value, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_real64_scalar_dataset
+
+  subroutine write_real64_1d_output_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: data(:)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(data), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, data, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_real64_1d_output_dataset
+
+  subroutine write_int32_1d_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: data(:)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(data), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, data, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_int32_1d_dataset
+
+  subroutine write_string_1d_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in) :: data(:)
+    integer(HID_T) :: type_id
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr
+
+    dims = [int(size(data), HSIZE_T)]
+    call h5screate_simple_f(1, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5tcopy_f(H5T_FORTRAN_S1, type_id, hdferr)
+    call require_ok(hdferr, "h5tcopy_f("//trim(name)//")")
+    call h5tset_size_f(type_id, int(len(data), SIZE_T), hdferr)
+    call require_ok(hdferr, "h5tset_size_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), type_id, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, type_id, data, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5tclose_f(type_id, hdferr)
+    call require_ok(hdferr, "h5tclose_f")
+  end subroutine write_string_1d_dataset
+
+  subroutine write_real64_2d_output_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: data(:, :)
+    real(dp), allocatable :: raw(:, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(2)
+    integer :: hdferr
+    integer :: i
+    integer :: j
+
+    allocate (raw(size(data, 2), size(data, 1)))
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        raw(j, i) = data(i, j)
+      end do
+    end do
+    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T)]
+    call h5screate_simple_f(2, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_real64_2d_output_dataset
+
+  subroutine write_int32_2d_output_dataset(group_id, name, data)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: data(:, :)
+    integer, allocatable :: raw(:, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(2)
+    integer :: hdferr
+    integer :: i
+    integer :: j
+
+    allocate (raw(size(data, 2), size(data, 1)))
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        raw(j, i) = data(i, j)
+      end do
+    end do
+    dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T)]
+    call h5screate_simple_f(2, dims, space_id, hdferr)
+    call require_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dataset_id, hdferr)
+    call require_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, raw, dims, hdferr)
+    call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+  end subroutine write_int32_2d_output_dataset
+
+  subroutine read_optional_real64_attribute(object_id, name, default_value, value)
+    use HDF5
+    integer(HID_T), intent(in) :: object_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: default_value(:)
+    real(dp), intent(out) :: value(:)
+    integer(HID_T) :: attr_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer :: hdferr
+    integer :: rank
+    logical :: exists
+
+    if (size(value) /= size(default_value)) error stop "HDF5 attribute default size mismatch"
+    value = default_value
+    call h5aexists_f(object_id, trim(name), exists, hdferr)
+    call require_ok(hdferr, "h5aexists_f("//trim(name)//")")
+    if (.not. exists) return
+
+    call h5aopen_f(object_id, trim(name), attr_id, hdferr)
+    call require_ok(hdferr, "h5aopen_f("//trim(name)//")")
+    call h5aget_space_f(attr_id, space_id, hdferr)
+    call require_ok(hdferr, "h5aget_space_f("//trim(name)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(name)//")")
+    if (rank /= 1) error stop "HDF5 attribute rank mismatch"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(name)//")")
+    if (int(dims(1)) /= size(value)) error stop "HDF5 attribute length mismatch"
+    call h5aread_f(attr_id, H5T_NATIVE_DOUBLE, value, dims, hdferr)
+    call require_ok(hdferr, "h5aread_f("//trim(name)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f(attribute)")
+    call h5aclose_f(attr_id, hdferr)
+    call require_ok(hdferr, "h5aclose_f")
+  end subroutine read_optional_real64_attribute
+
+  integer function dataset_rank(file_id, dataset) result(rank)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer :: hdferr
+
+    rank = -1
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    if (hdferr /= 0) return
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end function dataset_rank
+
+  logical function link_exists(file_id, link_name) result(exists)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: link_name
+    integer :: hdferr
+
+    call h5eset_auto_f(0, hdferr)
+    call h5lexists_f(file_id, trim(link_name), exists, hdferr)
+    call h5eset_auto_f(1, hdferr)
+    if (hdferr /= 0) exists = .false.
+  end function link_exists
+
+  subroutine require_ok(status, context)
+    integer, intent(in) :: status
+    character(len=*), intent(in) :: context
+
+    if (status /= 0) then
+      write (0, "(A,A)") "HDF5 error: ", trim(context)
+      error stop "HDF5 operation failed"
+    end if
+  end subroutine require_ok
+
+  subroutine require_nonnegative(status, context)
+    integer, intent(in) :: status
+    character(len=*), intent(in) :: context
+
+    if (status < 0) then
+      write (0, "(A,A)") "HDF5 error: ", trim(context)
+      error stop "HDF5 operation failed"
+    end if
+  end subroutine require_nonnegative
+
+end module drift_hdf5_common

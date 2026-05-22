@@ -608,18 +608,22 @@ contains
     type(t_DriftConfig), intent(in) :: config
     integer, intent(in) :: local_macro_particles_per_step
     logical, intent(in) :: ohhelp_enabled
-    integer :: end_step
-    integer :: source_steps
 
     if (.not. ohhelp_enabled) then
       max_particles = max(1, local_macro_particles_per_step)
       return
     end if
+    max_particles = max(1, local_macro_particles_per_step * configured_source_step_count(config))
+  end function configured_initial_particle_capacity
+
+  pure integer function configured_source_step_count(config) result(source_steps)
+    type(t_DriftConfig), intent(in) :: config
+    integer :: end_step
+
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
     source_steps = max(0, end_step - config%source_start_step + 1)
-    max_particles = max(1, local_macro_particles_per_step * source_steps)
-  end function configured_initial_particle_capacity
+  end function configured_source_step_count
 
   subroutine ensure_particle_capacity(particles, required_capacity)
     type(t_DustParticle), allocatable, intent(inout) :: particles(:)
@@ -648,13 +652,8 @@ contains
   integer function configured_particle_id_stride(config, local_macro_particles_per_step) result(stride)
     type(t_DriftConfig), intent(in) :: config
     integer, intent(in) :: local_macro_particles_per_step
-    integer :: end_step
-    integer :: source_steps
 
-    end_step = config%source_end_step
-    if (end_step < 0) end_step = config%max_steps
-    source_steps = max(0, end_step - config%source_start_step + 1)
-    stride = max(1, local_macro_particles_per_step * source_steps)
+    stride = max(1, local_macro_particles_per_step * configured_source_step_count(config))
   end function configured_particle_id_stride
 
   integer function configured_particle_max_records(config) result(max_records)

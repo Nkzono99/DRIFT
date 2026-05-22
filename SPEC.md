@@ -615,7 +615,7 @@ drift/
     example_release_kernel.toml
 
   tests/
-    test_fortran_runner.f90
+    test_mpi_spatial_runner.f90
     test_charging_equilibrium.py
     test_release_kernel_sampling.py
 ```

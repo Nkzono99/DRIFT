@@ -9,7 +9,8 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 - Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、HDF5 output と text diagnostics を行う simulation runner。
 - HDF5: Fortran は `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読み、combined `dust_output.h5` を直接書けます。
-- dust simulation の本線は `drift-sim drift.toml` です。Python CLI は prepare と解析を担当します。
+- dust simulation の本線は MPI/OhHelp configured runner の `drift-sim drift.toml` です。
+  Python CLI は prepare と解析を担当します。
 
 ## 実装済み
 
@@ -27,14 +28,14 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成 |
 | BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
 | BEACH release kernel charging gate | 実装済み | `drift build-release-kernels --charging-lut ...` で明示した LUT を使う |
-| Fortran runner | 実装済み | `drift-sim` |
+| Fortran runner | 実装済み | `drift-sim`。configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と `parallel.nodes` product = MPI world size が必須。 |
 | Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B`。MPI/spatial 実行では axes/offset metadata と local hyperslab `Ex/Ey/Ez` read を使う。reader は `drift_hdf5_field_snapshot` に分離済み。 |
 | Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source/size rate CDF と representative assignment CDF から runtime direct sampling |
 | Fortran HDF5 charging input | 実装済み | `charging_lut.h5`, fixed/equilibrium/relaxation/photoemission |
 | Fortran HDF5 finbound input | 実装済み | `field_snapshot.h5` の `/geometry/finbound`, `finbound%check_collision` |
 | Fortran HDF5 surface input | 実装済み | `field_snapshot.h5` の surface mesh を image/near-surface/raycast 補助に使用。release sampling と impact/sticking accumulation は mesh 非依存 |
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
-| Fortran particle storage | 実装済み / OhHelp 最適化中 | serial 実行では source injection 前に粒子配列を動的拡張し、容量不足による silent clamp はしない。OhHelp 実行では source injection から active 粒子の advance/transbound まで native `pbuf/pbase` で行い、`t_DustParticle(:)` は inactive/output 用 view として復元する。native `pbuf/maxlocalp` は固定通信容量なので、超過時は明示停止する。 |
+| Fortran particle storage | 実装済み / OhHelp 最適化中 | configured runner は source injection から active 粒子の advance/transbound まで native `pbuf/pbase` で行い、`t_DustParticle(:)` は inactive/output 用 view として復元する。native `pbuf/maxlocalp` は固定通信容量なので、超過時は明示停止する。`run_uniform_steps` は単体テスト用の一様場 helper として残す。 |
 | Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と native `oh3_transbound` に一本化。field 入力は HDF5 hyperslab local read、charging 入力は HDF5 row-block local read。`oh3_transbound` が secondary refresh を要求した場合は、field/charging の secondary buffer を OhHelp broadcast 経路で更新する。 |
 | Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
@@ -48,7 +49,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | DRIFTLINK HPC pipeline orchestration | 設計中 | `docs/pipeline.md` の case directory / product DAG 案を叩き台にする。 |
 | BEACH representative case plan | 実装済み | `[beach_cases] representative_count` から `beach_case_plan.csv` と `release_kernel_assignment.csv` を prepare で生成。`surface_velocity_distribution.h5` があれば回転不変な full velocity distribution 距離も使用。 |
 | Release source coarse geometry | 実装済み | `[source_geometry] method = "area_stratified"` と `max_sources` で dense surface face を release source に粗視化。finbound primitive 直接 sampler と adaptive refinement は次段階。 |
-| OhHelp spatial domain decomposition | 実装済み / 入力最適化中 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、release source compact、native `oh3_init` / `oh3_transbound`、`pbuf/pbase` source injection / active particle advance、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、field HDF5 hyperslab read、charging HDF5 batched row-block read、`fsizes` lower-bound dense storage 上の secondary field/charging `oh3_bcast_field` refresh、secondary flux reduce、shared spatial `/records` / final output hyperslab は接続済み。`t_DustParticle` と `oh_particle` の SI/grid-normalized 変換は `drift_internal_units` + `drift_ohhelp_particle_codec` に分離済み。MPI launcher 上の 2-rank runtime validation も通している。残課題は production scale validation。 |
+| OhHelp spatial domain decomposition | 実装済み / 入力最適化中 | `docs/parallelization.md`。vendored `lib/ohhelpf` dependency、release source compact、native `oh3_init` / `oh3_transbound`、`pbuf/pbase` source injection / active particle advance、`sdid(1:2)` の primary/secondary region state、`pbase` 由来の region particle range、field HDF5 hyperslab read、charging HDF5 batched row-block read、`fsizes` lower-bound dense storage 上の secondary field/charging `oh3_bcast_field` refresh、secondary flux reduce、shared spatial `/records` / final output hyperslab は接続済み。`t_DustParticle` と `oh_particle` の SI/grid-normalized 変換は `drift_internal_units` + `drift_ohhelp_particle_codec` に分離済み。MPI launcher 上の 2-rank charging runtime validation と、4.2 GB 実 import field の 4-rank OhHelp/coarse-output smoke を通している。残課題は長時間粒子実行での load-balance profile。 |
 | Internal normalized unit layer | 部分実装 | `drift_internal_units` に grid/step unit の座標・変位・速度・加速度変換を追加済み。OhHelp active 粒子は `pbuf` の grid/step-normalized state を主記憶にし、SI の `t_DustParticle` view は物理 kernel / I/O 境界へ閉じ込める。現状 runner の force update と I/O product は SI のまま。次段階では MPIEMSES3D の `rescale.F90` / `m_unit_conversion.F90` と同様に、I/O 境界だけ SI、runner 内部は grid/step/S-unit 正規化へ寄せる。 |
 | non-sticking collision, rebound, fragmentation | 未実装 | `collision.mode` は `stick` のみ。その他は指定時にエラー。 |
 | `impacted` runtime status | 予約 | 現在の stick-only solver は surface attachment を `stuck` と出す。 |

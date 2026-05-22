@@ -1,7 +1,7 @@
 program test_parallel_runtime
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
-  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
+  use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory
   use drift_particle, only: t_DustParticle
   use drift_simulation_source, only: fill_particle_from_launch_table, inject_particles
   use drift_simulation_types, only: t_FieldGrid, t_LaunchTable
@@ -13,7 +13,6 @@ program test_parallel_runtime
   call test_empty_launch_table_does_not_emit_scalar_source()
   call test_release_particle_mass_uses_release_radius()
   call test_rank_local_output_directory()
-  call test_serial_parallel_runtime_resolution()
 
   print *, "test_parallel_runtime: all tests passed."
 
@@ -120,17 +119,6 @@ contains
 
     call assert_true("rank-local output directory", trim(output_directory) == "build/output/rank_000003")
   end subroutine test_rank_local_output_directory
-
-  subroutine test_serial_parallel_runtime_resolution()
-    type(t_DriftConfig) :: config
-    integer :: rank
-    integer :: world_size
-
-    config%parallel_nodes = [1, 1, 1]
-    call resolve_parallel_runtime(config, rank, world_size)
-    call assert_equal_int("serial runtime rank", rank, 0)
-    call assert_equal_int("serial runtime world size", world_size, 1)
-  end subroutine test_serial_parallel_runtime_resolution
 
   subroutine initialize_field_grid(field_grid)
     type(t_FieldGrid), intent(inout) :: field_grid

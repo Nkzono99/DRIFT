@@ -436,5 +436,7 @@ Fortran 出力:
 | prepare split grid/surface vdist + BEACH | `prepare_pipeline` |
 | canonical products | `hdf5_schema` |
 
-Fortran runner の focused 回帰は `test/test_fortran_runner.f90` にあります。Fortran または
-canonical HDF5 product を変えた場合は `fpm test` と `python -m drift.cli validate --case all` を実施します。
+configured Fortran runner の focused 回帰は MPI launcher 上の
+`test/test_mpi_spatial_runner.f90` にあります。Fortran または canonical HDF5 product を
+変えた場合は `fpm test`、MPI runtime test、`python -m drift.cli validate --case all`
+を実施します。

@@ -299,6 +299,10 @@ drift build-kernels \
 drift-sim drift.toml
 ```
 
+configured `drift-sim` は MPI/OhHelp-only です。`[parallel] nodes` の product は
+MPI world size と一致させ、`fields.field_snapshot` を必ず指定します。single-rank の
+smoke run では `nodes = [1, 1, 1]` のまま MPI runtime 有効 build で実行できます。
+
 `drift-sim` は `drift.toml` に明示された path だけを読みます。標準 workspace では
 次の path を使う想定ですが、Fortran runner 側では自動 fallback 探索をしません。
 

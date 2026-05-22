@@ -11,7 +11,7 @@ output_interval = 100
 
 [fields]
 # Python import tools can prepare inputs/field_snapshot.h5 from MPIEMSES3D
-# output. drift-sim reads this product directly when this path exists.
+# output. The configured drift-sim runner requires this canonical HDF5 product.
 field_snapshot = "inputs/field_snapshot.h5"
 plasma_toml = "inputs/plasma.toml"
 emses_output_directory = "MPIEMSES3D_OUTPUT"
@@ -183,6 +183,6 @@ particle_records = 0
 [parallel]
 # OpenMP particle loop.
 particle_parallel = true
-# MPI always uses spatial OhHelp primary/secondary subdomains. Product must
-# match MPI world size when running with multiple ranks.
+# The configured runner is MPI/OhHelp-only. Product(nodes) must match the MPI
+# world size; [1,1,1] is a single MPI rank.
 nodes = [1, 1, 1]

@@ -5,7 +5,7 @@ module drift_simulator_output
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_output, only: ensure_output_directory, write_escape_diagnostics
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_TrajectoryHistory
+  use drift_simulation_types, only: t_FluxAccumulator, t_TrajectoryHistory
   implicit none
   private
   public :: flush_hdf5_record_if_requested
@@ -64,13 +64,13 @@ contains
   end subroutine write_text_diagnostics
 
   subroutine flush_hdf5_record_if_requested( &
-    config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, flux, step &
+    config, output_directory, rank_directory_enabled, spatial_enabled, global_flux, flux, step &
   )
     type(t_DriftConfig), intent(in) :: config
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: rank_directory_enabled
     logical, intent(in) :: spatial_enabled
-    type(t_FieldGrid), intent(in) :: global_field_grid
+    type(t_FluxAccumulator), intent(in) :: global_flux
     type(t_FluxAccumulator), intent(in) :: flux
     integer, intent(in) :: step
     character(len=512) :: output_path
@@ -79,16 +79,16 @@ contains
     if (.not. flux%enabled) return
     if (flux%record_count <= 0) return
 
-    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+    if (rank_directory_enabled .and. spatial_enabled .and. global_flux%enabled) then
       output_path = resolved_hdf5_output_path(config, config%output_directory, .false.)
     else
       output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
     end if
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+    if (rank_directory_enabled .and. spatial_enabled .and. global_flux%enabled) then
       call flush_dust_record_hdf5_spatial_mpi( &
-        trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
+        trim(output_path), flux, global_flux%grid_shape, global_flux%lower, global_flux%spacing, &
         step, flux%record_count - 1 &
       )
     else
@@ -97,7 +97,7 @@ contains
   end subroutine flush_hdf5_record_if_requested
 
   subroutine write_hdf5_output_if_requested( &
-    config, output_directory, rank_directory_enabled, spatial_enabled, global_field_grid, &
+    config, output_directory, rank_directory_enabled, spatial_enabled, global_flux, &
     particles, particle_count, history, flux, &
     total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
     conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
@@ -107,7 +107,7 @@ contains
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: rank_directory_enabled
     logical, intent(in) :: spatial_enabled
-    type(t_FieldGrid), intent(in) :: global_field_grid
+    type(t_FluxAccumulator), intent(in) :: global_flux
     type(t_DustParticle), intent(in) :: particles(:)
     integer, intent(in) :: particle_count
     type(t_TrajectoryHistory), intent(in) :: history
@@ -127,16 +127,16 @@ contains
     character(len=512) :: output_path
     character(len=512) :: output_parent
 
-    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+    if (rank_directory_enabled .and. spatial_enabled .and. global_flux%enabled) then
       output_path = resolved_hdf5_output_path(config, config%output_directory, .false.)
     else
       output_path = resolved_hdf5_output_path(config, output_directory, rank_directory_enabled)
     end if
     output_parent = parent_directory(trim(output_path))
     if (len_trim(output_parent) > 0) call ensure_output_directory(trim(output_parent))
-    if (rank_directory_enabled .and. spatial_enabled .and. global_field_grid%enabled) then
+    if (rank_directory_enabled .and. spatial_enabled .and. global_flux%enabled) then
       call write_dust_output_hdf5_spatial_mpi( &
-        trim(output_path), flux, global_field_grid%shape, global_field_grid%lower, global_field_grid%spacing, &
+        trim(output_path), flux, global_flux%grid_shape, global_flux%lower, global_flux%spacing, &
         total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
         conservation_error, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
         mean_particle_weight, escape_boundary_count, escape_boundary_charge &

@@ -1,5 +1,6 @@
 module drift_ohhelp_regions
-  use drift_domain_decomposition, only: initialize_spatial_decomposition_from_bounds, t_SpatialDecomposition
+  use drift_domain_decomposition, only: initialize_spatial_decomposition, initialize_spatial_decomposition_from_bounds, &
+    t_SpatialDecomposition
   use drift_finbound_collision, only: copy_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
   use drift_flux_accumulator_ops, only: copy_flux_storage, reduce_flux_storage, zero_flux_storage
   use drift_hdf5_io, only: read_charging_lut_table_hdf5_spatial, read_field_snapshot_hdf5_spatial
@@ -130,7 +131,7 @@ contains
     end do
     call configure_ohhelp_region_decompositions(regions, global_shape, nodes, sdid, sdoms, ghost_width=ghost_width)
     call slice_ohhelp_region_inputs( &
-      regions, field_grid, charging_table, flux, finbound_geometry, include_ghost=include_ghost, &
+      regions, nodes, sdid, field_grid, charging_table, flux, finbound_geometry, include_ghost=include_ghost, &
       field_snapshot_path=field_snapshot_path, charging_lut_path=charging_lut_path, &
       release_kernel_path=release_kernel_path, broadcast_secondary=use_broadcast, ohhelp_fsizes=ohhelp_fsizes, &
       ohhelp_nspec=ohhelp_nspec &
@@ -138,10 +139,12 @@ contains
   end subroutine refresh_ohhelp_region_inputs
 
   subroutine slice_ohhelp_region_inputs( &
-    regions, field_grid, charging_table, flux, finbound_geometry, include_ghost, field_snapshot_path, &
+    regions, nodes, sdid, field_grid, charging_table, flux, finbound_geometry, include_ghost, field_snapshot_path, &
     charging_lut_path, release_kernel_path, broadcast_secondary, ohhelp_fsizes, ohhelp_nspec &
   )
     type(t_OhhelpRegionSet), intent(inout) :: regions
+    integer, intent(in) :: nodes(3)
+    integer, intent(in) :: sdid(2)
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_ChargingTable), intent(in) :: charging_table
     type(t_FluxAccumulator), intent(in) :: flux
@@ -171,9 +174,7 @@ contains
         ps, regions, field_grid, charging_table, with_ghost, use_broadcast, charging_lut_path, release_kernel_path, &
         ohhelp_fsizes, ohhelp_nspec &
       )
-      if (flux%enabled) then
-        call slice_flux_accumulator_spatial(flux, regions%decomp(ps), regions%flux(ps), include_ghost=.false.)
-      end if
+      if (flux%enabled) call load_ohhelp_region_flux_input(ps, regions, nodes, sdid(ps), flux)
       if (present(finbound_geometry)) call copy_finbound_geometry(finbound_geometry, regions%finbound_geometry(ps))
     end do
     if (use_broadcast) then
@@ -282,6 +283,24 @@ contains
       end if
     end if
   end subroutine load_ohhelp_region_charging_input
+
+  subroutine load_ohhelp_region_flux_input(ps, regions, nodes, subdomain_id, flux)
+    integer, intent(in) :: ps
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+    integer, intent(in) :: nodes(3)
+    integer, intent(in) :: subdomain_id
+    type(t_FluxAccumulator), intent(in) :: flux
+    type(t_SpatialDecomposition) :: flux_decomp
+
+    if (.not. flux%enabled) return
+    if (subdomain_id < 0) return
+    if (all(flux%grid_shape == regions%decomp(ps)%global_shape)) then
+      call slice_flux_accumulator_spatial(flux, regions%decomp(ps), regions%flux(ps), include_ghost=.false.)
+    else
+      call initialize_spatial_decomposition(flux%grid_shape, nodes, subdomain_id, flux_decomp, ghost_width=0)
+      call slice_flux_accumulator_spatial(flux, flux_decomp, regions%flux(ps), include_ghost=.false.)
+    end if
+  end subroutine load_ohhelp_region_flux_input
 
   subroutine broadcast_ohhelp_region_field_input(regions, ohhelp_fsizes)
     type(t_OhhelpRegionSet), intent(inout) :: regions

@@ -1,5 +1,4 @@
 program test_hdf5_io
-  use drift_config, only: read_drift_config, t_DriftConfig
   use drift_domain_decomposition, only: initialize_spatial_decomposition, initialize_spatial_decomposition_from_bounds, &
     t_SpatialDecomposition
   use drift_hdf5_io, only: read_field_snapshot_hdf5, read_field_snapshot_hdf5_spatial, &
@@ -8,11 +7,10 @@ program test_hdf5_io
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
-  use drift_simulator, only: run_configured_simulation
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_LaunchTable, t_TrajectoryHistory
   use drift_spatial_grid_slices, only: slice_field_grid_spatial
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true, ensure_directory, &
-    require_hdf5_ok, write_field_snapshot_file, write_minimal_release_kernel
+    require_hdf5_ok, write_field_snapshot_file
   use HDF5
   implicit none
 
@@ -21,7 +19,6 @@ program test_hdf5_io
   call test_dust_output_write()
   call test_dust_output_without_particle_records()
   call test_dust_output_zero_trajectory_records()
-  call test_runner_default_hdf5_output()
   call test_field_snapshot_read()
   call test_field_snapshot_metadata_and_spatial_read()
   call test_spatial_charging_lut_read()
@@ -212,68 +209,6 @@ contains
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)
   end subroutine test_dust_output_zero_trajectory_records
-
-  subroutine test_runner_default_hdf5_output()
-    character(len=*), parameter :: config_path = "build/test_hdf5_default_output.toml"
-    character(len=*), parameter :: output_hdf5 = "build/test-hdf5-default-output/dust_output.h5"
-    character(len=*), parameter :: release_path = "build/test_hdf5_default_release.h5"
-    type(t_DriftConfig) :: config
-    integer :: unit
-    integer :: hdferr
-    integer(HID_T) :: file_id
-    integer(HID_T) :: dataset_id
-    logical :: exists
-    real(dp) :: source_position(3)
-    real(dp) :: source_normal(3)
-
-    call execute_command_line("rm -rf build/test-hdf5-default-output")
-    source_position = [0.0_dp, 0.0_dp, 0.0_dp]
-    source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
-    call write_minimal_release_kernel(release_path, source_position, source_normal, 0.0_dp, 0.0_dp)
-    open (newunit=unit, file=config_path, status="replace", action="write")
-    write (unit, "(A)") "[time]"
-    write (unit, "(A)") "dt = 0.1"
-    write (unit, "(A)") "max_steps = 1"
-    write (unit, "(A)") "output_interval = 1"
-    write (unit, "(A)") "[forces]"
-    write (unit, "(A)") "gravity = false"
-    write (unit, "(A)") "[dust]"
-    write (unit, "(A)") "density = 3000.0"
-    write (unit, "(A)") "[source]"
-    write (unit, "(A)") "scale = 1.0"
-    write (unit, "(A)") "macro_particles_per_step = 1"
-    write (unit, "(A)") "end_step = 0"
-    write (unit, "(A)") "release_kernels = """//release_path//""""
-    write (unit, "(A)") "[domain]"
-    write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
-    write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
-    write (unit, "(A)") "[output]"
-    write (unit, "(A)") "directory = ""build/test-hdf5-default-output"""
-    write (unit, "(A)") "grid_shape = [1, 1, 1]"
-    close (unit)
-
-    call read_drift_config(config_path, config)
-    call run_configured_simulation(config)
-    call run_configured_simulation(config)
-
-    inquire (file=output_hdf5, exist=exists)
-    call assert_true("default HDF5 output exists", exists)
-
-    call h5open_f(hdferr)
-    call h5fopen_f(output_hdf5, H5F_ACC_RDONLY_F, file_id, hdferr)
-    call assert_equal_int("default HDF5 h5fopen", hdferr, 0)
-    call h5lexists_f(file_id, "/trajectory", exists, hdferr)
-    call assert_equal_int("default HDF5 trajectory link check", hdferr, 0)
-    call assert_true("default HDF5 omits trajectory", .not. exists)
-    call h5dopen_f(file_id, "/grid_accumulation/generated_count", dataset_id, hdferr)
-    call assert_equal_int("default HDF5 grid accumulation open", hdferr, 0)
-    call h5dclose_f(dataset_id, hdferr)
-    call h5dopen_f(file_id, "/records/record_000000/step", dataset_id, hdferr)
-    call assert_equal_int("default HDF5 streamed record step open", hdferr, 0)
-    call h5dclose_f(dataset_id, hdferr)
-    call h5fclose_f(file_id, hdferr)
-    call h5close_f(hdferr)
-  end subroutine test_runner_default_hdf5_output
 
   subroutine test_field_snapshot_read()
     character(len=*), parameter :: path = "build/test_hdf5_io_field_snapshot.h5"
@@ -471,8 +406,6 @@ contains
       call assert_close("python field hyperslab Ez", hyperslab_grid%electric_z(cell), sliced_grid%electric_z(cell))
     end do
 
-    call test_runner_field_snapshot_input(field_path)
-    call test_runner_direct_hdf5_products()
   end subroutine test_python_field_snapshot_read
 
   subroutine test_zero_face_release_kernel_read()
@@ -538,194 +471,6 @@ contains
     inquire (file="/usr/bin/python", exist=exists)
     if (exists) command = "/usr/bin/python"
   end function python_executable
-
-  subroutine test_runner_field_snapshot_input(field_snapshot)
-    character(len=*), intent(in) :: field_snapshot
-    character(len=*), parameter :: config_path = "build/test_hdf5_io_runner.toml"
-    character(len=*), parameter :: output_hdf5 = "build/test-hdf5-runner-output/dust_output.h5"
-    character(len=*), parameter :: script_path = "build/test_hdf5_io_runner_check.py"
-    character(len=*), parameter :: release_path = "build/test_hdf5_io_runner_release.h5"
-    type(t_DriftConfig) :: config
-    integer :: unit
-    integer :: exitstat
-    real(dp) :: source_position(3)
-    real(dp) :: source_normal(3)
-
-    source_position = [0.0_dp, 10.0_dp, -1.0_dp]
-    source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
-    call write_minimal_release_kernel(release_path, source_position, source_normal, 0.0_dp, 1.0_dp)
-    open (newunit=unit, file=config_path, status="replace", action="write")
-    write (unit, "(A)") "[time]"
-    write (unit, "(A)") "dt = 1.0"
-    write (unit, "(A)") "max_steps = 1"
-    write (unit, "(A)") "output_interval = 1"
-    write (unit, "(A)") "[fields]"
-    write (unit, "(A)") "field_snapshot = """//trim(field_snapshot)//""""
-    write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
-    write (unit, "(A)") "[forces]"
-    write (unit, "(A)") "gravity = true"
-    write (unit, "(A)") "[gravity]"
-    write (unit, "(A)") "acceleration = [0.0, 0.0, 0.0]"
-    write (unit, "(A)") "[dust]"
-    write (unit, "(A)") "density = 2.38732414637843e17"
-    write (unit, "(A)") "[source]"
-    write (unit, "(A)") "scale = 1.0"
-    write (unit, "(A)") "macro_particles_per_step = 1"
-    write (unit, "(A)") "end_step = 0"
-    write (unit, "(A)") "release_kernels = """//release_path//""""
-    write (unit, "(A)") "[output]"
-    write (unit, "(A)") "directory = ""build/test-hdf5-runner-output"""
-    write (unit, "(A)") "particle_records = 2"
-    close (unit)
-
-    call read_drift_config(config_path, config)
-    call run_configured_simulation(config)
-
-    open (newunit=unit, file=script_path, status="replace", action="write")
-    write (unit, "(A)") "import h5py"
-    write (unit, "(A)") "import numpy as np"
-    write (unit, "(A)") "with h5py.File('"//output_hdf5//"', 'r') as f:"
-    write (unit, "(A)") "    assert np.any(np.isclose(f['trajectory/vx'][...], 111.0))"
-    write (unit, "(A)") "    assert np.any(np.isclose(f['trajectory/vy'][...], 1111.0))"
-    write (unit, "(A)") "    assert np.any(np.isclose(f['trajectory/vz'][...], 2111.0))"
-    close (unit)
-    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
-    call assert_equal_int("runner HDF5 field trajectory", exitstat, 0)
-  end subroutine test_runner_field_snapshot_input
-
-  subroutine test_runner_direct_hdf5_products()
-    character(len=*), parameter :: script_path = "build/test_hdf5_io_direct_products.py"
-    character(len=*), parameter :: config_path = "build/test_hdf5_io_direct_products.toml"
-    character(len=*), parameter :: output_hdf5 = "build/test-hdf5-direct-products/output/dust_output.h5"
-    type(t_DriftConfig) :: config
-    integer :: unit
-    integer :: exitstat
-    logical :: exists
-
-    open (newunit=unit, file=script_path, status="replace", action="write")
-    write (unit, "(A)") "from pathlib import Path"
-    write (unit, "(A)") "import h5py"
-    write (unit, "(A)") "import numpy as np"
-    write (unit, "(A)") "root = Path('build/test-hdf5-direct-products')"
-    write (unit, "(A)") "(root / 'raw').mkdir(parents=True, exist_ok=True)"
-    write (unit, "(A)") "(root / 'output').mkdir(parents=True, exist_ok=True)"
-    write (unit, "(A)") "field = root / 'field_snapshot.h5'"
-    write (unit, "(A)") "release = root / 'release_kernels.h5'"
-    write (unit, "(A)") "charging = root / 'charging_lut.h5'"
-    write (unit, "(A)") "with h5py.File(field, 'w') as f:"
-    write (unit, "(A)") "    g = f.create_group('grid')"
-    write (unit, "(A)") "    g.create_dataset('x', data=np.array([-0.5, 0.5], dtype=np.float64))"
-    write (unit, "(A)") "    g.create_dataset('y', data=np.array([-0.5, 0.5], dtype=np.float64))"
-    write (unit, "(A)") "    g.create_dataset('z', data=np.array([0.0, 1.0], dtype=np.float64))"
-    write (unit, "(A)") "    shape = (2, 2, 2)"
-    write (unit, "(A)") "    g.create_dataset('Ex', data=np.zeros(shape, dtype=np.float64))"
-    write (unit, "(A)") "    g.create_dataset('Ey', data=np.zeros(shape, dtype=np.float64))"
-    write (unit, "(A)") "    g.create_dataset('Ez', data=np.zeros(shape, dtype=np.float64))"
-    write (unit, "(A)") "    s = f.create_group('surface')"
-    write (unit, "(A)") "    s.create_dataset('vertices', data=np.array([[0.0,0.0,0.0],[0.2,0.0,0.0],[0.0,0.2,0.0]], dtype=np.float64))"
-    write (unit, "(A)") "    s.create_dataset('faces', data=np.array([[0, 1, 2]], dtype=np.int32))"
-    write (unit, "(A)") "    s.create_dataset('face_center', data=np.array([[0.05, 0.05, 0.0]], dtype=np.float64))"
-    write (unit, "(A)") "    s.create_dataset('face_area', data=np.array([0.02], dtype=np.float64))"
-    write (unit, "(A)") "    s.create_dataset('face_normal', data=np.array([[0.0, 0.0, 1.0]], dtype=np.float64))"
-    write (unit, "(A)") "    s.create_dataset('surface_charge_density', data=np.array([0.0], dtype=np.float64))"
-    write (unit, "(A)") "    s.create_dataset('illumination_flag', data=np.array([1], dtype=np.int32))"
-    write (unit, "(A)") "    s.create_dataset('solar_incidence_angle', data=np.array([0.0], dtype=np.float64))"
-    write (unit, "(A)") "with h5py.File(release, 'w') as f:"
-    write (unit, "(A)") "    r = f.create_group('release')"
-    write (unit, "(A)") "    r.create_dataset('face_id', data=np.array([0], dtype=np.int32))"
-    write (unit, "(A)") "    r.create_dataset('source_position', data=np.array([[0.05, 0.05, 0.0]], dtype=np.float64))"
-    write (unit, "(A)") "    r.create_dataset('source_normal', data=np.array([[0.0, 0.0, 1.0]], dtype=np.float64))"
-    write (unit, "(A)") "    r.create_dataset('source_area', data=np.array([0.02], dtype=np.float64))"
-    write (unit, "(A)") "    r.create_dataset('size_bin', data=np.array([0], dtype=np.int32))"
-    write (unit, "(A)") "    r.create_dataset('J_emit', data=np.array([[1.0]], dtype=np.float64))"
-    write (unit, "(A)") "    r.create_dataset('source_weight', data=np.array([[1.0]], dtype=np.float64))"
-    write (unit, "(A)") "    r.create_dataset('launch_height', data=np.array([[0.05]], dtype=np.float64))"
-    write (unit, "(A)") "    r.create_dataset('radius', data=np.array([2.0e-6], dtype=np.float64))"
-    write (unit, "(A)") "    reps = f.create_group('representatives')"
-    write (unit, "(A)") "    reps.create_dataset('representative_id', data=np.array([0], dtype=np.int32))"
-    write (unit, "(A)") "    reps.create_dataset('face_id', data=np.array([0], dtype=np.int32))"
-    write (unit, "(A)") "    v = reps.create_group('velocity')"
-    write (unit, "(A)") "    v.create_dataset('value', data=np.array([[0.0]], dtype=np.float64))"
-    write (unit, "(A)") "    q = reps.create_group('charge')"
-    write (unit, "(A)") "    q.create_dataset('value', data=np.array([[1.0e-15]], dtype=np.float64))"
-    write (unit, "(A)") "    reps.create_group('direction').attrs['representation'] = 'surface_normal'"
-    write (unit, "(A)") "    a = f.create_group('assignment')"
-    write (unit, "(A)") "    a.create_dataset('face_id', data=np.array([0], dtype=np.int32))"
-    write (unit, "(A)") "    a.create_dataset('representative_id', data=np.array([0], dtype=np.int32))"
-    write (unit, "(A)") "    a.create_dataset('rank', data=np.array([0], dtype=np.int32))"
-    write (unit, "(A)") "    a.create_dataset('weight', data=np.array([1.0], dtype=np.float64))"
-    write (unit, "(A)") "    a.create_dataset('distance', data=np.array([0.0], dtype=np.float64))"
-    write (unit, "(A)") "with h5py.File(charging, 'w') as f:"
-    write (unit, "(A)") "    c = f.create_group('charging_lut')"
-    write (unit, "(A)") "    nnode = 8"
-    write (unit, "(A)") "    c.create_dataset('psi_grid', data=np.array([-1.0, 0.0, 1.0], dtype=np.float64))"
-    write (unit, "(A)") "    c.create_dataset('j_e', data=np.tile(np.array([-1.0, -1.0, -1.0]), (nnode, 1)))"
-    write (unit, "(A)") "    c.create_dataset('j_i', data=np.zeros((nnode, 3), dtype=np.float64))"
-    write (unit, "(A)") "    c.create_dataset('j_photo', data=np.tile(np.array([0.0, 0.5, 1.5]), (nnode, 1)))"
-    write (unit, "(A)") "    c.create_dataset('tau_Q', data=np.ones((nnode, 1), dtype=np.float64))"
-    close (unit)
-
-    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
-    if (exitstat /= 0) then
-      print *, "test_hdf5_io: skipped direct HDF5 product runner check."
-      return
-    end if
-
-    open (newunit=unit, file=config_path, status="replace", action="write")
-    write (unit, "(A)") "[run]"
-    write (unit, "(A)") "random_seed = 11"
-    write (unit, "(A)") "[time]"
-    write (unit, "(A)") "dt = 0.1"
-    write (unit, "(A)") "max_steps = 1"
-    write (unit, "(A)") "output_interval = 1"
-    write (unit, "(A)") "[output]"
-    write (unit, "(A)") "directory = ""build/test-hdf5-direct-products/raw"""
-    write (unit, "(A)") "hdf5 = """//output_hdf5//""""
-    write (unit, "(A)") "grid_shape = [2, 2, 2]"
-    write (unit, "(A)") "particle_records = 2"
-    write (unit, "(A)") "[fields]"
-    write (unit, "(A)") "field_snapshot = ""build/test-hdf5-direct-products/field_snapshot.h5"""
-    write (unit, "(A)") "[forces]"
-    write (unit, "(A)") "gravity = false"
-    write (unit, "(A)") "[dust]"
-    write (unit, "(A)") "density = 3000.0"
-    write (unit, "(A)") "[source]"
-    write (unit, "(A)") "release_kernels = ""build/test-hdf5-direct-products/release_kernels.h5"""
-    write (unit, "(A)") "scale = 1.0"
-    write (unit, "(A)") "macro_particles_per_step = 2"
-    write (unit, "(A)") "end_step = 0"
-    write (unit, "(A)") "[charging]"
-    write (unit, "(A)") "mode = ""equilibrium"""
-    write (unit, "(A)") "charging_lut = ""build/test-hdf5-direct-products/charging_lut.h5"""
-    write (unit, "(A)") "[domain]"
-    write (unit, "(A)") "lower = [-1.0, -1.0, -1.0]"
-    write (unit, "(A)") "upper = [1.0, 1.0, 1.0]"
-    write (unit, "(A)") "[collision]"
-    write (unit, "(A)") "mode = ""stick"""
-    close (unit)
-
-    call read_drift_config(config_path, config)
-    call run_configured_simulation(config)
-
-    inquire (file=output_hdf5, exist=exists)
-    call assert_true("direct HDF5 runner writes dust_output", exists)
-    open (newunit=unit, file=script_path, status="replace", action="write")
-    write (unit, "(A)") "import h5py"
-    write (unit, "(A)") "import numpy as np"
-    write (unit, "(A)") "with h5py.File('"//output_hdf5//"', 'r') as f:"
-    write (unit, "(A)") "    area = f['particles/source_area'][...]"
-    write (unit, "(A)") "    assert area.shape == (2,), area.shape"
-    write (unit, "(A)") "    assert np.allclose(area, 0.02), area"
-    write (unit, "(A)") "    assert np.all(f['particles/source_face'][...] == 0)"
-    write (unit, "(A)") "    assert np.allclose(f['particles/size'][...], 2.0e-6)"
-    write (unit, "(A)") "    q_eq = 4.0 * np.pi * 8.8541878128e-12 * 2.0e-6 * 0.5"
-    write (unit, "(A)") "    assert np.any(np.isclose(f['trajectory/Q'][...], q_eq)), f['trajectory/Q'][...]"
-    write (unit, "(A)") "    generated = f['grid_accumulation/generated_count'][...]"
-    write (unit, "(A)") "    assert np.sum(generated) > 0.0"
-    close (unit)
-    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
-    call assert_equal_int("direct HDF5 runner datasets", exitstat, 0)
-  end subroutine test_runner_direct_hdf5_products
 
   subroutine test_spatial_charging_lut_read()
     character(len=*), parameter :: script_path = "build/test_hdf5_io_spatial_charging.py"

@@ -10,6 +10,7 @@ module test_helpers
   public :: ensure_directory
   public :: require_hdf5_ok
   public :: write_field_snapshot_file
+  public :: write_minimal_charging_lut
   public :: write_minimal_field_snapshot
   public :: write_minimal_release_kernel
 
@@ -197,6 +198,50 @@ contains
     call h5close_f(hdferr)
     call require_hdf5_ok(hdferr, "h5close_f")
   end subroutine write_minimal_release_kernel
+
+  subroutine write_minimal_charging_lut(path, nnode)
+    use HDF5
+    character(len=*), intent(in) :: path
+    integer, intent(in) :: nnode
+    integer(HID_T) :: file_id
+    integer(HID_T) :: group_id
+    integer :: hdferr
+    real(dp) :: psi_grid(3)
+    real(dp), allocatable :: currents(:, :)
+    real(dp), allocatable :: psi_eq(:, :)
+    real(dp), allocatable :: tau_q(:, :)
+    integer :: node
+
+    if (nnode <= 0) error stop "minimal charging_lut nnode must be positive"
+    psi_grid = [-1.0_dp, 0.0_dp, 1.0_dp]
+    allocate (currents(nnode, 3), psi_eq(nnode, 1), tau_q(nnode, 1))
+    currents = 0.0_dp
+    currents(:, 1) = -1.0_dp
+    currents(:, 2) = 0.0_dp
+    currents(:, 3) = 1.0_dp
+    do node = 1, nnode
+      psi_eq(node, 1) = real(node, dp)
+      tau_q(node, 1) = 1.0_dp
+    end do
+
+    call h5open_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5open_f")
+    call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fcreate_f("//trim(path)//")")
+    call h5gcreate_f(file_id, "charging_lut", group_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(charging_lut)")
+    call write_real64_1d_dataset(group_id, "psi_grid", psi_grid)
+    call write_real64_2d_dataset(group_id, "j_e", -currents)
+    call write_real64_2d_dataset(group_id, "j_i", currents)
+    call write_real64_2d_dataset(group_id, "psi_eq", psi_eq)
+    call write_real64_2d_dataset(group_id, "tau_Q", tau_q)
+    call h5gclose_f(group_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(charging_lut)")
+    call h5fclose_f(file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5close_f")
+  end subroutine write_minimal_charging_lut
 
   subroutine write_minimal_field_snapshot(path)
     character(len=*), intent(in) :: path

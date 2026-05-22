@@ -14,7 +14,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - Fortran core/runner: ダスト注入、時間発展、帯電、力、衝突、HDF5 output、text diagnostics
 - Fortran runner: `drift.toml` のサブセットを読み、ダストを連続注入して
   粒子並列ループで時間発展し、combined `dust_output.h5` と text diagnostics を出力する `drift-sim`。
-  `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読む。
+  configured runner は MPI/OhHelp-only で、`field_snapshot.h5`, `charging_lut.h5`,
+  `release_kernels.h5` を直接読む。
 - fpm / Makefile / setuptools: Fortran テスト、runner build、Python package の骨格
 - Python workflow layer:
   - `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` の読み書き
@@ -55,7 +56,7 @@ Fortran HDF5 I/O を自動有効化します。
 
 ```bash
 fpm test
-fpm run drift-sim -- configs/example_drift.toml
+ENABLE_MPI_RUNTIME=1 fpm run drift-sim -- configs/example_drift.toml
 python -m drift.cli validate --case all
 ```
 

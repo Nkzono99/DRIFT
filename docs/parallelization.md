@@ -180,9 +180,10 @@ OhHelp 実行では、source injection、advance、transbound の active storage
 view は粒子 1 個の物理 kernel 境界だけで作ります。active のまま残ったものだけを `pbuf` に詰め直し、
 stuck/escaped になった粒子は `particles(:)` view 側へ退避して `oh3_transbound` へは渡しません。
 
-serial 実行では粒子配列は source injection 前に必要容量へ拡張します。OhHelp 実行では
-native OhHelp の `pbuf/maxlocalp` が初期化時に固定されるため、通信 buffer 容量は動的拡張せず、
-OhHelp の `oh2_max_local_particles` による global 予測 + margin から初期 `maxlocalp` を決めます。
+configured runner は MPI/OhHelp 実行に一本化しています。source injection、advance、
+transbound の active storage は native OhHelp の `pbuf/pbase` で、`pbuf/maxlocalp`
+は初期化時に固定されます。通信 buffer 容量は動的拡張せず、OhHelp の
+`oh2_max_local_particles` による global 予測 + margin から初期 `maxlocalp` を決めます。
 それでも超過した場合は明示停止します。
 
 field/charging secondary refresh は filesystem reload ではなく OhHelp broadcast 経路へ移しています。
@@ -193,8 +194,11 @@ region input は `fsizes` lower-bound 付き dense buffer を保持し、lookup 
 ## 近い上限見積もり
 
 charging input は local read 化済みで、primary read も z-slice ごとの batched row-block hyperslab
-selection に寄せています。secondary reload は OhHelp broadcast 化済みです。次の I/O 検証は
-production scale の HDF5 call 数、collective I/O 設定、cache/memory profile の確認です。
+selection に寄せています。secondary reload は OhHelp broadcast 化済みです。
+2026-05-22 時点で、4.2 GB の実 import `field_snapshot.h5` を 4 MPI ranks で読み、
+`[output] grid_shape = [8, 4, 8]` の coarse shared HDF5 output を書く smoke は
+wall 10 s、最大 RSS 約 1.7 GB で通っています。次の検証は長時間粒子実行での
+load-balance profile と `maxlocalp` margin の確認です。
 prepare と本体実行を EMSES simulation の数倍程度へ収めるには、次を先に満たす必要があります。
 
 - dense surface mesh 依存を release / accumulation / collision から外す。

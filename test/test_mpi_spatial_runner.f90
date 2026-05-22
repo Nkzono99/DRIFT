@@ -5,7 +5,8 @@ program test_mpi_spatial_runner
   use drift_kinds, only: dp
   use drift_mpi_runtime, only: finalize_mpi_runtime, start_mpi_runtime
   use drift_simulator, only: run_configured_simulation
-  use test_helpers, only: require_hdf5_ok, write_minimal_field_snapshot, write_minimal_release_kernel
+  use test_helpers, only: require_hdf5_ok, write_minimal_charging_lut, write_minimal_field_snapshot, &
+    write_minimal_release_kernel
   use mpi
   implicit none
 
@@ -38,6 +39,7 @@ program test_mpi_spatial_runner
     call write_minimal_release_kernel( &
       "build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 0.0_dp, 0.0_dp &
     )
+    call write_minimal_charging_lut("build/test-mpi-spatial-runner/charging_lut.h5", 2)
     call write_config("build/test-mpi-spatial-runner/drift.toml")
   end if
   call MPI_Barrier(MPI_COMM_WORLD, ierr)
@@ -77,12 +79,16 @@ contains
     write (unit, "(A)") "gravity = false"
     write (unit, "(A)") "[dust]"
     write (unit, "(A)") "density = 3000.0"
+    write (unit, "(A)") "[charging]"
+    write (unit, "(A)") "mode = ""equilibrium"""
+    write (unit, "(A)") "charging_lut = ""build/test-mpi-spatial-runner/charging_lut.h5"""
     write (unit, "(A)") "[source]"
     write (unit, "(A)") "scale = 1.0"
     write (unit, "(A)") "macro_particles_per_step = 2"
     write (unit, "(A)") "release_kernels = ""build/test-mpi-spatial-runner/release_kernels.h5"""
     write (unit, "(A)") "[output]"
     write (unit, "(A)") "directory = ""build/test-mpi-spatial-runner/output"""
+    write (unit, "(A)") "grid_shape = [4, 1, 1]"
     write (unit, "(A)") "[parallel]"
     write (unit, "(A)") "nodes = [2, 1, 1]"
     close (unit)
@@ -130,7 +136,7 @@ contains
       return
     end if
     if (rank /= 4) count = count + 1
-    if (any(dims /= [1_HSIZE_T, 1_HSIZE_T, 1_HSIZE_T, 2_HSIZE_T])) count = count + 1
+    if (any(dims /= [1_HSIZE_T, 1_HSIZE_T, 1_HSIZE_T, 4_HSIZE_T])) count = count + 1
     call h5sclose_f(space_id, hdferr)
     call require_hdf5_ok(hdferr, "h5sclose_f(shared record)")
     call h5dclose_f(dataset_id, hdferr)
@@ -213,7 +219,7 @@ contains
       return
     end if
     if (rank /= 4) count = count + 1
-    if (any(dims /= [1_HSIZE_T, 1_HSIZE_T, 1_HSIZE_T, 2_HSIZE_T])) count = count + 1
+    if (any(dims /= [1_HSIZE_T, 1_HSIZE_T, 1_HSIZE_T, 4_HSIZE_T])) count = count + 1
     call h5sclose_f(space_id, hdferr)
     call require_hdf5_ok(hdferr, "h5sclose_f(shared final)")
     call h5dclose_f(dataset_id, hdferr)

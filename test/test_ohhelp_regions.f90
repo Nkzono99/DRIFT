@@ -205,7 +205,7 @@ contains
     type(t_FinboundCollisionGeometry), intent(inout) :: geometry
     integer :: kind(1)
     integer :: tag(1)
-    real(dp) :: params(12, 1)
+    real(dp) :: params(1, 12)
 
     kind = [1]
     tag = [7]

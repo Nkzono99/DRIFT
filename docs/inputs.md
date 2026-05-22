@@ -20,6 +20,8 @@
 
 `drift-sim drift.toml` は Fortran runner を直接起動する入口です。Python CLI の
 `drift` と名前が衝突するため、シミュレーション実行ファイル名は `drift-sim` です。
+configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と
+`parallel.nodes` product = MPI world size が必須です。
 
 ## 読み手と優先順位
 
@@ -30,7 +32,7 @@
 | Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
-| Fortran runner | `fpm run drift-sim -- drift.toml` または install 済みの `drift-sim drift.toml` | input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
+| Fortran runner | MPI runtime 有効 build の `drift-sim drift.toml` | input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
 | Release kernel builder | `drift build-release-kernels --release-config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
 
 時間発展、力、衝突、蓄積のシミュレーション本体は Fortran runner が担当します。

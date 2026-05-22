@@ -13,10 +13,11 @@ Python used for external-data preparation, visualization, and run management.
 
 - Fortran core/runner: dust injection, time advance, charging, forces,
   collision, and raw CSV/text output
-- Fortran runner: `drift-sim`, which reads `drift.toml`, injects dust
-  continuously, advances particles in a particle-parallel loop, and writes
-  combined `dust_output.h5` plus text diagnostics. With HDF5 enabled it reads
-  `field_snapshot.h5`, `charging_lut.h5`, and `release_kernels.h5` directly.
+- Fortran runner: `drift-sim`, an MPI/OhHelp-only configured runner that reads
+  `drift.toml`, injects dust continuously, advances particles in a
+  particle-parallel loop, and writes combined `dust_output.h5` plus text
+  diagnostics. It reads `field_snapshot.h5`, `charging_lut.h5`, and
+  `release_kernels.h5` directly.
 - fpm / Makefile / setuptools: Fortran tests, runner build, and Python-package skeleton
 - Python workflow layer for canonical HDF5 readers, release sampling,
   BEACH charge-history reading / target-charge calculation, MPIEMSES3D field
@@ -42,7 +43,7 @@ Python used for external-data preparation, visualization, and run management.
 
 ```bash
 fpm test
-fpm run drift-sim -- configs/example_drift.toml
+ENABLE_MPI_RUNTIME=1 fpm run drift-sim -- configs/example_drift.toml
 python -m drift.cli validate --case all
 ```
 

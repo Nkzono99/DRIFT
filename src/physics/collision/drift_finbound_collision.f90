@@ -35,21 +35,23 @@ contains
     real(dp), intent(in) :: params(:, :)
     integer :: nrow
     integer :: primitive
+    real(dp) :: primitive_params(12)
 
     if (geometry%enabled) call destroy_finbound_geometry(geometry)
     geometry%enabled = .false.
     geometry%nprimitive = 0
-    nrow = min(size(kind), size(tag), size(params, 2))
+    nrow = min(size(kind), size(tag), size(params, 1))
     if (nrow <= 0) return
-    if (size(params, 1) < 12) error stop "field_snapshot finbound params must have 12 columns"
+    if (size(params, 2) < 12) error stop "field_snapshot finbound params must have 12 columns"
 
     geometry%boundaries = new_BoundaryList(max(1, nrow))
-    allocate (geometry%kind(nrow), geometry%tag(nrow), geometry%params(size(params, 1), nrow))
+    allocate (geometry%kind(nrow), geometry%tag(nrow), geometry%params(nrow, size(params, 2)))
     geometry%kind = kind(1:nrow)
     geometry%tag = tag(1:nrow)
-    geometry%params = params(:, 1:nrow)
+    geometry%params = params(1:nrow, :)
     do primitive = 1, nrow
-      call add_finbound_primitive(geometry, primitive - 1, kind(primitive), tag(primitive), params(:, primitive))
+      primitive_params = params(primitive, 1:12)
+      call add_finbound_primitive(geometry, primitive - 1, kind(primitive), tag(primitive), primitive_params)
     end do
 
     geometry%nprimitive = geometry%boundaries%nboundaries

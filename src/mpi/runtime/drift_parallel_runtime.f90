@@ -15,69 +15,23 @@ contains
     integer, intent(out) :: rank
     integer, intent(out) :: world_size
     logical :: mpi_active
-    logical :: mpi_requested
-    logical :: launcher_size_found
     integer :: node_product
-    integer :: launcher_world_size
 
     rank = 0
     world_size = 1
     node_product = product(config%parallel_nodes)
-    mpi_requested = node_product > 1
-    if (.not. mpi_requested) then
-      launcher_world_size = 1
-      call read_first_env_integer(launcher_world_size, [ &
-        character(len=32) :: "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS", "MV2_COMM_WORLD_SIZE" &
-      ], launcher_size_found)
-      if (launcher_size_found .and. launcher_world_size > 1) then
-        error stop "MPI launcher size > 1 requires parallel.nodes product > 1"
-      end if
+    if (node_product <= 0) then
+      error stop "parallel.nodes product must be positive"
     end if
-    call start_mpi_runtime(mpi_requested, rank, world_size, mpi_active)
+    call start_mpi_runtime(.true., rank, world_size, mpi_active)
 
-    if (mpi_requested .and. .not. mpi_active) then
-      error stop "spatial_ohhelp with world_size > 1 requires MPI runtime support"
+    if (.not. mpi_active) then
+      error stop "DRIFT configured simulation requires MPI runtime support"
     end if
-    if (mpi_active .and. node_product /= world_size) then
-      error stop "parallel.nodes product must match MPI world size for spatial_ohhelp"
+    if (node_product /= world_size) then
+      error stop "parallel.nodes product must match MPI world size"
     end if
   end subroutine resolve_parallel_runtime
-
-  subroutine read_first_env_integer(value, names, found_any)
-    integer, intent(inout) :: value
-    character(len=*), intent(in) :: names(:)
-    logical, intent(out) :: found_any
-    integer :: i
-    logical :: found
-
-    found_any = .false.
-    do i = 1, size(names)
-      call read_env_integer(trim(names(i)), value, found)
-      if (found) then
-        found_any = .true.
-        return
-      end if
-    end do
-  end subroutine read_first_env_integer
-
-  subroutine read_env_integer(name, value, found)
-    character(len=*), intent(in) :: name
-    integer, intent(inout) :: value
-    logical, intent(out) :: found
-    character(len=64) :: text
-    integer :: status
-    integer :: ios
-    integer :: parsed_value
-
-    found = .false.
-    call get_environment_variable(trim(name), text, status=status)
-    if (status /= 0 .or. len_trim(text) == 0) return
-    read (text, *, iostat=ios) parsed_value
-    if (ios == 0) then
-      value = parsed_value
-      found = .true.
-    end if
-  end subroutine read_env_integer
 
   subroutine effective_output_directory(base_directory, rank, world_size, rank_directory_enabled, output_directory)
     character(len=*), intent(in) :: base_directory

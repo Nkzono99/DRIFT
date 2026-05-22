@@ -17,7 +17,8 @@ from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
     validate_field_snapshot_schema,
 )
-from drift.io.release_kernel import DistributionSpec, ReleaseKernels
+from drift.io.distribution_spec import DistributionSpec
+from drift.io.release_kernel import ReleaseKernels
 from drift.prepare.release_distributions import has_explicit_scalar_distribution
 from drift.prepare.release_distributions import launch_direction_from_config
 from drift.prepare.release_distributions import scalar_distribution_from_launch

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from drift.io.release_kernel import DistributionSpec
+from drift.io.distribution_spec import DistributionSpec
 from drift.release.stochastic import weighted_histogram_distribution
 
 

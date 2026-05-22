@@ -2,6 +2,7 @@
 
 from .beach_history import BeachChargeHistory
 from .charging_lut import ChargingLUT
+from .distribution_spec import DistributionSpec
 from .field_snapshot import FieldSnapshot
 from .finbound_primitives import FinboundPrimitive
 from .mpiemses_geometry import (
@@ -12,7 +13,7 @@ from .mpiemses_geometry import (
 from .mpiemses import (
     load_mpiemses_field_snapshot,
 )
-from .release_kernel import DistributionSpec, LaunchBatch, ReleaseKernels
+from .release_kernel import LaunchBatch, ReleaseKernels
 
 __all__ = [
     "BeachChargeHistory",

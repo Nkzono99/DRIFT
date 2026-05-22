@@ -7,6 +7,8 @@ from typing import Optional, Union
 import h5py
 import numpy as np
 
+from drift.io.distribution_spec import DistributionSpec
+from drift.io.distribution_spec import decode_hdf5_attr
 from drift.io.metadata import RELEASE_KERNEL_UNITS, annotate_units, write_product_metadata
 
 
@@ -14,58 +16,6 @@ def _optional(group: object, name: str):
     if name not in group:
         return None
     return np.asarray(group[name])
-
-
-def _decode_attr(value: object, default: str) -> str:
-    if value is None:
-        return default
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    return str(value)
-
-
-@dataclass(frozen=True)
-class DistributionSpec:
-    representation: str
-    values: dict[str, np.ndarray]
-    attrs: dict[str, object]
-
-    @classmethod
-    def read(cls, group: object, default: str) -> "DistributionSpec":
-        representation = _decode_attr(group.attrs.get("representation"), default)
-        values = {name: np.asarray(group[name]) for name in group.keys()}
-        attrs = {name: group.attrs[name] for name in group.attrs.keys()}
-        return cls(representation=representation, values=values, attrs=attrs)
-
-    def write(self, group: object) -> None:
-        group.attrs["representation"] = self.representation
-        for name, value in self.attrs.items():
-            if name != "representation":
-                group.attrs[name] = value
-        for name, value in self.values.items():
-            group.create_dataset(name, data=value)
-
-    @classmethod
-    def constant(cls, value: float) -> "DistributionSpec":
-        return cls(
-            representation="constant",
-            values={"value": np.asarray(value, dtype=np.float64)},
-            attrs={},
-        )
-
-    def scalar_mean(self, *, positive: bool = False, default: float = 0.0) -> float:
-        if self.representation == "constant":
-            value = float(np.asarray(self.values.get("value", default)))
-        elif self.representation == "histogram":
-            edges = np.asarray(self.values["bin_edges"], dtype=np.float64)
-            pdf = np.asarray(self.values["pdf"], dtype=np.float64)
-            centers = 0.5 * (edges[:-1] + edges[1:])
-            value = float(np.sum(centers * pdf) / max(np.sum(pdf), np.finfo(np.float64).tiny))
-        elif self.representation in {"normal", "lognormal"}:
-            value = float(self.attrs.get("mean", default))
-        else:
-            value = float(default)
-        return max(0.0, value) if positive else value
 
 
 @dataclass(frozen=True)
@@ -246,7 +196,7 @@ class ReleaseKernels:
                 launch_height=np.asarray(release["launch_height"]),
                 radius=np.asarray(release["radius"]),
                 radius_edges=_optional(release, "radius_edges"),
-                radius_sampling=_decode_attr(release.attrs.get("radius_sampling"), "bin_center"),
+                radius_sampling=decode_hdf5_attr(release.attrs.get("radius_sampling"), "bin_center"),
                 representative_id=np.asarray(representatives["representative_id"]),
                 representative_face_id=np.asarray(representatives["face_id"]),
                 representative_velocity=np.asarray(representatives["velocity"]["value"]),

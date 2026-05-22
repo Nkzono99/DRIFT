@@ -65,7 +65,7 @@ contains
     units = ohhelp_units(field_grid, dt)
     raw_coordinate = si_position_to_grid_coordinate(units, particle%position)
     coordinate = bounded_grid_coordinate(field_grid, raw_coordinate)
-    target_rank = ohhelp_owner_rank_for_position(field_grid, particle%position, nodes)
+    target_rank = ohhelp_owner_rank_for_coordinate(field_grid, coordinate, nodes)
     step_velocity = si_velocity_to_step_velocity(units, particle%velocity)
 
     oh_particle_out%x = coordinate(1)
@@ -92,6 +92,22 @@ contains
     oh_particle_out%status = particle%status
     if (present(owner)) owner = target_rank
   end subroutine dust_particle_to_ohhelp
+
+  function ohhelp_owner_rank_for_coordinate(field_grid, coordinate, nodes) result(owner)
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: coordinate(3)
+    integer, intent(in) :: nodes(3)
+    integer :: owner
+    integer :: cell(3)
+
+    owner = 0
+    if (.not. field_grid%enabled) return
+    if (any(field_grid%shape <= 0)) return
+    if (any(nodes <= 0)) error stop "parallel.nodes entries must be positive for OhHelp spatial ownership"
+
+    cell = ohhelp_cell_for_coordinate(field_grid, coordinate)
+    owner = owner_rank_from_cell(cell, field_grid%shape, nodes)
+  end function ohhelp_owner_rank_for_coordinate
 
   subroutine restore_dust_particle_payload_from_ohhelp(oh_particle_in, field_grid, particle, dt)
     type(oh_particle), intent(in) :: oh_particle_in
@@ -127,9 +143,17 @@ contains
     real(dp), intent(in) :: position(3)
     integer :: cell(3)
     real(dp) :: coordinate(3)
-    integer :: axis
 
     coordinate = ohhelp_grid_coordinate(field_grid, position)
+    cell = ohhelp_cell_for_coordinate(field_grid, coordinate)
+  end function ohhelp_cell_for_position
+
+  pure function ohhelp_cell_for_coordinate(field_grid, coordinate) result(cell)
+    type(t_FieldGrid), intent(in) :: field_grid
+    real(dp), intent(in) :: coordinate(3)
+    integer :: cell(3)
+    integer :: axis
+
     do axis = 1, 3
       if (field_grid%shape(axis) <= 1) then
         cell(axis) = 1
@@ -138,7 +162,7 @@ contains
         cell(axis) = max(1, min(field_grid%shape(axis), cell(axis)))
       end if
     end do
-  end function ohhelp_cell_for_position
+  end function ohhelp_cell_for_coordinate
 
   pure function ohhelp_units(field_grid, dt) result(units)
     type(t_FieldGrid), intent(in) :: field_grid

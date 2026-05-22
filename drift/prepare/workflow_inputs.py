@@ -15,9 +15,9 @@ from drift.prepare.config_values import optional_int
 from drift.prepare.config_values import resolve_optional_path
 from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
 from drift.prepare.paths import target_names, vdist_paths, vdist_runner_paths
-from drift.prepare.vdist_jobs import velocity_range_config_from_mapping
 from drift.prepare.vdist_workflow import VdistPreparePaths
 from drift.prepare.vdist_workflow import VdistPrepareSettings
+from drift.prepare.vdist_velocity_range import velocity_range_config_from_mapping
 from drift.workspace import PLASMA_TOML, RELEASE_CONFIG_FILE
 
 

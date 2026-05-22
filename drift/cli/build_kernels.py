@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,20 @@ from drift.workspace import (
     PREPARE_RELEASE_KERNELS,
     RELEASE_CONFIG_FILE,
 )
+
+
+@dataclass(frozen=True)
+class _BuildKernelMode:
+    charging: bool
+    release: bool
+    require_beach: bool
+
+
+_BUILD_KERNEL_MODES = {
+    "build-kernels": _BuildKernelMode(charging=True, release=True, require_beach=False),
+    "build-charging-kernels": _BuildKernelMode(charging=True, release=False, require_beach=False),
+    "build-release-kernels": _BuildKernelMode(charging=False, release=True, require_beach=True),
+}
 
 
 def build_charging_kernels(
@@ -76,22 +91,36 @@ def _default_beach_path(prepare_dir: Path) -> Path | None:
     workdir = prepare_dir / "release_kernels" / "work"
     if not workdir.exists():
         return None
-    candidates: list[Path] = []
-    for case_dir in sorted(workdir.glob("case_*")):
-        history = case_dir / "beach_charge_history.h5"
-        if history.exists():
-            candidates.append(history)
-    if len(candidates) > 1:
-        return workdir
-    return candidates[0] if candidates else None
+    has_history = any((case_dir / "beach_charge_history.h5").exists() for case_dir in workdir.glob("case_*"))
+    return workdir if has_history else None
+
+
+def _mode_for_command(command: str) -> _BuildKernelMode:
+    try:
+        return _BUILD_KERNEL_MODES[command]
+    except KeyError as exc:
+        raise ValueError(f"unsupported kernel build command: {command}") from exc
+
+
+def _release_output_path(args: Any) -> Path:
+    if args.output is not None:
+        return Path(args.output)
+    return Path(args.prepare) / "release_kernels" / "release_kernels.h5"
+
+
+def _resolve_beach_path(args: Any, mode: _BuildKernelMode) -> Path | str | None:
+    if not mode.release:
+        return None
+    beach_path = args.beach or _default_beach_path(Path(args.prepare))
+    if beach_path is None and mode.require_beach:
+        raise ValueError("build-release-kernels requires --beach or standard BEACH outputs under prepare/release_kernels/work")
+    return beach_path
 
 
 def main(args: Any) -> int:
+    mode = _mode_for_command(args.command)
     built: list[Path] = []
-    release_output = args.output
-    if release_output is None:
-        release_output = Path(args.prepare) / "release_kernels" / "release_kernels.h5"
-    if args.command in {"build-kernels", "build-charging-kernels"}:
+    if mode.charging:
         built.extend(
             build_charging_kernels(
                 prepare_dir=args.prepare,
@@ -103,21 +132,14 @@ def main(args: Any) -> int:
                 interpolation_neighbors=args.interpolation_neighbors,
             )
         )
-    if args.command in {"build-kernels", "build-release-kernels"}:
-        beach_path = args.beach or _default_beach_path(Path(args.prepare))
-        if beach_path is None:
-            if args.command == "build-release-kernels":
-                raise ValueError("build-release-kernels requires --beach or standard BEACH outputs under prepare/release_kernels/work")
-            beach_path = None
-    else:
-        beach_path = None
-    if args.command in {"build-kernels", "build-release-kernels"} and beach_path is not None:
+    beach_path = _resolve_beach_path(args, mode)
+    if beach_path is not None:
         built.append(
             build_release_kernels(
                 field_path=args.field,
                 beach_path=beach_path,
                 release_config_path=args.release_config,
-                output_path=release_output,
+                output_path=_release_output_path(args),
                 prepare_dir=args.prepare,
                 charging_lut_path=args.charging_lut,
             )

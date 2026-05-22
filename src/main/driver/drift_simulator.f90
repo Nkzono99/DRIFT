@@ -383,7 +383,7 @@ contains
     region_active, region_first, region_last &
   )
     type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
-    type(t_DustParticle), intent(inout) :: particles(:)
+    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
     integer, intent(inout) :: particle_count
     type(t_FieldGrid), intent(in) :: field_grid
     integer, intent(in) :: nodes(3)
@@ -400,6 +400,7 @@ contains
       region_active, region_first, region_last, primary_append_first=primary_append_first, dt=dt &
     )
     call update_ohhelp_particle_counts(ohhelp_state)
+    call ensure_ohhelp_restore_capacity(particles, particle_count, ohhelp_state%pbase)
     call restore_particles_from_ohhelp_buffer( &
       ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt &
     )
@@ -411,7 +412,7 @@ contains
     refresh_required &
   )
     type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
-    type(t_DustParticle), intent(inout) :: particles(:)
+    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
     integer, intent(inout) :: particle_count
     type(t_FieldGrid), intent(in) :: field_grid
     integer, intent(in) :: nodes(3)
@@ -430,6 +431,7 @@ contains
     )
     call update_ohhelp_particle_counts(ohhelp_state)
     newmode = transbound_ohhelp_runtime_state(ohhelp_state, currmode)
+    call ensure_ohhelp_restore_capacity(particles, particle_count, ohhelp_state%pbase)
     call restore_particles_from_ohhelp_buffer( &
       ohhelp_state%pbuf, ohhelp_state%pbase, field_grid, particles, particle_count, dt=dt &
     )
@@ -440,6 +442,21 @@ contains
       currmode = newmode
     end if
   end subroutine transbound_particles_ohhelp
+
+  subroutine ensure_ohhelp_restore_capacity(particles, particle_count, pbase)
+    type(t_DustParticle), allocatable, intent(inout) :: particles(:)
+    integer, intent(in) :: particle_count
+    integer, intent(in) :: pbase(3)
+    integer :: inactive_count
+    integer :: iparticle
+
+    if (any(pbase < 0) .or. pbase(2) > pbase(3)) error stop "invalid OhHelp particle bases"
+    inactive_count = 0
+    do iparticle = 1, particle_count
+      if (particles(iparticle)%status /= 0) inactive_count = inactive_count + 1
+    end do
+    call ensure_particle_capacity(particles, pbase(3) + inactive_count)
+  end subroutine ensure_ohhelp_restore_capacity
 
   subroutine read_field_snapshot_if_available(path, field_grid)
     character(len=*), intent(in) :: path

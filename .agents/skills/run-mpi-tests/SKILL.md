@@ -1,0 +1,90 @@
+---
+name: run-mpi-tests
+description: Build and run DRIFT MPI-runtime Fortran tests on Kyoto University supercomputer compute nodes using tssrun plus an MPI launcher, without mistaking fpm's direct-launch PMI failures for solver regressions.
+---
+
+# Run MPI Tests
+
+Use this skill for Fortran tests or smoke checks that require
+`DRIFT_ENABLE_MPI_RUNTIME`, multiple ranks, or `MPI_Init`.
+
+## Policy
+
+- Run MPI checks on a compute node through `$run-on-compute-node`; do not run
+  MPI executables on the login node.
+- Do not treat `ENABLE_MPI_RUNTIME=1 fpm test --target ...` as the final
+  runtime check. `fpm` starts the executable directly, and tests that call
+  `MPI_Init` can fail with PMI metadata errors even after successful compile.
+- Separate the result into:
+  - compile result from `fpm`
+  - launcher/runtime result from `mpiexec` or the site-supported MPI launcher
+- If launcher setup fails with PMI, invalid communicator, or bootstrap errors,
+  report it as a launcher failure unless the same executable also fails under a
+  known-good MPI launch.
+
+## Focused Test Workflow
+
+Set the target and rank count explicitly:
+
+```bash
+target=test_mpi_spatial_runner
+ranks=2
+```
+
+Compile the MPI-enabled target inside a `tssrun` allocation. The direct
+execution may fail after the compile step; inspect whether the target was built.
+
+```bash
+tssrun -p "${DRIFT_TSSRUN_QUEUE:-<queue>}" -t 0:25:0 --rsc p=1:t=4:c=4:m=8G \
+  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
+  ENABLE_MPI_RUNTIME=1 PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh test --target '"$target"''
+```
+
+Find the newest executable for the target:
+
+```bash
+exe=$(
+  find build -path "*/test/${target}" -type f -perm -111 -printf "%T@ %p\n" |
+  sort -nr |
+  awk "NR==1 {print \$2}"
+)
+test -n "$exe"
+```
+
+Reject a stale non-MPI executable before launching:
+
+```bash
+if strings "$exe" | rg -q "DRIFT_ENABLE_MPI_RUNTIME is disabled"; then
+  echo "stale non-MPI executable: $exe" >&2
+  exit 1
+fi
+```
+
+Run the executable with the MPI launcher inside a fresh `tssrun` allocation:
+
+```bash
+tssrun -p "${DRIFT_TSSRUN_QUEUE:-<queue>}" -t 0:10:0 --rsc p=1:t="${ranks}":c="${ranks}":m=4G \
+  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
+  I_MPI_HYDRA_BOOTSTRAP=fork mpiexec -n '"$ranks"' '"$exe"''
+```
+
+## Common Outcomes
+
+- `Project compiled successfully` followed by `PMI2_Job_GetId returned ...`:
+  compile passed, but the `fpm` direct launch did not provide MPI job metadata.
+  Continue with the explicit MPI launcher step.
+- `DRIFT_ENABLE_MPI_RUNTIME is disabled` in the executable strings: the target
+  path is from a non-MPI build. Rebuild with `ENABLE_MPI_RUNTIME=1` and choose
+  the newest matching executable again.
+- `Invalid communicator` or other MPI bootstrap failure under `mpiexec`: do not
+  call this a DRIFT regression without a known-good launcher comparison. Record
+  the exact `tssrun`/`mpiexec` command, target, ranks, executable path, and MPI
+  error text.
+
+## Reporting
+
+- Report compile and launcher results separately.
+- Include the target name, rank count, queue, resource request, and executable
+  path.
+- If runtime was not proven because the launcher failed, say that explicitly and
+  keep the code-level validation limited to what compiled or ran.

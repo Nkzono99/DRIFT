@@ -59,13 +59,12 @@ tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:10:0 --rsc p=1:t=2:c=2:m=4G \
   bash -lc 'cd <work>/Github/DRIFT && .venv/bin/python -m drift.cli validate --case all'
 ```
 
-MPI runtime builds need separate care. `ENABLE_MPI_RUNTIME=1 fpm test` launches
-test executables directly unless a runner is configured; tests that call
-`MPI_Init` can fail with missing PMI job metadata. For MPI-runtime code paths,
-first verify compilation with `ENABLE_MPI_RUNTIME=1 ... fpm build`, then run
-focused MPI executable checks through an MPI launcher or a batch script designed
-for the target queue. Do not treat a plain `fpm test` MPI_Init/PMI failure as a
-solver regression until the launch method is checked.
+MPI runtime tests need separate care; use `$run-mpi-tests` for the full
+compile-plus-launch workflow. `ENABLE_MPI_RUNTIME=1 fpm test` launches test
+executables directly unless a runner is configured, so tests that call
+`MPI_Init` can fail with missing PMI job metadata even when compilation passed.
+Do not treat a plain `fpm test` MPI_Init/PMI failure as a solver regression
+until the launch method is checked.
 
 For short single-node Intel MPI smoke tests inside a `tssrun` allocation, Hydra's
 fork bootstrap avoids nested Slurm step creation:
@@ -78,8 +77,9 @@ tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:10:0 --rsc p=1:t=2:c=2:m=4G \
 
 Build the MPI-enabled test executable first, for example with
 `ENABLE_MPI_RUNTIME=1 PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh test --target test_mpi_spatial_migration`.
-The direct `fpm test` execution may still report a PMI error after compiling; in
-that case use the generated executable with the launcher above.
+The direct `fpm test` execution may still report a PMI error after compiling;
+in that case use the newest generated executable with the launcher above. See
+`$run-mpi-tests` for stale executable checks and reporting rules.
 
 For long-running commands, use an `exec_command` session with `tty=true` and
 poll it instead of blocking without feedback.

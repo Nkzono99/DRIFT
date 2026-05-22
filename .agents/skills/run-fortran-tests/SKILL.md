@@ -29,10 +29,11 @@ Use this skill to validate the Fortran side of DRIFT.
    ```bash
    source env/camphor.env && PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh test --target test_integrator
    ```
-5. For MPI runtime builds, do not use plain `fpm test` with
-   `ENABLE_MPI_RUNTIME=1` unless an MPI runner is configured. Plain fpm test
-   starts executables without PMI metadata and MPI_Init may fail. Use
-   `$run-on-compute-node` and run a focused MPI launcher check instead.
+5. For MPI runtime tests, use `$run-mpi-tests`. Plain
+   `ENABLE_MPI_RUNTIME=1 fpm test --target ...` is useful for compile feedback,
+   but it starts executables without MPI launcher metadata and can fail in
+   `MPI_Init` with PMI errors. Confirm runtime behavior through the explicit
+   `tssrun` plus MPI launcher workflow.
 6. If output is long, summarize the important failure lines and rerun the
    failing target without truncation when the first error is unclear.
 

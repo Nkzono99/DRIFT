@@ -27,6 +27,9 @@
 - `$run-fortran-tests`: `fpm test` または `fpm test --target ...` で
   Fortran 回帰を確認する。スパコン上では原則 `$run-on-compute-node` を
   経由する。
+- `$run-mpi-tests`: `ENABLE_MPI_RUNTIME=1` が必要な MPI test を、`tssrun`
+  上で compile と `mpiexec` 実行に分けて確認する。`fpm test` の直接起動に
+  よる PMI エラーを solver regression と混同しない。
 - `$improve-agent-harness`: `AGENTS.md` と `.agents/skills/` 自体を更新する。
 
 ## 重要ファイル

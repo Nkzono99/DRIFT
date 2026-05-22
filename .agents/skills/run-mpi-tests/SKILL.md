@@ -33,6 +33,14 @@ allocation.
 .agents/skills/run-mpi-tests/scripts/run_mpi_test.sh test_mpi_spatial_runner 2
 ```
 
+Use the larger 4-rank smoke after OhHelp, MPI-HDF5, particle storage, or
+streaming record changes:
+
+```bash
+DRIFT_MPI_RUN_RSC=p=1:t=4:c=4:m=8G DRIFT_MPI_RUN_TIME=0:10:0 \
+  .agents/skills/run-mpi-tests/scripts/run_mpi_test.sh test_mpi_spatial_large_runner 4
+```
+
 Tune resources with environment variables instead of editing the command:
 
 ```bash

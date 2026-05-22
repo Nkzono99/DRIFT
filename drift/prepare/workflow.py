@@ -11,7 +11,6 @@ from drift.config import require_known_sections as _require_known_sections
 from drift.config import section as _section
 from drift.prepare.beach_case_plan import build_beach_case_plan
 from drift.prepare.beach_case_work import build_beach_case_work
-from drift.prepare.collect_vdist_currents import collect_vdist_currents
 from drift.prepare.config_values import existing_or_none
 from drift.prepare.config_values import existing_output_path
 from drift.prepare.config_values import existing_workspace_path
@@ -21,16 +20,16 @@ from drift.prepare.config_values import optional_int
 from drift.prepare.config_values import resolve_optional_path
 from drift.prepare.config_values import string_or_none
 from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
-from drift.prepare.import_vdist_currents import import_vdist_currents
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
 from drift.prepare.manifest import run_status
 from drift.prepare.manifest import write_manifest
 from drift.prepare.paths import target_names, vdist_paths, vdist_runner_paths
 from drift.prepare.release_kernel import build_simple_release_kernel
-from drift.prepare.run_vdist_runlist import run_vdist_runlist
-from drift.prepare.vdist_jobs import build_vdist_jobs, velocity_range_config_from_mapping
-from drift.prepare.vdist_runlist import build_vdist_runlist
+from drift.prepare.vdist_jobs import velocity_range_config_from_mapping
+from drift.prepare.vdist_workflow import VdistPreparePaths
+from drift.prepare.vdist_workflow import VdistPrepareSettings
+from drift.prepare.vdist_workflow import prepare_requested_vdist_luts
 from drift.progress import create_progress_reporter
 from drift.io.mpiemses import load_mpiemses_field_snapshot
 from drift.workspace import (
@@ -48,19 +47,6 @@ class _PrepareOutputPaths:
     grid_vdist: dict[str, Path]
     surface_vdist: dict[str, Path]
     vdist_runner: dict[str, Path]
-
-
-@dataclass(frozen=True)
-class _VdistTargetPaths:
-    target: str
-    jobs_path: Path
-    runlist_path: Path
-    execution_path: Path
-    currents_path: Path
-    lut_path: Path
-    workdir: str
-    workdir_path: Path
-    lut_output_key: str
 
 
 @dataclass(frozen=True)
@@ -258,10 +244,10 @@ def prepare_phase(
             outputs={"field_snapshot": output_paths.generated_field},
         )
 
-    charging_lut, surface_charging_lut = _prepare_requested_vdist_luts(
+    charging_lut, surface_charging_lut = prepare_requested_vdist_luts(
         manifest,
-        resolved=resolved,
-        output_paths=output_paths,
+        settings=_vdist_prepare_settings(resolved),
+        paths=_vdist_prepare_paths(output_paths),
         field_for_tables=field_for_tables,
         charging_lut=charging_lut,
         surface_charging_lut=surface_charging_lut,
@@ -346,12 +332,6 @@ def prepare_phase(
     _progress(progress, f"writing prepare manifest {output / 'prepare_manifest.json'}")
     write_manifest(output / "prepare_manifest.json", manifest)
     return manifest
-
-
-def _target_vdist_workdir(workdir: str | None, target: str) -> str:
-    if workdir is None or str(workdir).strip() == "":
-        return "work"
-    return str(Path(str(workdir)) / target)
 
 
 def _resolve_product_input_path(
@@ -695,158 +675,36 @@ def _manifest_vdist_lut_output(
     return None
 
 
-def _runlist_workdir_for_manifest(runlist_path: Path, workdir: str) -> Path:
-    path = Path(workdir)
-    if path.is_absolute():
-        return path
-    return runlist_path.parent / path
-
-
 def _surface_vdist_currents_for_plan(output: Path, target_mode: str) -> Path | None:
     if target_mode in {"both", "surface"}:
         return vdist_paths(output, "surface")["currents"]
     return None
 
 
-def _prepare_requested_vdist_luts(
-    manifest: dict[str, Any],
-    *,
-    resolved: _ResolvedPrepareInputs,
-    output_paths: _PrepareOutputPaths,
-    field_for_tables: Path | None,
-    charging_lut: Path | None,
-    surface_charging_lut: Path | None,
-    plasma: Path | None,
-    execute: bool,
-    run_vdist: bool,
-    progress: Callable[[str], None] | None,
-) -> tuple[Path | None, Path | None]:
-    vdist_requests = _vdist_requests(resolved, output_paths, charging_lut, surface_charging_lut)
-    runner_targets = tuple(target for target, needed, _, _ in vdist_requests if needed)
-    if not runner_targets:
-        return charging_lut, surface_charging_lut
-
-    if field_for_tables is None:
-        _record_pending_vdist_inputs(
-            manifest,
-            output_paths=output_paths,
-            needs_grid_vdist="grid" in runner_targets,
-            needs_surface_vdist="surface" in runner_targets,
-            plasma=plasma,
-        )
-        return charging_lut, surface_charging_lut
-
-    for target, needed, paths, input_key in vdist_requests:
-        if not needed:
-            continue
-        lut_path = paths["lut"]
-        _prepare_vdist_target(
-            manifest,
-            field_for_tables=field_for_tables,
-            target=target,
-            jobs_path=paths["jobs"],
-            runlist_path=paths["runlist"],
-            execution_path=paths["execution"],
-            currents_path=paths["currents"],
-            lut_path=lut_path,
-            plasma=plasma,
-            vdist_command_template=resolved.vdist_command_template,
-            vdist_workdir=resolved.vdist_workdir,
-            vdist_psi_grid=resolved.vdist_psi_grid,
-            vdist_input_units=resolved.vdist_input_units,
-            vdist_output_units=resolved.vdist_output_units,
-            vdist_max_grid_targets=resolved.vdist_max_grid_targets,
-            vdist_max_surface_targets=resolved.vdist_max_surface_targets,
-            vdist_grid_selection=resolved.vdist_grid_selection,
-            vdist_surface_selection=resolved.vdist_surface_selection,
-            vdist_interpolation_neighbors=resolved.vdist_interpolation_neighbors,
-            vdist_velocity_range_config=resolved.vdist_velocity_range_config,
-            execute=execute,
-            run_vdist=run_vdist,
-            progress=progress,
-        )
-        if execute and run_vdist:
-            if input_key == "charging_lut":
-                charging_lut = lut_path
-            else:
-                surface_charging_lut = lut_path
-            manifest["inputs"][input_key] = str(lut_path)
-            manifest["outputs"][input_key] = str(lut_path)
-
-    if execute:
-        _record_and_write_vdist_runner(
-            manifest,
-            output_paths=output_paths,
-            target_mode=resolved.vdist_target_mode,
-            targets=runner_targets,
-            progress=progress,
-        )
-    return charging_lut, surface_charging_lut
-
-
-def _vdist_requests(
-    resolved: _ResolvedPrepareInputs,
-    output_paths: _PrepareOutputPaths,
-    charging_lut: Path | None,
-    surface_charging_lut: Path | None,
-) -> tuple[tuple[str, bool, dict[str, Path], str], ...]:
-    needs_grid_vdist = resolved.vdist_target_mode in {"grid", "both"} and charging_lut is None
-    needs_surface_vdist = resolved.vdist_target_mode in {"surface", "both"} and surface_charging_lut is None
-    return (
-        ("grid", needs_grid_vdist, output_paths.grid_vdist, "charging_lut"),
-        ("surface", needs_surface_vdist, output_paths.surface_vdist, "surface_charging_lut"),
+def _vdist_prepare_settings(resolved: _ResolvedPrepareInputs) -> VdistPrepareSettings:
+    return VdistPrepareSettings(
+        target_mode=resolved.vdist_target_mode,
+        command_template=resolved.vdist_command_template,
+        workdir=resolved.vdist_workdir,
+        psi_grid=resolved.vdist_psi_grid,
+        input_units=resolved.vdist_input_units,
+        output_units=resolved.vdist_output_units,
+        max_grid_targets=resolved.vdist_max_grid_targets,
+        max_surface_targets=resolved.vdist_max_surface_targets,
+        grid_selection=resolved.vdist_grid_selection,
+        surface_selection=resolved.vdist_surface_selection,
+        interpolation_neighbors=resolved.vdist_interpolation_neighbors,
+        velocity_range_config=resolved.vdist_velocity_range_config,
     )
 
 
-def _record_pending_vdist_inputs(
-    manifest: dict[str, Any],
-    *,
-    output_paths: _PrepareOutputPaths,
-    needs_grid_vdist: bool,
-    needs_surface_vdist: bool,
-    plasma: Path | None,
-) -> None:
-    pending_outputs: dict[str, Path] = {}
-    if needs_grid_vdist:
-        pending_outputs["charging_lut"] = output_paths.grid_vdist["lut"]
-    if needs_surface_vdist:
-        pending_outputs["surface_charging_lut"] = output_paths.surface_vdist["lut"]
-    record_step(
-        manifest,
-        name="build_vdist_luts",
-        status="pending_external",
-        inputs={"field_snapshot": None, "plasma_toml": plasma},
-        outputs=pending_outputs,
-        notes="Provide a field snapshot before running requested vdist workflows.",
+def _vdist_prepare_paths(output_paths: _PrepareOutputPaths) -> VdistPreparePaths:
+    return VdistPreparePaths(
+        output=output_paths.output,
+        grid=output_paths.grid_vdist,
+        surface=output_paths.surface_vdist,
+        runner=output_paths.vdist_runner,
     )
-
-
-def _record_and_write_vdist_runner(
-    manifest: dict[str, Any],
-    *,
-    output_paths: _PrepareOutputPaths,
-    target_mode: str,
-    targets: tuple[str, ...],
-    progress: Callable[[str], None] | None,
-) -> None:
-    record_step(
-        manifest,
-        name="build_vdist_runner",
-        status="running",
-        inputs={
-            "vdist_targets": target_mode,
-            "vdist_grid_runlist": output_paths.grid_vdist["runlist"],
-            "vdist_surface_runlist": output_paths.surface_vdist["runlist"],
-        },
-        outputs={
-            "vdist_runner": output_paths.vdist_runner["job"],
-            "vdist_runner_script": output_paths.vdist_runner["script"],
-            "vdist_runner_workdir": output_paths.vdist_runner["workdir"],
-        },
-        notes="Writes the aggregate vdist job entry point for scheduler submission.",
-    )
-    _write_vdist_runner(output_paths.output, targets=targets, progress=progress)
-    last_step(manifest)["status"] = "done"
 
 
 def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Path:
@@ -856,58 +714,6 @@ def _release_workdir_for_manifest(release_dir: Path, workdir: str | None) -> Pat
     if path.is_absolute():
         return path
     return release_dir / path
-
-
-def _write_vdist_runner(
-    output: Path,
-    *,
-    targets: tuple[str, ...],
-    progress: Callable[[str], None] | None = None,
-) -> None:
-    paths = vdist_runner_paths(output)
-    paths["workdir"].mkdir(parents=True, exist_ok=True)
-    target_lines = "\n".join(f'run_one "{target}"' for target in targets)
-    script = "\n".join(
-        [
-            "#!/usr/bin/env bash",
-            "set -euo pipefail",
-            'ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
-            'KEEP_GOING="${DRIFT_VDIST_KEEP_GOING:-1}"',
-            "",
-            "run_one() {",
-            '  local target="$1"',
-            '  local runlist="$ROOT/$target/runlist.csv"',
-            '  local log="$ROOT/$target/execution.csv"',
-            '  if [[ ! -f "$runlist" ]]; then',
-            '    echo "missing $target vdist runlist: $runlist" >&2',
-            "    return 1",
-            "  fi",
-            '  echo "run $target vdist: $runlist"',
-            '  if [[ "$KEEP_GOING" == "1" || "$KEEP_GOING" == "true" ]]; then',
-            '    drift run-vdist-runlist --runlist "$runlist" --log "$log" --keep-going',
-            "  else",
-            '    drift run-vdist-runlist --runlist "$runlist" --log "$log"',
-            "  fi",
-            "}",
-            "",
-            target_lines,
-            "",
-        ]
-    )
-    job = "\n".join(
-        [
-            "#!/usr/bin/env bash",
-            "set -euo pipefail",
-            'cd "$(dirname "${BASH_SOURCE[0]}")"',
-            "bash ./run_vdist.sh",
-            "",
-        ]
-    )
-    _progress(progress, f"writing aggregate vdist runner {paths['job']}")
-    paths["script"].write_text(script, encoding="utf-8")
-    paths["job"].write_text(job, encoding="utf-8")
-    paths["script"].chmod(0o755)
-    paths["job"].chmod(0o755)
 
 
 def _prepare_beach_case_plan(
@@ -1040,278 +846,6 @@ def _execute_beach_case_plan(
         command_template=command_template,
         release_config_path=release_config,
         assignment_path=paths.assignment_path,
-    )
-
-
-def _prepare_vdist_target(
-    manifest: dict[str, Any],
-    *,
-    field_for_tables: Path,
-    target: str,
-    jobs_path: Path,
-    runlist_path: Path,
-    execution_path: Path,
-    currents_path: Path,
-    lut_path: Path,
-    plasma: Path | None,
-    vdist_command_template: str | None,
-    vdist_workdir: str | None,
-    vdist_psi_grid: list[float] | None,
-    vdist_input_units: str,
-    vdist_output_units: str,
-    vdist_max_grid_targets: int | None,
-    vdist_max_surface_targets: int | None,
-    vdist_grid_selection: str,
-    vdist_surface_selection: str,
-    vdist_interpolation_neighbors: int,
-    vdist_velocity_range_config: Any,
-    execute: bool,
-    run_vdist: bool,
-    progress: Callable[[str], None] | None = None,
-) -> None:
-    target_paths = _vdist_target_paths(
-        target=target,
-        jobs_path=jobs_path,
-        runlist_path=runlist_path,
-        execution_path=execution_path,
-        currents_path=currents_path,
-        lut_path=lut_path,
-        vdist_workdir=vdist_workdir,
-    )
-    _record_and_build_vdist_jobs(
-        manifest,
-        target_paths,
-        field_for_tables=field_for_tables,
-        plasma=plasma,
-        vdist_input_units=vdist_input_units,
-        vdist_max_grid_targets=vdist_max_grid_targets,
-        vdist_max_surface_targets=vdist_max_surface_targets,
-        vdist_grid_selection=vdist_grid_selection,
-        vdist_surface_selection=vdist_surface_selection,
-        vdist_velocity_range_config=vdist_velocity_range_config,
-        execute=execute,
-        progress=progress,
-    )
-    _record_and_build_vdist_runlist(
-        manifest,
-        target_paths,
-        plasma=plasma,
-        vdist_command_template=vdist_command_template,
-        vdist_psi_grid=vdist_psi_grid,
-        vdist_input_units=vdist_input_units,
-        vdist_output_units=vdist_output_units,
-        execute=execute,
-        progress=progress,
-    )
-    if execute and run_vdist:
-        _run_collect_import_vdist(
-            manifest,
-            target_paths,
-            field_for_tables=field_for_tables,
-            plasma=plasma,
-            vdist_command_template=vdist_command_template,
-            vdist_output_units=vdist_output_units,
-            vdist_interpolation_neighbors=vdist_interpolation_neighbors,
-            progress=progress,
-        )
-    else:
-        _record_pending_vdist_lut(manifest, target_paths, field_for_tables=field_for_tables, plasma=plasma)
-
-
-def _vdist_target_paths(
-    *,
-    target: str,
-    jobs_path: Path,
-    runlist_path: Path,
-    execution_path: Path,
-    currents_path: Path,
-    lut_path: Path,
-    vdist_workdir: str | None,
-) -> _VdistTargetPaths:
-    target_workdir = _target_vdist_workdir(vdist_workdir, target)
-    return _VdistTargetPaths(
-        target=target,
-        jobs_path=jobs_path,
-        runlist_path=runlist_path,
-        execution_path=execution_path,
-        currents_path=currents_path,
-        lut_path=lut_path,
-        workdir=target_workdir,
-        workdir_path=_runlist_workdir_for_manifest(runlist_path, target_workdir),
-        lut_output_key="charging_lut" if target == "grid" else "surface_charging_lut",
-    )
-
-
-def _record_and_build_vdist_jobs(
-    manifest: dict[str, Any],
-    target_paths: _VdistTargetPaths,
-    *,
-    field_for_tables: Path,
-    plasma: Path | None,
-    vdist_input_units: str,
-    vdist_max_grid_targets: int | None,
-    vdist_max_surface_targets: int | None,
-    vdist_grid_selection: str,
-    vdist_surface_selection: str,
-    vdist_velocity_range_config: Any,
-    execute: bool,
-    progress: Callable[[str], None] | None,
-) -> None:
-    target = target_paths.target
-    record_step(
-        manifest,
-        name=f"build_{target}_vdist_jobs",
-        status=run_status(execute),
-        inputs={
-            "field_snapshot": field_for_tables,
-            "targets": target,
-            "input_units": vdist_input_units,
-            "max_grid_targets": vdist_max_grid_targets if target == "grid" else None,
-            "max_surface_targets": vdist_max_surface_targets if target == "surface" else None,
-            "grid_selection": vdist_grid_selection if target == "grid" else None,
-            "surface_selection": vdist_surface_selection if target == "surface" else None,
-        },
-        outputs={"vdist_jobs": target_paths.jobs_path},
-        notes=f"Builds {target} targets with background phi/E context for vdist-solver-fortran.",
-    )
-    if execute:
-        _progress(progress, f"building {target} vdist jobs {target_paths.jobs_path}")
-        build_vdist_jobs(
-            field_path=str(field_for_tables),
-            output_path=str(target_paths.jobs_path),
-            targets=target,
-            velocity_range_config=vdist_velocity_range_config,
-            input_unit_system=vdist_input_units,
-            plasma_toml=None if plasma is None else str(plasma),
-            max_grid_targets=vdist_max_grid_targets if target == "grid" else None,
-            grid_selection=vdist_grid_selection,
-            max_surface_targets=vdist_max_surface_targets if target == "surface" else None,
-            surface_selection=vdist_surface_selection,
-        )
-        last_step(manifest)["status"] = "done"
-
-
-def _record_and_build_vdist_runlist(
-    manifest: dict[str, Any],
-    target_paths: _VdistTargetPaths,
-    *,
-    plasma: Path | None,
-    vdist_command_template: str | None,
-    vdist_psi_grid: list[float] | None,
-    vdist_input_units: str,
-    vdist_output_units: str,
-    execute: bool,
-    progress: Callable[[str], None] | None,
-) -> None:
-    target = target_paths.target
-    record_step(
-        manifest,
-        name=f"build_{target}_vdist_runlist",
-        status=run_status(execute),
-        inputs={
-            "vdist_jobs": target_paths.jobs_path,
-            "command_template": vdist_command_template,
-            "psi_grid": vdist_psi_grid,
-            "input_units": vdist_input_units,
-            "output_units": vdist_output_units,
-        },
-        outputs={
-            "vdist_runlist": target_paths.runlist_path,
-            "vdist_workdir": target_paths.workdir_path,
-        },
-        notes=f"Creates per-{target} current-phi job JSON files and job.sh scripts.",
-    )
-    if execute:
-        _progress(progress, f"building {target} vdist runlist {target_paths.runlist_path}")
-        target_paths.workdir_path.mkdir(parents=True, exist_ok=True)
-        build_vdist_runlist(
-            jobs_path=str(target_paths.jobs_path),
-            output_path=str(target_paths.runlist_path),
-            workdir=target_paths.workdir,
-            command_template=None if vdist_command_template is None else str(vdist_command_template),
-            psi_grid=vdist_psi_grid,
-            input_unit_system=vdist_input_units,
-            plasma_toml=None if plasma is None else str(plasma),
-        )
-        last_step(manifest)["status"] = "done"
-
-
-def _run_collect_import_vdist(
-    manifest: dict[str, Any],
-    target_paths: _VdistTargetPaths,
-    *,
-    field_for_tables: Path,
-    plasma: Path | None,
-    vdist_command_template: str | None,
-    vdist_output_units: str,
-    vdist_interpolation_neighbors: int,
-    progress: Callable[[str], None] | None,
-) -> None:
-    target = target_paths.target
-    if vdist_command_template is None or str(vdist_command_template).strip() == "":
-        raise ValueError("running vdist requires [vdist] command_template or --vdist-command-template")
-    record_step(
-        manifest,
-        name=f"run_{target}_vdist_runlist",
-        status="running",
-        inputs={"vdist_runlist": target_paths.runlist_path},
-        outputs={"vdist_execution": target_paths.execution_path},
-        notes=f"Runs vdist-solver-fortran/current wrapper for each {target} target.",
-    )
-    _progress(progress, f"running {target} vdist runlist {target_paths.runlist_path}")
-    run_vdist_runlist(runlist_path=str(target_paths.runlist_path), log_path=str(target_paths.execution_path))
-    last_step(manifest)["status"] = "done"
-
-    record_step(
-        manifest,
-        name=f"collect_{target}_vdist_currents",
-        status="running",
-        inputs={"vdist_runlist": target_paths.runlist_path},
-        outputs={"vdist_currents": target_paths.currents_path},
-        notes=f"Collects {target} current CSV outputs into a dense current-phi table.",
-    )
-    _progress(progress, f"collecting {target} vdist currents {target_paths.currents_path}")
-    collect_vdist_currents(runlist_path=str(target_paths.runlist_path), output_path=str(target_paths.currents_path))
-    last_step(manifest)["status"] = "done"
-
-    record_step(
-        manifest,
-        name=f"import_{target}_vdist_currents",
-        status="running",
-        inputs={"vdist_currents": target_paths.currents_path},
-        outputs={target_paths.lut_output_key: target_paths.lut_path},
-        notes=f"Converts {target} current sweeps into a canonical charging_lut product.",
-    )
-    _progress(progress, f"importing {target} vdist currents into {target_paths.lut_path}")
-    import_vdist_currents(
-        input_path=str(target_paths.currents_path),
-        output_path=str(target_paths.lut_path),
-        input_unit_system=vdist_output_units,
-        plasma_toml=None if plasma is None else str(plasma),
-        field_path=str(field_for_tables),
-        interpolation_neighbors=vdist_interpolation_neighbors,
-    )
-    last_step(manifest)["status"] = "done"
-
-
-def _record_pending_vdist_lut(
-    manifest: dict[str, Any],
-    target_paths: _VdistTargetPaths,
-    *,
-    field_for_tables: Path,
-    plasma: Path | None,
-) -> None:
-    target = target_paths.target
-    record_step(
-        manifest,
-        name=f"build_{target}_charging_lut_with_vdist_solver",
-        status="pending_external",
-        inputs={"field_snapshot": field_for_tables, "plasma_toml": plasma},
-        outputs={target_paths.lut_output_key: target_paths.lut_path},
-        notes=(
-            f"Run the {target} vdist-solver-fortran/current-phi workflow, "
-            "or use drift pre-sim with a command_template."
-        ),
     )
 
 

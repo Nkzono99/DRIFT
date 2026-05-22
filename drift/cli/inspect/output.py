@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 
 from drift.analysis import Drift
-from drift.cli.inspect_utils import json_value, print_summary, write_summary_if_requested
+from drift.cli.inspect.utils import json_value, print_summary, write_summary_if_requested
 
 
 def inspect_output(

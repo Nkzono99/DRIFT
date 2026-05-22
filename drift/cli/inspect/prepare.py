@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from drift.cli.inspect_utils import print_summary, write_summary_if_requested
+from drift.cli.inspect.utils import print_summary, write_summary_if_requested
 
 
 def inspect_prepare(*, input_path: str, output_path: str | None = None) -> dict[str, object]:

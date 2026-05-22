@@ -6,7 +6,7 @@ from typing import Any
 import h5py
 import numpy as np
 
-from drift.cli.inspect_utils import print_summary, write_summary_if_requested
+from drift.cli.inspect.utils import print_summary, write_summary_if_requested
 
 
 def inspect_beach(

@@ -21,11 +21,11 @@ from drift.cli import build_parser
 from drift.cli.build_kernels import build_charging_kernels, build_release_kernels
 from drift.cli.import_mpiemses import main as import_mpiemses_main
 from drift.cli.init import init_workspace
-from drift.cli.inspect_charging_lut import inspect_charging_lut
-from drift.cli.inspect_field import inspect_field
-from drift.cli.inspect_release_kernels import inspect_release_kernels
-from drift.cli.inspect_prepare import inspect_prepare
-from drift.cli.inspect_beach import inspect_beach
+from drift.cli.inspect.beach import inspect_beach
+from drift.cli.inspect.charging_lut import inspect_charging_lut
+from drift.cli.inspect.field import inspect_field
+from drift.cli.inspect.prepare import inspect_prepare
+from drift.cli.inspect.release_kernels import inspect_release_kernels
 from drift.cli.validate import VALIDATION_CASES
 from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0

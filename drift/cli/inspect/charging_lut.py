@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from drift.cli.inspect_utils import numeric_range, print_summary, write_summary_if_requested
+from drift.cli.inspect.utils import numeric_range, print_summary, write_summary_if_requested
 from drift.io.charging_lut import ChargingLUT
 
 

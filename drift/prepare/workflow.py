@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
@@ -36,6 +37,17 @@ from drift.workspace import (
     PLASMA_TOML,
     RELEASE_CONFIG_FILE,
 )
+
+
+@dataclass(frozen=True)
+class _PrepareOutputPaths:
+    output: Path
+    release_dir: Path
+    generated_field: Path
+    generated_release: Path
+    grid_vdist: dict[str, Path]
+    surface_vdist: dict[str, Path]
+    vdist_runner: dict[str, Path]
 
 
 def prepare_phase(
@@ -172,72 +184,28 @@ def prepare_phase(
         f"charging_lut={string_or_none(charging_lut)}, release_kernels={string_or_none(release_kernel)}",
     )
 
-    release_dir = output / "release_kernels"
-    grid_vdist = vdist_paths(output, "grid")
-    surface_vdist = vdist_paths(output, "surface")
-    vdist_runner = vdist_runner_paths(output)
-    for directory in (
-        vdist_runner["workdir"],
-        grid_vdist["root"],
-        grid_vdist["workdir"],
-        surface_vdist["root"],
-        surface_vdist["workdir"],
-        release_dir,
-    ):
-        directory.mkdir(parents=True, exist_ok=True)
+    output_paths = _prepare_output_paths(output)
+    _ensure_prepare_directories(output_paths)
     _progress(progress, "ensured prepare work directories")
 
-    generated_field = output / "field_snapshot.h5"
-    generated_release = release_dir / "release_kernels.h5"
     field_for_tables = field
-    manifest: dict[str, Any] = {
-        "schema": "drift.prepare_manifest",
-        "version": "0.1.0-dev",
-        "config": str(config_file),
-        "execute": bool(execute),
-        "run_vdist": bool(run_vdist),
-        "inputs": {
-            "mpiemses_output": string_or_none(emses_dir),
-            "plasma_toml": string_or_none(plasma),
-            "field_snapshot": string_or_none(field),
-            "charging_lut": string_or_none(charging_lut),
-            "surface_charging_lut": string_or_none(surface_charging_lut),
-            "release_kernels": string_or_none(release_kernel),
-            "beach": string_or_none(beach_history),
-            "release_config": string_or_none(release_config),
-            "surface_velocity_distribution": string_or_none(surface_velocity_distribution),
-        },
-        "outputs": {
-            "field_snapshot": str(generated_field if emses_dir is not None else field) if field or emses_dir else None,
-            "release_kernels": str(generated_release if release_kernel is None else release_kernel),
-            "vdist_grid_jobs": str(grid_vdist["jobs"]),
-            "vdist_grid_runlist": str(grid_vdist["runlist"]),
-            "vdist_surface_jobs": str(surface_vdist["jobs"]),
-            "vdist_surface_runlist": str(surface_vdist["runlist"]),
-            "vdist_runner": str(vdist_runner["job"]),
-            "vdist_runner_script": str(vdist_runner["script"]),
-            "vdist_runner_workdir": str(vdist_runner["workdir"]),
-            "vdist_grid_execution": str(grid_vdist["execution"]),
-            "vdist_surface_execution": str(surface_vdist["execution"]),
-            "vdist_grid_currents": str(grid_vdist["currents"]),
-            "vdist_surface_currents": str(surface_vdist["currents"]),
-            "beach_case_plan": str(release_dir / "beach_case_plan.csv"),
-            "release_kernel_assignment": str(release_dir / "release_kernel_assignment.csv"),
-            "release_kernel_workdir": str(_release_workdir_for_manifest(release_dir, beach_workdir)),
-            "charging_lut": (
-                str(grid_vdist["lut"])
-                if charging_lut is None and vdist_target_mode in {"grid", "both"}
-                else string_or_none(charging_lut)
-            ),
-            "surface_charging_lut": (
-                str(surface_vdist["lut"])
-                if surface_charging_lut is None and vdist_target_mode in {"surface", "both"}
-                else string_or_none(surface_charging_lut)
-            ),
-            "manifest": str(output / "prepare_manifest.json"),
-        },
-        "steps": [],
-    }
+    manifest = _initial_prepare_manifest(
+        config_file=config_file,
+        output_paths=output_paths,
+        execute=execute,
+        run_vdist=run_vdist,
+        emses_dir=emses_dir,
+        plasma=plasma,
+        field=field,
+        charging_lut=charging_lut,
+        surface_charging_lut=surface_charging_lut,
+        release_kernel=release_kernel,
+        beach_history=beach_history,
+        release_config=release_config,
+        surface_velocity_distribution=surface_velocity_distribution,
+        vdist_target_mode=vdist_target_mode,
+        beach_workdir=beach_workdir,
+    )
 
     if beach_representative_count is not None and int(beach_representative_count) < 0:
         raise ValueError("beach representative count must be non-negative")
@@ -248,14 +216,14 @@ def prepare_phase(
             name="import_mpiemses_field_snapshot",
             status=run_status(execute),
             inputs={"output_directory": emses_dir, "plasma_toml": plasma},
-            outputs={"field_snapshot": generated_field},
+            outputs={"field_snapshot": output_paths.generated_field},
         )
         if execute:
             _progress(progress, f"importing MPIEMSES field snapshot from {emses_dir}")
             snapshot = load_mpiemses_field_snapshot(output_directory=emses_dir, plasma_toml=plasma)
-            _progress(progress, f"writing imported field snapshot {generated_field}")
-            snapshot.write(generated_field)
-            field_for_tables = generated_field
+            _progress(progress, f"writing imported field snapshot {output_paths.generated_field}")
+            snapshot.write(output_paths.generated_field)
+            field_for_tables = output_paths.generated_field
             last_step(manifest)["status"] = "done"
 
     if field_for_tables is None:
@@ -264,14 +232,14 @@ def prepare_phase(
             name="provide_field_snapshot",
             status="missing_input",
             inputs={"field_snapshot": None, "mpiemses_output": emses_dir},
-            outputs={"field_snapshot": generated_field},
+            outputs={"field_snapshot": output_paths.generated_field},
         )
 
     needs_grid_vdist = vdist_target_mode in {"grid", "both"} and charging_lut is None
     needs_surface_vdist = vdist_target_mode in {"surface", "both"} and surface_charging_lut is None
     vdist_requests = (
-        ("grid", needs_grid_vdist, grid_vdist, "charging_lut"),
-        ("surface", needs_surface_vdist, surface_vdist, "surface_charging_lut"),
+        ("grid", needs_grid_vdist, output_paths.grid_vdist, "charging_lut"),
+        ("surface", needs_surface_vdist, output_paths.surface_vdist, "surface_charging_lut"),
     )
     runner_targets = tuple(target for target, needed, _, _ in vdist_requests if needed)
     if needs_grid_vdist or needs_surface_vdist:
@@ -315,9 +283,9 @@ def prepare_phase(
         else:
             pending_outputs: dict[str, Path] = {}
             if needs_grid_vdist:
-                pending_outputs["charging_lut"] = grid_vdist["lut"]
+                pending_outputs["charging_lut"] = output_paths.grid_vdist["lut"]
             if needs_surface_vdist:
-                pending_outputs["surface_charging_lut"] = surface_vdist["lut"]
+                pending_outputs["surface_charging_lut"] = output_paths.surface_vdist["lut"]
             record_step(
                 manifest,
                 name="build_vdist_luts",
@@ -334,13 +302,13 @@ def prepare_phase(
             status="running",
             inputs={
                 "vdist_targets": vdist_target_mode,
-                "vdist_grid_runlist": grid_vdist["runlist"],
-                "vdist_surface_runlist": surface_vdist["runlist"],
+                "vdist_grid_runlist": output_paths.grid_vdist["runlist"],
+                "vdist_surface_runlist": output_paths.surface_vdist["runlist"],
             },
             outputs={
-                "vdist_runner": vdist_runner["job"],
-                "vdist_runner_script": vdist_runner["script"],
-                "vdist_runner_workdir": vdist_runner["workdir"],
+                "vdist_runner": output_paths.vdist_runner["job"],
+                "vdist_runner_script": output_paths.vdist_runner["script"],
+                "vdist_runner_workdir": output_paths.vdist_runner["workdir"],
             },
             notes="Writes the aggregate vdist job entry point for scheduler submission.",
         )
@@ -351,7 +319,7 @@ def prepare_phase(
         _prepare_beach_case_plan(
             manifest,
             field_for_tables=field_for_tables,
-            output=release_dir,
+            output=output_paths.release_dir,
             representative_count=int(beach_representative_count),
             currents_path=_surface_vdist_currents_for_plan(output, vdist_target_mode),
             velocity_distribution_path=surface_velocity_distribution,
@@ -386,21 +354,21 @@ def prepare_phase(
                 "beach": beach_history,
                 "release_config": release_config,
             },
-            outputs={"release_kernels": generated_release},
+            outputs={"release_kernels": output_paths.generated_release},
         )
         if execute:
-            _progress(progress, f"building release kernels {generated_release}")
-            assignment_path = release_dir / "release_kernel_assignment.csv"
+            _progress(progress, f"building release kernels {output_paths.generated_release}")
+            assignment_path = output_paths.release_dir / "release_kernel_assignment.csv"
             build_simple_release_kernel(
                 field_path=str(field_for_tables),
                 config_path=str(release_config),
-                output_path=str(generated_release),
+                output_path=str(output_paths.generated_release),
                 beach_path=str(beach_history),
                 charging_lut_path=None if surface_charging_lut is None else str(surface_charging_lut),
                 assignment_path=str(assignment_path) if assignment_path.exists() else None,
                 require_beach=True,
             )
-            release_kernel = generated_release
+            release_kernel = output_paths.generated_release
             manifest["inputs"]["release_kernels"] = str(release_kernel)
             last_step(manifest)["status"] = "done"
     elif release_kernel is None:
@@ -445,6 +413,105 @@ def _resolve_product_input_path(
     if path is not None:
         return path
     return existing_output_path(fallback_output, fallback_relative)
+
+
+def _prepare_output_paths(output: Path) -> _PrepareOutputPaths:
+    release_dir = output / "release_kernels"
+    return _PrepareOutputPaths(
+        output=output,
+        release_dir=release_dir,
+        generated_field=output / "field_snapshot.h5",
+        generated_release=release_dir / "release_kernels.h5",
+        grid_vdist=vdist_paths(output, "grid"),
+        surface_vdist=vdist_paths(output, "surface"),
+        vdist_runner=vdist_runner_paths(output),
+    )
+
+
+def _ensure_prepare_directories(paths: _PrepareOutputPaths) -> None:
+    for directory in (
+        paths.vdist_runner["workdir"],
+        paths.grid_vdist["root"],
+        paths.grid_vdist["workdir"],
+        paths.surface_vdist["root"],
+        paths.surface_vdist["workdir"],
+        paths.release_dir,
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
+
+
+def _initial_prepare_manifest(
+    *,
+    config_file: Path,
+    output_paths: _PrepareOutputPaths,
+    execute: bool,
+    run_vdist: bool,
+    emses_dir: Path | None,
+    plasma: Path | None,
+    field: Path | None,
+    charging_lut: Path | None,
+    surface_charging_lut: Path | None,
+    release_kernel: Path | None,
+    beach_history: Path | None,
+    release_config: Path | None,
+    surface_velocity_distribution: Path | None,
+    vdist_target_mode: str,
+    beach_workdir: str | None,
+) -> dict[str, Any]:
+    return {
+        "schema": "drift.prepare_manifest",
+        "version": "0.1.0-dev",
+        "config": str(config_file),
+        "execute": bool(execute),
+        "run_vdist": bool(run_vdist),
+        "inputs": {
+            "mpiemses_output": string_or_none(emses_dir),
+            "plasma_toml": string_or_none(plasma),
+            "field_snapshot": string_or_none(field),
+            "charging_lut": string_or_none(charging_lut),
+            "surface_charging_lut": string_or_none(surface_charging_lut),
+            "release_kernels": string_or_none(release_kernel),
+            "beach": string_or_none(beach_history),
+            "release_config": string_or_none(release_config),
+            "surface_velocity_distribution": string_or_none(surface_velocity_distribution),
+        },
+        "outputs": {
+            "field_snapshot": (
+                str(output_paths.generated_field if emses_dir is not None else field)
+                if field or emses_dir
+                else None
+            ),
+            "release_kernels": str(
+                output_paths.generated_release if release_kernel is None else release_kernel
+            ),
+            "vdist_grid_jobs": str(output_paths.grid_vdist["jobs"]),
+            "vdist_grid_runlist": str(output_paths.grid_vdist["runlist"]),
+            "vdist_surface_jobs": str(output_paths.surface_vdist["jobs"]),
+            "vdist_surface_runlist": str(output_paths.surface_vdist["runlist"]),
+            "vdist_runner": str(output_paths.vdist_runner["job"]),
+            "vdist_runner_script": str(output_paths.vdist_runner["script"]),
+            "vdist_runner_workdir": str(output_paths.vdist_runner["workdir"]),
+            "vdist_grid_execution": str(output_paths.grid_vdist["execution"]),
+            "vdist_surface_execution": str(output_paths.surface_vdist["execution"]),
+            "vdist_grid_currents": str(output_paths.grid_vdist["currents"]),
+            "vdist_surface_currents": str(output_paths.surface_vdist["currents"]),
+            "beach_case_plan": str(output_paths.release_dir / "beach_case_plan.csv"),
+            "release_kernel_assignment": str(output_paths.release_dir / "release_kernel_assignment.csv"),
+            "release_kernel_workdir": str(_release_workdir_for_manifest(output_paths.release_dir, beach_workdir)),
+            "charging_lut": (
+                str(output_paths.grid_vdist["lut"])
+                if charging_lut is None and vdist_target_mode in {"grid", "both"}
+                else string_or_none(charging_lut)
+            ),
+            "surface_charging_lut": (
+                str(output_paths.surface_vdist["lut"])
+                if surface_charging_lut is None and vdist_target_mode in {"surface", "both"}
+                else string_or_none(surface_charging_lut)
+            ),
+            "manifest": str(output_paths.output / "prepare_manifest.json"),
+        },
+        "steps": [],
+    }
 
 
 def _runlist_workdir_for_manifest(runlist_path: Path, workdir: str) -> Path:

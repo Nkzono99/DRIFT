@@ -78,6 +78,40 @@ class _BeachCasePlanPaths:
         }
 
 
+@dataclass(frozen=True)
+class _ResolvedPrepareInputs:
+    emses_dir: Path | None
+    plasma: Path | None
+    field: Path | None
+    charging_lut: Path | None
+    surface_charging_lut: Path | None
+    release_kernel: Path | None
+    beach_history: Path | None
+    release_config: Path | None
+    surface_velocity_distribution: Path | None
+    vdist_command_template: str | None
+    vdist_workdir: str | None
+    vdist_psi_grid: list[float] | None
+    vdist_input_units: str
+    vdist_output_units: str
+    vdist_max_grid_targets: int
+    vdist_max_surface_targets: int
+    vdist_grid_selection: str
+    vdist_surface_selection: str
+    vdist_interpolation_neighbors: int
+    vdist_velocity_range_config: Any
+    vdist_target_mode: str
+    beach_representative_count: int | None
+    beach_assignment_neighbors: int
+    beach_assignment_sigma: float | None
+    beach_velocity_metric: str
+    beach_velocity_weight: float | None
+    beach_feature_weight: float | None
+    beach_velocity_radial_bins: int | None
+    beach_command_template: str | None
+    beach_workdir: str | None
+
+
 def prepare_phase(
     *,
     config_path: str,
@@ -114,102 +148,44 @@ def prepare_phase(
     _progress(progress, f"using prepare output directory {output}")
     output.mkdir(parents=True, exist_ok=True)
 
-    fields = _section(config, "fields")
-    charging = _section(config, "charging")
-    source = _section(config, "source")
-    beach_cases = _section(config, "beach_cases")
-    vdist = _section(config, "vdist")
-    vdist_velocity_range = _section(config, "vdist_velocity_range")
-
-    emses_dir = (
-        resolve_optional_path(mpiemses_output, base_dir)
-        or resolve_optional_path(fields.get("emses_output_directory"), base_dir)
-    )
-    plasma = (
-        resolve_optional_path(plasma_toml, base_dir)
-        or existing_or_none(resolve_optional_path(fields.get("plasma_toml"), base_dir))
-        or existing_workspace_path(workspace_dir, PLASMA_TOML)
-    )
-    field = _resolve_product_input_path(
-        explicit=field_path,
-        section_value=fields.get("field_snapshot"),
-        fallback_output=output,
-        fallback_relative="field_snapshot.h5",
+    resolved = _resolve_prepare_inputs(
+        config=config,
         base_dir=base_dir,
+        workspace_dir=workspace_dir,
+        output=output,
+        mpiemses_output=mpiemses_output,
+        plasma_toml=plasma_toml,
+        field_path=field_path,
+        charging_lut_path=charging_lut_path,
+        surface_charging_lut_path=surface_charging_lut_path,
+        release_kernel_path=release_kernel_path,
+        beach_path=beach_path,
+        release_config_path=release_config_path,
+        vdist_targets=vdist_targets,
+        vdist_command_template=vdist_command_template,
+        vdist_workdir=vdist_workdir,
+        vdist_psi_grid=vdist_psi_grid,
+        vdist_input_units=vdist_input_units,
+        vdist_max_grid_targets=vdist_max_grid_targets,
+        vdist_max_surface_targets=vdist_max_surface_targets,
+        beach_representative_count=beach_representative_count,
+        beach_command_template=beach_command_template,
+        beach_workdir=beach_workdir,
     )
-    charging_lut = _resolve_product_input_path(
-        explicit=charging_lut_path,
-        section_value=charging.get("charging_lut"),
-        fallback_output=output,
-        fallback_relative="vdist/grid/charging_lut.h5",
-        base_dir=base_dir,
-    )
-    surface_charging_lut = _resolve_product_input_path(
-        explicit=surface_charging_lut_path,
-        section_value=charging.get("surface_charging_lut"),
-        fallback_output=output,
-        fallback_relative="vdist/surface/surface_charging_lut.h5",
-        base_dir=base_dir,
-    )
-    release_kernel = _resolve_product_input_path(
-        explicit=release_kernel_path,
-        section_value=source.get("release_kernels"),
-        fallback_output=output,
-        fallback_relative="release_kernels/release_kernels.h5",
-        base_dir=base_dir,
-    )
-    beach_history = resolve_optional_path(beach_path, base_dir)
-    release_config = (
-        resolve_optional_path(release_config_path, base_dir)
-        or existing_workspace_path(workspace_dir, RELEASE_CONFIG_FILE)
-    )
-    surface_velocity_distribution = (
-        resolve_optional_path(beach_cases.get("velocity_distribution"), base_dir)
-    )
-    if vdist_command_template is None and vdist.get("command_template") is not None:
-        vdist_command_template = str(vdist.get("command_template"))
-    if vdist_workdir is None and vdist.get("workdir") is not None:
-        vdist_workdir = str(vdist.get("workdir"))
-    if vdist_psi_grid is None:
-        vdist_psi_grid = float_list(vdist.get("psi_grid"))
-    if vdist_input_units is None:
-        vdist_input_units = str(vdist.get("input_unit_system", "emses" if plasma else "si"))
-    vdist_output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
-    if vdist_max_grid_targets is None:
-        vdist_max_grid_targets = optional_int(vdist.get("max_grid_targets"))
-    if vdist_max_grid_targets is None:
-        vdist_max_grid_targets = DEFAULT_MAX_VDIST_TARGETS
-    if vdist_max_surface_targets is None:
-        vdist_max_surface_targets = optional_int(vdist.get("max_surface_targets"))
-    if vdist_max_surface_targets is None:
-        vdist_max_surface_targets = DEFAULT_MAX_VDIST_TARGETS
-    vdist_grid_selection = str(vdist.get("grid_selection", "feature_stratified"))
-    vdist_surface_selection = str(vdist.get("surface_selection", "feature_stratified"))
-    vdist_interpolation_neighbors = optional_int(vdist.get("interpolation_neighbors"))
-    if vdist_interpolation_neighbors is None:
-        vdist_interpolation_neighbors = 4
-    vdist_velocity_range_config = velocity_range_config_from_mapping(vdist_velocity_range)
-    if beach_representative_count is None:
-        beach_representative_count = optional_int(beach_cases.get("representative_count"))
-    beach_assignment_neighbors = optional_int(beach_cases.get("assignment_neighbors"))
-    if beach_assignment_neighbors is None:
-        beach_assignment_neighbors = 3
-    beach_assignment_sigma = optional_float(beach_cases.get("assignment_sigma"))
-    beach_velocity_metric = str(beach_cases.get("velocity_distance_metric", "hellinger"))
-    beach_velocity_weight = optional_float(beach_cases.get("velocity_weight"))
-    beach_feature_weight = optional_float(beach_cases.get("feature_weight"))
-    beach_velocity_radial_bins = optional_int(beach_cases.get("velocity_radial_bins"))
-    if beach_command_template is None and beach_cases.get("command_template") is not None:
-        beach_command_template = str(beach_cases.get("command_template"))
-    if beach_workdir is None and beach_cases.get("workdir") is not None:
-        beach_workdir = str(beach_cases.get("workdir"))
-    vdist_target_mode = str(vdist_targets).lower()
-    target_names(vdist_target_mode)
+    emses_dir = resolved.emses_dir
+    plasma = resolved.plasma
+    field = resolved.field
+    charging_lut = resolved.charging_lut
+    surface_charging_lut = resolved.surface_charging_lut
+    release_kernel = resolved.release_kernel
+    beach_history = resolved.beach_history
+    release_config = resolved.release_config
     _progress(
         progress,
         "resolved inputs: "
-        f"field={string_or_none(field)}, plasma={string_or_none(plasma)}, "
-        f"charging_lut={string_or_none(charging_lut)}, release_kernels={string_or_none(release_kernel)}",
+        f"field={string_or_none(resolved.field)}, plasma={string_or_none(resolved.plasma)}, "
+        f"charging_lut={string_or_none(resolved.charging_lut)}, "
+        f"release_kernels={string_or_none(resolved.release_kernel)}",
     )
 
     output_paths = _prepare_output_paths(output)
@@ -222,20 +198,10 @@ def prepare_phase(
         output_paths=output_paths,
         execute=execute,
         run_vdist=run_vdist,
-        emses_dir=emses_dir,
-        plasma=plasma,
-        field=field,
-        charging_lut=charging_lut,
-        surface_charging_lut=surface_charging_lut,
-        release_kernel=release_kernel,
-        beach_history=beach_history,
-        release_config=release_config,
-        surface_velocity_distribution=surface_velocity_distribution,
-        vdist_target_mode=vdist_target_mode,
-        beach_workdir=beach_workdir,
+        resolved=resolved,
     )
 
-    if beach_representative_count is not None and int(beach_representative_count) < 0:
+    if resolved.beach_representative_count is not None and int(resolved.beach_representative_count) < 0:
         raise ValueError("beach representative count must be non-negative")
 
     if emses_dir is not None:
@@ -263,8 +229,8 @@ def prepare_phase(
             outputs={"field_snapshot": output_paths.generated_field},
         )
 
-    needs_grid_vdist = vdist_target_mode in {"grid", "both"} and charging_lut is None
-    needs_surface_vdist = vdist_target_mode in {"surface", "both"} and surface_charging_lut is None
+    needs_grid_vdist = resolved.vdist_target_mode in {"grid", "both"} and charging_lut is None
+    needs_surface_vdist = resolved.vdist_target_mode in {"surface", "both"} and surface_charging_lut is None
     vdist_requests = (
         ("grid", needs_grid_vdist, output_paths.grid_vdist, "charging_lut"),
         ("surface", needs_surface_vdist, output_paths.surface_vdist, "surface_charging_lut"),
@@ -286,17 +252,17 @@ def prepare_phase(
                     currents_path=paths["currents"],
                     lut_path=lut_path,
                     plasma=plasma,
-                    vdist_command_template=vdist_command_template,
-                    vdist_workdir=vdist_workdir,
-                    vdist_psi_grid=vdist_psi_grid,
-                    vdist_input_units=vdist_input_units,
-                    vdist_output_units=vdist_output_units,
-                    vdist_max_grid_targets=vdist_max_grid_targets,
-                    vdist_max_surface_targets=vdist_max_surface_targets,
-                    vdist_grid_selection=vdist_grid_selection,
-                    vdist_surface_selection=vdist_surface_selection,
-                    vdist_interpolation_neighbors=vdist_interpolation_neighbors,
-                    vdist_velocity_range_config=vdist_velocity_range_config,
+                    vdist_command_template=resolved.vdist_command_template,
+                    vdist_workdir=resolved.vdist_workdir,
+                    vdist_psi_grid=resolved.vdist_psi_grid,
+                    vdist_input_units=resolved.vdist_input_units,
+                    vdist_output_units=resolved.vdist_output_units,
+                    vdist_max_grid_targets=resolved.vdist_max_grid_targets,
+                    vdist_max_surface_targets=resolved.vdist_max_surface_targets,
+                    vdist_grid_selection=resolved.vdist_grid_selection,
+                    vdist_surface_selection=resolved.vdist_surface_selection,
+                    vdist_interpolation_neighbors=resolved.vdist_interpolation_neighbors,
+                    vdist_velocity_range_config=resolved.vdist_velocity_range_config,
                     execute=execute,
                     run_vdist=run_vdist,
                     progress=progress,
@@ -329,7 +295,7 @@ def prepare_phase(
             name="build_vdist_runner",
             status="running",
             inputs={
-                "vdist_targets": vdist_target_mode,
+                "vdist_targets": resolved.vdist_target_mode,
                 "vdist_grid_runlist": output_paths.grid_vdist["runlist"],
                 "vdist_surface_runlist": output_paths.surface_vdist["runlist"],
             },
@@ -343,22 +309,22 @@ def prepare_phase(
         _write_vdist_runner(output, targets=runner_targets, progress=progress)
         last_step(manifest)["status"] = "done"
 
-    if beach_representative_count is not None and int(beach_representative_count) > 0:
+    if resolved.beach_representative_count is not None and int(resolved.beach_representative_count) > 0:
         _prepare_beach_case_plan(
             manifest,
             field_for_tables=field_for_tables,
             output=output_paths.release_dir,
-            representative_count=int(beach_representative_count),
-            currents_path=_surface_vdist_currents_for_plan(output, vdist_target_mode),
-            velocity_distribution_path=surface_velocity_distribution,
-            velocity_metric=beach_velocity_metric,
-            velocity_weight=beach_velocity_weight,
-            feature_weight=beach_feature_weight,
-            velocity_radial_bins=beach_velocity_radial_bins,
-            neighbors=int(beach_assignment_neighbors),
-            sigma=beach_assignment_sigma,
-            command_template=beach_command_template,
-            workdir=beach_workdir,
+            representative_count=int(resolved.beach_representative_count),
+            currents_path=_surface_vdist_currents_for_plan(output, resolved.vdist_target_mode),
+            velocity_distribution_path=resolved.surface_velocity_distribution,
+            velocity_metric=resolved.beach_velocity_metric,
+            velocity_weight=resolved.beach_velocity_weight,
+            feature_weight=resolved.beach_feature_weight,
+            velocity_radial_bins=resolved.beach_velocity_radial_bins,
+            neighbors=int(resolved.beach_assignment_neighbors),
+            sigma=resolved.beach_assignment_sigma,
+            command_template=resolved.beach_command_template,
+            workdir=resolved.beach_workdir,
             release_config=release_config,
             execute=execute,
             progress=progress,
@@ -443,6 +409,148 @@ def _resolve_product_input_path(
     return existing_output_path(fallback_output, fallback_relative)
 
 
+def _resolve_prepare_inputs(
+    *,
+    config: dict[str, Any],
+    base_dir: Path,
+    workspace_dir: Path,
+    output: Path,
+    mpiemses_output: str | None,
+    plasma_toml: str | None,
+    field_path: str | None,
+    charging_lut_path: str | None,
+    surface_charging_lut_path: str | None,
+    release_kernel_path: str | None,
+    beach_path: str | None,
+    release_config_path: str | None,
+    vdist_targets: str,
+    vdist_command_template: str | None,
+    vdist_workdir: str | None,
+    vdist_psi_grid: list[float] | None,
+    vdist_input_units: str | None,
+    vdist_max_grid_targets: int | None,
+    vdist_max_surface_targets: int | None,
+    beach_representative_count: int | None,
+    beach_command_template: str | None,
+    beach_workdir: str | None,
+) -> _ResolvedPrepareInputs:
+    fields = _section(config, "fields")
+    charging = _section(config, "charging")
+    source = _section(config, "source")
+    beach_cases = _section(config, "beach_cases")
+    vdist = _section(config, "vdist")
+    vdist_velocity_range = _section(config, "vdist_velocity_range")
+
+    emses_dir = (
+        resolve_optional_path(mpiemses_output, base_dir)
+        or resolve_optional_path(fields.get("emses_output_directory"), base_dir)
+    )
+    plasma = (
+        resolve_optional_path(plasma_toml, base_dir)
+        or existing_or_none(resolve_optional_path(fields.get("plasma_toml"), base_dir))
+        or existing_workspace_path(workspace_dir, PLASMA_TOML)
+    )
+    field = _resolve_product_input_path(
+        explicit=field_path,
+        section_value=fields.get("field_snapshot"),
+        fallback_output=output,
+        fallback_relative="field_snapshot.h5",
+        base_dir=base_dir,
+    )
+    resolved_charging_lut = _resolve_product_input_path(
+        explicit=charging_lut_path,
+        section_value=charging.get("charging_lut"),
+        fallback_output=output,
+        fallback_relative="vdist/grid/charging_lut.h5",
+        base_dir=base_dir,
+    )
+    resolved_surface_charging_lut = _resolve_product_input_path(
+        explicit=surface_charging_lut_path,
+        section_value=charging.get("surface_charging_lut"),
+        fallback_output=output,
+        fallback_relative="vdist/surface/surface_charging_lut.h5",
+        base_dir=base_dir,
+    )
+    release_kernel = _resolve_product_input_path(
+        explicit=release_kernel_path,
+        section_value=source.get("release_kernels"),
+        fallback_output=output,
+        fallback_relative="release_kernels/release_kernels.h5",
+        base_dir=base_dir,
+    )
+    if vdist_command_template is None and vdist.get("command_template") is not None:
+        vdist_command_template = str(vdist.get("command_template"))
+    if vdist_workdir is None and vdist.get("workdir") is not None:
+        vdist_workdir = str(vdist.get("workdir"))
+    if vdist_psi_grid is None:
+        vdist_psi_grid = float_list(vdist.get("psi_grid"))
+    if vdist_input_units is None:
+        vdist_input_units = str(vdist.get("input_unit_system", "emses" if plasma else "si"))
+    vdist_output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
+    resolved_max_grid_targets = vdist_max_grid_targets
+    if resolved_max_grid_targets is None:
+        resolved_max_grid_targets = optional_int(vdist.get("max_grid_targets"))
+    if resolved_max_grid_targets is None:
+        resolved_max_grid_targets = DEFAULT_MAX_VDIST_TARGETS
+    resolved_max_surface_targets = vdist_max_surface_targets
+    if resolved_max_surface_targets is None:
+        resolved_max_surface_targets = optional_int(vdist.get("max_surface_targets"))
+    if resolved_max_surface_targets is None:
+        resolved_max_surface_targets = DEFAULT_MAX_VDIST_TARGETS
+    vdist_interpolation_neighbors = optional_int(vdist.get("interpolation_neighbors"))
+    if vdist_interpolation_neighbors is None:
+        vdist_interpolation_neighbors = 4
+    resolved_beach_representative_count = beach_representative_count
+    if resolved_beach_representative_count is None:
+        resolved_beach_representative_count = optional_int(beach_cases.get("representative_count"))
+    beach_assignment_neighbors = optional_int(beach_cases.get("assignment_neighbors"))
+    if beach_assignment_neighbors is None:
+        beach_assignment_neighbors = 3
+    if beach_command_template is None and beach_cases.get("command_template") is not None:
+        beach_command_template = str(beach_cases.get("command_template"))
+    if beach_workdir is None and beach_cases.get("workdir") is not None:
+        beach_workdir = str(beach_cases.get("workdir"))
+    vdist_target_mode = str(vdist_targets).lower()
+    target_names(vdist_target_mode)
+    return _ResolvedPrepareInputs(
+        emses_dir=emses_dir,
+        plasma=plasma,
+        field=field,
+        charging_lut=resolved_charging_lut,
+        surface_charging_lut=resolved_surface_charging_lut,
+        release_kernel=release_kernel,
+        beach_history=resolve_optional_path(beach_path, base_dir),
+        release_config=(
+            resolve_optional_path(release_config_path, base_dir)
+            or existing_workspace_path(workspace_dir, RELEASE_CONFIG_FILE)
+        ),
+        surface_velocity_distribution=resolve_optional_path(
+            beach_cases.get("velocity_distribution"), base_dir
+        ),
+        vdist_command_template=vdist_command_template,
+        vdist_workdir=vdist_workdir,
+        vdist_psi_grid=vdist_psi_grid,
+        vdist_input_units=vdist_input_units,
+        vdist_output_units=vdist_output_units,
+        vdist_max_grid_targets=resolved_max_grid_targets,
+        vdist_max_surface_targets=resolved_max_surface_targets,
+        vdist_grid_selection=str(vdist.get("grid_selection", "feature_stratified")),
+        vdist_surface_selection=str(vdist.get("surface_selection", "feature_stratified")),
+        vdist_interpolation_neighbors=vdist_interpolation_neighbors,
+        vdist_velocity_range_config=velocity_range_config_from_mapping(vdist_velocity_range),
+        vdist_target_mode=vdist_target_mode,
+        beach_representative_count=resolved_beach_representative_count,
+        beach_assignment_neighbors=beach_assignment_neighbors,
+        beach_assignment_sigma=optional_float(beach_cases.get("assignment_sigma")),
+        beach_velocity_metric=str(beach_cases.get("velocity_distance_metric", "hellinger")),
+        beach_velocity_weight=optional_float(beach_cases.get("velocity_weight")),
+        beach_feature_weight=optional_float(beach_cases.get("feature_weight")),
+        beach_velocity_radial_bins=optional_int(beach_cases.get("velocity_radial_bins")),
+        beach_command_template=beach_command_template,
+        beach_workdir=beach_workdir,
+    )
+
+
 def _prepare_output_paths(output: Path) -> _PrepareOutputPaths:
     release_dir = output / "release_kernels"
     return _PrepareOutputPaths(
@@ -474,17 +582,7 @@ def _initial_prepare_manifest(
     output_paths: _PrepareOutputPaths,
     execute: bool,
     run_vdist: bool,
-    emses_dir: Path | None,
-    plasma: Path | None,
-    field: Path | None,
-    charging_lut: Path | None,
-    surface_charging_lut: Path | None,
-    release_kernel: Path | None,
-    beach_history: Path | None,
-    release_config: Path | None,
-    surface_velocity_distribution: Path | None,
-    vdist_target_mode: str,
-    beach_workdir: str | None,
+    resolved: _ResolvedPrepareInputs,
 ) -> dict[str, Any]:
     return {
         "schema": "drift.prepare_manifest",
@@ -493,24 +591,24 @@ def _initial_prepare_manifest(
         "execute": bool(execute),
         "run_vdist": bool(run_vdist),
         "inputs": {
-            "mpiemses_output": string_or_none(emses_dir),
-            "plasma_toml": string_or_none(plasma),
-            "field_snapshot": string_or_none(field),
-            "charging_lut": string_or_none(charging_lut),
-            "surface_charging_lut": string_or_none(surface_charging_lut),
-            "release_kernels": string_or_none(release_kernel),
-            "beach": string_or_none(beach_history),
-            "release_config": string_or_none(release_config),
-            "surface_velocity_distribution": string_or_none(surface_velocity_distribution),
+            "mpiemses_output": string_or_none(resolved.emses_dir),
+            "plasma_toml": string_or_none(resolved.plasma),
+            "field_snapshot": string_or_none(resolved.field),
+            "charging_lut": string_or_none(resolved.charging_lut),
+            "surface_charging_lut": string_or_none(resolved.surface_charging_lut),
+            "release_kernels": string_or_none(resolved.release_kernel),
+            "beach": string_or_none(resolved.beach_history),
+            "release_config": string_or_none(resolved.release_config),
+            "surface_velocity_distribution": string_or_none(resolved.surface_velocity_distribution),
         },
         "outputs": {
             "field_snapshot": (
-                str(output_paths.generated_field if emses_dir is not None else field)
-                if field or emses_dir
+                str(output_paths.generated_field if resolved.emses_dir is not None else resolved.field)
+                if resolved.field or resolved.emses_dir
                 else None
             ),
             "release_kernels": str(
-                output_paths.generated_release if release_kernel is None else release_kernel
+                output_paths.generated_release if resolved.release_kernel is None else resolved.release_kernel
             ),
             "vdist_grid_jobs": str(output_paths.grid_vdist["jobs"]),
             "vdist_grid_runlist": str(output_paths.grid_vdist["runlist"]),
@@ -525,16 +623,16 @@ def _initial_prepare_manifest(
             "vdist_surface_currents": str(output_paths.surface_vdist["currents"]),
             "beach_case_plan": str(output_paths.release_dir / "beach_case_plan.csv"),
             "release_kernel_assignment": str(output_paths.release_dir / "release_kernel_assignment.csv"),
-            "release_kernel_workdir": str(_release_workdir_for_manifest(output_paths.release_dir, beach_workdir)),
+            "release_kernel_workdir": str(_release_workdir_for_manifest(output_paths.release_dir, resolved.beach_workdir)),
             "charging_lut": (
                 str(output_paths.grid_vdist["lut"])
-                if charging_lut is None and vdist_target_mode in {"grid", "both"}
-                else string_or_none(charging_lut)
+                if resolved.charging_lut is None and resolved.vdist_target_mode in {"grid", "both"}
+                else string_or_none(resolved.charging_lut)
             ),
             "surface_charging_lut": (
                 str(output_paths.surface_vdist["lut"])
-                if surface_charging_lut is None and vdist_target_mode in {"surface", "both"}
-                else string_or_none(surface_charging_lut)
+                if resolved.surface_charging_lut is None and resolved.vdist_target_mode in {"surface", "both"}
+                else string_or_none(resolved.surface_charging_lut)
             ),
             "manifest": str(output_paths.output / "prepare_manifest.json"),
         },

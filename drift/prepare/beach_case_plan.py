@@ -49,6 +49,24 @@ ASSIGNMENT_HEADER = [
     "weight",
 ]
 
+PLAN_FLOAT_FIELDS = (
+    "x",
+    "y",
+    "z",
+    "nx",
+    "ny",
+    "nz",
+    "face_area",
+    "phi",
+    "Ex",
+    "Ey",
+    "Ez",
+    "E_normal",
+    "E_tangent",
+    "surface_phi",
+    "surface_charge_density",
+)
+
 CURRENT_SUMMARY_REQUIRED_COLUMNS = ("target_kind", "target_id")
 CURRENT_SUMMARY_ALLOWED_COLUMNS = (
     "node",
@@ -141,36 +159,7 @@ def build_beach_case_plan(
         writer = csv.writer(stream)
         writer.writerow(PLAN_HEADER)
         for case_id, face in enumerate(representative_indices):
-            row = rows[int(face)]
-            count, weight_sum, max_distance = assignment_stats[case_id]
-            writer.writerow(
-                [
-                    case_id,
-                    int(face),
-                    int(face),
-                    _float(row["x"]),
-                    _float(row["y"]),
-                    _float(row["z"]),
-                    _float(row["nx"]),
-                    _float(row["ny"]),
-                    _float(row["nz"]),
-                    _float(row["face_area"]),
-                    _float(row["phi"]),
-                    _float(row["Ex"]),
-                    _float(row["Ey"]),
-                    _float(row["Ez"]),
-                    _float(row["E_normal"]),
-                    _float(row["E_tangent"]),
-                    _float(row["surface_phi"]),
-                    _float(row["surface_charge_density"]),
-                    int(row["illumination_flag"]),
-                    _float(row["solar_incidence_angle"]),
-                    _float(priority[int(face)]),
-                    int(count),
-                    _float(weight_sum),
-                    _float(max_distance),
-                ]
-            )
+            writer.writerow(_plan_csv_row(case_id, int(face), rows[int(face)], priority, assignment_stats[case_id]))
 
     with assignment.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
@@ -260,6 +249,28 @@ def _surface_feature_matrix(
         )
     features = _standardize(np.asarray(raw_features, dtype=np.float64))
     return features, rows, priority
+
+
+def _plan_csv_row(
+    case_id: int,
+    face: int,
+    row: dict[str, float],
+    priority: np.ndarray,
+    stats: tuple[int, float, float],
+) -> list[object]:
+    count, weight_sum, max_distance = stats
+    return [
+        int(case_id),
+        int(face),
+        int(face),
+        *[_float(row[name]) for name in PLAN_FLOAT_FIELDS],
+        int(row["illumination_flag"]),
+        _float(row["solar_incidence_angle"]),
+        _float(priority[int(face)]),
+        int(count),
+        _float(weight_sum),
+        _float(max_distance),
+    ]
 
 
 def _read_current_summary(path: str | None) -> dict[int, dict[str, float]]:

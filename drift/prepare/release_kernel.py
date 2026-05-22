@@ -235,12 +235,10 @@ def _expand_beach_paths(beach_path: Optional[object], *, require: bool = False) 
             raise ValueError("BEACH charge history is required")
         return paths
     path = Path(str(beach_path))
-    if path.is_dir() and any(path.glob("case_*")):
-        candidates: list[Path] = []
-        for case_dir in sorted(path.glob("case_*")):
-            history = case_dir / "beach_charge_history.h5"
-            if history.exists():
-                candidates.append(history)
+    case_dirs = sorted(path.glob("case_*")) if path.is_dir() else []
+    if case_dirs:
+        histories = [case_dir / "beach_charge_history.h5" for case_dir in case_dirs]
+        candidates = [history for history in histories if history.exists()]
         if not candidates:
             raise ValueError(f"BEACH work directory contains no beach_charge_history.h5 files: {path}")
         return [str(candidate) for candidate in candidates]

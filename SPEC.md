@@ -586,7 +586,12 @@ drift/
 
     prepare/
       workflow.py
-      release_kernel.py
+      release/
+        assignment.py
+        beach_results.py
+        distributions.py
+        kernel.py
+        source_geometry.py
       beach/
         case_plan.py
         case_work.py

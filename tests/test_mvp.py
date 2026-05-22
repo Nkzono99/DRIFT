@@ -26,7 +26,7 @@ from drift.cli.inspect.charging_lut import inspect_charging_lut
 from drift.cli.inspect.field import inspect_field
 from drift.cli.inspect.prepare import inspect_prepare
 from drift.cli.inspect.release_kernels import inspect_release_kernels
-from drift.cli.validate import VALIDATION_CASES
+from drift.cli.validation.command import VALIDATION_CASES
 from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory

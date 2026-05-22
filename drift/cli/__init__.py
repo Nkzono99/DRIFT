@@ -41,7 +41,7 @@ _COMMAND_MAIN: dict[str, tuple[str, str]] = {
     "collect-vdist-currents": ("drift.prepare.vdist.collect_currents", "main"),
     "prepare": ("drift.prepare.workflow", "main"),
     "inspect-prepare": ("drift.cli.inspect.prepare", "main"),
-    "validate": ("drift.cli.validate", "main"),
+    "validate": ("drift.cli.validation.command", "main"),
 }
 
 _PREPARE_COMMANDS: dict[str, tuple[str, bool]] = {

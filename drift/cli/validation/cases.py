@@ -9,9 +9,9 @@ from pathlib import Path
 
 import numpy as np
 
-from drift.cli._validation_fixtures import flat_surface as _flat_surface
-from drift.cli._validation_fixtures import surface_field as _surface_field
-from drift.cli._validation_fixtures import write_synthetic_dust_output as _write_synthetic_dust_output
+from drift.cli.validation.fixtures import flat_surface as _flat_surface
+from drift.cli.validation.fixtures import surface_field as _surface_field
+from drift.cli.validation.fixtures import write_synthetic_dust_output as _write_synthetic_dust_output
 from drift.prepare.workflow import prepare_phase
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0

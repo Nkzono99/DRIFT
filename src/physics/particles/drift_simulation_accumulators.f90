@@ -12,8 +12,7 @@ module drift_simulation_accumulators
     initialize_flux_accumulator_like, merge_flux_accumulator, destroy_flux_accumulator, &
     append_flux_record, &
     accumulate_flux_segment, accumulate_grid_generation_cic, accumulate_grid_impact_cic, &
-    particle_solid_volume, particle_weight_by_status, &
-    particle_weighted_means
+    particle_solid_volume, particle_weighted_means
 
 contains
 
@@ -380,18 +379,6 @@ contains
 
     volume = (4.0_dp / 3.0_dp) * pi * radius**3
   end function particle_solid_volume
-
-  real(dp) function particle_weight_by_status(particles, particle_count, status) result(weight)
-    type(t_DustParticle), intent(in) :: particles(:)
-    integer, intent(in) :: particle_count
-    integer, intent(in) :: status
-    integer :: iparticle
-
-    weight = 0.0_dp
-    do iparticle = 1, particle_count
-      if (particles(iparticle)%status == status) weight = weight + particles(iparticle)%weight
-    end do
-  end function particle_weight_by_status
 
   subroutine particle_weighted_means( &
     particles, particle_count, mean_time, mean_distance, mean_charge, mean_velocity, total_particle_weight &

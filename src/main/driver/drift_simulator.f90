@@ -14,15 +14,15 @@ module drift_simulator
   use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
   use drift_particle_advance_options, only: configure_particle_advance_options
   use drift_simulation_accumulators, only: append_flux_record, initialize_flux_accumulator, initialize_flux_records, &
-    particle_weight_by_status, particle_weighted_means
+    particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory
   use drift_simulation_history, only: append_trajectory_snapshot, initialize_trajectory_history
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_random, only: initialize_random_seed
   use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
     write_text_diagnostics
-  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, compact_ohhelp_particle_view_to_inactive, &
-    inject_ohhelp_particles_to_primary, materialize_ohhelp_particle_view, prepare_ohhelp_for_output, &
+  use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, inject_ohhelp_particles_to_primary, &
+    materialize_ohhelp_particle_view, prepare_ohhelp_for_output, &
     sync_ohhelp_particles_before_advance, transbound_ohhelp_particle_buffer
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh, t_TrajectoryHistory
@@ -51,20 +51,19 @@ contains
   subroutine run_configured_simulation(config)
     type(t_DriftConfig), intent(in) :: config
     type(t_UniformField) :: field
-    type(t_DustParticle), allocatable :: particles(:)
+    type(t_DustParticle), allocatable :: output_particles(:)
     integer :: max_particles
     integer(kind=8) :: ohhelp_global_particle_limit
     integer :: max_records
     integer :: max_output_records
     integer :: particle_record_interval
-    integer :: particle_count
+    integer :: output_particle_count
     integer :: next_particle_id
     integer :: mpi_rank
     integer :: mpi_world_size
     integer :: local_macro_particles_per_step
     integer :: step
     integer :: generated_this_step
-    integer :: old_particle_count
     real(dp) :: particle_weight
     real(dp) :: total_generated_weight
     real(dp) :: total_active_weight
@@ -105,7 +104,6 @@ contains
     logical :: rank_directory_enabled
     logical :: particle_records_enabled
     logical :: spatial_enabled
-    logical :: ohhelp_particles_materialized
     logical :: ohhelp_refresh_required
     logical :: ohhelp_region_active(OHHELP_REGION_COUNT)
     integer :: size_bin_count
@@ -164,7 +162,7 @@ contains
     particle_records_enabled = config%output_particle_records > 0
     max_records = configured_particle_max_records(config)
     particle_record_interval = configured_particle_record_interval(config, max_records)
-    allocate (particles(max_particles))
+    allocate (output_particles(max_particles))
     call initialize_trajectory_history(trajectory_history, max_particles, max_records)
     ohhelp_mode = OHH_PRIMARY_MODE
     ohhelp_global_particle_limit = int( &
@@ -183,8 +181,7 @@ contains
       charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
       broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
     )
-    particle_count = 0
-    ohhelp_particles_materialized = .false.
+    output_particle_count = 0
     ohhelp_peak_primary_count = 0
     ohhelp_peak_secondary_count = 0
     ohhelp_peak_total_count = 0
@@ -207,11 +204,6 @@ contains
     call ensure_output_directory(trim(output_directory))
 
     do step = 0, config%max_steps
-      if (ohhelp_particles_materialized) then
-        call compact_ohhelp_particle_view_to_inactive(particles, particle_count)
-        ohhelp_particles_materialized = .false.
-      end if
-      old_particle_count = particle_count
       call inject_ohhelp_particles_to_primary( &
         config, launch_table, ohhelp_state, ownership_field_grid, config%parallel_nodes, next_particle_id, step, &
         generated_this_step, local_macro_particles_per_step, particle_weight, step_generated_weight, &
@@ -227,8 +219,7 @@ contains
       end if
       if (source_emission_step_active(config, step)) then
         call transbound_ohhelp_particle_buffer( &
-          ohhelp_state, particles, particle_count, ownership_field_grid, config%dt, ohhelp_mode, ohhelp_refresh_required, &
-          refresh_counts=.false. &
+          ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
         )
         call update_ohhelp_particle_profile( &
           ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -252,11 +243,12 @@ contains
       )
       if (particle_records_enabled .and. &
           should_record_particle_step(step, config%max_steps, particle_record_interval)) then
-        call materialize_ohhelp_particle_view(ohhelp_state, ownership_field_grid, particles, particle_count, config%dt)
-        ohhelp_particles_materialized = .true.
-        call append_trajectory_snapshot(trajectory_history, particles, particle_count, real(step, dp) * config%dt, flux)
-        call compact_ohhelp_particle_view_to_inactive(particles, particle_count)
-        ohhelp_particles_materialized = .false.
+        call materialize_ohhelp_particle_view( &
+          ohhelp_state, ownership_field_grid, output_particles, output_particle_count, config%dt &
+        )
+        call append_trajectory_snapshot( &
+          trajectory_history, output_particles, output_particle_count, real(step, dp) * config%dt, flux &
+        )
       end if
       if (mod(step, max(1, config%output_interval)) == 0) then
         call append_flux_record(flux, step)
@@ -272,14 +264,13 @@ contains
       if (step == config%max_steps) exit
 
       call sync_ohhelp_particles_before_advance( &
-        ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
-        ohhelp_regions, old_particle_count + 1, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
+        ohhelp_state, ohhelp_regions, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
       )
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
       )
       call advance_ohhelp_particle_buffer( &
-        ohhelp_state, particles, particle_count, ownership_field_grid, config%parallel_nodes, config%dt, &
+        ohhelp_state, ownership_field_grid, config%parallel_nodes, config%dt, &
         ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, field, particle_options, &
         ohhelp_regions%field_grid, ohhelp_regions%charging_table, trim(config%charging_mode), surface_mesh, &
         ohhelp_regions%finbound_geometry, ohhelp_regions%escape_boundary_count, &
@@ -291,7 +282,7 @@ contains
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
       )
       call transbound_ohhelp_particle_buffer( &
-        ohhelp_state, particles, particle_count, ownership_field_grid, config%dt, ohhelp_mode, ohhelp_refresh_required &
+        ohhelp_state, ohhelp_mode, ohhelp_refresh_required &
       )
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -309,17 +300,16 @@ contains
       end if
     end do
 
-    if (.not. ohhelp_particles_materialized) then
-      call materialize_ohhelp_particle_view(ohhelp_state, ownership_field_grid, particles, particle_count, config%dt)
-      ohhelp_particles_materialized = .true.
-    end if
-    total_active_weight = particle_weight_by_status(particles, particle_count, 0)
+    call materialize_ohhelp_particle_view( &
+      ohhelp_state, ownership_field_grid, output_particles, output_particle_count, config%dt &
+    )
     call particle_weighted_means( &
-      particles, particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      output_particles, output_particle_count, mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
       mean_particle_weight &
     )
+    total_active_weight = mean_particle_weight
     call write_text_diagnostics( &
-      trim(output_directory), particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
+      trim(output_directory), output_particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
       escape_boundary_count, escape_boundary_charge, config%max_steps, config%dt, &
@@ -330,7 +320,7 @@ contains
     )
     call write_hdf5_output_if_requested( &
       config, trim(output_directory), rank_directory_enabled, spatial_enabled, flux_template, &
-      particles, particle_count, trajectory_history, &
+      output_particles, output_particle_count, trajectory_history, &
       flux, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
       total_generated_weight - total_impact_weight - total_escape_weight - total_active_weight, &

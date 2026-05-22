@@ -173,15 +173,16 @@ refresh、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と 
 集約です。
 
 OhHelp 実行では、source injection、advance、transbound の active storage は native `pbuf/pbase` です。
-`t_DustParticle(:)` は inactive particle と trajectory/history、diagnostics/output の SI view として
-境界で復元します。source injection は一時的な `t_DustParticle` view で launch table を sample し、
+`t_DustParticle(:)` は trajectory/history、diagnostics/output の SI view として必要な境界でだけ
+一時的に復元します。source injection は一時的な `t_DustParticle` view で launch table を sample し、
 その場で `oh_particle` へ変換して `oh2_inject_particle` に渡します。注入前には DRIFT 側で更新した
 `pbase/totalp/nphgram` を OhHelp C runtime の `totalParts` に同期し、注入後の
 `oh3_transbound` は source owner rank だけでなく全 rank が同じ step で collective に呼びます。
 `advance_ohhelp_particle_buffer` は
 `drift_ohhelp_particle_advance` を通して `pbuf` の active 粒子を更新し、SI の `t_DustParticle`
-view は粒子 1 個の物理 kernel 境界だけで作ります。active のまま残ったものだけを `pbuf` に詰め直し、
-stuck/escaped になった粒子は `particles(:)` view 側へ退避して `oh3_transbound` へは渡しません。
+view は粒子 1 個の物理 kernel 境界だけで作ります。stuck/escaped になった粒子は grid / boundary
+accumulator へ蓄積したうえで `pbuf(:)%nid = -1` とし、次の `oh3_transbound` で OhHelp 側に
+粒子 buffer を整理させます。inactive particle を `particles(:)` に蓄積し続ける経路は持ちません。
 
 configured runner は MPI/OhHelp 実行に一本化しています。source injection、advance、
 transbound の active storage は native OhHelp の `pbuf/pbase` で、`pbuf/maxlocalp`

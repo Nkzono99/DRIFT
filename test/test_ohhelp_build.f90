@@ -231,11 +231,9 @@ contains
     restored = particles
     particle_count = 3
     call restore_particles_from_ohhelp_buffer(pbuf, pbase, field_grid, restored, particle_count, dt=0.5_dp)
-    call assert_equal_int("OhHelp restore count preserves inactive", particle_count, 3)
+    call assert_equal_int("OhHelp restore count keeps active only", particle_count, 2)
     call assert_equal_int("OhHelp restore primary pid", restored(1)%id, 101)
     call assert_equal_int("OhHelp restore secondary pid", restored(2)%id, 103)
-    call assert_equal_int("OhHelp restore inactive pid", restored(3)%id, 102)
-    call assert_equal_int("OhHelp restore inactive status", restored(3)%status, 2)
     call assert_close_vec("OhHelp restore secondary position", restored(2)%position, [16.0_dp, 25.0_dp, 0.0_dp])
   end subroutine test_ohhelp_buffer_sync
 
@@ -299,14 +297,13 @@ contains
     region_first = [1, 1]
     region_last = [1, 0]
     call advance_ohhelp_particle_buffer( &
-      state, particles, particle_count, ownership_grid, nodes, 0.5_dp, region_active, region_first, region_last, &
+      state, ownership_grid, nodes, 0.5_dp, region_active, region_first, region_last, &
       field, options, region_grid, charging_table, "constant", surface_mesh, finbound, &
       escape_boundary_count, escape_boundary_charge, total_escape_weight, impact_boundary_count, &
       impact_boundary_charge, impact_boundary_volume, total_impact_weight, flux &
     )
 
     call assert_equal_int("OhHelp direct advance active count", state%pbase(3), 1)
-    call assert_equal_int("OhHelp direct advance inactive view count", particle_count, 0)
     call assert_close("OhHelp direct advance pbuf x", state%pbuf(1)%x, 2.0_dp)
     call materialize_ohhelp_particle_view(state, ownership_grid, particles, particle_count, dt=0.5_dp)
     call assert_equal_int("OhHelp direct advance particle view count", particle_count, 1)

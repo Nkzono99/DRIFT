@@ -15,14 +15,12 @@ module drift_ohhelp_particle_advance
 contains
 
   subroutine advance_ohhelp_particle_state( &
-    packed_particle, inactive_particle, active_after_advance, ownership_field_grid, nodes, dt, field, options, &
+    packed_particle, ownership_field_grid, nodes, dt, field, options, &
     field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, escape_boundary_count, &
     escape_boundary_charge, total_escape_weight, impact_boundary_count, impact_boundary_charge, impact_boundary_volume, &
     total_impact_weight, flux &
   )
     type(oh_particle), intent(inout) :: packed_particle
-    type(t_DustParticle), intent(out) :: inactive_particle
-    logical, intent(out) :: active_after_advance
     type(t_FieldGrid), intent(in) :: ownership_field_grid
     integer, intent(in) :: nodes(3)
     real(dp), intent(in) :: dt
@@ -49,12 +47,11 @@ contains
       escape_boundary_count, escape_boundary_charge, total_escape_weight, impact_boundary_count, impact_boundary_charge, &
       impact_boundary_volume, total_impact_weight, flux, atomic_updates=.false. &
     )
-    active_after_advance = particle_view%status == 0
-    if (active_after_advance) then
+    if (particle_view%status == 0) then
       call dust_particle_to_ohhelp(particle_view, ownership_field_grid, nodes, packed_particle, dt=dt)
-      inactive_particle = t_DustParticle()
     else
-      inactive_particle = particle_view
+      packed_particle%nid = -1
+      packed_particle%status = particle_view%status
     end if
   end subroutine advance_ohhelp_particle_state
 

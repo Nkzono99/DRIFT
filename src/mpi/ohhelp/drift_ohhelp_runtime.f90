@@ -263,6 +263,7 @@ contains
       do iparticle = first, last
         spec = max(1, min(nspec, pbuf(iparticle)%spec))
         node = pbuf(iparticle)%nid + 1
+        if (node <= 0) cycle
         if (node < 1 .or. node > nnode) error stop "OhHelp particle nid outside node range"
         totalp(spec, ps) = totalp(spec, ps) + 1
         nphgram(node, spec, ps) = nphgram(node, spec, ps) + 1

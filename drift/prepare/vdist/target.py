@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
@@ -15,6 +15,10 @@ from .jobs import build_vdist_jobs
 from .runner import write_vdist_runner
 from .run_runlist import run_vdist_runlist
 from .runlist import build_vdist_runlist
+
+if TYPE_CHECKING:
+    from .workflow import VdistPreparePaths
+    from .workflow import VdistPrepareSettings
 
 
 @dataclass(frozen=True)
@@ -43,8 +47,8 @@ class VdistTargetPaths:
 
 
 def vdist_requests(
-    settings: Any,
-    paths: Any,
+    settings: "VdistPrepareSettings",
+    paths: "VdistPreparePaths",
     charging_lut: Path | None,
     surface_charging_lut: Path | None,
 ) -> tuple[VdistRequest, ...]:
@@ -92,7 +96,7 @@ def use_generated_vdist_lut(
 def record_pending_vdist_inputs(
     manifest: dict[str, Any],
     *,
-    paths: Any,
+    paths: "VdistPreparePaths",
     needs_grid_vdist: bool,
     needs_surface_vdist: bool,
     plasma: Path | None,
@@ -115,7 +119,7 @@ def record_pending_vdist_inputs(
 def record_and_write_vdist_runner(
     manifest: dict[str, Any],
     *,
-    paths: Any,
+    paths: "VdistPreparePaths",
     target_mode: str,
     targets: tuple[str, ...],
     progress: Callable[[str], None] | None,
@@ -146,7 +150,7 @@ def prepare_vdist_target(
     field_for_tables: Path,
     request: VdistRequest,
     plasma: Path | None,
-    settings: Any,
+    settings: "VdistPrepareSettings",
     execute: bool,
     run_vdist: bool,
     progress: Callable[[str], None] | None = None,
@@ -213,7 +217,7 @@ def record_and_build_vdist_jobs(
     *,
     field_for_tables: Path,
     plasma: Path | None,
-    settings: Any,
+    settings: "VdistPrepareSettings",
     execute: bool,
     progress: Callable[[str], None] | None,
 ) -> None:
@@ -254,7 +258,7 @@ def record_and_build_vdist_runlist(
     target_paths: VdistTargetPaths,
     *,
     plasma: Path | None,
-    settings: Any,
+    settings: "VdistPrepareSettings",
     execute: bool,
     progress: Callable[[str], None] | None,
 ) -> None:
@@ -297,7 +301,7 @@ def run_collect_import_vdist(
     *,
     field_for_tables: Path,
     plasma: Path | None,
-    settings: Any,
+    settings: "VdistPrepareSettings",
     progress: Callable[[str], None] | None,
 ) -> None:
     target = target_paths.target

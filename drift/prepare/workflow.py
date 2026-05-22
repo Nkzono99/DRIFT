@@ -616,54 +616,83 @@ def _initial_prepare_manifest(
         "config": str(config_file),
         "execute": bool(execute),
         "run_vdist": bool(run_vdist),
-        "inputs": {
-            "mpiemses_output": string_or_none(resolved.emses_dir),
-            "plasma_toml": string_or_none(resolved.plasma),
-            "field_snapshot": string_or_none(resolved.field),
-            "charging_lut": string_or_none(resolved.charging_lut),
-            "surface_charging_lut": string_or_none(resolved.surface_charging_lut),
-            "release_kernels": string_or_none(resolved.release_kernel),
-            "beach": string_or_none(resolved.beach_history),
-            "release_config": string_or_none(resolved.release_config),
-            "surface_velocity_distribution": string_or_none(resolved.surface_velocity_distribution),
-        },
-        "outputs": {
-            "field_snapshot": (
-                str(output_paths.generated_field if resolved.emses_dir is not None else resolved.field)
-                if resolved.field or resolved.emses_dir
-                else None
-            ),
-            "release_kernels": str(
-                output_paths.generated_release if resolved.release_kernel is None else resolved.release_kernel
-            ),
-            "vdist_grid_jobs": str(output_paths.grid_vdist["jobs"]),
-            "vdist_grid_runlist": str(output_paths.grid_vdist["runlist"]),
-            "vdist_surface_jobs": str(output_paths.surface_vdist["jobs"]),
-            "vdist_surface_runlist": str(output_paths.surface_vdist["runlist"]),
-            "vdist_runner": str(output_paths.vdist_runner["job"]),
-            "vdist_runner_script": str(output_paths.vdist_runner["script"]),
-            "vdist_runner_workdir": str(output_paths.vdist_runner["workdir"]),
-            "vdist_grid_execution": str(output_paths.grid_vdist["execution"]),
-            "vdist_surface_execution": str(output_paths.surface_vdist["execution"]),
-            "vdist_grid_currents": str(output_paths.grid_vdist["currents"]),
-            "vdist_surface_currents": str(output_paths.surface_vdist["currents"]),
-            "beach_case_plan": str(output_paths.release_dir / "beach_case_plan.csv"),
-            "release_kernel_assignment": str(output_paths.release_dir / "release_kernel_assignment.csv"),
-            "release_kernel_workdir": str(_release_workdir_for_manifest(output_paths.release_dir, resolved.beach_workdir)),
-            "charging_lut": (
-                str(output_paths.grid_vdist["lut"])
-                if resolved.charging_lut is None and resolved.vdist_target_mode in {"grid", "both"}
-                else string_or_none(resolved.charging_lut)
-            ),
-            "surface_charging_lut": (
-                str(output_paths.surface_vdist["lut"])
-                if resolved.surface_charging_lut is None and resolved.vdist_target_mode in {"surface", "both"}
-                else string_or_none(resolved.surface_charging_lut)
-            ),
-            "manifest": str(output_paths.output / "prepare_manifest.json"),
-        },
+        "inputs": _prepare_manifest_inputs(resolved),
+        "outputs": _prepare_manifest_outputs(output_paths, resolved),
         "steps": [],
     }
+
+
+def _prepare_manifest_inputs(resolved: _ResolvedPrepareInputs) -> dict[str, str | None]:
+    return {
+        "mpiemses_output": string_or_none(resolved.emses_dir),
+        "plasma_toml": string_or_none(resolved.plasma),
+        "field_snapshot": string_or_none(resolved.field),
+        "charging_lut": string_or_none(resolved.charging_lut),
+        "surface_charging_lut": string_or_none(resolved.surface_charging_lut),
+        "release_kernels": string_or_none(resolved.release_kernel),
+        "beach": string_or_none(resolved.beach_history),
+        "release_config": string_or_none(resolved.release_config),
+        "surface_velocity_distribution": string_or_none(resolved.surface_velocity_distribution),
+    }
+
+
+def _prepare_manifest_outputs(
+    output_paths: _PrepareOutputPaths,
+    resolved: _ResolvedPrepareInputs,
+) -> dict[str, str | None]:
+    return {
+        "field_snapshot": _manifest_field_snapshot_output(output_paths, resolved),
+        "release_kernels": string_or_none(
+            output_paths.generated_release if resolved.release_kernel is None else resolved.release_kernel
+        ),
+        "vdist_grid_jobs": str(output_paths.grid_vdist["jobs"]),
+        "vdist_grid_runlist": str(output_paths.grid_vdist["runlist"]),
+        "vdist_surface_jobs": str(output_paths.surface_vdist["jobs"]),
+        "vdist_surface_runlist": str(output_paths.surface_vdist["runlist"]),
+        "vdist_runner": str(output_paths.vdist_runner["job"]),
+        "vdist_runner_script": str(output_paths.vdist_runner["script"]),
+        "vdist_runner_workdir": str(output_paths.vdist_runner["workdir"]),
+        "vdist_grid_execution": str(output_paths.grid_vdist["execution"]),
+        "vdist_surface_execution": str(output_paths.surface_vdist["execution"]),
+        "vdist_grid_currents": str(output_paths.grid_vdist["currents"]),
+        "vdist_surface_currents": str(output_paths.surface_vdist["currents"]),
+        "beach_case_plan": str(output_paths.release_dir / "beach_case_plan.csv"),
+        "release_kernel_assignment": str(output_paths.release_dir / "release_kernel_assignment.csv"),
+        "release_kernel_workdir": str(_release_workdir_for_manifest(output_paths.release_dir, resolved.beach_workdir)),
+        "charging_lut": _manifest_vdist_lut_output(
+            requested=resolved.vdist_target_mode in {"grid", "both"},
+            resolved_path=resolved.charging_lut,
+            generated_path=output_paths.grid_vdist["lut"],
+        ),
+        "surface_charging_lut": _manifest_vdist_lut_output(
+            requested=resolved.vdist_target_mode in {"surface", "both"},
+            resolved_path=resolved.surface_charging_lut,
+            generated_path=output_paths.surface_vdist["lut"],
+        ),
+        "manifest": str(output_paths.output / "prepare_manifest.json"),
+    }
+
+
+def _manifest_field_snapshot_output(
+    output_paths: _PrepareOutputPaths,
+    resolved: _ResolvedPrepareInputs,
+) -> str | None:
+    if resolved.emses_dir is not None:
+        return str(output_paths.generated_field)
+    return string_or_none(resolved.field)
+
+
+def _manifest_vdist_lut_output(
+    *,
+    requested: bool,
+    resolved_path: Path | None,
+    generated_path: Path,
+) -> str | None:
+    if resolved_path is not None:
+        return str(resolved_path)
+    if requested:
+        return str(generated_path)
+    return None
 
 
 def _runlist_workdir_for_manifest(runlist_path: Path, workdir: str) -> Path:

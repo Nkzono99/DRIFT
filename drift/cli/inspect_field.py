@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from drift.cli.inspect_utils import numeric_range, print_summary, write_summary_if_requested
 from drift.io.field_snapshot import FieldSnapshot
 from drift.workspace import FIELD_SUMMARY, FIELD_SNAPSHOT
 
@@ -51,19 +51,16 @@ def inspect_field(
             "accumulated_charge_sum": _optional_sum(field.accumulated_charge_density),
         },
         "field_ranges": {
-            "phi": _range(field.phi),
-            "Ex": _range(field.electric_x),
-            "Ey": _range(field.electric_y),
-            "Ez": _range(field.electric_z),
-            "Bx": _range(field.magnetic_x),
-            "By": _range(field.magnetic_y),
-            "Bz": _range(field.magnetic_z),
+            "phi": numeric_range(field.phi),
+            "Ex": numeric_range(field.electric_x),
+            "Ey": numeric_range(field.electric_y),
+            "Ez": numeric_range(field.electric_z),
+            "Bx": numeric_range(field.magnetic_x),
+            "By": numeric_range(field.magnetic_y),
+            "Bz": numeric_range(field.magnetic_z),
         },
     }
-    if output_path is not None:
-        output = Path(output_path)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_summary_if_requested(summary, output_path)
     return summary
 
 
@@ -83,14 +80,9 @@ def _optional_sum(values: object | None) -> float | None:
     return float(np.sum(np.asarray(values, dtype=np.float64)))
 
 
-def _range(values: object) -> dict[str, float]:
-    array = np.asarray(values, dtype=np.float64)
-    return {"min": float(np.min(array)), "max": float(np.max(array))}
-
-
 def main(args: Any) -> int:
     summary = inspect_field(input_path=args.input, output_path=args.output)
-    print(json.dumps(summary, indent=2, sort_keys=True))
+    print_summary(summary)
     return 0
 
 

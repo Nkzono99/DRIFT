@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from drift.analysis import Drift
+from drift.cli.inspect_utils import json_value, print_summary, write_summary_if_requested
 
 
 def inspect_output(
@@ -19,7 +19,7 @@ def inspect_output(
     summary: dict[str, object] = {
         "input": str(Path(input_path)),
         "layout": "output_directory" if Path(input_path).is_dir() else "combined",
-        "diagnostics": _json_value(result.diagnostics()),
+        "diagnostics": json_value(result.diagnostics()),
         "particle_count": _particle_count(result),
         "flux_totals": result.flux_totals(),
         "grid_accumulation_totals": result.grid_accumulation_totals(),
@@ -27,10 +27,7 @@ def inspect_output(
     }
     if source_scales:
         summary["source_scaling"] = _records_to_dicts(result.source_scaling(source_scales))
-    if output_path is not None:
-        output = Path(output_path)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_summary_if_requested(summary, output_path)
     return summary
 
 
@@ -46,24 +43,8 @@ def _records_to_dicts(records: np.ndarray) -> list[dict[str, object]]:
         return []
     rows: list[dict[str, object]] = []
     for row in records:
-        rows.append({name: _json_value(row[name]) for name in records.dtype.names})
+        rows.append({name: json_value(row[name]) for name in records.dtype.names})
     return rows
-
-
-def _json_value(value: object) -> object:
-    if isinstance(value, dict):
-        return {str(key): _json_value(item) for key, item in value.items()}
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, np.generic):
-        return _json_value(value.item())
-    if isinstance(value, np.ndarray):
-        return _json_value(value.tolist())
-    if isinstance(value, list):
-        return [_json_value(item) for item in value]
-    if isinstance(value, tuple):
-        return [_json_value(item) for item in value]
-    return value
 
 
 def main(args: Any) -> int:
@@ -72,7 +53,7 @@ def main(args: Any) -> int:
         output_path=args.output,
         source_scales=args.source_scale,
     )
-    print(json.dumps(summary, indent=2, sort_keys=True))
+    print_summary(summary)
     return 0
 
 

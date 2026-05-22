@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import h5py
 import numpy as np
+
+from drift.cli.inspect_utils import print_summary, write_summary_if_requested
 
 
 def inspect_release_kernels(
@@ -56,10 +57,7 @@ def inspect_release_kernels(
                 for name in diagnostic_names
             },
         }
-    if output_path is not None:
-        output = Path(output_path)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_summary_if_requested(summary, output_path)
     return summary
 
 
@@ -137,7 +135,7 @@ def _dataset_chunks(dataset: h5py.Dataset):
 
 def main(args: Any) -> int:
     summary = inspect_release_kernels(input_path=args.input, output_path=args.output, field_path=args.field)
-    print(json.dumps(summary, indent=2, sort_keys=True))
+    print_summary(summary)
     return 0
 
 

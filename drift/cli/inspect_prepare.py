@@ -6,6 +6,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from drift.cli.inspect_utils import print_summary, write_summary_if_requested
+
 
 def inspect_prepare(*, input_path: str, output_path: str | None = None) -> dict[str, object]:
     manifest_path = Path(input_path)
@@ -33,10 +35,7 @@ def inspect_prepare(*, input_path: str, output_path: str | None = None) -> dict[
         "external_job_counts": _external_job_counts(manifest.get("outputs", {})),
         "next_actions": _next_actions(steps, manifest.get("outputs", {})),
     }
-    if output_path is not None:
-        output = Path(output_path)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_summary_if_requested(summary, output_path)
     return summary
 
 
@@ -128,7 +127,7 @@ def _next_actions(steps: list[object], outputs: object) -> list[str]:
 
 def main(args: Any) -> int:
     summary = inspect_prepare(input_path=args.input, output_path=args.output)
-    print(json.dumps(summary, indent=2, sort_keys=True))
+    print_summary(summary)
     return 0
 
 

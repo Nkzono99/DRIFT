@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import h5py
 import numpy as np
+
+from drift.cli.inspect_utils import print_summary, write_summary_if_requested
 
 
 def inspect_beach(
@@ -60,10 +61,7 @@ def inspect_beach(
                 "charge_min": _optional_float(np.min(target_charge) if target_charge.size else None),
                 "charge_max": _optional_float(np.max(target_charge) if target_charge.size else None),
             }
-    if output_path is not None:
-        output = Path(output_path)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_summary_if_requested(summary, output_path)
     return summary
 
 
@@ -149,8 +147,7 @@ def main(args: Any) -> int:
         target_object_id=args.target_object_id,
         target_object_name=args.target_object_name,
     )
-    text = json.dumps(summary, indent=2, sort_keys=True)
-    print(text)
+    print_summary(summary)
     return 0
 
 

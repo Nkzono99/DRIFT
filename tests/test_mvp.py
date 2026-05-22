@@ -26,7 +26,7 @@ from drift.cli.inspect.charging_lut import inspect_charging_lut
 from drift.cli.inspect.field import inspect_field
 from drift.cli.inspect.prepare import inspect_prepare
 from drift.cli.inspect.release_kernels import inspect_release_kernels
-from drift.cli.validation.command import VALIDATION_CASES
+from drift.cli.validation import VALIDATION_CASES
 from drift.io.charging_lut import ChargingLUT
 from drift.io.charging_lut import EPSILON_0
 from drift.io.beach_history import BeachChargeHistory
@@ -46,13 +46,13 @@ from drift.io.mpiemses_geometry import (
     import_plasma_toml_finbound_primitives,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
-from drift.prepare.beach.case_plan import build_beach_case_plan
-from drift.prepare.vdist.collect_currents import collect_vdist_currents
-from drift.prepare.vdist.import_currents import import_vdist_currents
-from drift.prepare.release.kernel import build_simple_release_kernel
-from drift.prepare.vdist.run_runlist import run_vdist_runlist
-from drift.prepare.vdist.jobs import build_vdist_jobs, velocity_range_config_from_mapping
-from drift.prepare.vdist.runlist import build_vdist_runlist
+from drift.prepare.beach import build_beach_case_plan
+from drift.prepare.release import build_simple_release_kernel
+from drift.prepare.vdist import build_vdist_jobs, velocity_range_config_from_mapping
+from drift.prepare.vdist import build_vdist_runlist
+from drift.prepare.vdist import collect_vdist_currents
+from drift.prepare.vdist import import_vdist_currents
+from drift.prepare.vdist import run_vdist_runlist
 from drift.prepare.workflow import prepare_phase
 from drift.release.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh

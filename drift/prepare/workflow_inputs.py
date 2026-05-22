@@ -5,19 +5,16 @@ from pathlib import Path
 from typing import Any
 
 from drift.config import section as _section
-from drift.prepare.beach.workflow import BeachCasePlanSettings
+from drift.prepare.beach import BeachCasePlanSettings
+from drift.prepare.beach import resolve_beach_settings
 from drift.prepare.config_values import existing_or_none
 from drift.prepare.config_values import existing_output_path
 from drift.prepare.config_values import existing_workspace_path
-from drift.prepare.config_values import float_list
-from drift.prepare.config_values import optional_float
-from drift.prepare.config_values import optional_int
 from drift.prepare.config_values import resolve_optional_path
-from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
-from drift.prepare.paths import target_names, vdist_paths, vdist_runner_paths
-from drift.prepare.vdist.workflow import VdistPreparePaths
-from drift.prepare.vdist.workflow import VdistPrepareSettings
-from drift.prepare.vdist.velocity_range import velocity_range_config_from_mapping
+from drift.prepare.paths import vdist_paths, vdist_runner_paths
+from drift.prepare.vdist import VdistPreparePaths
+from drift.prepare.vdist import VdistPrepareSettings
+from drift.prepare.vdist import resolve_vdist_settings
 from drift.workspace import PLASMA_TOML, RELEASE_CONFIG_FILE
 
 
@@ -66,35 +63,6 @@ class ResolvedPrepareInputs:
     beach_workdir: str | None
 
 
-@dataclass(frozen=True)
-class _ResolvedVdistSettings:
-    command_template: str | None
-    workdir: str | None
-    psi_grid: list[float] | None
-    input_units: str
-    output_units: str
-    max_grid_targets: int
-    max_surface_targets: int
-    grid_selection: str
-    surface_selection: str
-    interpolation_neighbors: int
-    velocity_range_config: Any
-    target_mode: str
-
-
-@dataclass(frozen=True)
-class _ResolvedBeachSettings:
-    representative_count: int | None
-    assignment_neighbors: int
-    assignment_sigma: float | None
-    velocity_metric: str
-    velocity_weight: float | None
-    feature_weight: float | None
-    velocity_radial_bins: int | None
-    command_template: str | None
-    workdir: str | None
-
-
 def resolve_prepare_inputs(
     *,
     config: dict[str, Any],
@@ -136,7 +104,7 @@ def resolve_prepare_inputs(
         or existing_or_none(resolve_optional_path(fields.get("plasma_toml"), base_dir))
         or existing_workspace_path(workspace_dir, PLASMA_TOML)
     )
-    resolved_vdist = _resolve_vdist_settings(
+    resolved_vdist = resolve_vdist_settings(
         vdist=vdist,
         vdist_velocity_range=vdist_velocity_range,
         plasma=plasma,
@@ -148,7 +116,7 @@ def resolve_prepare_inputs(
         max_grid_targets=vdist_max_grid_targets,
         max_surface_targets=vdist_max_surface_targets,
     )
-    resolved_beach = _resolve_beach_settings(
+    resolved_beach = resolve_beach_settings(
         beach_cases=beach_cases,
         representative_count=beach_representative_count,
         command_template=beach_command_template,
@@ -303,86 +271,6 @@ def _resolve_product_input_path(
     if path is not None:
         return path
     return existing_output_path(fallback_output, fallback_relative)
-
-
-def _resolve_vdist_settings(
-    *,
-    vdist: dict[str, Any],
-    vdist_velocity_range: dict[str, Any],
-    plasma: Path | None,
-    targets: str,
-    command_template: str | None,
-    workdir: str | None,
-    psi_grid: list[float] | None,
-    input_units: str | None,
-    max_grid_targets: int | None,
-    max_surface_targets: int | None,
-) -> _ResolvedVdistSettings:
-    if command_template is None and vdist.get("command_template") is not None:
-        command_template = str(vdist.get("command_template"))
-    if workdir is None and vdist.get("workdir") is not None:
-        workdir = str(vdist.get("workdir"))
-    if psi_grid is None:
-        psi_grid = float_list(vdist.get("psi_grid"))
-    if input_units is None:
-        input_units = str(vdist.get("input_unit_system", "emses" if plasma else "si"))
-    output_units = str(vdist.get("output_unit_system", "emses" if plasma else "si"))
-    if max_grid_targets is None:
-        max_grid_targets = optional_int(vdist.get("max_grid_targets"))
-    if max_grid_targets is None:
-        max_grid_targets = DEFAULT_MAX_VDIST_TARGETS
-    if max_surface_targets is None:
-        max_surface_targets = optional_int(vdist.get("max_surface_targets"))
-    if max_surface_targets is None:
-        max_surface_targets = DEFAULT_MAX_VDIST_TARGETS
-    interpolation_neighbors = optional_int(vdist.get("interpolation_neighbors"))
-    if interpolation_neighbors is None:
-        interpolation_neighbors = 4
-    target_mode = str(targets).lower()
-    target_names(target_mode)
-    return _ResolvedVdistSettings(
-        command_template=command_template,
-        workdir=workdir,
-        psi_grid=psi_grid,
-        input_units=input_units,
-        output_units=output_units,
-        max_grid_targets=max_grid_targets,
-        max_surface_targets=max_surface_targets,
-        grid_selection=str(vdist.get("grid_selection", "feature_stratified")),
-        surface_selection=str(vdist.get("surface_selection", "feature_stratified")),
-        interpolation_neighbors=interpolation_neighbors,
-        velocity_range_config=velocity_range_config_from_mapping(vdist_velocity_range),
-        target_mode=target_mode,
-    )
-
-
-def _resolve_beach_settings(
-    *,
-    beach_cases: dict[str, Any],
-    representative_count: int | None,
-    command_template: str | None,
-    workdir: str | None,
-) -> _ResolvedBeachSettings:
-    if representative_count is None:
-        representative_count = optional_int(beach_cases.get("representative_count"))
-    assignment_neighbors = optional_int(beach_cases.get("assignment_neighbors"))
-    if assignment_neighbors is None:
-        assignment_neighbors = 3
-    if command_template is None and beach_cases.get("command_template") is not None:
-        command_template = str(beach_cases.get("command_template"))
-    if workdir is None and beach_cases.get("workdir") is not None:
-        workdir = str(beach_cases.get("workdir"))
-    return _ResolvedBeachSettings(
-        representative_count=representative_count,
-        assignment_neighbors=assignment_neighbors,
-        assignment_sigma=optional_float(beach_cases.get("assignment_sigma")),
-        velocity_metric=str(beach_cases.get("velocity_distance_metric", "hellinger")),
-        velocity_weight=optional_float(beach_cases.get("velocity_weight")),
-        feature_weight=optional_float(beach_cases.get("feature_weight")),
-        velocity_radial_bins=optional_int(beach_cases.get("velocity_radial_bins")),
-        command_template=command_template,
-        workdir=workdir,
-    )
 
 
 __all__ = [

@@ -9,10 +9,10 @@ from pathlib import Path
 
 import numpy as np
 
-from drift.cli.validation.fixtures import flat_surface as _flat_surface
-from drift.cli.validation.fixtures import surface_field as _surface_field
-from drift.cli.validation.fixtures import write_synthetic_dust_output as _write_synthetic_dust_output
-from drift.prepare.workflow import prepare_phase
+from .fixtures import flat_surface as _flat_surface
+from .fixtures import surface_field as _surface_field
+from .fixtures import write_synthetic_dust_output as _write_synthetic_dust_output
+
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
@@ -24,6 +24,7 @@ from drift.io.hdf5_schema import (
     validate_release_kernels_schema,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
+from drift.prepare.workflow import prepare_phase
 
 
 def _script_command(path: Path, *args: str) -> str:
@@ -234,7 +235,7 @@ def validate_hdf5_schema() -> None:
 
 
 def validate_beach_release_kernel() -> None:
-    from drift.prepare.release.kernel import build_simple_release_kernel
+    from drift.prepare.release import build_simple_release_kernel
 
     field = _surface_field()
     object_names = np.asarray([b"bed", b"top_particle"])

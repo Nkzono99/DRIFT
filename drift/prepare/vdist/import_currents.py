@@ -8,7 +8,7 @@ import numpy as np
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.charging_lut import ChargingLUT
 from drift.prepare.csv_table import read_csv_rows
-from drift.prepare.vdist.units import resolve_vdist_units
+from .units import resolve_vdist_units
 
 REQUIRED_COLUMNS = ("node", "target_kind", "target_id", "psi", "j_e", "j_i")
 METADATA_COLUMNS = ("job_id",)
@@ -112,7 +112,7 @@ def import_vdist_currents(
     )
     if field_path is not None:
         if _looks_like_grid_targets(rows):
-            from drift.prepare.vdist.sampling import interpolate_grid_charging_lut
+            from .sampling import interpolate_grid_charging_lut
 
             lut = interpolate_grid_charging_lut(
                 field_path=field_path,
@@ -121,7 +121,7 @@ def import_vdist_currents(
                 neighbors=interpolation_neighbors,
             )
         elif _looks_like_surface_targets(rows):
-            from drift.prepare.vdist.sampling import interpolate_surface_charging_lut
+            from .sampling import interpolate_surface_charging_lut
 
             lut = interpolate_surface_charging_lut(
                 field_path=field_path,

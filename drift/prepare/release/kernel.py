@@ -17,22 +17,22 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
 )
 from drift.io.release_kernel import ReleaseKernels
-from drift.prepare.release.distributions import has_explicit_scalar_distribution
-from drift.prepare.release.distributions import launch_direction_from_config
-from drift.prepare.release.distributions import scalar_distribution_from_launch
-from drift.prepare.release.distributions import velocity_distribution_from_samples
-from drift.prepare.release.assignment import read_release_assignment
-from drift.prepare.release.beach_results import build_beach_release_results
-from drift.prepare.release.beach_results import empty_beach_release_diagnostics
-from drift.prepare.release.beach_results import expand_beach_paths
-from drift.prepare.release.beach_results import face_emission_rate_from_assignments
-from drift.prepare.release.beach_results import representative_charge_values
-from drift.prepare.release.beach_results import representative_velocity_values
-from drift.prepare.release.beach_results import use_any_beach_charging_time
-from drift.prepare.release.beach_results import use_beach_q_crit_charge
-from drift.prepare.release.source_geometry import release_source_geometry
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 
+from .assignment import read_release_assignment
+from .beach_results import build_beach_release_results
+from .beach_results import empty_beach_release_diagnostics
+from .beach_results import expand_beach_paths
+from .beach_results import face_emission_rate_from_assignments
+from .beach_results import representative_charge_values
+from .beach_results import representative_velocity_values
+from .beach_results import use_any_beach_charging_time
+from .beach_results import use_beach_q_crit_charge
+from .distributions import has_explicit_scalar_distribution
+from .distributions import launch_direction_from_config
+from .distributions import scalar_distribution_from_launch
+from .distributions import velocity_distribution_from_samples
+from .source_geometry import release_source_geometry
 
 @dataclass(frozen=True)
 class _ReleaseKernelInputs:

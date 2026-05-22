@@ -5,11 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from drift.prepare.beach.case_plan import build_beach_case_plan
-from drift.prepare.beach.case_work import build_beach_case_work
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
 from drift.prepare.manifest import run_status
+
+from .case_plan import build_beach_case_plan
+from .case_work import build_beach_case_work
 
 
 @dataclass(frozen=True)

@@ -7,15 +7,15 @@ from typing import Any, Optional
 from drift.config import DRIFT_CONFIG_SECTIONS
 from drift.config import load_toml as _load_toml
 from drift.config import require_known_sections as _require_known_sections
-from drift.prepare.beach.workflow import prepare_beach_case_plan
-from drift.prepare.beach.workflow import release_workdir_for_manifest
+from drift.prepare.beach import prepare_beach_case_plan
+from drift.prepare.beach import release_workdir_for_manifest
 from drift.prepare.config_values import string_or_none
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
 from drift.prepare.manifest import run_status
 from drift.prepare.manifest import write_manifest
-from drift.prepare.release.kernel import build_simple_release_kernel
-from drift.prepare.vdist.workflow import prepare_requested_vdist_luts
+from drift.prepare.release import build_simple_release_kernel
+from drift.prepare.vdist import prepare_requested_vdist_luts
 from drift.prepare.workflow_inputs import PrepareOutputPaths
 from drift.prepare.workflow_inputs import ResolvedPrepareInputs
 from drift.prepare.workflow_inputs import beach_case_plan_settings

@@ -5,15 +5,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from drift.prepare.vdist.collect_currents import collect_vdist_currents
-from drift.prepare.vdist.import_currents import import_vdist_currents
 from drift.prepare.manifest import last_step
 from drift.prepare.manifest import record_step
 from drift.prepare.manifest import run_status
-from drift.prepare.vdist.run_runlist import run_vdist_runlist
-from drift.prepare.vdist.jobs import build_vdist_jobs
-from drift.prepare.vdist.runner import write_vdist_runner
-from drift.prepare.vdist.runlist import build_vdist_runlist
+
+from .collect_currents import collect_vdist_currents
+from .import_currents import import_vdist_currents
+from .jobs import build_vdist_jobs
+from .runner import write_vdist_runner
+from .run_runlist import run_vdist_runlist
+from .runlist import build_vdist_runlist
 
 
 @dataclass(frozen=True)

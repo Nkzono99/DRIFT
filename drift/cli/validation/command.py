@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from drift.cli.validation.cases import VALIDATION_CASES
-from drift.cli.validation.cases import validate_beach_release_kernel
-from drift.cli.validation.cases import validate_charging_equilibrium
-from drift.cli.validation.cases import validate_hdf5_schema
-from drift.cli.validation.cases import validate_prepare_pipeline
-from drift.cli.validation.cases import validate_release_sampling
-from drift.cli.validation.cases import validate_source_scaling
+from .cases import VALIDATION_CASES
+from .cases import validate_beach_release_kernel
+from .cases import validate_charging_equilibrium
+from .cases import validate_hdf5_schema
+from .cases import validate_prepare_pipeline
+from .cases import validate_release_sampling
+from .cases import validate_source_scaling
 
 
 def main(args: Any) -> int:

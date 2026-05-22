@@ -11,14 +11,15 @@ import numpy as np
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
 from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
-from drift.prepare.vdist.sampling import select_grid_target_ids, select_surface_target_ids
-from drift.prepare.vdist.units import resolve_vdist_units
-from drift.prepare.vdist.velocity_range import VdistVelocityRangeConfig
-from drift.prepare.vdist.velocity_range import VdistVelocitySpecies
-from drift.prepare.vdist.velocity_range import convert_velocity_range
-from drift.prepare.vdist.velocity_range import velocity_range_config_from_mapping
-from drift.prepare.vdist.velocity_range import velocity_range_context
-from drift.prepare.vdist.velocity_range import velocity_range_payload
+
+from .sampling import select_grid_target_ids, select_surface_target_ids
+from .units import resolve_vdist_units
+from .velocity_range import VdistVelocityRangeConfig
+from .velocity_range import VdistVelocitySpecies
+from .velocity_range import convert_velocity_range
+from .velocity_range import velocity_range_config_from_mapping
+from .velocity_range import velocity_range_context
+from .velocity_range import velocity_range_payload
 
 
 HEADER = [

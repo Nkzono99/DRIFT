@@ -7,9 +7,10 @@ import numpy as np
 
 from drift.io.beach_history import BeachChargeHistory
 from drift.io.distribution_spec import DistributionSpec
-from drift.prepare.release.assignment import ReleaseAssignment
 from drift.release.adhesion import AdhesionModel
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
+
+from .assignment import ReleaseAssignment
 
 
 def empty_beach_release_diagnostics() -> BeachReleaseDiagnostics:

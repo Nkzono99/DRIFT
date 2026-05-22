@@ -2,7 +2,8 @@
 
 from .beach_history import BeachChargeHistory
 from .charging_lut import ChargingLUT
-from .field_snapshot import FieldSnapshot, FinboundPrimitive
+from .field_snapshot import FieldSnapshot
+from .finbound_primitives import FinboundPrimitive
 from .mpiemses_geometry import (
     MpiemsesBoundaryImport,
     import_plasma_toml_boundaries,

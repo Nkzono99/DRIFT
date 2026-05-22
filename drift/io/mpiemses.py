@@ -9,7 +9,8 @@ from scipy.spatial import cKDTree
 
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel
 from drift.io.emses_units import EmsesUnitSystem
-from drift.io.field_snapshot import FieldSnapshot, FinboundPrimitive
+from drift.io.field_snapshot import FieldSnapshot
+from drift.io.finbound_primitives import FinboundPrimitive
 from drift.io.mpiemses_geometry import (
     import_plasma_toml_boundaries,
     import_plasma_toml_finbound_primitives,

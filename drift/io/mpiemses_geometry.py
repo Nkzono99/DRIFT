@@ -6,7 +6,7 @@ from typing import Iterable, Optional, Union
 
 import numpy as np
 
-from drift.io.field_snapshot import FinboundPrimitive
+from drift.io.finbound_primitives import FinboundPrimitive
 from drift.io.mpiemses_boundary_config import AXES as _AXES
 from drift.io.mpiemses_boundary_config import HOLE_BOUNDARY_TYPES as _HOLE_BOUNDARY_TYPES
 from drift.io.mpiemses_boundary_config import MpiemsesBoundaryImport

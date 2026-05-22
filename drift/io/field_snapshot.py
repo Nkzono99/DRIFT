@@ -7,34 +7,12 @@ from typing import Iterable, Optional, Tuple, Union
 import h5py
 import numpy as np
 
+from drift.io.finbound_primitives import FINBOUND_KIND_CODES, FINBOUND_KIND_NAMES
+from drift.io.finbound_primitives import FinboundPrimitive
+from drift.io.finbound_primitives import read_finbound_primitives
+from drift.io.finbound_primitives import write_finbound_primitives
 from drift.io.metadata import FIELD_SNAPSHOT_UNITS, annotate_units, write_product_metadata
 from drift.surface.geometry import SurfaceMesh
-
-FINBOUND_KIND_CODES: dict[str, int] = {
-    "plane_x": 1,
-    "plane_y": 2,
-    "plane_z": 3,
-    "rectangle_x": 4,
-    "rectangle_y": 5,
-    "rectangle_z": 6,
-    "circle_x": 7,
-    "circle_y": 8,
-    "circle_z": 9,
-    "cylinder_x": 10,
-    "cylinder_y": 11,
-    "cylinder_z": 12,
-    "donut_x": 13,
-    "donut_y": 14,
-    "donut_z": 15,
-    "plane_circle_hole_x": 16,
-    "plane_circle_hole_y": 17,
-    "plane_circle_hole_z": 18,
-    "sphere": 19,
-    "hyperboloid_z": 20,
-    "ellipsoid_z": 21,
-    "triangle": 22,
-}
-FINBOUND_KIND_NAMES: dict[int, str] = {code: name for name, code in FINBOUND_KIND_CODES.items()}
 
 
 def _dataset(group: object, name: str) -> np.ndarray:
@@ -141,25 +119,6 @@ def _interp3_many(values: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarra
     c0 = c00 * (1.0 - ty) + c10 * ty
     c1 = c01 * (1.0 - ty) + c11 * ty
     return np.asarray(c0 * (1.0 - tz) + c1 * tz, dtype=np.float64)
-
-
-@dataclass(frozen=True)
-class FinboundPrimitive:
-    kind: str
-    tag: int
-    params: tuple[float, ...]
-
-    @property
-    def kind_code(self) -> int:
-        try:
-            return FINBOUND_KIND_CODES[self.kind]
-        except KeyError as exc:
-            raise ValueError(f"unsupported finbound primitive kind: {self.kind!r}") from exc
-
-    def padded_params(self) -> np.ndarray:
-        values = list(self.params[:12])
-        values.extend([0.0] * (12 - len(values)))
-        return np.asarray(values, dtype=np.float64)
 
 
 @dataclass(frozen=True)
@@ -329,7 +288,7 @@ class FieldSnapshot:
                 illumination_flag=_dataset(surface_group, "illumination_flag"),
                 solar_incidence_angle=_dataset(surface_group, "solar_incidence_angle"),
             )
-            finbound_primitives = _read_finbound_primitives(handle)
+            finbound_primitives = read_finbound_primitives(handle)
             return cls.from_arrays(
                 x=_dataset(grid, "x"),
                 y=_dataset(grid, "y"),
@@ -408,22 +367,7 @@ class FieldSnapshot:
                     charge.create_dataset("space_charge_density", data=self.space_charge_density)
                 if self.accumulated_charge_density is not None:
                     charge.create_dataset("accumulated_charge_density", data=self.accumulated_charge_density)
-            if self.finbound_primitives:
-                geometry = handle.create_group("geometry")
-                finbound = geometry.create_group("finbound")
-                finbound.create_dataset("primitive_id", data=np.arange(len(self.finbound_primitives), dtype=np.int32))
-                finbound.create_dataset(
-                    "kind",
-                    data=np.asarray([primitive.kind_code for primitive in self.finbound_primitives], dtype=np.int32),
-                )
-                finbound.create_dataset(
-                    "tag",
-                    data=np.asarray([primitive.tag for primitive in self.finbound_primitives], dtype=np.int32),
-                )
-                finbound.create_dataset(
-                    "params",
-                    data=np.vstack([primitive.padded_params() for primitive in self.finbound_primitives]),
-                )
+            write_finbound_primitives(handle, self.finbound_primitives)
             annotate_units(handle, FIELD_SNAPSHOT_UNITS)
 
     @property
@@ -607,33 +551,6 @@ class FieldSnapshot:
     def linear_grid_node_index(self, i: int, j: int, k: int) -> int:
         nx, ny, _nz = self.shape
         return int(i + j * nx + k * nx * ny)
-
-
-def _read_finbound_primitives(handle: object) -> tuple[FinboundPrimitive, ...]:
-    if "geometry" not in handle:
-        return ()
-    geometry = handle["geometry"]
-    if "finbound" not in geometry:
-        return ()
-    finbound = geometry["finbound"]
-    missing = [name for name in ["kind", "tag", "params"] if name not in finbound]
-    if missing:
-        raise ValueError(f"/geometry/finbound missing required dataset(s): {', '.join(missing)}")
-    kinds = np.asarray(finbound["kind"], dtype=np.int64)
-    tags = np.asarray(finbound["tag"], dtype=np.int64)
-    params = np.asarray(finbound["params"], dtype=np.float64)
-    if params.ndim != 2 or params.shape[1] != 12:
-        raise ValueError("/geometry/finbound/params must have shape (primitive, 12)")
-    if kinds.shape != tags.shape or kinds.shape != (params.shape[0],):
-        raise ValueError("/geometry/finbound kind/tag/params shape mismatch")
-    primitives = []
-    for kind_code, tag, values in zip(kinds, tags, params):
-        try:
-            kind = FINBOUND_KIND_NAMES[int(kind_code)]
-        except KeyError as exc:
-            raise ValueError(f"unsupported finbound primitive kind code: {int(kind_code)}") from exc
-        primitives.append(FinboundPrimitive(kind=kind, tag=int(tag), params=tuple(float(value) for value in values)))
-    return tuple(primitives)
 
 
 __all__ = ["FINBOUND_KIND_CODES", "FINBOUND_KIND_NAMES", "FieldSnapshot", "FinboundPrimitive"]

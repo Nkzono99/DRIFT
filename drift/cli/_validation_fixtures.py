@@ -7,7 +7,7 @@ import h5py
 import numpy as np
 
 from drift.io.field_snapshot import FieldSnapshot
-from drift.io.hdf5_schema import GRID_ACCUMULATION_DATASETS
+from drift.io.dust_output_schema import GRID_ACCUMULATION_DATASETS
 from drift.io.metadata import write_product_metadata
 from drift.surface.geometry import SurfaceMesh
 

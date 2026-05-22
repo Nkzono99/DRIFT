@@ -18,7 +18,8 @@ from drift.io.hdf5_schema import (
     validate_field_snapshot_schema,
 )
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
-from drift.prepare.csv_table import read_csv_rows
+from drift.prepare.release_assignment import ReleaseAssignment
+from drift.prepare.release_assignment import read_release_assignment
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 from drift.release.beach import BeachReleaseDiagnostics, beach_release_diagnostics
 from drift.release.stochastic import weighted_histogram_distribution
@@ -30,17 +31,6 @@ class _ReleaseSourceGeometry:
     source_position: np.ndarray
     source_normal: np.ndarray
     source_area: np.ndarray
-
-
-@dataclass(frozen=True)
-class _ReleaseAssignment:
-    representative_id: np.ndarray
-    representative_face: np.ndarray
-    face_id: np.ndarray
-    assignment_representative_id: np.ndarray
-    rank: np.ndarray
-    weight: np.ndarray
-    distance: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -120,7 +110,7 @@ def build_simple_release_kernel(
         else BeachReleaseDiagnostics(diagnostics={}, velocity_samples=np.asarray([], dtype=np.float64))
     )
     diagnostics.update(beach_result.diagnostics)
-    assignment = _read_assignment(assignment_path, face_id)
+    assignment = read_release_assignment(assignment_path, face_id)
     if _use_any_beach_charging_time(source, beach_results, size_bin.size):
         j_emit *= _face_emission_rate_from_assignments(
             assignment,
@@ -192,9 +182,6 @@ def build_simple_release_kernel(
     kernel.write(output_path)
 
 
-ASSIGNMENT_COLUMNS = ("face_id", "case_id", "representative_face", "rank", "distance", "weight")
-
-
 def _load_release_kernel_inputs(
     *,
     field_path: str,
@@ -217,55 +204,6 @@ def _load_release_kernel_inputs(
     if field.surface.nfaces == 0:
         raise ValueError("field_snapshot surface is required to build a release kernel")
     return _ReleaseKernelInputs(config=config, field=field, beach_paths=beach_paths)
-
-
-def _read_assignment(assignment_path: Optional[str], face_id: np.ndarray) -> _ReleaseAssignment:
-    if assignment_path is None:
-        return _ReleaseAssignment(
-            representative_id=np.asarray([0], dtype=np.int64),
-            representative_face=np.asarray([int(face_id[0]) if face_id.size else 0], dtype=np.int64),
-            face_id=np.asarray(face_id, dtype=np.int64),
-            assignment_representative_id=np.zeros(face_id.size, dtype=np.int64),
-            rank=np.zeros(face_id.size, dtype=np.int64),
-            weight=np.ones(face_id.size, dtype=np.float64),
-            distance=np.zeros(face_id.size, dtype=np.float64),
-        )
-    if not Path(assignment_path).exists():
-        raise FileNotFoundError(f"release kernel assignment CSV not found: {assignment_path}")
-    rows = read_csv_rows(
-        assignment_path,
-        label="release kernel assignment CSV",
-        required=ASSIGNMENT_COLUMNS,
-        allowed=ASSIGNMENT_COLUMNS,
-    )
-    all_rows = list(rows)
-    selected_faces = {int(face) for face in face_id}
-    rows = [
-        row
-        for row in rows
-        if int(float(row["face_id"])) in selected_faces
-    ]
-    if not rows:
-        raise ValueError("release kernel assignment CSV has no rows for selected source faces")
-    case_ids = np.asarray([int(float(row["case_id"])) for row in rows], dtype=np.int64)
-    representative_faces_by_case: dict[int, int] = {}
-    for row in all_rows:
-        case_id = int(float(row["case_id"]))
-        representative_faces_by_case.setdefault(int(case_id), int(float(row["representative_face"])))
-    representative_ids = np.asarray(sorted(representative_faces_by_case), dtype=np.int64)
-    representative_faces = np.asarray(
-        [representative_faces_by_case[int(case_id)] for case_id in representative_ids],
-        dtype=np.int64,
-    )
-    return _ReleaseAssignment(
-        representative_id=representative_ids,
-        representative_face=representative_faces,
-        face_id=np.asarray([int(float(row["face_id"])) for row in rows], dtype=np.int64),
-        assignment_representative_id=case_ids,
-        rank=np.asarray([int(float(row.get("rank", 0))) for row in rows], dtype=np.int64),
-        weight=np.asarray([float(row.get("weight", 1.0)) for row in rows], dtype=np.float64),
-        distance=np.asarray([float(row.get("distance", 0.0)) for row in rows], dtype=np.float64),
-    )
 
 
 def _expand_beach_paths(beach_path: Optional[object], *, require: bool = False) -> list[str]:
@@ -344,7 +282,7 @@ def _use_any_beach_charging_time(
 
 
 def _face_emission_rate_from_assignments(
-    assignment: _ReleaseAssignment,
+    assignment: ReleaseAssignment,
     beach_results: list[BeachReleaseDiagnostics],
     *,
     face_id: np.ndarray,
@@ -690,7 +628,9 @@ def _launch_direction_from_config(launch: dict[str, object]) -> DistributionSpec
         if "theta_bin_edges" in launch or "phi_bin_edges" in launch:
             raise ValueError("launch direction histogram uses direction_theta_bin_edges and direction_phi_bin_edges")
         if "direction_theta_bin_edges" not in launch or "direction_phi_bin_edges" not in launch:
-            raise ValueError("launch direction histogram requires direction_theta_bin_edges and direction_phi_bin_edges")
+            raise ValueError(
+                "launch direction histogram requires direction_theta_bin_edges and direction_phi_bin_edges"
+            )
         theta_edges = np.asarray(launch["direction_theta_bin_edges"], dtype=np.float64)
         phi_edges = np.asarray(launch["direction_phi_bin_edges"], dtype=np.float64)
         pdf = np.asarray(launch["direction_pdf"], dtype=np.float64)

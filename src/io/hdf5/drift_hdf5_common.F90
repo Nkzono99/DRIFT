@@ -4,7 +4,13 @@ module drift_hdf5_common
   private
   public :: dataset_rank
   public :: link_exists
+  public :: read_int32_1d_dataset
+  public :: read_int32_2d_dataset
+  public :: read_node_size_dataset
   public :: read_optional_real64_attribute
+  public :: read_real64_1d_dataset
+  public :: read_real64_2d_dataset
+  public :: read_real64_3d_dataset
   public :: require_nonnegative
   public :: require_ok
   public :: write_int32_1d_dataset
@@ -209,6 +215,212 @@ contains
     call h5sclose_f(space_id, hdferr)
     call require_ok(hdferr, "h5sclose_f")
   end subroutine write_int32_2d_output_dataset
+
+  subroutine read_real64_1d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), allocatable, intent(out) :: data(:)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer :: hdferr
+    integer :: rank
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 1) error stop "HDF5 dataset rank mismatch for 1D read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (data(int(dims(1))))
+    if (dims(1) > 0_HSIZE_T) then
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, data, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_real64_1d_dataset
+
+  subroutine read_real64_3d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), allocatable, intent(out) :: data(:, :, :)
+    real(dp), allocatable :: raw(:, :, :)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(3)
+    integer(HSIZE_T) :: maxdims(3)
+    integer :: hdferr
+    integer :: rank
+    integer :: i
+    integer :: j
+    integer :: k
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 3) error stop "HDF5 dataset rank mismatch for 3D read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (raw(int(dims(1)), int(dims(2)), int(dims(3))))
+    allocate (data(int(dims(3)), int(dims(2)), int(dims(1))))
+    if (all(dims > 0_HSIZE_T)) then
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
+    do k = 1, size(data, 3)
+      do j = 1, size(data, 2)
+        do i = 1, size(data, 1)
+          data(i, j, k) = raw(k, j, i)
+        end do
+      end do
+    end do
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_real64_3d_dataset
+
+  subroutine read_real64_2d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), allocatable, intent(out) :: data(:, :)
+    real(dp), allocatable :: raw(:, :)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(2)
+    integer(HSIZE_T) :: maxdims(2)
+    integer :: hdferr
+    integer :: rank
+    integer :: i
+    integer :: j
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 2) error stop "HDF5 dataset rank mismatch for 2D read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (raw(int(dims(1)), int(dims(2))))
+    allocate (data(int(dims(2)), int(dims(1))))
+    if (all(dims > 0_HSIZE_T)) then
+      call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        data(i, j) = raw(j, i)
+      end do
+    end do
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_real64_2d_dataset
+
+  subroutine read_int32_1d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer, allocatable, intent(out) :: data(:)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer :: hdferr
+    integer :: rank
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 1) error stop "HDF5 dataset rank mismatch for 1D integer read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (data(int(dims(1))))
+    if (dims(1) > 0_HSIZE_T) then
+      call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, data, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_int32_1d_dataset
+
+  subroutine read_int32_2d_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    integer, allocatable, intent(out) :: data(:, :)
+    integer, allocatable :: raw(:, :)
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(2)
+    integer(HSIZE_T) :: maxdims(2)
+    integer :: hdferr
+    integer :: rank
+    integer :: i
+    integer :: j
+
+    call h5dopen_f(file_id, trim(dataset), dataset_id, hdferr)
+    call require_ok(hdferr, "h5dopen_f("//trim(dataset)//")")
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_ok(hdferr, "h5dget_space_f("//trim(dataset)//")")
+    call h5sget_simple_extent_ndims_f(space_id, rank, hdferr)
+    call require_ok(hdferr, "h5sget_simple_extent_ndims_f("//trim(dataset)//")")
+    if (rank /= 2) error stop "HDF5 dataset rank mismatch for 2D integer read"
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    call require_nonnegative(hdferr, "h5sget_simple_extent_dims_f("//trim(dataset)//")")
+    allocate (raw(int(dims(1)), int(dims(2))))
+    allocate (data(int(dims(2)), int(dims(1))))
+    if (all(dims > 0_HSIZE_T)) then
+      call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, raw, dims, hdferr)
+      call require_ok(hdferr, "h5dread_f("//trim(dataset)//")")
+    end if
+    do j = 1, size(data, 2)
+      do i = 1, size(data, 1)
+        data(i, j) = raw(j, i)
+      end do
+    end do
+    call h5sclose_f(space_id, hdferr)
+    call require_ok(hdferr, "h5sclose_f")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_ok(hdferr, "h5dclose_f")
+  end subroutine read_int32_2d_dataset
+
+  subroutine read_node_size_dataset(file_id, dataset, data)
+    use HDF5
+    integer(HID_T), intent(in) :: file_id
+    character(len=*), intent(in) :: dataset
+    real(dp), allocatable, intent(out) :: data(:, :)
+    real(dp), allocatable :: vector(:)
+
+    if (dataset_rank(file_id, dataset) == 1) then
+      call read_real64_1d_dataset(file_id, dataset, vector)
+      allocate (data(size(vector), 1))
+      data(:, 1) = vector
+    else
+      call read_real64_2d_dataset(file_id, dataset, data)
+    end if
+  end subroutine read_node_size_dataset
 
   subroutine read_optional_real64_attribute(object_id, name, default_value, value)
     use HDF5

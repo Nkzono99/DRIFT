@@ -12,7 +12,7 @@ from drift.io.emses_units import EmsesUnitSystem
 from drift.io.field_snapshot import FieldSnapshot
 from drift.prepare.defaults import DEFAULT_MAX_VDIST_TARGETS
 
-from .sampling import select_grid_target_ids, select_surface_target_ids
+from .selection import select_grid_target_ids, select_surface_target_ids
 from .units import resolve_vdist_units
 from .velocity_range import VdistVelocityRangeConfig
 from .velocity_range import VdistVelocitySpecies

@@ -112,7 +112,7 @@ def import_vdist_currents(
     )
     if field_path is not None:
         if _looks_like_grid_targets(rows):
-            from .sampling import interpolate_grid_charging_lut
+            from .lut_interpolation import interpolate_grid_charging_lut
 
             lut = interpolate_grid_charging_lut(
                 field_path=field_path,
@@ -121,7 +121,7 @@ def import_vdist_currents(
                 neighbors=interpolation_neighbors,
             )
         elif _looks_like_surface_targets(rows):
-            from .sampling import interpolate_surface_charging_lut
+            from .lut_interpolation import interpolate_surface_charging_lut
 
             lut = interpolate_surface_charging_lut(
                 field_path=field_path,

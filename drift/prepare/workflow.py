@@ -90,26 +90,34 @@ def prepare_phase(
         or existing_or_none(resolve_optional_path(fields.get("plasma_toml"), base_dir))
         or existing_workspace_path(workspace_dir, PLASMA_TOML)
     )
-    field = resolve_optional_path(field_path, base_dir)
-    if field is None:
-        field = existing_or_none(resolve_optional_path(fields.get("field_snapshot"), base_dir))
-    if field is None:
-        field = existing_output_path(output, "field_snapshot.h5")
-    charging_lut = resolve_optional_path(charging_lut_path, base_dir)
-    if charging_lut is None:
-        charging_lut = existing_or_none(resolve_optional_path(charging.get("charging_lut"), base_dir))
-    if charging_lut is None:
-        charging_lut = existing_output_path(output, "vdist/grid/charging_lut.h5")
-    surface_charging_lut = resolve_optional_path(surface_charging_lut_path, base_dir)
-    if surface_charging_lut is None:
-        surface_charging_lut = existing_or_none(resolve_optional_path(charging.get("surface_charging_lut"), base_dir))
-    if surface_charging_lut is None:
-        surface_charging_lut = existing_output_path(output, "vdist/surface/surface_charging_lut.h5")
-    release_kernel = resolve_optional_path(release_kernel_path, base_dir)
-    if release_kernel is None:
-        release_kernel = existing_or_none(resolve_optional_path(source.get("release_kernels"), base_dir))
-    if release_kernel is None:
-        release_kernel = existing_output_path(output, "release_kernels/release_kernels.h5")
+    field = _resolve_product_input_path(
+        explicit=field_path,
+        section_value=fields.get("field_snapshot"),
+        fallback_output=output,
+        fallback_relative="field_snapshot.h5",
+        base_dir=base_dir,
+    )
+    charging_lut = _resolve_product_input_path(
+        explicit=charging_lut_path,
+        section_value=charging.get("charging_lut"),
+        fallback_output=output,
+        fallback_relative="vdist/grid/charging_lut.h5",
+        base_dir=base_dir,
+    )
+    surface_charging_lut = _resolve_product_input_path(
+        explicit=surface_charging_lut_path,
+        section_value=charging.get("surface_charging_lut"),
+        fallback_output=output,
+        fallback_relative="vdist/surface/surface_charging_lut.h5",
+        base_dir=base_dir,
+    )
+    release_kernel = _resolve_product_input_path(
+        explicit=release_kernel_path,
+        section_value=source.get("release_kernels"),
+        fallback_output=output,
+        fallback_relative="release_kernels/release_kernels.h5",
+        base_dir=base_dir,
+    )
     beach_history = resolve_optional_path(beach_path, base_dir)
     release_config = (
         resolve_optional_path(release_config_path, base_dir)
@@ -420,6 +428,23 @@ def _target_vdist_workdir(workdir: str | None, target: str) -> str:
     if workdir is None or str(workdir).strip() == "":
         return "work"
     return str(Path(str(workdir)) / target)
+
+
+def _resolve_product_input_path(
+    *,
+    explicit: object,
+    section_value: object,
+    fallback_output: Path,
+    fallback_relative: str,
+    base_dir: Path,
+) -> Path | None:
+    path = resolve_optional_path(explicit, base_dir)
+    if path is not None:
+        return path
+    path = existing_or_none(resolve_optional_path(section_value, base_dir))
+    if path is not None:
+        return path
+    return existing_output_path(fallback_output, fallback_relative)
 
 
 def _runlist_workdir_for_manifest(runlist_path: Path, workdir: str) -> Path:

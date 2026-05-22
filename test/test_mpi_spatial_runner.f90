@@ -5,7 +5,7 @@ program test_mpi_spatial_runner
   use drift_kinds, only: dp
   use drift_mpi_runtime, only: finalize_mpi_runtime, start_mpi_runtime
   use drift_simulator, only: run_configured_simulation
-  use test_helpers, only: write_minimal_release_kernel
+  use test_helpers, only: require_hdf5_ok, write_minimal_field_snapshot, write_minimal_release_kernel
   use mpi
   implicit none
 
@@ -33,7 +33,7 @@ program test_mpi_spatial_runner
   if (rank == 0) then
     call execute_command_line("rm -rf build/test-mpi-spatial-runner")
     call execute_command_line("mkdir -p build/test-mpi-spatial-runner")
-    call write_field_snapshot("build/test-mpi-spatial-runner/field_snapshot.h5")
+    call write_minimal_field_snapshot("build/test-mpi-spatial-runner/field_snapshot.h5")
     source_position = [0.0_dp, 0.0_dp, 0.0_dp]
     source_normal = [0.0_dp, 0.0_dp, 1.0_dp]
     call write_minimal_release_kernel("build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 0.0_dp, 0.0_dp)
@@ -88,106 +88,6 @@ contains
     write (unit, "(A)") "nodes = [2, 1, 1]"
     close (unit)
   end subroutine write_config
-
-  subroutine write_field_snapshot(path)
-    character(len=*), intent(in) :: path
-    integer(HID_T) :: file_id
-    integer(HID_T) :: group_id
-    integer :: hdferr
-    real(dp) :: x(2)
-    real(dp) :: y(1)
-    real(dp) :: z(1)
-    real(dp) :: values(2, 1, 1)
-
-    x = [0.0_dp, 1.0_dp]
-    y = [0.0_dp]
-    z = [0.0_dp]
-    values = 0.0_dp
-    call h5open_f(hdferr)
-    call require_hdf5_ok(hdferr, "h5open_f")
-    call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5fcreate_f")
-    call h5gcreate_f(file_id, "grid", group_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5gcreate_f")
-    call write_real64_1d_dataset(group_id, "x", x)
-    call write_real64_1d_dataset(group_id, "y", y)
-    call write_real64_1d_dataset(group_id, "z", z)
-    call write_real64_3d_dataset(group_id, "Ex", values)
-    call write_real64_3d_dataset(group_id, "Ey", values)
-    call write_real64_3d_dataset(group_id, "Ez", values)
-    call h5gclose_f(group_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5gclose_f")
-    call h5fclose_f(file_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5fclose_f")
-    call h5close_f(hdferr)
-    call require_hdf5_ok(hdferr, "h5close_f")
-  end subroutine write_field_snapshot
-
-  subroutine write_real64_1d_dataset(group_id, name, values)
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    real(dp), intent(in) :: values(:)
-    integer(HID_T) :: space_id
-    integer(HID_T) :: dataset_id
-    integer(HSIZE_T) :: dims(1)
-    integer :: hdferr
-
-    dims = [int(size(values), HSIZE_T)]
-    call h5screate_simple_f(1, dims, space_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5screate_simple_f")
-    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5dcreate_f")
-    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, values, dims, hdferr)
-    call require_hdf5_ok(hdferr, "h5dwrite_f")
-    call h5dclose_f(dataset_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5dclose_f")
-    call h5sclose_f(space_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5sclose_f")
-  end subroutine write_real64_1d_dataset
-
-  subroutine write_real64_3d_dataset(group_id, name, values)
-    integer(HID_T), intent(in) :: group_id
-    character(len=*), intent(in) :: name
-    real(dp), intent(in) :: values(:, :, :)
-    real(dp), allocatable :: raw(:, :, :)
-    integer(HID_T) :: space_id
-    integer(HID_T) :: dataset_id
-    integer(HSIZE_T) :: dims(3)
-    integer :: hdferr
-    integer :: i
-    integer :: j
-    integer :: k
-
-    allocate (raw(size(values, 3), size(values, 2), size(values, 1)))
-    do k = 1, size(values, 3)
-      do j = 1, size(values, 2)
-        do i = 1, size(values, 1)
-          raw(k, j, i) = values(i, j, k)
-        end do
-      end do
-    end do
-    dims = [int(size(values, 3), HSIZE_T), int(size(values, 2), HSIZE_T), int(size(values, 1), HSIZE_T)]
-    call h5screate_simple_f(3, dims, space_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5screate_simple_f")
-    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5dcreate_f")
-    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
-    call require_hdf5_ok(hdferr, "h5dwrite_f")
-    call h5dclose_f(dataset_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5dclose_f")
-    call h5sclose_f(space_id, hdferr)
-    call require_hdf5_ok(hdferr, "h5sclose_f")
-  end subroutine write_real64_3d_dataset
-
-  subroutine require_hdf5_ok(status, context)
-    integer, intent(in) :: status
-    character(len=*), intent(in) :: context
-
-    if (status /= 0) then
-      write (0, "(A,A)") "HDF5 error: ", trim(context)
-      error stop "HDF5 operation failed"
-    end if
-  end subroutine require_hdf5_ok
 
   integer function shared_record_failures() result(count)
     integer(HID_T) :: file_id

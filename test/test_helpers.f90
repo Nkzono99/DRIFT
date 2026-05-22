@@ -8,6 +8,9 @@ module test_helpers
   public :: assert_equal_int
   public :: assert_true
   public :: ensure_directory
+  public :: require_hdf5_ok
+  public :: write_field_snapshot_file
+  public :: write_minimal_field_snapshot
   public :: write_minimal_release_kernel
 
 contains
@@ -195,6 +198,53 @@ contains
     call require_hdf5_ok(hdferr, "h5close_f")
   end subroutine write_minimal_release_kernel
 
+  subroutine write_minimal_field_snapshot(path)
+    character(len=*), intent(in) :: path
+    real(dp) :: x(2)
+    real(dp) :: y(1)
+    real(dp) :: z(1)
+    real(dp) :: values(2, 1, 1)
+
+    x = [0.0_dp, 1.0_dp]
+    y = [0.0_dp]
+    z = [0.0_dp]
+    values = 0.0_dp
+    call write_field_snapshot_file(path, x, y, z, values, values, values)
+  end subroutine write_minimal_field_snapshot
+
+  subroutine write_field_snapshot_file(path, x, y, z, ex, ey, ez)
+    use HDF5
+    character(len=*), intent(in) :: path
+    real(dp), intent(in) :: x(:)
+    real(dp), intent(in) :: y(:)
+    real(dp), intent(in) :: z(:)
+    real(dp), intent(in) :: ex(:, :, :)
+    real(dp), intent(in) :: ey(:, :, :)
+    real(dp), intent(in) :: ez(:, :, :)
+    integer(HID_T) :: file_id
+    integer(HID_T) :: group_id
+    integer :: hdferr
+
+    call h5open_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5open_f")
+    call h5fcreate_f(trim(path), H5F_ACC_TRUNC_F, file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fcreate_f("//trim(path)//")")
+    call h5gcreate_f(file_id, "grid", group_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gcreate_f(grid)")
+    call write_real64_1d_dataset(group_id, "x", x)
+    call write_real64_1d_dataset(group_id, "y", y)
+    call write_real64_1d_dataset(group_id, "z", z)
+    call write_real64_3d_dataset(group_id, "Ex", ex)
+    call write_real64_3d_dataset(group_id, "Ey", ey)
+    call write_real64_3d_dataset(group_id, "Ez", ez)
+    call h5gclose_f(group_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5gclose_f(grid)")
+    call h5fclose_f(file_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5fclose_f")
+    call h5close_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5close_f")
+  end subroutine write_field_snapshot_file
+
   subroutine write_real64_1d_dataset(group_id, name, values)
     use HDF5
     integer(HID_T), intent(in) :: group_id
@@ -249,6 +299,42 @@ contains
     call h5sclose_f(space_id, hdferr)
     call require_hdf5_ok(hdferr, "h5sclose_f("//trim(name)//")")
   end subroutine write_real64_2d_dataset
+
+  subroutine write_real64_3d_dataset(group_id, name, values)
+    use HDF5
+    integer(HID_T), intent(in) :: group_id
+    character(len=*), intent(in) :: name
+    real(dp), intent(in) :: values(:, :, :)
+    real(dp), allocatable :: raw(:, :, :)
+    integer(HID_T) :: space_id
+    integer(HID_T) :: dataset_id
+    integer(HSIZE_T) :: dims(3)
+    integer :: hdferr
+    integer :: i
+    integer :: j
+    integer :: k
+
+    allocate (raw(size(values, 3), size(values, 2), size(values, 1)))
+    do k = 1, size(values, 3)
+      do j = 1, size(values, 2)
+        do i = 1, size(values, 1)
+          raw(k, j, i) = values(i, j, k)
+        end do
+      end do
+    end do
+
+    dims = [int(size(values, 3), HSIZE_T), int(size(values, 2), HSIZE_T), int(size(values, 1), HSIZE_T)]
+    call h5screate_simple_f(3, dims, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5screate_simple_f("//trim(name)//")")
+    call h5dcreate_f(group_id, trim(name), H5T_NATIVE_DOUBLE, space_id, dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dcreate_f("//trim(name)//")")
+    call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, raw, dims, hdferr)
+    call require_hdf5_ok(hdferr, "h5dwrite_f("//trim(name)//")")
+    call h5dclose_f(dataset_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dclose_f("//trim(name)//")")
+    call h5sclose_f(space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5sclose_f("//trim(name)//")")
+  end subroutine write_real64_3d_dataset
 
   subroutine write_int32_1d_dataset(group_id, name, values)
     use HDF5

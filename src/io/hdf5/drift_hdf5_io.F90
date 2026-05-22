@@ -273,7 +273,7 @@ contains
     call require_ok(hdferr, "h5pcreate_f(spatial final file access)")
     call h5pset_fapl_mpio_f(fapl_id, MPI_COMM_WORLD, MPI_INFO_NULL, hdferr)
     call require_ok(hdferr, "h5pset_fapl_mpio_f(spatial final)")
-    inquire (file=trim(path), exist=exists)
+    exists = parallel_path_exists(trim(path))
     if (exists) then
       call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr, access_prp=fapl_id)
       call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
@@ -358,7 +358,7 @@ contains
     call h5pset_fapl_mpio_f(fapl_id, MPI_COMM_WORLD, MPI_INFO_NULL, hdferr)
     call require_ok(hdferr, "h5pset_fapl_mpio_f(spatial record)")
 
-    inquire (file=trim(path), exist=exists)
+    exists = parallel_path_exists(trim(path))
     if (exists .and. record_index > 0) then
       call h5fopen_f(trim(path), H5F_ACC_RDWR_F, file_id, hdferr, access_prp=fapl_id)
       call require_ok(hdferr, "h5fopen_f("//trim(path)//")")
@@ -407,6 +407,19 @@ contains
     call h5close_f(hdferr)
     call require_ok(hdferr, "h5close_f(spatial record)")
   end subroutine flush_dust_record_hdf5_spatial_mpi
+
+  logical function parallel_path_exists(path) result(exists)
+    include 'mpif.h'
+    character(len=*), intent(in) :: path
+    integer :: ierr
+    integer :: mpi_rank
+
+    call MPI_Comm_rank(MPI_COMM_WORLD, mpi_rank, ierr)
+    call require_mpi_ok(ierr, "MPI_Comm_rank(parallel path exists)")
+    if (mpi_rank == 0) inquire (file=trim(path), exist=exists)
+    call MPI_Bcast(exists, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, ierr)
+    call require_mpi_ok(ierr, "MPI_Bcast(parallel path exists)")
+  end function parallel_path_exists
 
 #else
   subroutine write_dust_output_hdf5_spatial_mpi( &
@@ -735,7 +748,7 @@ contains
     call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
     call select_or_none(space_id, mem_space_id, start, count, hdferr)
     call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
-    call collective_xfer(dxpl_id)
+    call independent_xfer(dxpl_id)
     call h5dwrite_f(dataset_id, H5T_NATIVE_INTEGER, data, mem_dims, hdferr, &
       file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
     call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
@@ -777,7 +790,7 @@ contains
     call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
     call select_or_none(space_id, mem_space_id, start, count, hdferr)
     call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
-    call collective_xfer(dxpl_id)
+    call independent_xfer(dxpl_id)
     call h5dwrite_f(dataset_id, H5T_NATIVE_DOUBLE, data, mem_dims, hdferr, &
       file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
     call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
@@ -824,7 +837,7 @@ contains
     call require_ok(hdferr, "h5screate_simple_f(mem "//trim(name)//")")
     call select_or_none(space_id, mem_space_id, start, count, hdferr)
     call require_ok(hdferr, "h5sselect_hyperslab_f("//trim(name)//")")
-    call collective_xfer(dxpl_id)
+    call independent_xfer(dxpl_id)
     call h5dwrite_f(dataset_id, type_id, data, mem_dims, hdferr, &
       file_space_id=space_id, mem_space_id=mem_space_id, xfer_prp=dxpl_id)
     call require_ok(hdferr, "h5dwrite_f("//trim(name)//")")
@@ -883,6 +896,17 @@ contains
     call h5pset_dxpl_mpio_f(dxpl_id, H5FD_MPIO_COLLECTIVE_F, hdferr)
     call require_ok(hdferr, "h5pset_dxpl_mpio_f")
   end subroutine collective_xfer
+
+  subroutine independent_xfer(dxpl_id)
+    use HDF5
+    integer(HID_T), intent(out) :: dxpl_id
+    integer :: hdferr
+
+    call h5pcreate_f(H5P_DATASET_XFER_F, dxpl_id, hdferr)
+    call require_ok(hdferr, "h5pcreate_f(dataset xfer)")
+    call h5pset_dxpl_mpio_f(dxpl_id, H5FD_MPIO_INDEPENDENT_F, hdferr)
+    call require_ok(hdferr, "h5pset_dxpl_mpio_f(independent)")
+  end subroutine independent_xfer
 
   subroutine close_dataset_write_ids(dataset_id, space_id, mem_space_id, dxpl_id)
     use HDF5

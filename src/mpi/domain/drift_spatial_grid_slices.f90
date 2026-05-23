@@ -138,6 +138,11 @@ contains
     target%spacing = source%spacing
     target%upper = target%lower + target%spacing * real(extent, dp)
     target%cell_volume = source%cell_volume
+    target%charge_from_equilibrium = source%charge_from_equilibrium
+    if (allocated(source%size_radius)) then
+      allocate (target%size_radius(size(source%size_radius)))
+      target%size_radius = source%size_radius
+    end if
     target%record_count = source%record_count
     target%max_records = source%max_records
     if (allocated(source%record_step)) then
@@ -148,6 +153,11 @@ contains
     local_ncell = product(extent)
     total_ncell = local_ncell * max(1, source%nsize)
     call allocate_flux_storage(target, total_ncell)
+    if (allocated(source%equilibrium_charge)) then
+      if (allocated(target%equilibrium_charge)) deallocate (target%equilibrium_charge)
+      allocate (target%equilibrium_charge(total_ncell))
+      target%equilibrium_charge = 0.0_dp
+    end if
     do isize = 1, max(1, source%nsize)
       do local_cell = 1, local_ncell
         global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)

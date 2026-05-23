@@ -58,6 +58,7 @@ contains
     global_flux%spacing = global_spacing
     global_flux%upper = global_lower + global_spacing * real(global_shape, dp)
     global_flux%cell_volume = max(product(global_spacing), tiny(1.0_dp))
+    global_flux%charge_from_equilibrium = local_flux%charge_from_equilibrium
   end subroutine initialize_global_flux_metadata
 
   subroutine write_flux_density_group(group_id, flux, raw, spatial_mpi, global_shape, global_lower, global_spacing)
@@ -71,7 +72,15 @@ contains
     real(dp), intent(in), optional :: global_spacing(3)
 
     call write_flux_component(group_id, "n_d", flux, flux%n_d, raw, spatial_mpi, global_shape, global_lower, global_spacing)
-    call write_flux_component(group_id, "rho_q", flux, flux%rho_q, raw, spatial_mpi, global_shape, global_lower, global_spacing)
+    if (flux%charge_from_equilibrium) then
+      call write_flux_component( &
+        group_id, "rho_q", flux, flux%n_d, raw, spatial_mpi, global_shape, global_lower, global_spacing, &
+        multiplier=flux%equilibrium_charge &
+      )
+    else
+      call write_flux_component(group_id, "rho_q", flux, flux%rho_q, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+    end if
     call write_flux_component( &
       group_id, "solid_volume_fraction", flux, flux%solid_volume_fraction, raw, spatial_mpi, global_shape, global_lower, &
       global_spacing &
@@ -106,12 +115,21 @@ contains
     real(dp), intent(in), optional :: global_lower(3)
     real(dp), intent(in), optional :: global_spacing(3)
 
-    call write_flux_component(group_id, "Jx", flux, flux%charge_gamma_x, raw, spatial_mpi, global_shape, global_lower, &
-      global_spacing)
-    call write_flux_component(group_id, "Jy", flux, flux%charge_gamma_y, raw, spatial_mpi, global_shape, global_lower, &
-      global_spacing)
-    call write_flux_component(group_id, "Jz", flux, flux%charge_gamma_z, raw, spatial_mpi, global_shape, global_lower, &
-      global_spacing)
+    if (flux%charge_from_equilibrium) then
+      call write_flux_component(group_id, "Jx", flux, flux%gamma_x, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing, multiplier=flux%equilibrium_charge)
+      call write_flux_component(group_id, "Jy", flux, flux%gamma_y, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing, multiplier=flux%equilibrium_charge)
+      call write_flux_component(group_id, "Jz", flux, flux%gamma_z, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing, multiplier=flux%equilibrium_charge)
+    else
+      call write_flux_component(group_id, "Jx", flux, flux%charge_gamma_x, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+      call write_flux_component(group_id, "Jy", flux, flux%charge_gamma_y, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+      call write_flux_component(group_id, "Jz", flux, flux%charge_gamma_z, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing)
+    end if
   end subroutine write_dust_charge_flux_group
 
   subroutine write_dust_volume_flux_group(group_id, flux, raw, spatial_mpi, global_shape, global_lower, global_spacing)
@@ -144,21 +162,37 @@ contains
 
     call write_flux_component(group_id, "generated_count", flux, flux%generated_count, raw, spatial_mpi, global_shape, &
       global_lower, global_spacing)
-    call write_flux_component(group_id, "generated_charge", flux, flux%generated_charge, raw, spatial_mpi, global_shape, &
-      global_lower, global_spacing)
+    if (flux%charge_from_equilibrium) then
+      call write_flux_component( &
+        group_id, "generated_charge", flux, flux%generated_count, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing, multiplier=flux%equilibrium_charge &
+      )
+    else
+      call write_flux_component(group_id, "generated_charge", flux, flux%generated_charge, raw, spatial_mpi, global_shape, &
+        global_lower, global_spacing)
+    end if
     call write_flux_component(group_id, "generated_volume", flux, flux%generated_volume, raw, spatial_mpi, global_shape, &
       global_lower, global_spacing)
     call write_flux_component(group_id, "impact_count", flux, flux%impact_count, raw, spatial_mpi, global_shape, &
       global_lower, global_spacing)
-    call write_flux_component(group_id, "impact_charge", flux, flux%impact_charge, raw, spatial_mpi, global_shape, &
-      global_lower, global_spacing)
+    if (flux%charge_from_equilibrium) then
+      call write_flux_component( &
+        group_id, "impact_charge", flux, flux%impact_count, raw, spatial_mpi, global_shape, global_lower, &
+        global_spacing, multiplier=flux%equilibrium_charge &
+      )
+    else
+      call write_flux_component(group_id, "impact_charge", flux, flux%impact_charge, raw, spatial_mpi, global_shape, &
+        global_lower, global_spacing)
+    end if
     call write_flux_component(group_id, "impact_volume", flux, flux%impact_volume, raw, spatial_mpi, global_shape, &
       global_lower, global_spacing)
     call write_flux_component(group_id, "impact_speed_moment", flux, flux%impact_speed, raw, spatial_mpi, global_shape, &
       global_lower, global_spacing)
   end subroutine write_grid_accumulation_group
 
-  subroutine write_flux_component(group_id, name, flux, values, raw, spatial_mpi, global_shape, global_lower, global_spacing)
+  subroutine write_flux_component( &
+    group_id, name, flux, values, raw, spatial_mpi, global_shape, global_lower, global_spacing, multiplier &
+  )
     use HDF5
     integer(HID_T), intent(in) :: group_id
     character(len=*), intent(in) :: name
@@ -169,6 +203,7 @@ contains
     integer, intent(in), optional :: global_shape(3)
     real(dp), intent(in), optional :: global_lower(3)
     real(dp), intent(in), optional :: global_spacing(3)
+    real(dp), allocatable, intent(in), optional :: multiplier(:)
     logical :: use_spatial_mpi
 
     use_spatial_mpi = .false.
@@ -178,28 +213,31 @@ contains
       if (.not. present(global_shape) .or. .not. present(global_lower) .or. .not. present(global_spacing)) then
         error stop "spatial MPI flux dataset requires global grid metadata"
       end if
-      call write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, raw, global_shape, global_lower, global_spacing)
+      call write_flux_flat_dataset_spatial_mpi( &
+        group_id, name, flux, values, raw, global_shape, global_lower, global_spacing, multiplier &
+      )
 #else
       error stop "spatial MPI HDF5 output requested without DRIFT_ENABLE_MPI_HDF5"
 #endif
     else
-      call write_flux_flat_dataset(group_id, name, flux, values, raw)
+      call write_flux_flat_dataset(group_id, name, flux, values, raw, multiplier)
     end if
   end subroutine write_flux_component
 
-  subroutine write_flux_flat_dataset(group_id, name, flux, values, raw)
+  subroutine write_flux_flat_dataset(group_id, name, flux, values, raw, multiplier)
     use HDF5
     integer(HID_T), intent(in) :: group_id
     character(len=*), intent(in) :: name
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), allocatable, intent(in) :: values(:)
     real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
+    real(dp), allocatable, intent(in), optional :: multiplier(:)
     integer(HID_T) :: space_id
     integer(HID_T) :: dataset_id
     integer(HSIZE_T) :: dims(4)
     integer :: hdferr
 
-    call pack_flux_flat_values(flux, values, raw)
+    call pack_flux_flat_values(flux, values, raw, multiplier)
     dims = [int(size(raw, 1), HSIZE_T), int(size(raw, 2), HSIZE_T), &
       int(size(raw, 3), HSIZE_T), int(size(raw, 4), HSIZE_T)]
     call h5screate_simple_f(4, dims, space_id, hdferr)
@@ -225,10 +263,11 @@ contains
     end if
   end subroutine allocate_flux_raw_buffer
 
-  subroutine pack_flux_flat_values(flux, values, raw)
+  subroutine pack_flux_flat_values(flux, values, raw, multiplier)
     type(t_FluxAccumulator), intent(in) :: flux
     real(dp), allocatable, intent(in) :: values(:)
     real(dp), allocatable, intent(inout) :: raw(:, :, :, :)
+    real(dp), allocatable, intent(in), optional :: multiplier(:)
     integer :: i
     integer :: j
     integer :: k
@@ -239,6 +278,10 @@ contains
 
     raw = 0.0_dp
     if (.not. flux%enabled .or. .not. allocated(values)) return
+    if (present(multiplier)) then
+      if (.not. allocated(multiplier)) error stop "derived flux output requires allocated multiplier"
+      if (size(multiplier) /= size(values)) error stop "derived flux output multiplier shape mismatch"
+    end if
     ncell = product(flux%grid_shape)
     do i = 1, flux%grid_shape(1)
       do j = 1, flux%grid_shape(2)
@@ -246,7 +289,11 @@ contains
           cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
           do size_slot = 1, flux%nsize
             slot = cell + (size_slot - 1) * ncell
-            raw(size_slot, k, j, i) = values(slot)
+            if (present(multiplier)) then
+              raw(size_slot, k, j, i) = values(slot) * multiplier(slot)
+            else
+              raw(size_slot, k, j, i) = values(slot)
+            end if
           end do
         end do
       end do
@@ -289,7 +336,9 @@ contains
   end function child_context
 
 #ifdef DRIFT_ENABLE_MPI_HDF5
-  subroutine write_flux_flat_dataset_spatial_mpi(group_id, name, flux, values, raw, global_shape, global_lower, global_spacing)
+  subroutine write_flux_flat_dataset_spatial_mpi( &
+    group_id, name, flux, values, raw, global_shape, global_lower, global_spacing, multiplier &
+  )
     use HDF5
     integer(HID_T), intent(in) :: group_id
     character(len=*), intent(in) :: name
@@ -299,6 +348,7 @@ contains
     integer, intent(in) :: global_shape(3)
     real(dp), intent(in) :: global_lower(3)
     real(dp), intent(in) :: global_spacing(3)
+    real(dp), allocatable, intent(in), optional :: multiplier(:)
     integer(HID_T) :: space_id
     integer(HID_T) :: mem_space_id
     integer(HID_T) :: dataset_id
@@ -312,7 +362,7 @@ contains
 
     if (.not. flux%enabled .or. .not. allocated(values)) error stop "spatial MPI flux dataset requires allocated values"
     call spatial_flux_start(flux, global_lower, global_spacing, local_start)
-    call pack_flux_flat_values(flux, values, raw)
+    call pack_flux_flat_values(flux, values, raw, multiplier)
 
     file_dims = [int(flux%nsize, HSIZE_T), int(global_shape(3), HSIZE_T), &
       int(global_shape(2), HSIZE_T), int(global_shape(1), HSIZE_T)]

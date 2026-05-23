@@ -25,6 +25,9 @@ module drift_simulation_types
     real(dp) :: upper(3) = 0.0_dp
     real(dp) :: spacing(3) = 1.0_dp
     real(dp) :: cell_volume = 1.0_dp
+    logical :: charge_from_equilibrium = .false.
+    real(dp), allocatable :: size_radius(:)
+    real(dp), allocatable :: equilibrium_charge(:)
     real(dp), allocatable :: n_d(:)
     real(dp), allocatable :: rho_q(:)
     real(dp), allocatable :: solid_volume_fraction(:)

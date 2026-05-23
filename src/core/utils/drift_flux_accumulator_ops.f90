@@ -84,6 +84,9 @@ contains
     if (allocated(flux%impact_charge)) deallocate (flux%impact_charge)
     if (allocated(flux%impact_volume)) deallocate (flux%impact_volume)
     if (allocated(flux%impact_speed)) deallocate (flux%impact_speed)
+    if (allocated(flux%size_radius)) deallocate (flux%size_radius)
+    if (allocated(flux%equilibrium_charge)) deallocate (flux%equilibrium_charge)
+    flux%charge_from_equilibrium = .false.
   end subroutine deallocate_flux_storage
 
   subroutine add_flux_storage(target, source)
@@ -134,6 +137,7 @@ contains
     call copy_flux_array(source%impact_charge, target%impact_charge)
     call copy_flux_array(source%impact_volume, target%impact_volume)
     call copy_flux_array(source%impact_speed, target%impact_speed)
+    call copy_flux_metadata(source, target)
   end subroutine copy_flux_storage
 
   subroutine reduce_flux_storage(primary, secondary, reduce_array)
@@ -187,7 +191,25 @@ contains
     call copy_flux_slot_value(source%impact_charge, source_slot, target%impact_charge, target_slot)
     call copy_flux_slot_value(source%impact_volume, source_slot, target%impact_volume, target_slot)
     call copy_flux_slot_value(source%impact_speed, source_slot, target%impact_speed, target_slot)
+    call copy_flux_slot_value(source%equilibrium_charge, source_slot, target%equilibrium_charge, target_slot)
   end subroutine copy_flux_slot_values
+
+  subroutine copy_flux_metadata(source, target)
+    type(t_FluxAccumulator), intent(in) :: source
+    type(t_FluxAccumulator), intent(inout) :: target
+
+    target%charge_from_equilibrium = source%charge_from_equilibrium
+    if (allocated(target%size_radius)) deallocate (target%size_radius)
+    if (allocated(source%size_radius)) then
+      allocate (target%size_radius(size(source%size_radius)))
+      target%size_radius = source%size_radius
+    end if
+    if (allocated(target%equilibrium_charge)) deallocate (target%equilibrium_charge)
+    if (allocated(source%equilibrium_charge)) then
+      allocate (target%equilibrium_charge(size(source%equilibrium_charge)))
+      target%equilibrium_charge = source%equilibrium_charge
+    end if
+  end subroutine copy_flux_metadata
 
   subroutine add_flux_array(target, source)
     real(dp), allocatable, intent(inout) :: target(:)

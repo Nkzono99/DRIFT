@@ -13,8 +13,8 @@ module drift_simulator
   use drift_particle, only: t_DustParticle
   use drift_parallel_runtime, only: configure_launch_table_spatial, effective_output_directory, resolve_parallel_runtime
   use drift_particle_advance_options, only: configure_particle_advance_options
-  use drift_simulation_accumulators, only: append_flux_record, initialize_flux_accumulator, initialize_flux_records, &
-    particle_weighted_means
+  use drift_simulation_accumulators, only: append_flux_record, configure_flux_equilibrium_charge, &
+    initialize_flux_accumulator, initialize_flux_records, particle_weighted_means
   use drift_simulation_output, only: ensure_output_directory
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_random, only: initialize_random_seed
@@ -142,6 +142,9 @@ contains
     end if
     call read_finbound_primitives_if_available(trim(config%field_snapshot), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
+    if (flux%enabled .and. trim(config%charging_mode) == "equilibrium" .and. allocated(launch_table%radius)) then
+      call configure_flux_equilibrium_charge(flux, size_radius=launch_table%radius)
+    end if
     if (flux%enabled) flux_template = flux
     call read_field_snapshot_hdf5_spatial( &
       trim(config%field_snapshot), spatial_decomp, local_field_grid, include_ghost=.true. &

@@ -8,7 +8,7 @@ module drift_ohhelp_regions
   use drift_ohhelp, only: oh3_bcast_field, ohhelp_broadcast_real, ohhelp_reduce_real_sum
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY
   use drift_ohhelp_runtime, only: OHHELP_FIELD_CHARGING, OHHELP_FIELD_ELECTRIC
-  use drift_simulation_accumulators, only: destroy_flux_accumulator
+  use drift_simulation_accumulators, only: configure_flux_equilibrium_charge, destroy_flux_accumulator
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator
   use drift_spatial_grid_slices, only: slice_charging_table_spatial, slice_field_grid_spatial, &
     slice_flux_accumulator_spatial
@@ -300,6 +300,7 @@ contains
       call initialize_spatial_decomposition(flux%grid_shape, nodes, subdomain_id, flux_decomp, ghost_width=0)
       call slice_flux_accumulator_spatial(flux, flux_decomp, regions%flux(ps), include_ghost=.false.)
     end if
+    call configure_flux_equilibrium_charge(regions%flux(ps), charging_table=regions%charging_table(ps))
   end subroutine load_ohhelp_region_flux_input
 
   subroutine broadcast_ohhelp_region_field_input(regions, ohhelp_fsizes)

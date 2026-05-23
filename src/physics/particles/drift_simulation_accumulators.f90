@@ -3,9 +3,10 @@ module drift_simulation_accumulators
   use drift_flux_accumulator_ops, only: add_flux_storage, allocate_flux_storage, deallocate_flux_storage
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
+  use drift_simulation_fields, only: charging_values_at
   use drift_simulation_geometry, only: minimum_image_displacement, point_inside_domain, vector_norm, &
     wrap_periodic_point
-  use drift_simulation_types, only: t_FieldGrid, t_FluxAccumulator, t_LaunchTable
+  use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_LaunchTable
   implicit none
   private
   public :: initialize_flux_accumulator, initialize_flux_records, &
@@ -13,6 +14,7 @@ module drift_simulation_accumulators
     append_flux_record, &
     accumulate_flux_segment, accumulate_flux_segment_values, accumulate_grid_generation_cic, &
     accumulate_grid_impact_cic, accumulate_grid_impact_values, &
+    configure_flux_equilibrium_charge, &
     particle_solid_volume, particle_weighted_means
 
 contains
@@ -74,6 +76,15 @@ contains
     flux%upper = source%upper
     flux%spacing = source%spacing
     flux%cell_volume = source%cell_volume
+    flux%charge_from_equilibrium = source%charge_from_equilibrium
+    if (allocated(source%size_radius)) then
+      allocate (flux%size_radius(size(source%size_radius)))
+      flux%size_radius = source%size_radius
+    end if
+    if (allocated(source%equilibrium_charge)) then
+      allocate (flux%equilibrium_charge(size(source%equilibrium_charge)))
+      flux%equilibrium_charge = source%equilibrium_charge
+    end if
     flux%record_count = 0
     flux%max_records = 0
     if (.not. source%enabled) return
@@ -124,6 +135,72 @@ contains
     flux%record_step(record) = step
   end subroutine append_flux_record
 
+  subroutine configure_flux_equilibrium_charge(flux, size_radius, charging_table)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(in), optional :: size_radius(:)
+    type(t_ChargingTable), intent(in), optional :: charging_table
+
+    if (present(size_radius)) then
+      if (allocated(flux%size_radius)) deallocate (flux%size_radius)
+      if (size(size_radius) > 0) then
+        allocate (flux%size_radius(size(size_radius)))
+        flux%size_radius = size_radius
+        flux%charge_from_equilibrium = .true.
+      else
+        flux%charge_from_equilibrium = .false.
+      end if
+    end if
+    if (.not. flux%enabled) return
+    if (.not. flux%charge_from_equilibrium) return
+    if (.not. allocated(flux%size_radius)) return
+    if (present(charging_table)) call precompute_flux_equilibrium_charge(flux, charging_table)
+  end subroutine configure_flux_equilibrium_charge
+
+  subroutine precompute_flux_equilibrium_charge(flux, charging_table)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    type(t_ChargingTable), intent(in) :: charging_table
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: isize
+    integer :: cell
+    integer :: ncell
+    integer :: slot
+    integer :: size_bin
+    real(dp) :: position(3)
+    real(dp) :: psi_eq
+    real(dp) :: tau_q
+    real(dp) :: radius
+
+    if (.not. flux%enabled) return
+    if (.not. charging_table%enabled) return
+    if (.not. allocated(flux%size_radius)) return
+    ncell = product(flux%grid_shape)
+    if (ncell <= 0) return
+    if (allocated(flux%equilibrium_charge)) deallocate (flux%equilibrium_charge)
+    allocate (flux%equilibrium_charge(ncell * max(1, flux%nsize)))
+    flux%equilibrium_charge = 0.0_dp
+    do isize = 1, max(1, flux%nsize)
+      size_bin = isize - 1
+      radius = flux%size_radius(min(isize, size(flux%size_radius)))
+      do k = 1, flux%grid_shape(3)
+        position(3) = flux%lower(3) + (real(k, dp) - 0.5_dp) * flux%spacing(3)
+        do j = 1, flux%grid_shape(2)
+          position(2) = flux%lower(2) + (real(j, dp) - 0.5_dp) * flux%spacing(2)
+          do i = 1, flux%grid_shape(1)
+            position(1) = flux%lower(1) + (real(i, dp) - 0.5_dp) * flux%spacing(1)
+            call charging_values_at(charging_table, position, size_bin, psi_eq, tau_q)
+            cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+            slot = cell + (isize - 1) * ncell
+            flux%equilibrium_charge(slot) = 4.0_dp * pi * epsilon_0 * radius * psi_eq
+          end do
+        end do
+      end do
+    end do
+  end subroutine precompute_flux_equilibrium_charge
+
   subroutine accumulate_grid_generation_cic(flux, particle)
     type(t_FluxAccumulator), intent(inout) :: flux
     type(t_DustParticle), intent(in) :: particle
@@ -172,7 +249,9 @@ contains
     !$omp simd
     do item = 1, stencil_count
       flux%impact_count(slots(item)) = flux%impact_count(slots(item)) + weights(item) * weight
-      flux%impact_charge(slots(item)) = flux%impact_charge(slots(item)) + weights(item) * weight * charge
+      if (.not. flux%charge_from_equilibrium) then
+        flux%impact_charge(slots(item)) = flux%impact_charge(slots(item)) + weights(item) * weight * charge
+      end if
       flux%impact_volume(slots(item)) = flux%impact_volume(slots(item)) + weights(item) * weight * solid_volume
       flux%impact_speed(slots(item)) = flux%impact_speed(slots(item)) + weights(item) * weight * speed
     end do
@@ -200,7 +279,9 @@ contains
     !$omp simd
     do item = 1, stencil_count
       count_values(slots(item)) = count_values(slots(item)) + weights(item) * particle%weight
-      charge_values(slots(item)) = charge_values(slots(item)) + weights(item) * particle%weight * particle%charge
+      if (.not. flux%charge_from_equilibrium) then
+        charge_values(slots(item)) = charge_values(slots(item)) + weights(item) * particle%weight * particle%charge
+      end if
       volume_values(slots(item)) = volume_values(slots(item)) + weights(item) * particle%weight * solid_volume
     end do
   end subroutine accumulate_grid_cic
@@ -301,25 +382,42 @@ contains
     call build_cic_stencil(flux, midpoint, particle%size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(particle%radius)
-    !$omp simd
-    do item = 1, stencil_count
-      weighted_cell_volume = weights(item) / flux%cell_volume
-      weighted_count = particle%weight * weighted_cell_volume
-      weighted_charge = weighted_count * particle%charge
-      weighted_volume = weighted_count * solid_volume
-      flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
-      flux%rho_q(slots(item)) = flux%rho_q(slots(item)) + weighted_charge * dt
-      flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
-      flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
-      flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
-      flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
-      flux%charge_gamma_x(slots(item)) = flux%charge_gamma_x(slots(item)) + weighted_charge * displacement(1)
-      flux%charge_gamma_y(slots(item)) = flux%charge_gamma_y(slots(item)) + weighted_charge * displacement(2)
-      flux%charge_gamma_z(slots(item)) = flux%charge_gamma_z(slots(item)) + weighted_charge * displacement(3)
-      flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
-      flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
-      flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
-    end do
+    if (flux%charge_from_equilibrium) then
+      !$omp simd
+      do item = 1, stencil_count
+        weighted_cell_volume = weights(item) / flux%cell_volume
+        weighted_count = particle%weight * weighted_cell_volume
+        weighted_volume = weighted_count * solid_volume
+        flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
+        flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
+        flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
+        flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
+        flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
+        flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
+        flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
+        flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
+      end do
+    else
+      !$omp simd
+      do item = 1, stencil_count
+        weighted_cell_volume = weights(item) / flux%cell_volume
+        weighted_count = particle%weight * weighted_cell_volume
+        weighted_volume = weighted_count * solid_volume
+        weighted_charge = weighted_count * particle%charge
+        flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
+        flux%rho_q(slots(item)) = flux%rho_q(slots(item)) + weighted_charge * dt
+        flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
+        flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
+        flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
+        flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
+        flux%charge_gamma_x(slots(item)) = flux%charge_gamma_x(slots(item)) + weighted_charge * displacement(1)
+        flux%charge_gamma_y(slots(item)) = flux%charge_gamma_y(slots(item)) + weighted_charge * displacement(2)
+        flux%charge_gamma_z(slots(item)) = flux%charge_gamma_z(slots(item)) + weighted_charge * displacement(3)
+        flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
+        flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
+        flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
+      end do
+    end if
   end subroutine accumulate_flux_midpoint_cic
 
   subroutine accumulate_flux_midpoint_values(flux, midpoint, radius, charge, weight, size_bin, dt, displacement)
@@ -344,25 +442,42 @@ contains
     call build_cic_stencil(flux, midpoint, size_bin, slots, weights, stencil_count)
     if (stencil_count <= 0) return
     solid_volume = particle_solid_volume(radius)
-    !$omp simd
-    do item = 1, stencil_count
-      weighted_cell_volume = weights(item) / flux%cell_volume
-      weighted_count = weight * weighted_cell_volume
-      weighted_charge = weighted_count * charge
-      weighted_volume = weighted_count * solid_volume
-      flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
-      flux%rho_q(slots(item)) = flux%rho_q(slots(item)) + weighted_charge * dt
-      flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
-      flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
-      flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
-      flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
-      flux%charge_gamma_x(slots(item)) = flux%charge_gamma_x(slots(item)) + weighted_charge * displacement(1)
-      flux%charge_gamma_y(slots(item)) = flux%charge_gamma_y(slots(item)) + weighted_charge * displacement(2)
-      flux%charge_gamma_z(slots(item)) = flux%charge_gamma_z(slots(item)) + weighted_charge * displacement(3)
-      flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
-      flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
-      flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
-    end do
+    if (flux%charge_from_equilibrium) then
+      !$omp simd
+      do item = 1, stencil_count
+        weighted_cell_volume = weights(item) / flux%cell_volume
+        weighted_count = weight * weighted_cell_volume
+        weighted_volume = weighted_count * solid_volume
+        flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
+        flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
+        flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
+        flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
+        flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
+        flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
+        flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
+        flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
+      end do
+    else
+      !$omp simd
+      do item = 1, stencil_count
+        weighted_cell_volume = weights(item) / flux%cell_volume
+        weighted_count = weight * weighted_cell_volume
+        weighted_volume = weighted_count * solid_volume
+        weighted_charge = weighted_count * charge
+        flux%n_d(slots(item)) = flux%n_d(slots(item)) + weighted_count * dt
+        flux%rho_q(slots(item)) = flux%rho_q(slots(item)) + weighted_charge * dt
+        flux%solid_volume_fraction(slots(item)) = flux%solid_volume_fraction(slots(item)) + weighted_volume * dt
+        flux%gamma_x(slots(item)) = flux%gamma_x(slots(item)) + weighted_count * displacement(1)
+        flux%gamma_y(slots(item)) = flux%gamma_y(slots(item)) + weighted_count * displacement(2)
+        flux%gamma_z(slots(item)) = flux%gamma_z(slots(item)) + weighted_count * displacement(3)
+        flux%charge_gamma_x(slots(item)) = flux%charge_gamma_x(slots(item)) + weighted_charge * displacement(1)
+        flux%charge_gamma_y(slots(item)) = flux%charge_gamma_y(slots(item)) + weighted_charge * displacement(2)
+        flux%charge_gamma_z(slots(item)) = flux%charge_gamma_z(slots(item)) + weighted_charge * displacement(3)
+        flux%volume_gamma_x(slots(item)) = flux%volume_gamma_x(slots(item)) + weighted_volume * displacement(1)
+        flux%volume_gamma_y(slots(item)) = flux%volume_gamma_y(slots(item)) + weighted_volume * displacement(2)
+        flux%volume_gamma_z(slots(item)) = flux%volume_gamma_z(slots(item)) + weighted_volume * displacement(3)
+      end do
+    end if
   end subroutine accumulate_flux_midpoint_values
 
   subroutine build_cic_stencil(flux, position, size_bin, slots, weights, stencil_count)

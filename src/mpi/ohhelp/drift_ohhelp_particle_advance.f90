@@ -10,7 +10,7 @@ module drift_ohhelp_particle_advance
   use drift_integrator, only: boris_leapfrog_velocity_update
   use drift_simulation_accumulators, only: accumulate_flux_segment_values, accumulate_grid_impact_values, &
     particle_solid_volume
-  use drift_simulation_fields, only: charging_values_at_grid_coordinate, electric_at_grid_coordinate
+  use drift_simulation_fields, only: charging_values_at_ohhelp_grid_coordinate, electric_at_ohhelp_grid_coordinate
   use drift_simulation_geometry, only: nearest_surface_point, vector_norm
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
@@ -74,7 +74,7 @@ contains
     new_coordinate = old_coordinate + step_velocity
 
     call update_ohhelp_particle_charge(packed_particle, charging_table, charging_mode, ownership_field_grid, new_coordinate, dt)
-    electric = electric_at_grid_coordinate(field, field_grid, ownership_field_grid, new_coordinate)
+    electric = electric_at_ohhelp_grid_coordinate(field, field_grid, ownership_field_grid, new_coordinate)
     if (.not. options%electrostatic_enabled) electric = 0.0_dp
 
     acceleration = options%gravity
@@ -221,7 +221,7 @@ contains
     character(len=32) :: mode
 
     if (.not. charging_table%enabled) return
-    call charging_values_at_grid_coordinate(charging_table, reference_grid, coordinate, particle%size_bin, psi_eq, tau_q)
+    call charging_values_at_ohhelp_grid_coordinate(charging_table, reference_grid, coordinate, particle%size_bin, psi_eq, tau_q)
     q_eq = equilibrium_charge_for_radius(particle%radius, psi_eq)
     mode = trim(charging_mode)
     if (mode == "equilibrium") then
@@ -308,8 +308,8 @@ contains
       delta_coordinate = delta_si / reference_grid%spacing(axis)
       direction = 0.0_dp
       direction(axis) = delta_coordinate
-      e_plus = electric_at_grid_coordinate(uniform_field, field_grid, reference_grid, coordinate + direction)
-      e_minus = electric_at_grid_coordinate(uniform_field, field_grid, reference_grid, coordinate - direction)
+      e_plus = electric_at_ohhelp_grid_coordinate(uniform_field, field_grid, reference_grid, coordinate + direction)
+      e_minus = electric_at_ohhelp_grid_coordinate(uniform_field, field_grid, reference_grid, coordinate - direction)
       gradient(axis) = (sum(e_plus * e_plus) - sum(e_minus * e_minus)) / (2.0_dp * delta_si)
     end do
     accel = 2.0_dp * pi * epsilon_0 * radius**3 * factor * gradient / mass

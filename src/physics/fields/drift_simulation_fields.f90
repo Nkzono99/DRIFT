@@ -4,7 +4,8 @@ module drift_simulation_fields
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid
   implicit none
   private
-  public :: electric_at, electric_at_grid_coordinate, charging_values_at, charging_values_at_grid_coordinate
+  public :: electric_at, electric_at_grid_coordinate, electric_at_ohhelp_grid_coordinate
+  public :: charging_values_at, charging_values_at_grid_coordinate, charging_values_at_ohhelp_grid_coordinate
 
 contains
 
@@ -57,6 +58,30 @@ contains
     end if
   end subroutine charging_values_at_grid_coordinate
 
+  subroutine charging_values_at_ohhelp_grid_coordinate(charging_table, reference_grid, coordinate, size_bin, psi_eq, tau_q)
+    type(t_ChargingTable), intent(in) :: charging_table
+    type(t_FieldGrid), intent(in) :: reference_grid
+    real(dp), intent(in) :: coordinate(3)
+    integer, intent(in) :: size_bin
+    real(dp), intent(out) :: psi_eq
+    real(dp), intent(out) :: tau_q
+    integer :: size_index
+    real(dp) :: table_coordinate(3)
+
+    psi_eq = 0.0_dp
+    tau_q = 0.0_dp
+    if (.not. charging_table%enabled) return
+    if (.not. charging_table%ohhelp_layout .or. .not. allocated(charging_table%charging_ohhelp)) then
+      error stop "OhHelp charging interpolation requires OhHelp layout"
+    end if
+
+    size_index = max(1, min(charging_table%nsize, size_bin + 1))
+    table_coordinate = coordinate_on_target_grid( &
+      reference_grid%lower, reference_grid%spacing, charging_table%lower, charging_table%spacing, coordinate &
+    )
+    call interpolate_ohhelp_charging_table_coordinate(charging_table, table_coordinate, size_index, psi_eq, tau_q)
+  end subroutine charging_values_at_ohhelp_grid_coordinate
+
   function electric_at(uniform_field, field_grid, position) result(electric)
     type(t_UniformField), intent(in) :: uniform_field
     type(t_FieldGrid), intent(in) :: field_grid
@@ -97,6 +122,37 @@ contains
       field_grid%spacing, coordinate)
     electric(3) = field_component_at_coordinate(field_grid, 3, field_grid%electric_z, component_coordinate)
   end function electric_at_grid_coordinate
+
+  function electric_at_ohhelp_grid_coordinate(uniform_field, field_grid, reference_grid, coordinate) result(electric)
+    type(t_UniformField), intent(in) :: uniform_field
+    type(t_FieldGrid), intent(in) :: field_grid
+    type(t_FieldGrid), intent(in) :: reference_grid
+    real(dp), intent(in) :: coordinate(3)
+    real(dp) :: electric(3)
+    real(dp) :: component_lower(3)
+    real(dp) :: component_coordinate(3)
+
+    if (.not. field_grid%enabled) then
+      electric = uniform_field%electric
+      return
+    end if
+    if (.not. field_grid%ohhelp_layout .or. .not. allocated(field_grid%electric_ohhelp)) then
+      error stop "OhHelp field interpolation requires OhHelp layout"
+    end if
+
+    component_lower = field_grid%lower + field_grid%electric_x_offset
+    component_coordinate = coordinate_on_target_grid(reference_grid%lower, reference_grid%spacing, component_lower, &
+      field_grid%spacing, coordinate)
+    electric(1) = interpolate_ohhelp_field_component_coordinate(field_grid, 1, component_coordinate)
+    component_lower = field_grid%lower + field_grid%electric_y_offset
+    component_coordinate = coordinate_on_target_grid(reference_grid%lower, reference_grid%spacing, component_lower, &
+      field_grid%spacing, coordinate)
+    electric(2) = interpolate_ohhelp_field_component_coordinate(field_grid, 2, component_coordinate)
+    component_lower = field_grid%lower + field_grid%electric_z_offset
+    component_coordinate = coordinate_on_target_grid(reference_grid%lower, reference_grid%spacing, component_lower, &
+      field_grid%spacing, coordinate)
+    electric(3) = interpolate_ohhelp_field_component_coordinate(field_grid, 3, component_coordinate)
+  end function electric_at_ohhelp_grid_coordinate
 
   function field_component_at_coordinate(field_grid, component, flat_values, coordinate) result(value)
     type(t_FieldGrid), intent(in) :: field_grid

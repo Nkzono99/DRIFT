@@ -490,18 +490,30 @@ contains
     integer :: i0(3)
     integer :: i1(3)
     integer :: axis
-    integer :: ix
-    integer :: iy
-    integer :: iz
     integer :: cell
     integer :: ncell
     integer :: size_index
+    integer :: size_offset
+    integer :: x_stride
+    integer :: y_stride
     real(dp) :: coord
     real(dp) :: frac(3)
-    real(dp) :: wx
-    real(dp) :: wy
-    real(dp) :: wz
-    real(dp) :: weight
+    real(dp) :: xz0
+    real(dp) :: xz1
+    real(dp) :: yz0
+    real(dp) :: yz1
+    real(dp) :: xyz0
+    real(dp) :: xyz1
+    real(dp) :: xy
+    real(dp) :: z0
+    real(dp) :: w000
+    real(dp) :: w100
+    real(dp) :: w010
+    real(dp) :: w110
+    real(dp) :: w001
+    real(dp) :: w101
+    real(dp) :: w011
+    real(dp) :: w111
 
     slots = 0
     weights = 0.0_dp
@@ -525,22 +537,69 @@ contains
 
     ncell = product(flux%grid_shape)
     size_index = max(1, min(flux%nsize, size_bin + 1))
-    do iz = 0, 1
-      wz = merge(frac(3), 1.0_dp - frac(3), iz == 1)
-      do iy = 0, 1
-        wy = merge(frac(2), 1.0_dp - frac(2), iy == 1)
-        do ix = 0, 1
-          wx = merge(frac(1), 1.0_dp - frac(1), ix == 1)
-          weight = wx * wy * wz
-          if (weight <= 0.0_dp) cycle
-          cell = merge(i1(1), i0(1), ix == 1) + (merge(i1(2), i0(2), iy == 1) - 1) * flux%grid_shape(1) + &
-            (merge(i1(3), i0(3), iz == 1) - 1) * flux%grid_shape(1) * flux%grid_shape(2)
-          stencil_count = stencil_count + 1
-          slots(stencil_count) = cell + (size_index - 1) * ncell
-          weights(stencil_count) = weight
-        end do
-      end do
-    end do
+    size_offset = (size_index - 1) * ncell
+    x_stride = flux%grid_shape(1)
+    y_stride = flux%grid_shape(1) * flux%grid_shape(2)
+
+    xy = frac(1) * frac(2)
+    z0 = 1.0_dp - frac(3)
+    xz0 = frac(1) * z0
+    yz0 = frac(2) * z0
+    xyz0 = xy * z0
+    w110 = xyz0
+    w100 = xz0 - w110
+    w010 = yz0 - w110
+    w000 = z0 - xz0 - w010
+
+    xz1 = frac(1) * frac(3)
+    yz1 = frac(2) * frac(3)
+    xyz1 = xy * frac(3)
+    w111 = xyz1
+    w101 = xz1 - w111
+    w011 = yz1 - w111
+    w001 = frac(3) - xz1 - w011
+
+    cell = i0(1) + (i0(2) - 1) * x_stride + (i0(3) - 1) * y_stride + size_offset
+    if (w000 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = cell
+      weights(stencil_count) = w000
+    end if
+    if (w100 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = i1(1) + (i0(2) - 1) * x_stride + (i0(3) - 1) * y_stride + size_offset
+      weights(stencil_count) = w100
+    end if
+    if (w110 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = i1(1) + (i1(2) - 1) * x_stride + (i0(3) - 1) * y_stride + size_offset
+      weights(stencil_count) = w110
+    end if
+    if (w010 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = i0(1) + (i1(2) - 1) * x_stride + (i0(3) - 1) * y_stride + size_offset
+      weights(stencil_count) = w010
+    end if
+    if (w001 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = i0(1) + (i0(2) - 1) * x_stride + (i1(3) - 1) * y_stride + size_offset
+      weights(stencil_count) = w001
+    end if
+    if (w101 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = i1(1) + (i0(2) - 1) * x_stride + (i1(3) - 1) * y_stride + size_offset
+      weights(stencil_count) = w101
+    end if
+    if (w111 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = i1(1) + (i1(2) - 1) * x_stride + (i1(3) - 1) * y_stride + size_offset
+      weights(stencil_count) = w111
+    end if
+    if (w011 > 0.0_dp) then
+      stencil_count = stencil_count + 1
+      slots(stencil_count) = i0(1) + (i1(2) - 1) * x_stride + (i1(3) - 1) * y_stride + size_offset
+      weights(stencil_count) = w011
+    end if
   end subroutine build_cic_stencil
 
   real(dp) function particle_solid_volume(radius) result(volume)

@@ -229,6 +229,9 @@ contains
             broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
           )
           ohhelp_regions%flux(OHHELP_PRIMARY) = flux
+          call configure_flux_equilibrium_charge( &
+            ohhelp_regions%flux(OHHELP_PRIMARY), charging_table=ohhelp_regions%charging_table(OHHELP_PRIMARY) &
+          )
         end if
       end if
 
@@ -279,6 +282,9 @@ contains
           broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
         )
         ohhelp_regions%flux(OHHELP_PRIMARY) = flux
+        call configure_flux_equilibrium_charge( &
+          ohhelp_regions%flux(OHHELP_PRIMARY), charging_table=ohhelp_regions%charging_table(OHHELP_PRIMARY) &
+        )
       end if
     end do
 

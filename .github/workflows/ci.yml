@@ -13,7 +13,6 @@ jobs:
       FFLAGS: -fno-range-check
       HDF5_FFLAGS: -I/usr/include/hdf5/serial
       HDF5_LDFLAGS: -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5_fortran -lhdf5
-      OHHELP2_TOKEN: ${{ secrets.OHHELP2_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: Install native dependencies
@@ -21,9 +20,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gfortran libopenmpi-dev libhdf5-dev
       - name: Configure private dependency access
-        if: ${{ env.OHHELP2_TOKEN != '' }}
+        env:
+          OHHELP2_TOKEN: ${{ secrets.OHHELP2_TOKEN }}
         run: |
-          git config --global url."https://x-access-token:${OHHELP2_TOKEN}@github.com/".insteadOf "https://github.com/"
+          if [ -n "${OHHELP2_TOKEN}" ]; then
+            git config --global url."https://x-access-token:${OHHELP2_TOKEN}@github.com/".insteadOf "https://github.com/"
+          else
+            echo "::warning::OHHELP2_TOKEN is not set; fetching private ohhelp2 may fail."
+          fi
       - uses: fortran-lang/setup-fpm@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -37,7 +41,6 @@ jobs:
       FFLAGS: -fno-range-check
       HDF5_FFLAGS: -I/usr/include/hdf5/serial
       HDF5_LDFLAGS: -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5_fortran -lhdf5
-      OHHELP2_TOKEN: ${{ secrets.OHHELP2_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,9 +51,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gfortran libopenmpi-dev libhdf5-dev
       - name: Configure private dependency access
-        if: ${{ env.OHHELP2_TOKEN != '' }}
+        env:
+          OHHELP2_TOKEN: ${{ secrets.OHHELP2_TOKEN }}
         run: |
-          git config --global url."https://x-access-token:${OHHELP2_TOKEN}@github.com/".insteadOf "https://github.com/"
+          if [ -n "${OHHELP2_TOKEN}" ]; then
+            git config --global url."https://x-access-token:${OHHELP2_TOKEN}@github.com/".insteadOf "https://github.com/"
+          else
+            echo "::warning::OHHELP2_TOKEN is not set; fetching private ohhelp2 may fail."
+          fi
       - uses: fortran-lang/setup-fpm@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

@@ -260,7 +260,6 @@ contains
         call transbound_ohhelp_particle_buffer( &
           ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
         )
-        call synchronize_ohhelp_refresh_required(ohhelp_refresh_required, mpi_world_size)
         timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
         call update_ohhelp_particle_profile( &
           ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -331,7 +330,6 @@ contains
       call transbound_ohhelp_particle_buffer( &
         ohhelp_state, ohhelp_mode, ohhelp_refresh_required &
       )
-      call synchronize_ohhelp_refresh_required(ohhelp_refresh_required, mpi_world_size)
       timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -410,6 +408,8 @@ contains
     real(dp), allocatable :: local_cost_samples(:)
     real(dp), allocatable :: local_cost_sums(:)
     real(dp), allocatable :: measured_weights(:)
+    real(dp), allocatable :: previous_weights(:)
+    real(dp), parameter :: weight_apply_tolerance = 2.0e-1_dp
     real(dp) :: mean_cost
     integer :: ierr
     integer :: iregion
@@ -425,6 +425,8 @@ contains
     allocate (local_cost_samples(size(weights)))
     allocate (global_cost_samples(size(weights)))
     allocate (measured_weights(size(weights)))
+    allocate (previous_weights(size(weights)))
+    previous_weights = weights
     local_cost_sums = 0.0_dp
     local_cost_samples = 0.0_dp
 
@@ -472,6 +474,7 @@ contains
       weights = 0.8_dp * weights + 0.2_dp * measured_weights
     end if
     update_count = update_count + 1
+    if (maxval(abs(weights - previous_weights)) < weight_apply_tolerance) return
     call ohhelp_set_region_weights(weights)
   end subroutine update_ohhelp_load_weights
 

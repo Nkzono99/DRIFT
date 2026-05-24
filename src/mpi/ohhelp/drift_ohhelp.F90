@@ -17,7 +17,7 @@ module drift_ohhelp
     oh_context_set_region_weights, oh_context_set_total_particles, oh_context_transbound3, oh_mycomm => oh_mycomm_v2, &
     oh_particle_adapter_associated, &
     oh_particle_adapter_create_byte, oh_particle_adapter_handle, oh_particle_adapter_use_integer_fields, &
-    oh_particle_adapter_use_level3_position_fields, oh_particle_field_offset
+    oh_particle_field_offset
   implicit none
   private
   public :: OH_MODE_ANY_PRIMARY
@@ -81,9 +81,6 @@ contains
     integer(c_int) :: ierr
     integer(c_size_t) :: nid_offset
     integer(c_size_t) :: spec_offset
-    integer(c_size_t) :: x_offset
-    integer(c_size_t) :: y_offset
-    integer(c_size_t) :: z_offset
 
     if (drift_particle_adapter_ready .and. oh_particle_adapter_associated(drift_particle_adapter)) return
 
@@ -92,14 +89,10 @@ contains
 
     nid_offset = oh_particle_field_offset(c_loc(particle), c_loc(particle%nid))
     spec_offset = oh_particle_field_offset(c_loc(particle), c_loc(particle%spec))
-    x_offset = oh_particle_field_offset(c_loc(particle), c_loc(particle%x))
-    y_offset = oh_particle_field_offset(c_loc(particle), c_loc(particle%y))
-    z_offset = oh_particle_field_offset(c_loc(particle), c_loc(particle%z))
 
     call oh_particle_adapter_use_integer_fields( &
       drift_particle_adapter, nid_offset, c_sizeof(particle%nid), spec_offset, c_sizeof(particle%spec) &
     )
-    call oh_particle_adapter_use_level3_position_fields(drift_particle_adapter, x_offset, y_offset, z_offset)
     drift_particle_adapter_ready = .true.
   end subroutine ensure_drift_particle_adapter
 

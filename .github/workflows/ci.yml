@@ -7,20 +7,40 @@ on:
 jobs:
   fortran:
     runs-on: ubuntu-latest
+    env:
+      CC: mpicc
+      FC: mpifort
+      FFLAGS: -fno-range-check
+      HDF5_FFLAGS: -I/usr/include/hdf5/serial
+      HDF5_LDFLAGS: -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5_fortran -lhdf5
     steps:
       - uses: actions/checkout@v4
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran libopenmpi-dev libhdf5-dev
       - uses: fortran-lang/setup-fpm@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - run: fpm test
+      - run: make test
 
   python:
     runs-on: ubuntu-latest
+    env:
+      CC: mpicc
+      FC: mpifort
+      FFLAGS: -fno-range-check
+      HDF5_FFLAGS: -I/usr/include/hdf5/serial
+      HDF5_LDFLAGS: -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5_fortran -lhdf5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran libopenmpi-dev libhdf5-dev
       - uses: fortran-lang/setup-fpm@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

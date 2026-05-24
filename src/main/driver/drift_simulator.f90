@@ -403,61 +403,50 @@ contains
     integer, intent(in) :: mpi_world_size
     real(dp), allocatable, intent(inout) :: weights(:)
     integer, intent(inout) :: update_count
-    real(dp), allocatable :: global_cost_samples(:)
-    real(dp), allocatable :: global_cost_sums(:)
-    real(dp), allocatable :: local_cost_samples(:)
-    real(dp), allocatable :: local_cost_sums(:)
-    real(dp), allocatable :: measured_weights(:)
-    real(dp), allocatable :: previous_weights(:)
+    real(dp) :: global_cost(2, max(1, mpi_world_size))
+    real(dp) :: local_cost(2, max(1, mpi_world_size))
+    real(dp) :: measured_weights(max(1, mpi_world_size))
+    real(dp) :: previous_weights(max(1, mpi_world_size))
     real(dp), parameter :: weight_apply_tolerance = 2.0e-1_dp
     real(dp) :: mean_cost
     integer :: ierr
     integer :: iregion
     integer :: positive_count
+    integer :: weight_count
     integer :: region_index
 
+    weight_count = max(1, mpi_world_size)
+    if (allocated(weights) .and. size(weights) /= weight_count) deallocate (weights)
     if (.not. allocated(weights)) then
-      allocate (weights(max(1, mpi_world_size)))
+      allocate (weights(weight_count))
       weights = 1.0_dp
     end if
-    allocate (local_cost_sums(size(weights)))
-    allocate (global_cost_sums(size(weights)))
-    allocate (local_cost_samples(size(weights)))
-    allocate (global_cost_samples(size(weights)))
-    allocate (measured_weights(size(weights)))
-    allocate (previous_weights(size(weights)))
     previous_weights = weights
-    local_cost_sums = 0.0_dp
-    local_cost_samples = 0.0_dp
+    local_cost = 0.0_dp
 
     do iregion = 1, min(size(region_ids), size(region_seconds), size(region_particles))
       region_index = region_ids(iregion) + 1
-      if (region_index < 1 .or. region_index > size(weights)) cycle
+      if (region_index < 1 .or. region_index > weight_count) cycle
       if (region_particles(iregion) <= 0 .or. region_seconds(iregion) <= 0.0_dp) cycle
-      local_cost_sums(region_index) = local_cost_sums(region_index) + &
+      local_cost(1, region_index) = local_cost(1, region_index) + &
         region_seconds(iregion) / real(region_particles(iregion), dp)
-      local_cost_samples(region_index) = local_cost_samples(region_index) + 1.0_dp
+      local_cost(2, region_index) = local_cost(2, region_index) + 1.0_dp
     end do
 
     if (mpi_world_size > 1) then
       ierr = MPI_SUCCESS
       call MPI_Allreduce( &
-        local_cost_sums, global_cost_sums, size(local_cost_sums), MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr &
+        local_cost, global_cost, size(local_cost), MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr &
       )
-      if (ierr /= MPI_SUCCESS) error stop "failed to reduce OhHelp region timing cost sums"
-      call MPI_Allreduce( &
-        local_cost_samples, global_cost_samples, size(local_cost_samples), MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr &
-      )
-      if (ierr /= MPI_SUCCESS) error stop "failed to reduce OhHelp region timing sample counts"
+      if (ierr /= MPI_SUCCESS) error stop "failed to reduce OhHelp region timing costs"
     else
-      global_cost_sums = local_cost_sums
-      global_cost_samples = local_cost_samples
+      global_cost = local_cost
     end if
 
     measured_weights = 0.0_dp
-    do region_index = 1, size(measured_weights)
-      if (global_cost_samples(region_index) > 0.0_dp) then
-        measured_weights(region_index) = global_cost_sums(region_index) / global_cost_samples(region_index)
+    do region_index = 1, weight_count
+      if (global_cost(2, region_index) > 0.0_dp) then
+        measured_weights(region_index) = global_cost(1, region_index) / global_cost(2, region_index)
       end if
     end do
 

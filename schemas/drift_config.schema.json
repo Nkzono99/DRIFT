@@ -526,6 +526,22 @@
         "nodes": {
           "$ref": "#/definitions/integerVector3",
           "description": "Cartesian MPI process grid for the spatial OhHelp mode. The product must match MPI world size."
+        },
+        "ohhelp_maxfrac": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "OhHelp load-balance threshold percent."
+        },
+        "ohhelp_capacity_percent": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Extra OhHelp local particle capacity headroom percent."
+        },
+        "ohhelp_min_local_particles": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Minimum rank-local OhHelp particle capacity. Zero enables automatic estimation."
         }
       }
     }

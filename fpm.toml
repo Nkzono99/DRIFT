@@ -11,6 +11,7 @@ auto-tests = true
 auto-examples = true
 module-naming = false
 external-modules = ["HDF5", "hdf5", "mpi"]
+link = ["hdf5_fortran", "hdf5"]
 
 [install]
 library = true

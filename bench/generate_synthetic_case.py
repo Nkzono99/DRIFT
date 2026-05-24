@@ -17,6 +17,13 @@ def vector3(raw: str) -> tuple[int, int, int]:
     return values
 
 
+def real_vector3(raw: str) -> tuple[float, float, float]:
+    values = tuple(float(value) for value in raw.split(","))
+    if len(values) != 3:
+        raise argparse.ArgumentTypeError("expected three comma-separated numbers, e.g. 15.2,3.0,3.0")
+    return values
+
+
 def write_metadata(handle: h5py.File, schema: str, product: str) -> None:
     handle.attrs["schema"] = schema
     handle.attrs["schema_version"] = "0.1.0-dev"
@@ -64,13 +71,23 @@ def write_charging_lut(path: Path, shape: tuple[int, int, int]) -> None:
         group.create_dataset("tau_Q", data=tau_q)
 
 
-def write_release(path: Path, source_count: int, shape: tuple[int, int, int]) -> None:
+def write_release(
+    path: Path,
+    source_count: int,
+    shape: tuple[int, int, int],
+    source_position: tuple[float, float, float] | None,
+) -> None:
     nx, ny, nz = shape
     face_id = np.arange(source_count, dtype=np.int32)
-    x = (np.arange(source_count, dtype=np.float64) + 0.5) * max(1.0, nx - 2.0) / source_count + 0.5
-    positions = np.column_stack(
-        [x, np.full(source_count, 0.5 * max(1, ny - 1)), np.full(source_count, 0.5 * max(1, nz - 1))]
-    )
+    if source_position is not None:
+        if source_count != 1:
+            raise SystemExit("--source-position requires --source-count 1")
+        positions = np.array([source_position], dtype=np.float64)
+    else:
+        x = (np.arange(source_count, dtype=np.float64) + 0.5) * max(1.0, nx - 2.0) / source_count + 0.5
+        positions = np.column_stack(
+            [x, np.full(source_count, 0.5 * max(1, ny - 1)), np.full(source_count, 0.5 * max(1, nz - 1))]
+        )
     normals = np.tile(np.array([1.0, 0.0, 0.0], dtype=np.float64), (source_count, 1))
     one_face = np.ones((source_count, 1), dtype=np.float64)
     with h5py.File(path, "w") as handle:
@@ -148,6 +165,7 @@ def main() -> None:
     parser.add_argument("--output-grid", type=vector3, default=vector3("32,16,8"))
     parser.add_argument("--nodes", type=vector3, default=vector3("1,1,1"))
     parser.add_argument("--source-count", type=int, default=1)
+    parser.add_argument("--source-position", type=real_vector3, default=real_vector3("15.2,3.0,3.0"))
     parser.add_argument("--dt", type=float, default=0.01)
     parser.add_argument("--max-steps", type=int, default=100)
     parser.add_argument("--output-interval", type=int, default=100000)
@@ -166,7 +184,7 @@ def main() -> None:
     case_dir.mkdir(parents=True, exist_ok=True)
     write_field(case_dir / "field_snapshot.h5", args.field_grid)
     write_charging_lut(case_dir / "charging_lut.h5", args.field_grid)
-    write_release(case_dir / "release_kernels.h5", args.source_count, args.field_grid)
+    write_release(case_dir / "release_kernels.h5", args.source_count, args.field_grid, args.source_position)
     write_config(args, case_dir)
     print(case_dir / "drift.toml")
 

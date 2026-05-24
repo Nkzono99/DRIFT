@@ -3,7 +3,7 @@
 `generate_synthetic_case.py` recreates the small speed benchmark inputs under a
 chosen case directory. Defaults match the historical `working/bench_speed`
 setup: `max_steps=100`, `macro_particles_per_step=10000`, `dt=0.01`, a
-`32x16x8` field, and one release source.
+`32x16x8` field, and one release source at `[15.2, 3.0, 3.0]`.
 
 ```bash
 .venv/bin/python bench/generate_synthetic_case.py --case-dir working/bench_speed/case --nodes 2,2,1

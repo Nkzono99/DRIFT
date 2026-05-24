@@ -143,6 +143,8 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[output] grid_shape` | integer[3] | `[1,1,1]` | Fortran | dust grid 蓄積格子。field snapshot がある場合は field domain 上の粗視化 grid、未指定時は field grid をそのまま使う。 |
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] nodes` | integer[3] | `[1,1,1]` | Fortran | spatial OhHelp の Cartesian MPI process grid。MPI world size と一致させる。 |
+| `[parallel] ohhelp_maxfrac` | integer | `10` | Fortran | OhHelp の local particle capacity / load-balance headroom percent。1-100。source が rank 間で偏るベンチでは大きめにする。 |
+| `[parallel] ohhelp_min_local_particles` | integer | `0` | Fortran | OhHelp `pbuf` の rank-local 最小容量。0 なら自動推定。bursty source injection の一時偏りを許すベンチでは明示的に増やす。 |
 
 ## Prepare phase・vdist・BEACH 代表 case
 

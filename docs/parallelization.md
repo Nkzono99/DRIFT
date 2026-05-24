@@ -207,11 +207,15 @@ region input は `fsizes` lower-bound 付き dense buffer を保持し、lookup 
 `tssrun` + `mpiexec` で複数回実行して wall seconds の summary TSV を残します。既定では 1 回 warmup してから
 3 回計測するため、初回 compile やキャッシュ効果を比較から外しやすくしています。
 
-`scripts/benchmark-mpi-scaling.sh` は生成した小さな canonical HDF5 case を使い、同じ
-`drift-sim` 実行を 1/2/4 などの rank 数で走らせて `summary.tsv` を残します。既定は
-単一 release source の固定問題サイズ strong-scaling smoke です。現在の load-balance profile では
-粒子が一部 rank に寄るケースがあるため、distributed source の scaling は capacity margin と
-OhHelp region weight の検証が進んでから使います。
+`scripts/benchmark-mpi-scaling.sh` は生成した canonical HDF5 case を使い、同じ
+`drift-sim` 実行を既定で 1/2/4/8/16 ranks まで走らせて `summary.tsv` を残します。既定は
+単一 release source の固定問題サイズ strong-scaling smoke です。集計では外側の
+`tssrun` wall time と runner 内部の `runtime_total_seconds` の両方について、最小 rank
+ケース比の高速化率を出します。`DRIFT_SCALING_SOURCE_COUNT` で release source を分散した
+case も生成できます。粒子が rank 間で大きく偏る profile では `[parallel] ohhelp_maxfrac` /
+`DRIFT_SCALING_OHHELP_MAXFRAC` と、必要なら `[parallel] ohhelp_min_local_particles` /
+`DRIFT_SCALING_OHHELP_MIN_LOCAL` を大きめにして、source injection 直後から transbound までの
+一時容量を確保します。
 
 ## 近い上限見積もり
 

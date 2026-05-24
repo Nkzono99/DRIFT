@@ -276,6 +276,9 @@ contains
     integer :: ps
     integer :: subdomain_id
 
+    ! ohhelp2 context API currently owns region ids internally; infer the
+    ! secondary id until a public sdid bind/getter is available upstream.
+    call synchronize_secondary_sdid_from_particles(state)
     state%nphgram = 0
     do ps = 1, OHHELP_REGION_COUNT
       subdomain_id = state%sdid(ps)
@@ -284,6 +287,27 @@ contains
       state%nphgram(subdomain_id + 1, 1:state%nspec, ps) = state%totalp(1:state%nspec, ps)
     end do
   end subroutine mark_local_counts_after_transbound
+
+  subroutine synchronize_secondary_sdid_from_particles(state)
+    type(t_OhhelpRuntimeState), intent(inout) :: state
+    integer :: iparticle
+
+    state%sdid(OHHELP_SECONDARY) = -1
+    if (.not. allocated(state%pbuf)) return
+    if (state%pbase(3) <= state%pbase(2)) return
+    if (state%pbase(2) < 0 .or. state%pbase(3) > size(state%pbuf)) then
+      error stop "OhHelp particle count outside buffer"
+    end if
+
+    do iparticle = state%pbase(2) + 1, state%pbase(3)
+      if (state%pbuf(iparticle)%nid < 0) cycle
+      if (state%pbuf(iparticle)%nid + 1 > size(state%nphgram, 1)) then
+        error stop "OhHelp secondary particle nid outside node range"
+      end if
+      state%sdid(OHHELP_SECONDARY) = state%pbuf(iparticle)%nid
+      return
+    end do
+  end subroutine synchronize_secondary_sdid_from_particles
 
   subroutine set_active_sdom_sentinel(sdoms)
     integer, intent(out) :: sdoms(:, :, :)

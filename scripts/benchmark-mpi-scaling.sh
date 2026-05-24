@@ -9,16 +9,19 @@ Run a drift-sim MPI scaling benchmark on one generated case per rank count.
 Results are written under working/mpi-scaling/<timestamp>/summary.tsv.
 
 Defaults:
-  ranks: 1 2 4
+  ranks: 1 2 4 8 16
 
 Environment:
   DRIFT_SCALING_MODE                  strong or weak. Defaults to strong.
   DRIFT_SCALING_RUNS                  Timed launches per rank. Defaults to 3.
   DRIFT_SCALING_WARMUP                Warmup launches per rank. Defaults to 1.
-  DRIFT_SCALING_MACRO_PARTICLES       macro_particles_per_step. Defaults to 4000.
+  DRIFT_SCALING_MACRO_PARTICLES       Total macro_particles_per_step for strong mode,
+                                      per source-owning rank for weak mode. Defaults to 4000.
   DRIFT_SCALING_MAX_STEPS             Simulation steps. Defaults to 20.
   DRIFT_SCALING_GRID                  Grid as nx,ny,nz. Defaults to 64,16,8.
   DRIFT_SCALING_SOURCE_COUNT          Release source count. Defaults to 1.
+  DRIFT_SCALING_OHHELP_MAXFRAC        OhHelp maxfrac capacity headroom. Defaults to 10.
+  DRIFT_SCALING_OHHELP_MIN_LOCAL      Minimum local particle capacity. Defaults to 0.
   DRIFT_TSSRUN_QUEUE                  Queue/partition. Defaults to <queue>.
   DRIFT_MPI_COMPILE_RSC               Compile resources. Defaults to p=1:t=4:c=4:m=8G.
   DRIFT_MPI_RUN_RSC_PREFIX            Optional run resources prefix without t/c.
@@ -37,7 +40,7 @@ bench_root="$repo/working/mpi-scaling/$stamp"
 summary="$bench_root/summary.tsv"
 ranks=("$@")
 if [[ "${#ranks[@]}" -eq 0 ]]; then
-  ranks=(1 2 4)
+  ranks=(1 2 4 8 16)
 fi
 
 mode="${DRIFT_SCALING_MODE:-strong}"
@@ -47,6 +50,8 @@ macro_particles="${DRIFT_SCALING_MACRO_PARTICLES:-4000}"
 max_steps="${DRIFT_SCALING_MAX_STEPS:-20}"
 grid="${DRIFT_SCALING_GRID:-64,16,8}"
 source_count="${DRIFT_SCALING_SOURCE_COUNT:-1}"
+ohhelp_maxfrac="${DRIFT_SCALING_OHHELP_MAXFRAC:-10}"
+ohhelp_min_local="${DRIFT_SCALING_OHHELP_MIN_LOCAL:-0}"
 queue="${DRIFT_TSSRUN_QUEUE:-<queue>}"
 compile_rsc="${DRIFT_MPI_COMPILE_RSC:-p=1:t=4:c=4:m=8G}"
 run_time="${DRIFT_MPI_RUN_TIME:-0:10:0}"
@@ -55,7 +60,7 @@ case "$mode" in
   strong|weak) ;;
   *) echo "DRIFT_SCALING_MODE must be strong or weak: $mode" >&2; exit 2 ;;
 esac
-for value_name in runs warmup_runs macro_particles max_steps source_count; do
+for value_name in runs warmup_runs macro_particles max_steps source_count ohhelp_maxfrac ohhelp_min_local; do
   value="${!value_name}"
   if ! [[ "$value" =~ ^[0-9]+$ ]]; then
     echo "$value_name must be a non-negative integer: $value" >&2
@@ -68,6 +73,10 @@ if [[ "$runs" -lt 1 ]]; then
 fi
 if [[ "$macro_particles" -lt 1 || "$max_steps" -lt 1 || "$source_count" -lt 1 ]]; then
   echo "macro particles, max steps, and source count must be positive" >&2
+  exit 2
+fi
+if [[ "$ohhelp_maxfrac" -lt 1 || "$ohhelp_maxfrac" -gt 100 ]]; then
+  echo "DRIFT_SCALING_OHHELP_MAXFRAC must be in [1,100]: $ohhelp_maxfrac" >&2
   exit 2
 fi
 for rank_count in "${ranks[@]}"; do
@@ -176,7 +185,17 @@ def write_release(path: Path, nface: int, nx: int, ny: int, nz: int) -> None:
         assignment.create_dataset("distance", data=np.zeros(nface, dtype=np.float64))
 
 
-def write_config(case_dir: Path, ranks: int, macro_per_rank: int, max_steps: int, nx: int, ny: int, nz: int) -> None:
+def write_config(
+    case_dir: Path,
+    ranks: int,
+    macro_per_rank: int,
+    max_steps: int,
+    nx: int,
+    ny: int,
+    nz: int,
+    ohhelp_maxfrac: int,
+    ohhelp_min_local: int,
+) -> None:
     text = f"""[time]
 dt = 0.2
 max_steps = {max_steps}
@@ -200,6 +219,8 @@ grid_shape = [{nx}, {ny}, {nz}]
 [parallel]
 particle_parallel = true
 nodes = [{ranks}, 1, 1]
+ohhelp_maxfrac = {ohhelp_maxfrac}
+ohhelp_min_local_particles = {ohhelp_min_local}
 """
     (case_dir / "drift.toml").write_text(text, encoding="utf-8")
 
@@ -213,19 +234,27 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, required=True)
     parser.add_argument("--grid", required=True)
     parser.add_argument("--source-count", type=int, required=True)
+    parser.add_argument("--ohhelp-maxfrac", type=int, required=True)
+    parser.add_argument("--ohhelp-min-local", type=int, required=True)
     args = parser.parse_args()
 
     nx, ny, nz = [int(value) for value in args.grid.split(",")]
     if nx < args.ranks:
         raise SystemExit(f"grid nx={nx} must be >= ranks={args.ranks}")
-    macro_per_rank = args.macro_particles
+    if args.mode == "strong":
+        source_owner_count = max(1, min(args.ranks, args.source_count))
+        macro_per_rank = max(1, (args.macro_particles + source_owner_count - 1) // source_owner_count)
+    else:
+        macro_per_rank = args.macro_particles
 
     case_dir = Path(args.case_dir)
     case_dir.mkdir(parents=True, exist_ok=True)
     write_field(case_dir / "field_snapshot.h5", nx, ny, nz)
     write_charging_lut(case_dir / "charging_lut.h5", nx * ny * nz)
     write_release(case_dir / "release_kernels.h5", args.source_count, nx, ny, nz)
-    write_config(case_dir, args.ranks, macro_per_rank, args.max_steps, nx, ny, nz)
+    write_config(
+        case_dir, args.ranks, macro_per_rank, args.max_steps, nx, ny, nz, args.ohhelp_maxfrac, args.ohhelp_min_local
+    )
 
 
 if __name__ == "__main__":
@@ -326,7 +355,9 @@ run_case() {
     --macro-particles "$macro_particles" \
     --max-steps "$max_steps" \
     --grid "$grid" \
-    --source-count "$source_count"
+    --source-count "$source_count" \
+    --ohhelp-maxfrac "$ohhelp_maxfrac" \
+    --ohhelp-min-local "$ohhelp_min_local"
 
   run_rsc="${DRIFT_MPI_RUN_RSC_PREFIX:-p=1}:t=${rank_count}:c=${rank_count}:m=8G"
   for run_id in $(seq 1 $((warmup_runs + runs))); do
@@ -385,9 +416,14 @@ for row in rows:
     runtime_groups[rank].append(float(row["runtime_total_max"]))
 baseline_rank = min(groups)
 baseline = sum(groups[baseline_rank]) / len(groups[baseline_rank])
-print("ranks\truns\tmean_external_seconds\tspeedup_vs_min_rank\tmean_runtime_total_max")
+runtime_baseline = sum(runtime_groups[baseline_rank]) / len(runtime_groups[baseline_rank])
+print(
+    "ranks\truns\tmean_external_seconds\texternal_speedup_vs_min_rank"
+    "\tmean_runtime_total_max\truntime_total_speedup_vs_min_rank"
+)
 for rank in sorted(groups):
     mean = sum(groups[rank]) / len(groups[rank])
     runtime = sum(runtime_groups[rank]) / len(runtime_groups[rank])
-    print(f"{rank}\t{len(groups[rank])}\t{mean:.6f}\t{baseline / mean:.6f}\t{runtime:.6f}")
+    runtime_speedup = runtime_baseline / runtime if runtime > 0.0 else 0.0
+    print(f"{rank}\t{len(groups[rank])}\t{mean:.6f}\t{baseline / mean:.6f}\t{runtime:.6f}\t{runtime_speedup:.6f}")
 PY

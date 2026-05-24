@@ -183,3 +183,8 @@ particle_parallel = true
 # The configured runner is MPI/OhHelp-only. Product(nodes) must match the MPI
 # world size; [1,1,1] is a single MPI rank.
 nodes = [1, 1, 1]
+# Extra OhHelp local particle capacity / load-balance headroom percent.
+# Increase for intentionally imbalanced source or scaling benchmarks.
+ohhelp_maxfrac = 10
+# Minimum local pbuf capacity. Leave 0 for automatic sizing.
+ohhelp_min_local_particles = 0

@@ -71,6 +71,8 @@ program test_config
   write (unit, "(A)") "[parallel]"
   write (unit, "(A)") "particle_parallel = false"
   write (unit, "(A)") "nodes = [1, 3, 1]"
+  write (unit, "(A)") "ohhelp_maxfrac = 75"
+  write (unit, "(A)") "ohhelp_min_local_particles = 1234"
   close (unit)
 
   call read_drift_config(path, config)
@@ -121,6 +123,8 @@ program test_config
   call assert_equal_int("parallel node x parsed", config%parallel_nodes(1), 1)
   call assert_equal_int("parallel node y parsed", config%parallel_nodes(2), 3)
   call assert_equal_int("parallel node z parsed", config%parallel_nodes(3), 1)
+  call assert_equal_int("OhHelp maxfrac parsed", config%ohhelp_maxfrac, 75)
+  call assert_equal_int("OhHelp min local particles parsed", config%ohhelp_min_local_particles, 1234)
 
   open (newunit=unit, file=no_gravity_path, status="replace", action="write")
   write (unit, "(A)") "[forces]"

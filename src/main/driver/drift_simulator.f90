@@ -195,6 +195,7 @@ contains
     max_output_records = configured_output_record_count(config)
     call initialize_flux_records(flux, max_output_records)
     max_particles = configured_initial_particle_capacity(config, local_macro_particles_per_step)
+    max_particles = max(max_particles, config%ohhelp_min_local_particles)
     allocate (output_particles(max_particles))
     ohhelp_mode = OHH_PRIMARY_MODE
     ohhelp_global_particle_limit = int( &
@@ -203,7 +204,7 @@ contains
     call configure_ohhelp_runtime_state( &
       ohhelp_state, ownership_field_grid%shape, config%parallel_nodes, config%periodic_axes, &
       max_particles, nspec=size_bin_count, global_particle_limit=ohhelp_global_particle_limit, &
-      min_particle_margin=max(1, config%macro_particles_per_step) &
+      maxfrac=config%ohhelp_maxfrac, min_particle_margin=max(1, config%macro_particles_per_step) &
     )
     call initialize_ohhelp_runtime_state(ohhelp_state)
     call refresh_ohhelp_region_inputs( &

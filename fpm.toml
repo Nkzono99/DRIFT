@@ -23,7 +23,7 @@ source-form = "free"
 [dependencies]
 futils = { git = "https://github.com/Nkzono99/futils", rev = "c0198325afa389ec82bdbd2451e95dd1a0a788a8" }
 finbound = { git = "https://github.com/Nkzono99/finbound", rev = "85487f3fd2044b6a93594c906d6dc033a18279c1" }
-ohhelp2 = { git = "https://github.com/Nkzono99/ohhelp2", rev = "2ce1f229d87c047cdc636e2ca49e2fcfec7578dc" }
+ohhelp2 = { git = "https://github.com/Nkzono99/ohhelp2", rev = "ce1ab73c0f1d70deef3675c4c541313bfe2b9d7c" }
 pcg-cpp-fortran-bind = { git = "https://github.com/Nkzono99/pcg-cpp-fortran-bind", rev = "691b03ddcc0b0f16e5be84411503bba60eacfe4c" }
 stdlib = { git = "https://github.com/fortran-lang/stdlib", rev = "b13488f645f9151d44457f793314a53050c1084f" }
 

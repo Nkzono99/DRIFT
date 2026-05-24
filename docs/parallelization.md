@@ -207,6 +207,12 @@ region input は `fsizes` lower-bound 付き dense buffer を保持し、lookup 
 `tssrun` + `mpiexec` で複数回実行して wall seconds の summary TSV を残します。既定では 1 回 warmup してから
 3 回計測するため、初回 compile やキャッシュ効果を比較から外しやすくしています。
 
+`scripts/benchmark-mpi-scaling.sh` は生成した小さな canonical HDF5 case を使い、同じ
+`drift-sim` 実行を 1/2/4 などの rank 数で走らせて `summary.tsv` を残します。既定は
+単一 release source の固定問題サイズ strong-scaling smoke です。現在の load-balance profile では
+粒子が一部 rank に寄るケースがあるため、distributed source の scaling は capacity margin と
+OhHelp region weight の検証が進んでから使います。
+
 ## 近い上限見積もり
 
 charging input は local read 化済みで、primary read も z-slice ごとの batched row-block hyperslab

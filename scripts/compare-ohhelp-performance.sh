@@ -89,12 +89,10 @@ run_case() {
     log="$bench_root/${label}.${run_id}.log"
     start="$(date +%s.%N)"
     status=0
-    if ! (
+    (
       cd "$worktree"
       DRIFT_REPO_ROOT="$worktree" .agents/skills/run-mpi-tests/scripts/run_mpi_test.sh "$target" "$ranks"
-    ) >"$log" 2>&1; then
-      status=$?
-    fi
+    ) >"$log" 2>&1 || status=$?
     end="$(date +%s.%N)"
     seconds="$(awk -v start="$start" -v end="$end" 'BEGIN { printf "%.6f", end - start }')"
     printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$label" "$ref" "$run_id" "$seconds" "$status" "$log" >> "$summary"

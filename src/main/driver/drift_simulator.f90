@@ -132,7 +132,7 @@ contains
     real(dp) :: ohhelp_region_seconds(OHHELP_REGION_COUNT)
     real(dp), allocatable :: ohhelp_region_weights(:)
 
-    total_start_seconds = wall_time_seconds()
+    total_start_seconds = 0.0_dp
     timing_inject_seconds = 0.0_dp
     timing_transbound_seconds = 0.0_dp
     timing_refresh_seconds = 0.0_dp
@@ -150,6 +150,7 @@ contains
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call configure_particle_advance_options(config, particle_options)
     call resolve_parallel_runtime(config, mpi_rank, mpi_world_size)
+    total_start_seconds = wall_time_seconds()
     local_macro_particles_per_step = config%macro_particles_per_step
     call initialize_random_seed(config%random_seed, mpi_rank)
     call read_release_kernel_if_available(config, launch_table)

@@ -57,6 +57,7 @@ module drift_config
     logical :: particle_parallel = .true.
     integer :: parallel_nodes(3) = [1, 1, 1]
     integer :: ohhelp_maxfrac = 10
+    integer :: ohhelp_capacity_percent = 10
     integer :: ohhelp_min_local_particles = 0
   end type t_DriftConfig
 
@@ -207,6 +208,8 @@ contains
       call parse_integer_vector3(value, config%parallel_nodes)
     case ("parallel.ohhelp_maxfrac")
       call parse_integer(value, config%ohhelp_maxfrac)
+    case ("parallel.ohhelp_capacity_percent")
+      call parse_integer(value, config%ohhelp_capacity_percent)
     case ("parallel.ohhelp_min_local_particles")
       call parse_integer(value, config%ohhelp_min_local_particles)
     case default
@@ -249,6 +252,9 @@ contains
     if (any(config%parallel_nodes <= 0)) error stop "parallel.nodes entries must be positive"
     if (config%ohhelp_maxfrac < 1 .or. config%ohhelp_maxfrac > 100) then
       error stop "parallel.ohhelp_maxfrac must be in [1,100]"
+    end if
+    if (config%ohhelp_capacity_percent < 0) then
+      error stop "parallel.ohhelp_capacity_percent must be non-negative"
     end if
     if (config%ohhelp_min_local_particles < 0) then
       error stop "parallel.ohhelp_min_local_particles must be non-negative"

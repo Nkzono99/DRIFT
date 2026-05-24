@@ -10,9 +10,10 @@ module drift_ohhelp
     OH_PARTICLES_BORROWED, &
     OH_MODE_NORMAL_PRIMARY, OH_MODE_NORMAL_SECONDARY, OH_MODE_REBALANCE_SECONDARY, &
     OH_MODE_ANY_PRIMARY, OH_MODE_ANY_SECONDARY, oh_context_associated, oh_context_bcast_field, &
-    oh_context_bind_particle_accounting, oh_context_bind_particles, oh_context_broadcast, &
+    oh_context_bind_particle_accounting, oh_context_bind_particles, oh_context_bind_region_ids, oh_context_broadcast, &
     oh_context_configure_level3, oh_context_configure_particles, oh_context_create, &
-    oh_context_handle, oh_context_inject_particle, oh_context_reduce, oh_context_set_particle_adapter, &
+    oh_context_get_region_ids, oh_context_handle, oh_context_inject_particle, &
+    oh_context_reduce, oh_context_set_particle_adapter, &
     oh_context_set_region_weights, oh_context_set_total_particles, oh_context_transbound3, oh_mycomm => oh_mycomm_v2, &
     oh_particle_adapter_associated, &
     oh_particle_adapter_create_byte, oh_particle_adapter_handle, oh_particle_adapter_use_integer_fields, &
@@ -32,6 +33,7 @@ module drift_ohhelp
   public :: oh2_inject_particle
   public :: oh2_set_total_particles
   public :: oh3_bcast_field
+  public :: oh3_get_region_ids
   public :: oh3_init
   public :: oh3_transbound
   public :: ohhelp_set_region_weights
@@ -132,6 +134,7 @@ contains
     integer(c_int), allocatable, target :: context_bcond(:, :)
     integer(c_int), allocatable, target :: context_bounds(:, :, :)
     type(c_ptr) :: pbuf_ptr
+    type(c_ptr) :: sdid_ptr
     type(c_ptr) :: nphgram_ptr
     type(c_ptr) :: pbase_ptr
     type(c_ptr) :: totalp_ptr
@@ -149,6 +152,7 @@ contains
     totalp = 0_c_int
     pbase = 0_c_int
     pbuf_ptr = c_loc(pbuf(1))
+    sdid_ptr = c_loc(sdid(1))
     nphgram_ptr = c_loc(nphgram(1, 1, 1))
     totalp_ptr = c_loc(totalp(1, 1))
     pbase_ptr = c_loc(pbase(1))
@@ -161,6 +165,7 @@ contains
 
     call oh_context_set_particle_adapter(drift_ohhelp_context, drift_particle_adapter)
     call oh_context_configure_particles(drift_ohhelp_context, nspec, maxfrac)
+    call oh_context_bind_region_ids(drift_ohhelp_context, sdid_ptr, OH_PARTICLES_BORROWED)
     call oh_context_bind_particle_accounting( &
       drift_ohhelp_context, nphgram_ptr, totalp_ptr, pbase_ptr, OH_PARTICLES_BORROWED &
     )
@@ -229,6 +234,13 @@ contains
     call ensure_ohhelp_context()
     newmode = oh_context_transbound3(drift_ohhelp_context, currmode, stats)
   end function oh3_transbound
+
+  subroutine oh3_get_region_ids(sdid)
+    integer(c_int), target, intent(out) :: sdid(2)
+
+    call ensure_ohhelp_context()
+    call oh_context_get_region_ids(drift_ohhelp_context, c_loc(sdid(1)))
+  end subroutine oh3_get_region_ids
 
   subroutine oh2_inject_particle(particle)
     type(oh_particle), target, intent(in) :: particle

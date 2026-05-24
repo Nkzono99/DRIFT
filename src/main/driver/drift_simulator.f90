@@ -204,7 +204,8 @@ contains
     call configure_ohhelp_runtime_state( &
       ohhelp_state, ownership_field_grid%shape, config%parallel_nodes, config%periodic_axes, &
       max_particles, nspec=size_bin_count, global_particle_limit=ohhelp_global_particle_limit, &
-      maxfrac=config%ohhelp_maxfrac, min_particle_margin=max(1, config%macro_particles_per_step) &
+      maxfrac=config%ohhelp_maxfrac, capacity_percent=config%ohhelp_capacity_percent, &
+      min_particle_margin=max(1, config%macro_particles_per_step) &
     )
     call initialize_ohhelp_runtime_state(ohhelp_state)
     call refresh_ohhelp_region_inputs( &

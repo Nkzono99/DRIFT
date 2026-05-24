@@ -1,11 +1,12 @@
 module drift_ohhelp_runtime
-  use drift_ohhelp, only: oh_mycomm, oh_particle, oh2_set_total_particles, oh3_init, oh3_transbound
+  use drift_ohhelp, only: oh_mycomm, oh_particle, oh2_set_total_particles, oh3_get_region_ids, oh3_init, oh3_transbound
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY, OHH_PRIMARY_MODE, &
     OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   implicit none
   private
 
   integer, parameter :: OHHELP_MAXFRAC_DEFAULT = 10
+  integer, parameter :: OHHELP_CAPACITY_PERCENT_DEFAULT = 10
   integer, parameter :: OHHELP_PERIODIC_BOUNDARY = 1
   integer, parameter :: OHHELP_OPEN_BOUNDARY = 2
   integer, parameter :: OHHELP_BOUNDARY_KIND_COUNT = 2
@@ -19,6 +20,7 @@ module drift_ohhelp_runtime
     logical :: initialized = .false.
     integer :: nspec = 1
     integer :: maxfrac = OHHELP_MAXFRAC_DEFAULT
+    integer :: capacity_percent = OHHELP_CAPACITY_PERCENT_DEFAULT
     integer :: maxlocalp = 0
     integer :: sdid(OHHELP_REGION_COUNT) = [-1, -1]
     integer :: pbase(3) = [0, 0, 0]
@@ -40,6 +42,7 @@ module drift_ohhelp_runtime
   end type t_OhhelpRuntimeState
 
   public :: OHHELP_MAXFRAC_DEFAULT
+  public :: OHHELP_CAPACITY_PERCENT_DEFAULT
   public :: OHHELP_FIELD_CHARGING
   public :: OHHELP_FIELD_COUNT
   public :: OHHELP_FIELD_ELECTRIC
@@ -54,7 +57,8 @@ module drift_ohhelp_runtime
 contains
 
   subroutine configure_ohhelp_runtime_state( &
-    state, global_shape, nodes, periodic_axes, max_particles, nspec, maxfrac, global_particle_limit, min_particle_margin &
+    state, global_shape, nodes, periodic_axes, max_particles, nspec, maxfrac, capacity_percent, global_particle_limit, &
+    min_particle_margin &
   )
     type(t_OhhelpRuntimeState), intent(inout) :: state
     integer, intent(in) :: global_shape(3)
@@ -63,6 +67,7 @@ contains
     integer, intent(in) :: max_particles
     integer, intent(in), optional :: nspec
     integer, intent(in), optional :: maxfrac
+    integer, intent(in), optional :: capacity_percent
     integer(kind=8), intent(in), optional :: global_particle_limit
     integer, intent(in), optional :: min_particle_margin
     integer :: nnode
@@ -79,13 +84,15 @@ contains
     if (present(nspec)) state%nspec = max(1, nspec)
     state%maxfrac = OHHELP_MAXFRAC_DEFAULT
     if (present(maxfrac)) state%maxfrac = max(1, min(100, maxfrac))
+    state%capacity_percent = OHHELP_CAPACITY_PERCENT_DEFAULT
+    if (present(capacity_percent)) state%capacity_percent = max(0, capacity_percent)
     min_margin = 0
     if (present(min_particle_margin)) min_margin = max(0, min_particle_margin)
     state%maxlocalp = max_particles + min_margin
     if (present(global_particle_limit)) then
       state%maxlocalp = max( &
         state%maxlocalp, &
-        ohhelp_initial_max_local_particles(global_particle_limit, product(nodes), state%maxfrac, max(1, min_margin)) &
+        ohhelp_initial_max_local_particles(global_particle_limit, product(nodes), state%capacity_percent, max(1, min_margin)) &
       )
     end if
     state%pcoord = nodes
@@ -147,6 +154,7 @@ contains
     state%initialized = .false.
     state%nspec = 1
     state%maxfrac = OHHELP_MAXFRAC_DEFAULT
+    state%capacity_percent = OHHELP_CAPACITY_PERCENT_DEFAULT
     state%maxlocalp = 0
     state%sdid = [-1, -1]
     state%pbase = [0, 0, 0]
@@ -203,21 +211,26 @@ contains
     state%initialized = .true.
   end subroutine initialize_ohhelp_runtime_state
 
-  integer function ohhelp_initial_max_local_particles(global_particle_limit, node_count, maxfrac, minmargin) result(maxlocalp)
+  integer function ohhelp_initial_max_local_particles( &
+      global_particle_limit, node_count, capacity_percent, minmargin) result(maxlocalp)
     integer(kind=8), intent(in) :: global_particle_limit
     integer, intent(in) :: node_count
-    integer, intent(in) :: maxfrac
+    integer, intent(in) :: capacity_percent
     integer, intent(in) :: minmargin
     integer(kind=8) :: base_per_rank
-    integer(kind=8) :: imbalance_margin
+    integer(kind=8) :: capacity_margin
     integer(kind=8) :: capacity
 
     if (global_particle_limit <= 0) error stop "OhHelp global particle limit must be positive"
     if (node_count <= 0) error stop "OhHelp node count must be positive"
-    if (maxfrac <= 0 .or. maxfrac > 100) error stop "OhHelp maxfrac must be in [1, 100]"
+    if (capacity_percent < 0) error stop "OhHelp capacity_percent must be non-negative"
     base_per_rank = (global_particle_limit - 1_8) / int(node_count, kind=8) + 1_8
-    imbalance_margin = (base_per_rank * int(maxfrac, kind=8) - 1_8) / 100_8 + 1_8
-    capacity = base_per_rank + max(imbalance_margin, int(max(1, minmargin), kind=8))
+    if (capacity_percent == 0) then
+      capacity_margin = 0_8
+    else
+      capacity_margin = (base_per_rank * int(capacity_percent, kind=8) - 1_8) / 100_8 + 1_8
+    end if
+    capacity = base_per_rank + max(capacity_margin, int(max(0, minmargin), kind=8))
     if (capacity > int(huge(maxlocalp), kind=8)) error stop "OhHelp particle capacity exceeds integer range"
     maxlocalp = int(capacity)
   end function ohhelp_initial_max_local_particles
@@ -233,6 +246,7 @@ contains
     if (present(stats)) stats_value = stats
 
     newmode = oh3_transbound(currmode, stats_value)
+    call oh3_get_region_ids(state%sdid)
     call mark_local_counts_after_transbound(state)
   end function transbound_ohhelp_runtime_state
 
@@ -276,9 +290,6 @@ contains
     integer :: ps
     integer :: subdomain_id
 
-    ! ohhelp2 context API currently owns region ids internally; infer the
-    ! secondary id until a public sdid bind/getter is available upstream.
-    call synchronize_secondary_sdid_from_particles(state)
     state%nphgram = 0
     do ps = 1, OHHELP_REGION_COUNT
       subdomain_id = state%sdid(ps)
@@ -287,27 +298,6 @@ contains
       state%nphgram(subdomain_id + 1, 1:state%nspec, ps) = state%totalp(1:state%nspec, ps)
     end do
   end subroutine mark_local_counts_after_transbound
-
-  subroutine synchronize_secondary_sdid_from_particles(state)
-    type(t_OhhelpRuntimeState), intent(inout) :: state
-    integer :: iparticle
-
-    state%sdid(OHHELP_SECONDARY) = -1
-    if (.not. allocated(state%pbuf)) return
-    if (state%pbase(3) <= state%pbase(2)) return
-    if (state%pbase(2) < 0 .or. state%pbase(3) > size(state%pbuf)) then
-      error stop "OhHelp particle count outside buffer"
-    end if
-
-    do iparticle = state%pbase(2) + 1, state%pbase(3)
-      if (state%pbuf(iparticle)%nid < 0) cycle
-      if (state%pbuf(iparticle)%nid + 1 > size(state%nphgram, 1)) then
-        error stop "OhHelp secondary particle nid outside node range"
-      end if
-      state%sdid(OHHELP_SECONDARY) = state%pbuf(iparticle)%nid
-      return
-    end do
-  end subroutine synchronize_secondary_sdid_from_particles
 
   subroutine set_active_sdom_sentinel(sdoms)
     integer, intent(out) :: sdoms(:, :, :)

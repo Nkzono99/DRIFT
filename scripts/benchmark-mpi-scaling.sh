@@ -20,7 +20,9 @@ Environment:
   DRIFT_SCALING_MAX_STEPS             Simulation steps. Defaults to 20.
   DRIFT_SCALING_GRID                  Grid as nx,ny,nz. Defaults to 64,16,8.
   DRIFT_SCALING_SOURCE_COUNT          Release source count. Defaults to 1.
-  DRIFT_SCALING_OHHELP_MAXFRAC        OhHelp maxfrac capacity headroom. Defaults to 10.
+  DRIFT_SCALING_OHHELP_MAXFRAC        OhHelp load-balance threshold. Defaults to 10.
+  DRIFT_SCALING_OHHELP_CAPACITY_PERCENT
+                                      OhHelp local particle capacity headroom. Defaults to maxfrac.
   DRIFT_SCALING_OHHELP_MIN_LOCAL      Minimum local particle capacity. Defaults to 0.
   DRIFT_TSSRUN_QUEUE                  Queue/partition. Defaults to <queue>.
   DRIFT_MPI_COMPILE_RSC               Compile resources. Defaults to p=1:t=4:c=4:m=8G.
@@ -51,6 +53,7 @@ max_steps="${DRIFT_SCALING_MAX_STEPS:-20}"
 grid="${DRIFT_SCALING_GRID:-64,16,8}"
 source_count="${DRIFT_SCALING_SOURCE_COUNT:-1}"
 ohhelp_maxfrac="${DRIFT_SCALING_OHHELP_MAXFRAC:-10}"
+ohhelp_capacity_percent="${DRIFT_SCALING_OHHELP_CAPACITY_PERCENT:-$ohhelp_maxfrac}"
 ohhelp_min_local="${DRIFT_SCALING_OHHELP_MIN_LOCAL:-0}"
 queue="${DRIFT_TSSRUN_QUEUE:-<queue>}"
 compile_rsc="${DRIFT_MPI_COMPILE_RSC:-p=1:t=4:c=4:m=8G}"
@@ -60,7 +63,7 @@ case "$mode" in
   strong|weak) ;;
   *) echo "DRIFT_SCALING_MODE must be strong or weak: $mode" >&2; exit 2 ;;
 esac
-for value_name in runs warmup_runs macro_particles max_steps source_count ohhelp_maxfrac ohhelp_min_local; do
+for value_name in runs warmup_runs macro_particles max_steps source_count ohhelp_maxfrac ohhelp_capacity_percent ohhelp_min_local; do
   value="${!value_name}"
   if ! [[ "$value" =~ ^[0-9]+$ ]]; then
     echo "$value_name must be a non-negative integer: $value" >&2
@@ -194,6 +197,7 @@ def write_config(
     ny: int,
     nz: int,
     ohhelp_maxfrac: int,
+    ohhelp_capacity_percent: int,
     ohhelp_min_local: int,
 ) -> None:
     text = f"""[time]
@@ -220,6 +224,7 @@ grid_shape = [{nx}, {ny}, {nz}]
 particle_parallel = true
 nodes = [{ranks}, 1, 1]
 ohhelp_maxfrac = {ohhelp_maxfrac}
+ohhelp_capacity_percent = {ohhelp_capacity_percent}
 ohhelp_min_local_particles = {ohhelp_min_local}
 """
     (case_dir / "drift.toml").write_text(text, encoding="utf-8")
@@ -235,6 +240,7 @@ def main() -> None:
     parser.add_argument("--grid", required=True)
     parser.add_argument("--source-count", type=int, required=True)
     parser.add_argument("--ohhelp-maxfrac", type=int, required=True)
+    parser.add_argument("--ohhelp-capacity-percent", type=int, required=True)
     parser.add_argument("--ohhelp-min-local", type=int, required=True)
     args = parser.parse_args()
 
@@ -253,7 +259,8 @@ def main() -> None:
     write_charging_lut(case_dir / "charging_lut.h5", nx * ny * nz)
     write_release(case_dir / "release_kernels.h5", args.source_count, nx, ny, nz)
     write_config(
-        case_dir, args.ranks, macro_per_rank, args.max_steps, nx, ny, nz, args.ohhelp_maxfrac, args.ohhelp_min_local
+        case_dir, args.ranks, macro_per_rank, args.max_steps, nx, ny, nz, args.ohhelp_maxfrac,
+        args.ohhelp_capacity_percent, args.ohhelp_min_local
     )
 
 
@@ -357,6 +364,7 @@ run_case() {
     --grid "$grid" \
     --source-count "$source_count" \
     --ohhelp-maxfrac "$ohhelp_maxfrac" \
+    --ohhelp-capacity-percent "$ohhelp_capacity_percent" \
     --ohhelp-min-local "$ohhelp_min_local"
 
   run_rsc="${DRIFT_MPI_RUN_RSC_PREFIX:-p=1}:t=${rank_count}:c=${rank_count}:m=8G"

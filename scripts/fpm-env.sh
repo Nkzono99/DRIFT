@@ -40,6 +40,13 @@ if [[ "${enable_mpi_runtime}" == "auto" ]]; then
 fi
 
 FFLAGS="${FFLAGS:-} ${HDF5_FFLAGS:-}"
+CFLAGS="${CFLAGS:-}"
+# ohhelp2 keeps Level 4 sources under fpm compile coverage even though DRIFT uses
+# Level 3 APIs. The Level 4 sources require this macro for their shared symbols.
+case " ${CFLAGS} " in
+  *" -DOH_LIB_LEVEL_4S "*) ;;
+  *) CFLAGS="${CFLAGS} -DOH_LIB_LEVEL_4S" ;;
+esac
 LDFLAGS="${LDFLAGS:-} ${HDF5_LDFLAGS:- -lhdf5_fortran -lhdf5}"
 if [[ "${enable_mpi_runtime}" == "1" || "${enable_mpi_runtime}" == "true" || "${enable_mpi_runtime}" == "yes" ]]; then
   FFLAGS="${FFLAGS:-} -DDRIFT_ENABLE_MPI_RUNTIME"

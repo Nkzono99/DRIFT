@@ -268,6 +268,7 @@ contains
       refresh_required = .true.
       currmode = OHH_SECONDARY_MODE
     else
+      if (currmode /= OHH_SECONDARY_MODE .and. ohhelp_state%pbase(3) > ohhelp_state%pbase(2)) refresh_required = .true.
       currmode = newmode
     end if
   end subroutine transbound_ohhelp_particle_buffer

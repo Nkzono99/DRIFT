@@ -101,7 +101,7 @@ rank-local 化の対象は次です。
 ## 実装順と現状
 
 1. OhHelp build boundary を追加する。実装済み。
-   - `fpm.toml` に `ohhelpf` を固定 revision で追加する。
+   - `fpm.toml` に `ohhelp2` を固定 revision で追加する。
    - `src/mpi/ohhelp/` に薄い wrapper module を置く。
    - この段階では OpenMP test と MPI runtime build を壊さないことを確認する。
 2. 静的空間分割 state を DRIFT 側に導入する。実装済み。
@@ -144,8 +144,9 @@ rank-local 化の対象は次です。
 
 ## 実装済みの入口
 
-- `fpm.toml` は vendored `lib/ohhelpf` を直接依存に持つ。
-- `src/mpi/ohhelp/drift_ohhelp.F90` は OhHelp 型と定数を DRIFT-local boundary として公開する。
+- `fpm.toml` は GitHub dependency の `ohhelp2` を直接依存に持つ。
+- `src/mpi/ohhelp/drift_ohhelp.F90` は `ohhelp_v2` と DRIFT-owned particle payload を
+  DRIFT-local boundary として公開する。
   OhHelp communicator 上の flux reduce wrapper もここに閉じ込める。
 - `src/mpi/ohhelp/drift_ohhelp_particle_codec.f90` は DRIFT 粒子と OhHelp `oh_particle` の
   payload 変換を担当する。`oh_particle%x/y/z/vx/vy/vz` は OhHelp 用の grid-normalized state、

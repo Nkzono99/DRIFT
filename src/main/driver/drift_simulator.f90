@@ -260,6 +260,7 @@ contains
         call transbound_ohhelp_particle_buffer( &
           ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
         )
+        call synchronize_ohhelp_refresh_required(ohhelp_refresh_required, mpi_world_size)
         timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
         call update_ohhelp_particle_profile( &
           ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -330,6 +331,7 @@ contains
       call transbound_ohhelp_particle_buffer( &
         ohhelp_state, ohhelp_mode, ohhelp_refresh_required &
       )
+      call synchronize_ohhelp_refresh_required(ohhelp_refresh_required, mpi_world_size)
       timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -472,6 +474,22 @@ contains
     update_count = update_count + 1
     call ohhelp_set_region_weights(weights)
   end subroutine update_ohhelp_load_weights
+
+  subroutine synchronize_ohhelp_refresh_required(refresh_required, mpi_world_size)
+    logical, intent(inout) :: refresh_required
+    integer, intent(in) :: mpi_world_size
+    integer :: ierr
+    integer :: local_flag
+    integer :: global_flag
+
+    if (mpi_world_size <= 1) return
+    local_flag = merge(1, 0, refresh_required)
+    global_flag = 0
+    ierr = MPI_SUCCESS
+    call MPI_Allreduce(local_flag, global_flag, 1, MPI_INTEGER, MPI_MAX, MPI_COMM_WORLD, ierr)
+    if (ierr /= MPI_SUCCESS) error stop "failed to synchronize OhHelp refresh requirement"
+    refresh_required = global_flag /= 0
+  end subroutine synchronize_ohhelp_refresh_required
 
   subroutine update_ohhelp_particle_profile(state, peak_primary_count, peak_secondary_count, peak_total_count)
     type(t_OhhelpRuntimeState), intent(in) :: state

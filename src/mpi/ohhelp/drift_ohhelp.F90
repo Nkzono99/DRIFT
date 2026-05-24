@@ -259,9 +259,12 @@ contains
     real(c_double), target, intent(in) :: pfld
     real(c_double), target, intent(out) :: sfld
     integer(c_int), intent(in) :: ftype
+    integer(c_int) :: context_ftype
 
     call ensure_ohhelp_context()
-    call oh_context_bcast_field(drift_ohhelp_context, c_loc(pfld), c_loc(sfld), ftype)
+    if (ftype <= 0_c_int) error stop "OhHelp field type id must be one-based"
+    context_ftype = ftype - 1_c_int
+    call oh_context_bcast_field(drift_ohhelp_context, c_loc(pfld), c_loc(sfld), context_ftype)
   end subroutine oh3_bcast_field
 
   subroutine ohhelp_set_region_weights(weights)

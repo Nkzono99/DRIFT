@@ -118,7 +118,6 @@ contains
       next_particle_id = next_particle_id + 1
       generated_count = generated_count + 1
     end do
-    if (generated_count > 0) call oh2_set_total_particles()
   end subroutine inject_ohhelp_particles_to_primary
 
   subroutine sync_ohhelp_particles_before_advance( &

@@ -15,7 +15,7 @@ MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / seco
   - `drift_parallel_runtime` が MPI runtime startup、rank/world size 検出、rank 別 output directory を扱う。
   - release sampler の source face rate を spatial owner rank だけに絞り、
     field grid、charging LUT、flux accumulator を primary / secondary の 2 region state へ slice する。
-  - step 前後の active 粒子は OhHelp native `pbuf/pbase` と同期し、`oh3_transbound` で
+  - step 前後の active 粒子は OhHelp native `pbuf/pbase` と同期し、`ohhelp_transbound` で
     rank 間移動と primary/secondary load balance を行う。
   - active particle loop は `pbase(2)` までを primary、`pbase(2)+1:pbase(3)` を
     secondary として、それぞれの region-local field / charging / collision / flux を使う。
@@ -26,7 +26,7 @@ MPI では MPIEMSES3D と同じ OhHelp を使い、rank ごとに primary / seco
 
 field input は MPI/spatial 実行時に `/grid/x,y,z` と component offset だけを metadata として読み、
 primary region の `Ex/Ey/Ez` は HDF5 hyperslab で読みます。OhHelp secondary region は
-runtime 本線では filesystem から再読込せず、owner primary から `oh3_bcast_field` で更新します。
+runtime 本線では filesystem から再読込せず、owner primary から `ohhelp_bcast_field` で更新します。
 charging LUT も primary だけ必要 node row block を HDF5 から読み、secondary の `psi_eq/tau_Q` は
 同じ broadcast refresh で満たすため、global product を rank 数分複製しません。
 
@@ -38,22 +38,22 @@ materialize します。この変換は `drift_internal_units` の grid/step uni
 
 ## OhHelp 移行の対象
 
-MPIEMSES3D では `ohhelp-for-fpm` を `fpm.toml` に直接依存として追加し、
-`src/mpi/ohhelp/m_ohhelp.F90` で `ohhelp3` を re-export しています。初期化は
-`oh3_init` に subdomain range、neighbor map、field type、particle buffer を渡し、
-実行中は次の API を使います。
+DRIFT では `ohhelp2` を `fpm.toml` に直接依存として追加し、
+`src/mpi/ohhelp/drift_ohhelp.F90` で `ohhelp_v2` context API を DRIFT-local wrapper に閉じ込めています。
+初期化は `ohhelp_initialize_context` で subdomain range、neighbor map、field type、particle buffer を
+context に bind し、実行中は次の wrapper を使います。
 
-- `oh3_map_particle_to_subdomain`: 位置から所有 subdomain を得る。
-- `oh2_inject_particle`: 新規粒子を owner rank へ登録する。
-- `oh3_transbound`: rank 間を越えた粒子移動と load balance。
-- `oh3_reduce_field`, `oh3_allreduce_field`, `oh3_exchange_borders`, `oh3_bcast_field`:
-  ghost cell と rank 境界の field / accumulation 同期。
+- `ohhelp_owner_rank_for_coordinate`: 位置から所有 subdomain を得る DRIFT 側 mapper。
+- `ohhelp_inject_particle`: 新規粒子を owner rank へ登録する。
+- `ohhelp_transbound`: rank 間を越えた粒子移動と load balance。
+- `ohhelp_bcast_field`, `ohhelp_broadcast_real`, `ohhelp_reduce_real_sum`:
+  secondary region の field / charging refresh と accumulation 同期。
 
 重要な前提として、OhHelp は rank ごとに primary subdomain と、必要に応じて
 secondary subdomain を持ちます。`sdid(1)` が primary、`sdid(2) >= 0` のとき
 secondary が有効です。secondary は「粒子だけを受け取る buffer」ではなく、
 支援先 subdomain の field lookup、charging lookup、grid accumulation、境界交換を
-同じ rank で行う実行領域です。そのため DRIFT で native `oh3_transbound` を本線に
+同じ rank で行う実行領域です。そのため DRIFT で `ohhelp_transbound` を本線に
 するには、MPIEMSES3D の `fields%eb(..., ps)` と同様に、少なくとも次の product を
 `ps=1:2` で保持する必要があります。
 
@@ -64,20 +64,20 @@ secondary が有効です。secondary は「粒子だけを受け取る buffer�
   output 前に primary owner へ reduce する。
 - `finbound/collision cache(ps)`: local slab と近傍 ghost に対応する query state。
 
-この 2-region 化なしに particle buffer だけを `oh3_transbound` へ渡すと、粒子は
+この 2-region 化なしに particle buffer だけを `ohhelp_transbound` へ渡すと、粒子は
 secondary subdomain へ分散できても、その後の力評価と蓄積が old primary slab を
 参照してしまうため不正です。
 
 DRIFT ではこの構造を `t_OhhelpRegionSet` に実装しています。field grid と charging LUT は必要領域だけの
-HDF5 local read に移し、`oh3_transbound` 後に secondary が必要になった場合は OhHelp broadcast 経路で
+HDF5 local read に移し、`ohhelp_transbound` 後に secondary が必要になった場合は OhHelp broadcast 経路で
 primary から secondary buffer を更新します。
 
 方針は次の通りです。
 
 - 初期 primary region は HDF5 hyperslab read で rank-local に読む。実装済み。
-- `oh3_transbound` 後に secondary が必要になった場合は、owner primary から helper secondary へ
+- `ohhelp_transbound` 後に secondary が必要になった場合は、owner primary から helper secondary へ
   field/charging product を配る。現状は region state が `fsizes` lower-bound 付きの persistent
-  dense buffer を持ち、OhHelp field descriptor と `oh3_bcast_field` で配る。
+  dense buffer を持ち、OhHelp field descriptor と `ohhelp_bcast_field` で配る。
 - `field_grid` の `Ex/Ey/Ez` と `charging_table` の `psi_eq/tau_q` は OhHelp field type として
   登録済み。`finbound` primitive は小さければ global metadata のまま持ち、
   collision cache だけ region-local に作る。
@@ -116,14 +116,14 @@ rank-local 化の対象は次です。
    - output は local hyperslab write + flush を本線にする。
    - runtime 本線の secondary field/charging refresh は OhHelp communicator broadcast へ移行済み。
 4. 粒子 ownership と migration を入れる。実装済み。
-   - release source は `oh3_map_particle_to_subdomain` で owner rank を決め、owner だけが粒子を生成する。
+   - release source は DRIFT 側 owner mapper で owner rank を決め、owner だけが粒子を生成する。
    - step 後に subdomain 外へ出た粒子を migration buffer へ移し、OhHelp-compatible owner へ送る。
    - OpenMP は rank 内の active particle loop に限定する。
 5. primary/secondary 実行領域を導入する。実装済み。
    - OhHelp `sdid(1:2)`, `pbase(1:3)`, `totalp(:,1:2)` を DRIFT state に保持する。
    - active particle loop は `pbase(2)` までを `ps=1`、`pbase(2)+1:pbase(3)` を
      `ps=2` として、別々の field/charging/flux slice で進める。
-   - `oh3_transbound` 後に secondary が有効化された場合は、その subdomain の
+   - `ohhelp_transbound` 後に secondary が有効化された場合は、その subdomain の
      field/charging/collision state を region-local に再構築する。
    - secondary の flux/accumulation は出力前に primary owner へ reduce する。
 6. Dynamic load balancing を有効化する。実装済み、production scale validation は継続。
@@ -168,27 +168,27 @@ rank-local 化の対象は次です。
   `parallel.nodes` の product は MPI world size と一致している必要があります。
 
 接続済みの部分は release source の spatial compact、primary/secondary region state、
-native OhHelp `oh3_init` / `oh3_transbound`、`pbuf/pbase` 上の active particle advance、
-field HDF5 hyperslab load、charging row-block load、secondary field/charging `oh3_bcast_field`
+OhHelp context wrapper `ohhelp_initialize_context` / `ohhelp_transbound`、`pbuf/pbase` 上の active particle advance、
+field HDF5 hyperslab load、charging row-block load、secondary field/charging `ohhelp_bcast_field`
 refresh、secondary flux reduce、shared MPI-HDF5 での spatial `/records` と final output hyperslab
 集約です。
 
 OhHelp 実行では、source injection、advance、transbound の active storage は native `pbuf/pbase` です。
 `t_DustParticle(:)` は diagnostics/output の SI view として必要な境界でだけ
 一時的に復元します。source injection は一時的な `t_DustParticle` view で launch table を sample し、
-その場で `oh_particle` へ変換して `oh2_inject_particle` に渡します。注入前には DRIFT 側で更新した
+その場で `oh_particle` へ変換して `ohhelp_inject_particle` に渡します。注入前には DRIFT 側で更新した
 `pbase/totalp/nphgram` を OhHelp C runtime の `totalParts` に同期し、注入後の
-`oh3_transbound` は source owner rank だけでなく全 rank が同じ step で collective に呼びます。
+`ohhelp_transbound` は source owner rank だけでなく全 rank が同じ step で collective に呼びます。
 `advance_ohhelp_particle_buffer` は
 `drift_ohhelp_particle_advance` を通して `pbuf` の active 粒子を更新し、SI の `t_DustParticle`
 view は粒子 1 個の物理 kernel 境界だけで作ります。stuck/escaped になった粒子は grid / boundary
-accumulator へ蓄積したうえで `pbuf(:)%nid = -1` とし、次の `oh3_transbound` で OhHelp 側に
+accumulator へ蓄積したうえで `pbuf(:)%nid = -1` とし、次の `ohhelp_transbound` で OhHelp 側に
 粒子 buffer を整理させます。inactive particle を `particles(:)` に蓄積し続ける経路は持ちません。
 
 configured runner は MPI/OhHelp 実行に一本化しています。source injection、advance、
 transbound の active storage は native OhHelp の `pbuf/pbase` で、`pbuf/maxlocalp`
 は初期化時に固定されます。通信 buffer 容量は動的拡張せず、OhHelp の
-`oh2_max_local_particles` による global 予測 + margin から初期 `maxlocalp` を決めます。
+global particle limit の予測 + margin から初期 `maxlocalp` を決めます。
 それでも超過した場合は明示停止します。
 rank-local `drift_diagnostics.txt` には `ohhelp_maxlocalp`, final `pbase/sdid`,
 primary/secondary/total の peak particle count, peak capacity fraction, refresh count、
@@ -199,7 +199,7 @@ region 別 advance 時間は MPI runtime 初期化後は `MPI_Wtime`、それ以
 exponential moving average で平滑化して OhHelp の region weights に戻します。
 
 field/charging secondary refresh は filesystem reload ではなく OhHelp broadcast 経路へ移しています。
-`oh3_init` には `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。OhHelp 実行時の
+`ohhelp_initialize_context` では `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。OhHelp 実行時の
 region input は `fsizes` lower-bound 付き dense buffer を保持し、lookup もこの storage を直接使います。
 既存の flat arrays は non-OhHelp 経路と HDF5/slice helper 境界に残しています。
 
@@ -225,7 +225,7 @@ selection に寄せています。secondary reload は OhHelp broadcast 化済�
 2026-05-22 時点で、4.2 GB の実 import `field_snapshot.h5` を 4 MPI ranks で読み、
 `[output] grid_shape = [8, 4, 8]` の coarse shared HDF5 output を書く smoke は
 wall 10 s、最大 RSS 約 1.7 GB で通っています。2-rank の移動粒子回帰では
-`oh3_transbound` 後の secondary particle range と shared `/particles` final output まで確認しています。
+`ohhelp_transbound` 後の secondary particle range と shared `/particles` final output まで確認しています。
 `test_mpi_spatial_large_runner` は 4 MPI ranks、`32x16x8` grid、11000 active macro-particles、
 shared `/records` と final `/particles` を確認する larger smoke です。
 次の検証は長時間粒子実行での load-balance profile と `maxlocalp` margin の確認です。

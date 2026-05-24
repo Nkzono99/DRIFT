@@ -7,7 +7,7 @@ module drift_simulator_ohhelp
   use drift_finbound_collision, only: t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_timing, only: wall_time_seconds
-  use drift_ohhelp, only: oh_particle, oh2_inject_particle, oh2_set_total_particles
+  use drift_ohhelp, only: oh_particle, ohhelp_inject_particle, ohhelp_set_total_particles
   use drift_ohhelp_constants, only: OHHELP_REGION_COUNT, OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, &
     copy_ohhelp_primary_diagnostics_to_local, copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, &
@@ -87,8 +87,6 @@ contains
     generated_charge = 0.0_dp
     generated_volume = 0.0_dp
     if (.not. allocated(ohhelp_state%pbuf)) error stop "OhHelp particle buffer is not allocated"
-    call update_ohhelp_particle_counts(ohhelp_state)
-    call oh2_set_total_particles()
 
     if (config%macro_particles_per_step <= 0 .or. local_macro_particles_per_step <= 0) return
     if (.not. launch_table%enabled) error stop "source.release_kernels is required for dust release"
@@ -97,6 +95,9 @@ contains
     end_step = config%source_end_step
     if (end_step < 0) end_step = config%max_steps
     if (step > end_step) return
+
+    call update_ohhelp_particle_counts(ohhelp_state)
+    call ohhelp_set_total_particles()
 
     emit_count = local_macro_particles_per_step
     do i = 1, emit_count
@@ -114,7 +115,7 @@ contains
       generated_charge = generated_charge + particle_weight * particle%charge
       generated_volume = generated_volume + particle_weight * particle_solid_volume(particle%radius)
       call dust_particle_to_ohhelp(particle, ownership_field_grid, nodes, packed_particle, dt=config%dt)
-      call oh2_inject_particle(packed_particle)
+      call ohhelp_inject_particle(packed_particle)
       next_particle_id = next_particle_id + 1
       generated_count = generated_count + 1
     end do

@@ -328,7 +328,7 @@ contains
       )
       phase_start_seconds = wall_time_seconds()
       call transbound_ohhelp_particle_buffer( &
-        ohhelp_state, ohhelp_mode, ohhelp_refresh_required &
+        ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
       )
       timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
       call update_ohhelp_particle_profile( &

@@ -1,5 +1,6 @@
 module drift_ohhelp_runtime
-  use drift_ohhelp, only: oh_mycomm, oh_particle, oh2_set_total_particles, oh3_get_region_ids, oh3_init, oh3_transbound
+  use drift_ohhelp, only: oh_mycomm, oh_particle, ohhelp_get_region_ids, ohhelp_initialize_context, &
+    ohhelp_set_total_particles, ohhelp_transbound
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY, OHH_PRIMARY_MODE, &
     OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   implicit none
@@ -200,14 +201,14 @@ contains
     if (present(repiter)) repiter_value = repiter
     if (present(verbose)) verbose_value = verbose
 
-    call oh3_init( &
+    call ohhelp_initialize_context( &
       state%sdid, state%nspec, state%maxfrac, state%nphgram, state%totalp, &
       state%pbuf, state%pbase, state%maxlocalp, state%mycomm, state%nbor, &
       state%pcoord, state%sdoms, state%scoord, state%nbound, state%bcond, &
       state%bounds, state%ftypes, state%cfields, state%ctypes, state%fsizes, &
       stats_value, repiter_value, verbose_value &
     )
-    call oh2_set_total_particles()
+    call ohhelp_set_total_particles()
     state%initialized = .true.
   end subroutine initialize_ohhelp_runtime_state
 
@@ -245,8 +246,8 @@ contains
     stats_value = 0
     if (present(stats)) stats_value = stats
 
-    newmode = oh3_transbound(currmode, stats_value)
-    call oh3_get_region_ids(state%sdid)
+    newmode = ohhelp_transbound(currmode, stats_value)
+    call ohhelp_get_region_ids(state%sdid)
     call mark_local_counts_after_transbound(state)
   end function transbound_ohhelp_runtime_state
 

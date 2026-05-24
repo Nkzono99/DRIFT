@@ -5,7 +5,7 @@ module drift_ohhelp_regions
   use drift_flux_accumulator_ops, only: add_flux_storage, copy_flux_storage, reduce_flux_storage, zero_flux_storage
   use drift_hdf5_io, only: read_charging_lut_table_hdf5_spatial, read_field_snapshot_hdf5_spatial
   use drift_kinds, only: dp
-  use drift_ohhelp, only: oh3_bcast_field, ohhelp_broadcast_real, ohhelp_reduce_real_sum
+  use drift_ohhelp, only: ohhelp_bcast_field, ohhelp_broadcast_real, ohhelp_reduce_real_sum
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHHELP_SECONDARY
   use drift_ohhelp_runtime, only: OHHELP_FIELD_CHARGING, OHHELP_FIELD_ELECTRIC
   use drift_simulation_accumulators, only: configure_flux_equilibrium_charge, destroy_flux_accumulator
@@ -324,13 +324,13 @@ contains
         call ensure_field_grid_ohhelp_storage( &
           regions%field_grid(OHHELP_SECONDARY), ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3 &
         )
-        call oh3_bcast_field( &
+        call ohhelp_bcast_field( &
           regions%field_grid(OHHELP_PRIMARY)%electric_ohhelp(1, 0, 0, 0), &
           regions%field_grid(OHHELP_SECONDARY)%electric_ohhelp(1, 0, 0, 0), OHHELP_FIELD_ELECTRIC &
         )
       else
         allocate (secondary_dummy(3, 0:0, 0:0, 0:0))
-        call oh3_bcast_field( &
+        call ohhelp_bcast_field( &
           regions%field_grid(OHHELP_PRIMARY)%electric_ohhelp(1, 0, 0, 0), secondary_dummy(1, 0, 0, 0), &
           OHHELP_FIELD_ELECTRIC &
         )
@@ -377,13 +377,13 @@ contains
         call ensure_charging_table_ohhelp_storage( &
           regions%charging_table(OHHELP_SECONDARY), ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec &
         )
-        call oh3_bcast_field( &
+        call ohhelp_bcast_field( &
           regions%charging_table(OHHELP_PRIMARY)%charging_ohhelp(1, 0, 0, 0), &
           regions%charging_table(OHHELP_SECONDARY)%charging_ohhelp(1, 0, 0, 0), OHHELP_FIELD_CHARGING &
         )
       else
         allocate (secondary_dummy(2 * nspec, 0:0, 0:0, 0:0))
-        call oh3_bcast_field( &
+        call ohhelp_bcast_field( &
           regions%charging_table(OHHELP_PRIMARY)%charging_ohhelp(1, 0, 0, 0), secondary_dummy(1, 0, 0, 0), &
           OHHELP_FIELD_CHARGING &
         )

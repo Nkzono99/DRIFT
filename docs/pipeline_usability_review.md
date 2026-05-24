@@ -43,7 +43,7 @@
    - field は metadata-only read + HDF5 hyperslab local read に移行済み。
    - charging LUT は HDF5 batched row-block local read に移行済み。
    - runtime 本線の secondary field/charging refresh は `fsizes` lower-bound dense storage と
-     `oh3_bcast_field` 経路に移行済み。
+     `ohhelp_bcast_field` 経路に移行済み。
    - 残る最適化は production scale での HDF5 call 数と cache/memory profile の確認。
 
 ## 次に直す順

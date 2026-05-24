@@ -26,19 +26,17 @@ module drift_ohhelp
   public :: OH_MODE_NORMAL_SECONDARY
   public :: OH_MODE_REBALANCE_SECONDARY
   public :: OH_PCL_ALIVE
-  public :: oh_context_handle
   public :: oh_mycomm
   public :: oh_particle
-  public :: oh_particle_adapter_handle
-  public :: oh2_inject_particle
-  public :: oh2_set_total_particles
-  public :: oh3_bcast_field
-  public :: oh3_get_region_ids
-  public :: oh3_init
-  public :: oh3_transbound
-  public :: ohhelp_set_region_weights
+  public :: ohhelp_bcast_field
   public :: ohhelp_broadcast_real
+  public :: ohhelp_get_region_ids
+  public :: ohhelp_initialize_context
+  public :: ohhelp_inject_particle
   public :: ohhelp_reduce_real_sum
+  public :: ohhelp_set_region_weights
+  public :: ohhelp_set_total_particles
+  public :: ohhelp_transbound
 
   integer(c_int), parameter :: OH_PCL_ALIVE = 0_c_int
   integer(c_int), parameter :: OH_PCL_INJECTED = 1_c_int
@@ -96,11 +94,11 @@ contains
     drift_particle_adapter_ready = .true.
   end subroutine ensure_drift_particle_adapter
 
-  subroutine oh3_init(sdid, nspec, maxfrac, nphgram, totalp, &
-                      pbuf, pbase, maxlocalp, mycomm, nbor, pcoord, &
-                      sdoms, scoord, nbound, bcond, bounds, ftypes, &
-                      cfields, ctypes, fsizes, &
-                      stats, repiter, verbose)
+  subroutine ohhelp_initialize_context(sdid, nspec, maxfrac, nphgram, totalp, &
+                                       pbuf, pbase, maxlocalp, mycomm, nbor, pcoord, &
+                                       sdoms, scoord, nbound, bcond, bounds, ftypes, &
+                                       cfields, ctypes, fsizes, &
+                                       stats, repiter, verbose)
     integer(c_int), target, intent(out) :: sdid(2)
     integer(c_int), intent(in) :: nspec
     integer(c_int), intent(in) :: maxfrac
@@ -173,7 +171,7 @@ contains
     mycomm%rank = rank
     mycomm%root = -1_c_int
     mycomm%black = 0_c_int
-  end subroutine oh3_init
+  end subroutine ohhelp_initialize_context
 
   subroutine fill_regular_decomposition(sdoms, bounds, pcoord, scoord, bcond)
     integer(c_int), intent(out) :: sdoms(:, :, :)
@@ -220,35 +218,35 @@ contains
     end do
   end subroutine fill_regular_decomposition
 
-  integer(c_int) function oh3_transbound(currmode, stats) result(newmode)
+  integer(c_int) function ohhelp_transbound(currmode, stats) result(newmode)
     integer(c_int), intent(in) :: currmode
     integer(c_int), intent(in) :: stats
 
     call ensure_ohhelp_context()
     newmode = oh_context_transbound3(drift_ohhelp_context, currmode, stats)
-  end function oh3_transbound
+  end function ohhelp_transbound
 
-  subroutine oh3_get_region_ids(sdid)
+  subroutine ohhelp_get_region_ids(sdid)
     integer(c_int), target, intent(out) :: sdid(2)
 
     call ensure_ohhelp_context()
     call oh_context_get_region_ids(drift_ohhelp_context, c_loc(sdid(1)))
-  end subroutine oh3_get_region_ids
+  end subroutine ohhelp_get_region_ids
 
-  subroutine oh2_inject_particle(particle)
+  subroutine ohhelp_inject_particle(particle)
     type(oh_particle), target, intent(in) :: particle
 
     call ensure_ohhelp_context()
     call oh_context_inject_particle(drift_ohhelp_context, c_loc(particle))
-  end subroutine oh2_inject_particle
+  end subroutine ohhelp_inject_particle
 
-  subroutine oh2_set_total_particles()
+  subroutine ohhelp_set_total_particles()
 
     call ensure_ohhelp_context()
     call oh_context_set_total_particles(drift_ohhelp_context)
-  end subroutine oh2_set_total_particles
+  end subroutine ohhelp_set_total_particles
 
-  subroutine oh3_bcast_field(pfld, sfld, ftype)
+  subroutine ohhelp_bcast_field(pfld, sfld, ftype)
     real(c_double), target, intent(in) :: pfld
     real(c_double), target, intent(out) :: sfld
     integer(c_int), intent(in) :: ftype
@@ -258,7 +256,7 @@ contains
     if (ftype <= 0_c_int) error stop "OhHelp field type id must be one-based"
     context_ftype = ftype - 1_c_int
     call oh_context_bcast_field(drift_ohhelp_context, c_loc(pfld), c_loc(sfld), context_ftype)
-  end subroutine oh3_bcast_field
+  end subroutine ohhelp_bcast_field
 
   subroutine ohhelp_set_region_weights(weights)
     real(c_double), target, intent(in) :: weights(:)

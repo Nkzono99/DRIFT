@@ -115,7 +115,9 @@ contains
   subroutine test_rank_local_output_directory()
     character(len=128) :: output_directory
 
-    call effective_output_directory("build/output", rank=3, world_size=8, rank_directory_enabled=.true., output_directory=output_directory)
+    call effective_output_directory("build/output", rank=3, world_size=8, &
+                                    rank_directory_enabled=.true., &
+                                    output_directory=output_directory)
 
     call assert_true("rank-local output directory", trim(output_directory) == "build/output/rank_000003")
   end subroutine test_rank_local_output_directory

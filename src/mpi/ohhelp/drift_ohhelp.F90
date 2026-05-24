@@ -13,7 +13,7 @@ module drift_ohhelp
     oh_context_bind_particle_accounting, oh_context_bind_particles, oh_context_broadcast, &
     oh_context_configure_level3, oh_context_configure_particles, oh_context_create, &
     oh_context_handle, oh_context_inject_particle, oh_context_reduce, oh_context_set_particle_adapter, &
-    oh_context_set_total_particles, oh_context_transbound3, oh_mycomm => oh_mycomm_v2, &
+    oh_context_set_region_weights, oh_context_set_total_particles, oh_context_transbound3, oh_mycomm => oh_mycomm_v2, &
     oh_particle_adapter_associated, &
     oh_particle_adapter_create_byte, oh_particle_adapter_handle, oh_particle_adapter_use_integer_fields, &
     oh_particle_adapter_use_level3_position_fields, oh_particle_field_offset
@@ -34,6 +34,7 @@ module drift_ohhelp
   public :: oh3_bcast_field
   public :: oh3_init
   public :: oh3_transbound
+  public :: ohhelp_set_region_weights
   public :: ohhelp_broadcast_real
   public :: ohhelp_reduce_real_sum
 
@@ -250,6 +251,14 @@ contains
     call ensure_ohhelp_context()
     call oh_context_bcast_field(drift_ohhelp_context, c_loc(pfld), c_loc(sfld), ftype)
   end subroutine oh3_bcast_field
+
+  subroutine ohhelp_set_region_weights(weights)
+    real(c_double), target, intent(in) :: weights(:)
+
+    call ensure_ohhelp_context()
+    if (size(weights) <= 0) error stop "OhHelp region weights must not be empty"
+    call oh_context_set_region_weights(drift_ohhelp_context, weights)
+  end subroutine ohhelp_set_region_weights
 
   subroutine ohhelp_broadcast_real(primary, secondary)
     real(c_double), target, intent(inout) :: primary(:)

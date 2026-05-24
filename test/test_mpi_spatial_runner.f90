@@ -139,6 +139,10 @@ contains
     logical :: has_sdid
     logical :: has_peak_total
     logical :: has_capacity_fraction
+    logical :: has_region_weights
+    logical :: has_runtime_advance
+    logical :: has_runtime_total
+    logical :: has_weight_update_count
 
     count = 0
     write (path, '("build/test-mpi-spatial-runner/output/rank_", I6.6, "/drift_diagnostics.txt")') rank_id
@@ -153,6 +157,10 @@ contains
     has_sdid = .false.
     has_peak_total = .false.
     has_capacity_fraction = .false.
+    has_region_weights = .false.
+    has_runtime_advance = .false.
+    has_runtime_total = .false.
+    has_weight_update_count = .false.
     open (newunit=unit, file=trim(path), status="old", action="read")
     do
       read (unit, "(A)", iostat=ios) line
@@ -162,6 +170,10 @@ contains
       if (index(line, "ohhelp_sdid=") == 1) has_sdid = .true.
       if (index(line, "ohhelp_peak_total_count=") == 1) has_peak_total = .true.
       if (index(line, "ohhelp_peak_capacity_fraction=") == 1) has_capacity_fraction = .true.
+      if (index(line, "ohhelp_weight_update_count=") == 1) has_weight_update_count = .true.
+      if (index(line, "ohhelp_region_weights=") == 1) has_region_weights = .true.
+      if (index(line, "runtime_advance_seconds=") == 1) has_runtime_advance = .true.
+      if (index(line, "runtime_total_seconds=") == 1) has_runtime_total = .true.
     end do
     close (unit)
     if (.not. has_maxlocalp) count = count + 1
@@ -169,6 +181,10 @@ contains
     if (.not. has_sdid) count = count + 1
     if (.not. has_peak_total) count = count + 1
     if (.not. has_capacity_fraction) count = count + 1
+    if (.not. has_weight_update_count) count = count + 1
+    if (.not. has_region_weights) count = count + 1
+    if (.not. has_runtime_advance) count = count + 1
+    if (.not. has_runtime_total) count = count + 1
   end function diagnostics_failures
 
   integer function diagnostic_integer(rank_id, key, missing_value) result(value)

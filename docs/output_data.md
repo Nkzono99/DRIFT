@@ -122,4 +122,9 @@ run 全体の summary です。
 Fortran runner は combined HDF5 に加えて `drift_diagnostics.txt` を出します。
 粒子軌道、grid flux、生成量は canonical HDF5 product から読みます。
 
+MPI/OhHelp 実行では rank-local diagnostics に OhHelp capacity、final `pbase/sdid`、
+peak particle count、refresh count に加えて、region weight、region 別 advance 秒数/粒子数、
+runner phase 別 runtime seconds を出します。advance 計測は MPI runtime 中は `MPI_Wtime`、
+それ以外は `system_clock` を使います。
+
 解析・可視化では HDF5 product を優先してください。

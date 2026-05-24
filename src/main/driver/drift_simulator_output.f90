@@ -20,7 +20,12 @@ contains
     mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
     escape_boundary_count, escape_boundary_charge, max_steps, dt, &
     ohhelp_maxlocalp, ohhelp_final_pbase, ohhelp_sdid, ohhelp_peak_primary_count, &
-    ohhelp_peak_secondary_count, ohhelp_peak_total_count, ohhelp_refresh_count &
+    ohhelp_peak_secondary_count, ohhelp_peak_total_count, ohhelp_refresh_count, &
+    ohhelp_weight_update_count, ohhelp_region_weights, ohhelp_advance_region_seconds, &
+    ohhelp_advance_region_particles, ohhelp_last_advance_region_seconds, ohhelp_last_advance_region_particles, &
+    runtime_total_seconds, runtime_setup_seconds, runtime_loop_seconds, runtime_inject_seconds, &
+    runtime_transbound_seconds, runtime_refresh_seconds, runtime_sync_seconds, runtime_advance_seconds, &
+    runtime_output_seconds, runtime_final_output_seconds &
   )
     character(len=*), intent(in) :: output_directory
     integer, intent(in) :: particle_count
@@ -46,6 +51,22 @@ contains
     integer, intent(in), optional :: ohhelp_peak_secondary_count
     integer, intent(in), optional :: ohhelp_peak_total_count
     integer, intent(in), optional :: ohhelp_refresh_count
+    integer, intent(in), optional :: ohhelp_weight_update_count
+    real(dp), intent(in), optional :: ohhelp_region_weights(:)
+    real(dp), intent(in), optional :: ohhelp_advance_region_seconds(:)
+    integer, intent(in), optional :: ohhelp_advance_region_particles(:)
+    real(dp), intent(in), optional :: ohhelp_last_advance_region_seconds(:)
+    integer, intent(in), optional :: ohhelp_last_advance_region_particles(:)
+    real(dp), intent(in), optional :: runtime_total_seconds
+    real(dp), intent(in), optional :: runtime_setup_seconds
+    real(dp), intent(in), optional :: runtime_loop_seconds
+    real(dp), intent(in), optional :: runtime_inject_seconds
+    real(dp), intent(in), optional :: runtime_transbound_seconds
+    real(dp), intent(in), optional :: runtime_refresh_seconds
+    real(dp), intent(in), optional :: runtime_sync_seconds
+    real(dp), intent(in), optional :: runtime_advance_seconds
+    real(dp), intent(in), optional :: runtime_output_seconds
+    real(dp), intent(in), optional :: runtime_final_output_seconds
     integer :: diagnostics_unit
     character(len=512) :: diagnostics_path
 
@@ -90,6 +111,47 @@ contains
       end if
     end if
     if (present(ohhelp_refresh_count)) write (diagnostics_unit, "(A,I0)") "ohhelp_refresh_count=", ohhelp_refresh_count
+    if (present(ohhelp_weight_update_count)) then
+      write (diagnostics_unit, "(A,I0)") "ohhelp_weight_update_count=", ohhelp_weight_update_count
+    end if
+    if (present(ohhelp_region_weights)) then
+      write (diagnostics_unit, "(A,*(ES24.16,:,','))") "ohhelp_region_weights=", ohhelp_region_weights
+    end if
+    if (present(ohhelp_advance_region_seconds)) then
+      write (diagnostics_unit, "(A,*(ES24.16,:,','))") &
+        "ohhelp_advance_region_seconds=", ohhelp_advance_region_seconds
+    end if
+    if (present(ohhelp_advance_region_particles)) then
+      write (diagnostics_unit, "(A,*(I0,:,','))") "ohhelp_advance_region_particles=", ohhelp_advance_region_particles
+    end if
+    if (present(ohhelp_last_advance_region_seconds)) then
+      write (diagnostics_unit, "(A,*(ES24.16,:,','))") &
+        "ohhelp_last_advance_region_seconds=", ohhelp_last_advance_region_seconds
+    end if
+    if (present(ohhelp_last_advance_region_particles)) then
+      write (diagnostics_unit, "(A,*(I0,:,','))") &
+        "ohhelp_last_advance_region_particles=", ohhelp_last_advance_region_particles
+    end if
+    if (present(runtime_total_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_total_seconds=", runtime_total_seconds
+    if (present(runtime_setup_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_setup_seconds=", runtime_setup_seconds
+    if (present(runtime_loop_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_loop_seconds=", runtime_loop_seconds
+    if (present(runtime_inject_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_inject_seconds=", runtime_inject_seconds
+    if (present(runtime_transbound_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_transbound_seconds=", runtime_transbound_seconds
+    if (present(runtime_refresh_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_refresh_seconds=", runtime_refresh_seconds
+    if (present(runtime_sync_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_sync_seconds=", runtime_sync_seconds
+    if (present(runtime_advance_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_advance_seconds=", runtime_advance_seconds
+    if (present(runtime_output_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_output_seconds=", runtime_output_seconds
+    if (present(runtime_final_output_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
+      "runtime_final_output_seconds=", runtime_final_output_seconds
     close (diagnostics_unit)
   end subroutine write_text_diagnostics
 

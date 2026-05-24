@@ -6,6 +6,7 @@ module drift_simulator_ohhelp
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: t_FinboundCollisionGeometry
   use drift_kinds, only: dp
+  use drift_timing, only: wall_time_seconds
   use drift_ohhelp, only: oh_particle, oh2_inject_particle, oh2_set_total_particles
   use drift_ohhelp_constants, only: OHHELP_REGION_COUNT, OHH_REQUIRES_BCAST, OHH_SECONDARY_MODE
   use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, &
@@ -136,7 +137,8 @@ contains
     ohhelp_state, ownership_field_grid, nodes, dt, region_active, region_first, region_last, &
     field, options, field_grid, charging_table, charging_mode, surface_mesh, finbound_geometry, &
     escape_boundary_count, escape_boundary_charge, total_escape_weight, &
-    impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, flux &
+    impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight, flux, &
+    region_elapsed_seconds, region_particle_count &
   )
     type(t_OhhelpRuntimeState), intent(inout) :: ohhelp_state
     type(t_FieldGrid), intent(in) :: ownership_field_grid
@@ -160,6 +162,8 @@ contains
     real(dp), intent(inout) :: impact_boundary_volume(6, OHHELP_REGION_COUNT)
     real(dp), intent(inout) :: total_impact_weight(OHHELP_REGION_COUNT)
     type(t_FluxAccumulator), intent(inout) :: flux(OHHELP_REGION_COUNT)
+    real(dp), intent(out), optional :: region_elapsed_seconds(OHHELP_REGION_COUNT)
+    integer, intent(out), optional :: region_particle_count(OHHELP_REGION_COUNT)
     integer :: region
     integer :: iparticle
     integer :: first_particle
@@ -173,6 +177,7 @@ contains
     real(dp) :: thread_impact_boundary_volume(6)
     real(dp) :: thread_total_escape_weight
     real(dp) :: thread_total_impact_weight
+    real(dp) :: region_start_seconds
 
     if (.not. allocated(ohhelp_state%pbuf)) error stop "OhHelp particle buffer is not allocated"
     if (any(ohhelp_state%pbase < 0) .or. ohhelp_state%pbase(2) > ohhelp_state%pbase(3)) then
@@ -186,11 +191,15 @@ contains
 #else
     parallel_particles = .false.
 #endif
+    if (present(region_elapsed_seconds)) region_elapsed_seconds = 0.0_dp
+    if (present(region_particle_count)) region_particle_count = 0
     do region = 1, OHHELP_REGION_COUNT
       if (.not. region_active(region)) cycle
       first_particle = max(1, region_first(region))
       last_particle = min(ohhelp_state%pbase(3), region_last(region))
       if (last_particle < first_particle) cycle
+      region_start_seconds = wall_time_seconds()
+      if (present(region_particle_count)) region_particle_count(region) = last_particle - first_particle + 1
       if (parallel_particles) then
         !$omp parallel default(none) &
         !$omp& shared(ohhelp_state, ownership_field_grid, nodes, dt, field, options, field_grid, charging_table, &
@@ -244,6 +253,9 @@ contains
             total_impact_weight(region), flux(region) &
           )
         end do
+      end if
+      if (present(region_elapsed_seconds)) then
+        region_elapsed_seconds(region) = region_elapsed_seconds(region) + wall_time_seconds() - region_start_seconds
       end if
     end do
     call update_ohhelp_particle_counts(ohhelp_state)

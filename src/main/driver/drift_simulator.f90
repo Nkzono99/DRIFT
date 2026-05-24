@@ -8,6 +8,7 @@ module drift_simulator
   use drift_integrator, only: advance_uniform_particle
   use drift_kinds, only: dp
   use drift_ohhelp_constants, only: OHHELP_PRIMARY, OHHELP_REGION_COUNT, OHH_PRIMARY_MODE
+  use drift_ohhelp, only: ohhelp_set_region_weights
   use drift_ohhelp_regions, only: refresh_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_ohhelp_runtime, only: configure_ohhelp_runtime_state, initialize_ohhelp_runtime_state, t_OhhelpRuntimeState
   use drift_particle, only: t_DustParticle
@@ -26,6 +27,8 @@ module drift_simulator
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh
   use drift_spatial_grid_slices, only: copy_field_grid_geometry, slice_flux_accumulator_spatial
+  use drift_timing, only: wall_time_seconds
+  use mpi
   implicit none
   private
 
@@ -110,6 +113,39 @@ contains
     integer :: ohhelp_peak_secondary_count
     integer :: ohhelp_peak_total_count
     integer :: ohhelp_refresh_count
+    integer :: ohhelp_weight_update_count
+    integer :: ohhelp_last_region_particles(OHHELP_REGION_COUNT)
+    integer :: ohhelp_region_particles(OHHELP_REGION_COUNT)
+    real(dp) :: phase_start_seconds
+    real(dp) :: timing_advance_seconds
+    real(dp) :: timing_final_output_seconds
+    real(dp) :: timing_inject_seconds
+    real(dp) :: timing_loop_seconds
+    real(dp) :: timing_output_seconds
+    real(dp) :: timing_refresh_seconds
+    real(dp) :: timing_setup_seconds
+    real(dp) :: timing_sync_seconds
+    real(dp) :: timing_total_seconds
+    real(dp) :: timing_transbound_seconds
+    real(dp) :: total_start_seconds
+    real(dp) :: ohhelp_last_region_seconds(OHHELP_REGION_COUNT)
+    real(dp) :: ohhelp_region_seconds(OHHELP_REGION_COUNT)
+    real(dp), allocatable :: ohhelp_region_weights(:)
+
+    total_start_seconds = wall_time_seconds()
+    timing_inject_seconds = 0.0_dp
+    timing_transbound_seconds = 0.0_dp
+    timing_refresh_seconds = 0.0_dp
+    timing_sync_seconds = 0.0_dp
+    timing_advance_seconds = 0.0_dp
+    timing_output_seconds = 0.0_dp
+    timing_final_output_seconds = 0.0_dp
+    timing_loop_seconds = 0.0_dp
+    ohhelp_region_seconds = 0.0_dp
+    ohhelp_last_region_seconds = 0.0_dp
+    ohhelp_region_particles = 0
+    ohhelp_last_region_particles = 0
+    ohhelp_weight_update_count = 0
 
     field = t_UniformField(electric=config%electric_field, magnetic=config%magnetic_field)
     call configure_particle_advance_options(config, particle_options)
@@ -198,12 +234,16 @@ contains
 
     call ensure_output_directory(trim(output_directory))
 
+    timing_setup_seconds = wall_time_seconds() - total_start_seconds
+    phase_start_seconds = wall_time_seconds()
     do step = 0, config%max_steps
+      phase_start_seconds = wall_time_seconds()
       call inject_ohhelp_particles_to_primary( &
         config, launch_table, ohhelp_state, ownership_field_grid, config%parallel_nodes, next_particle_id, step, &
         generated_this_step, local_macro_particles_per_step, particle_weight, step_generated_weight, &
         step_generated_charge, step_generated_volume, ohhelp_regions%flux(OHHELP_PRIMARY) &
       )
+      timing_inject_seconds = timing_inject_seconds + wall_time_seconds() - phase_start_seconds
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
       )
@@ -213,14 +253,17 @@ contains
         generated_volume = generated_volume + step_generated_volume
       end if
       if (source_emission_step_active(config, step)) then
+        phase_start_seconds = wall_time_seconds()
         call transbound_ohhelp_particle_buffer( &
           ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
         )
+        timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
         call update_ohhelp_particle_profile( &
           ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
         )
         if (ohhelp_refresh_required) then
           ohhelp_refresh_count = ohhelp_refresh_count + 1
+          phase_start_seconds = wall_time_seconds()
           call refresh_ohhelp_region_inputs( &
             ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
             global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
@@ -232,11 +275,13 @@ contains
           call configure_flux_equilibrium_charge( &
             ohhelp_regions%flux(OHHELP_PRIMARY), charging_table=ohhelp_regions%charging_table(OHHELP_PRIMARY) &
           )
+          timing_refresh_seconds = timing_refresh_seconds + wall_time_seconds() - phase_start_seconds
         end if
       end if
 
       output_record_due = mod(step, max(1, config%output_interval)) == 0 .or. step == config%max_steps
       if (output_record_due) then
+        phase_start_seconds = wall_time_seconds()
         call prepare_ohhelp_for_output( &
           ohhelp_regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
           impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
@@ -245,15 +290,19 @@ contains
         call flush_hdf5_record_if_requested( &
           config, trim(output_directory), rank_directory_enabled, spatial_enabled, flux_template, flux, step &
         )
+        timing_output_seconds = timing_output_seconds + wall_time_seconds() - phase_start_seconds
       end if
       if (step == config%max_steps) exit
 
+      phase_start_seconds = wall_time_seconds()
       call sync_ohhelp_particles_before_advance( &
         ohhelp_state, ohhelp_regions, ohhelp_region_active, ohhelp_region_first, ohhelp_region_last &
       )
+      timing_sync_seconds = timing_sync_seconds + wall_time_seconds() - phase_start_seconds
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
       )
+      phase_start_seconds = wall_time_seconds()
       call advance_ohhelp_particle_buffer( &
         ohhelp_state, ownership_field_grid, config%parallel_nodes, config%dt, &
         ohhelp_region_active, ohhelp_region_first, ohhelp_region_last, field, particle_options, &
@@ -261,19 +310,30 @@ contains
         ohhelp_regions%finbound_geometry, ohhelp_regions%escape_boundary_count, &
         ohhelp_regions%escape_boundary_charge, ohhelp_regions%total_escape_weight, &
         ohhelp_regions%impact_boundary_count, ohhelp_regions%impact_boundary_charge, &
-        ohhelp_regions%impact_boundary_volume, ohhelp_regions%total_impact_weight, ohhelp_regions%flux &
+        ohhelp_regions%impact_boundary_volume, ohhelp_regions%total_impact_weight, ohhelp_regions%flux, &
+        region_elapsed_seconds=ohhelp_last_region_seconds, region_particle_count=ohhelp_last_region_particles &
+      )
+      timing_advance_seconds = timing_advance_seconds + wall_time_seconds() - phase_start_seconds
+      ohhelp_region_seconds = ohhelp_region_seconds + ohhelp_last_region_seconds
+      ohhelp_region_particles = ohhelp_region_particles + ohhelp_last_region_particles
+      call update_ohhelp_load_weights( &
+        ohhelp_state%sdid, ohhelp_last_region_seconds, ohhelp_last_region_particles, &
+        mpi_world_size, ohhelp_region_weights, ohhelp_weight_update_count &
       )
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
       )
+      phase_start_seconds = wall_time_seconds()
       call transbound_ohhelp_particle_buffer( &
         ohhelp_state, ohhelp_mode, ohhelp_refresh_required &
       )
+      timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
       )
       if (ohhelp_refresh_required) then
         ohhelp_refresh_count = ohhelp_refresh_count + 1
+        phase_start_seconds = wall_time_seconds()
         call refresh_ohhelp_region_inputs( &
           ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
           global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
@@ -285,9 +345,12 @@ contains
         call configure_flux_equilibrium_charge( &
           ohhelp_regions%flux(OHHELP_PRIMARY), charging_table=ohhelp_regions%charging_table(OHHELP_PRIMARY) &
         )
+        timing_refresh_seconds = timing_refresh_seconds + wall_time_seconds() - phase_start_seconds
       end if
     end do
+    timing_loop_seconds = wall_time_seconds() - (total_start_seconds + timing_setup_seconds)
 
+    phase_start_seconds = wall_time_seconds()
     call materialize_ohhelp_particle_view( &
       ohhelp_state, ownership_field_grid, output_particles, output_particle_count, config%dt &
     )
@@ -296,16 +359,8 @@ contains
       mean_particle_weight &
     )
     total_active_weight = mean_particle_weight
-    call write_text_diagnostics( &
-      trim(output_directory), output_particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
-      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
-      mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
-      escape_boundary_count, escape_boundary_charge, config%max_steps, config%dt, &
-      ohhelp_maxlocalp=ohhelp_state%maxlocalp, ohhelp_final_pbase=ohhelp_state%pbase, &
-      ohhelp_sdid=ohhelp_state%sdid, ohhelp_peak_primary_count=ohhelp_peak_primary_count, &
-      ohhelp_peak_secondary_count=ohhelp_peak_secondary_count, ohhelp_peak_total_count=ohhelp_peak_total_count, &
-      ohhelp_refresh_count=ohhelp_refresh_count &
-    )
+    timing_final_output_seconds = timing_final_output_seconds + wall_time_seconds() - phase_start_seconds
+    phase_start_seconds = wall_time_seconds()
     call write_hdf5_output_if_requested( &
       config, trim(output_directory), rank_directory_enabled, spatial_enabled, flux_template, &
       output_particles, output_particle_count, flux, &
@@ -314,8 +369,106 @@ contains
       mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
       mean_particle_weight, escape_boundary_count, escape_boundary_charge &
     )
+    timing_final_output_seconds = timing_final_output_seconds + wall_time_seconds() - phase_start_seconds
+    timing_total_seconds = wall_time_seconds() - total_start_seconds
+    call write_text_diagnostics( &
+      trim(output_directory), output_particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
+      total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
+      mean_flight_time, mean_flight_distance, mean_charge, mean_velocity, &
+      escape_boundary_count, escape_boundary_charge, config%max_steps, config%dt, &
+      ohhelp_maxlocalp=ohhelp_state%maxlocalp, ohhelp_final_pbase=ohhelp_state%pbase, &
+      ohhelp_sdid=ohhelp_state%sdid, ohhelp_peak_primary_count=ohhelp_peak_primary_count, &
+      ohhelp_peak_secondary_count=ohhelp_peak_secondary_count, ohhelp_peak_total_count=ohhelp_peak_total_count, &
+      ohhelp_refresh_count=ohhelp_refresh_count, ohhelp_weight_update_count=ohhelp_weight_update_count, &
+      ohhelp_region_weights=ohhelp_region_weights, ohhelp_advance_region_seconds=ohhelp_region_seconds, &
+      ohhelp_advance_region_particles=ohhelp_region_particles, &
+      ohhelp_last_advance_region_seconds=ohhelp_last_region_seconds, &
+      ohhelp_last_advance_region_particles=ohhelp_last_region_particles, &
+      runtime_total_seconds=timing_total_seconds, runtime_setup_seconds=timing_setup_seconds, &
+      runtime_loop_seconds=timing_loop_seconds, runtime_inject_seconds=timing_inject_seconds, &
+      runtime_transbound_seconds=timing_transbound_seconds, runtime_refresh_seconds=timing_refresh_seconds, &
+      runtime_sync_seconds=timing_sync_seconds, runtime_advance_seconds=timing_advance_seconds, &
+      runtime_output_seconds=timing_output_seconds, runtime_final_output_seconds=timing_final_output_seconds &
+    )
     call destroy_finbound_geometry(finbound_geometry)
   end subroutine run_configured_simulation
+
+  subroutine update_ohhelp_load_weights(region_ids, region_seconds, region_particles, mpi_world_size, weights, update_count)
+    integer, intent(in) :: region_ids(:)
+    real(dp), intent(in) :: region_seconds(:)
+    integer, intent(in) :: region_particles(:)
+    integer, intent(in) :: mpi_world_size
+    real(dp), allocatable, intent(inout) :: weights(:)
+    integer, intent(inout) :: update_count
+    real(dp), allocatable :: global_cost_samples(:)
+    real(dp), allocatable :: global_cost_sums(:)
+    real(dp), allocatable :: local_cost_samples(:)
+    real(dp), allocatable :: local_cost_sums(:)
+    real(dp), allocatable :: measured_weights(:)
+    real(dp) :: mean_cost
+    integer :: ierr
+    integer :: iregion
+    integer :: positive_count
+    integer :: region_index
+
+    if (.not. allocated(weights)) then
+      allocate (weights(max(1, mpi_world_size)))
+      weights = 1.0_dp
+    end if
+    allocate (local_cost_sums(size(weights)))
+    allocate (global_cost_sums(size(weights)))
+    allocate (local_cost_samples(size(weights)))
+    allocate (global_cost_samples(size(weights)))
+    allocate (measured_weights(size(weights)))
+    local_cost_sums = 0.0_dp
+    local_cost_samples = 0.0_dp
+
+    do iregion = 1, min(size(region_ids), size(region_seconds), size(region_particles))
+      region_index = region_ids(iregion) + 1
+      if (region_index < 1 .or. region_index > size(weights)) cycle
+      if (region_particles(iregion) <= 0 .or. region_seconds(iregion) <= 0.0_dp) cycle
+      local_cost_sums(region_index) = local_cost_sums(region_index) + &
+        region_seconds(iregion) / real(region_particles(iregion), dp)
+      local_cost_samples(region_index) = local_cost_samples(region_index) + 1.0_dp
+    end do
+
+    if (mpi_world_size > 1) then
+      ierr = MPI_SUCCESS
+      call MPI_Allreduce( &
+        local_cost_sums, global_cost_sums, size(local_cost_sums), MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr &
+      )
+      if (ierr /= MPI_SUCCESS) error stop "failed to reduce OhHelp region timing cost sums"
+      call MPI_Allreduce( &
+        local_cost_samples, global_cost_samples, size(local_cost_samples), MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr &
+      )
+      if (ierr /= MPI_SUCCESS) error stop "failed to reduce OhHelp region timing sample counts"
+    else
+      global_cost_sums = local_cost_sums
+      global_cost_samples = local_cost_samples
+    end if
+
+    measured_weights = 0.0_dp
+    do region_index = 1, size(measured_weights)
+      if (global_cost_samples(region_index) > 0.0_dp) then
+        measured_weights(region_index) = global_cost_sums(region_index) / global_cost_samples(region_index)
+      end if
+    end do
+
+    positive_count = count(measured_weights > 0.0_dp)
+    if (positive_count <= 0) return
+    mean_cost = sum(measured_weights, mask=measured_weights > 0.0_dp) / real(positive_count, dp)
+    where (measured_weights <= 0.0_dp) measured_weights = mean_cost
+    measured_weights = measured_weights / mean_cost
+    measured_weights = min(4.0_dp, max(0.25_dp, measured_weights))
+
+    if (update_count == 0) then
+      weights = measured_weights
+    else
+      weights = 0.8_dp * weights + 0.2_dp * measured_weights
+    end if
+    update_count = update_count + 1
+    call ohhelp_set_region_weights(weights)
+  end subroutine update_ohhelp_load_weights
 
   subroutine update_ohhelp_particle_profile(state, peak_primary_count, peak_secondary_count, peak_total_count)
     type(t_OhhelpRuntimeState), intent(in) :: state

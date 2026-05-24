@@ -191,13 +191,21 @@ transbound の active storage は native OhHelp の `pbuf/pbase` で、`pbuf/max
 `oh2_max_local_particles` による global 予測 + margin から初期 `maxlocalp` を決めます。
 それでも超過した場合は明示停止します。
 rank-local `drift_diagnostics.txt` には `ohhelp_maxlocalp`, final `pbase/sdid`,
-primary/secondary/total の peak particle count, peak capacity fraction, refresh count を
+primary/secondary/total の peak particle count, peak capacity fraction, refresh count、
+OhHelp region weight、advance region 別の粒子数/経過時間、runner phase 別の runtime seconds を
 出し、短い 2-rank 回帰でも rank 間移動と secondary particle range を確認します。
+region 別 advance 時間は MPI runtime 初期化後は `MPI_Wtime`、それ以外は `system_clock`
+で測ります。粒子あたりの region cost は MPI rank 間で集約し、平均 1.0 に正規化したうえで
+exponential moving average で平滑化して OhHelp の region weights に戻します。
 
 field/charging secondary refresh は filesystem reload ではなく OhHelp broadcast 経路へ移しています。
 `oh3_init` には `Ex/Ey/Ez` と `psi_eq/tau_q` 用の field descriptors を登録済みです。OhHelp 実行時の
 region input は `fsizes` lower-bound 付き dense buffer を保持し、lookup もこの storage を直接使います。
 既存の flat arrays は non-OhHelp 経路と HDF5/slice helper 境界に残しています。
+
+`scripts/compare-ohhelp-performance.sh` は旧/新 revision を別 worktree に展開し、同じ MPI test target を
+`tssrun` + `mpiexec` で複数回実行して wall seconds の summary TSV を残します。既定では 1 回 warmup してから
+3 回計測するため、初回 compile やキャッシュ効果を比較から外しやすくしています。
 
 ## 近い上限見積もり
 

@@ -87,6 +87,9 @@ contains
     if (pbase(2) > 0) then
       region_first(OHHELP_PRIMARY) = 1
       region_last(OHHELP_PRIMARY) = pbase(2)
+    else if (.not. regions%active(OHHELP_SECONDARY) .and. pbase(3) > 0) then
+      region_first(OHHELP_PRIMARY) = 1
+      region_last(OHHELP_PRIMARY) = pbase(3)
     else
       region_active(OHHELP_PRIMARY) = .false.
     end if

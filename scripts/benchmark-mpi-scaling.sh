@@ -26,8 +26,11 @@ Environment:
   DRIFT_SCALING_OHHELP_MIN_LOCAL      Minimum local particle capacity. Defaults to 0.
   DRIFT_TSSRUN_QUEUE                  Queue/partition. Defaults to <queue>.
   DRIFT_MPI_COMPILE_RSC               Compile resources. Defaults to p=1:t=4:c=4:m=8G.
-  DRIFT_MPI_RUN_RSC_PREFIX            Optional run resources prefix without t/c.
+  DRIFT_MPI_RUN_RSC_PREFIX            Optional run resources prefix without p/t/c.
   DRIFT_MPI_RUN_TIME                  Runtime allocation time. Defaults to 0:10:0.
+  DRIFT_MPI_RUN_CORES_PER_RANK        Cores per MPI rank. Defaults to 1.
+  DRIFT_MPI_RUN_MEMORY_PER_RANK       Memory per MPI rank. Defaults to 8G.
+  BUILD_ENV                           Build/runtime module environment. Defaults to auto.
 USAGE
 }
 
@@ -58,12 +61,28 @@ ohhelp_min_local="${DRIFT_SCALING_OHHELP_MIN_LOCAL:-0}"
 queue="${DRIFT_TSSRUN_QUEUE:-<queue>}"
 compile_rsc="${DRIFT_MPI_COMPILE_RSC:-p=1:t=4:c=4:m=8G}"
 run_time="${DRIFT_MPI_RUN_TIME:-0:10:0}"
+build_env="${BUILD_ENV:-auto}"
+cores_per_rank="${DRIFT_MPI_RUN_CORES_PER_RANK:-1}"
+memory_per_rank="${DRIFT_MPI_RUN_MEMORY_PER_RANK:-8G}"
+
+if [[ "${build_env}" == "auto" || -z "${build_env}" ]]; then
+  hostname="$(uname -n)"
+  case "${hostname}" in
+    camphor*) build_env="camphor" ;;
+    gardenia*) build_env="gardenia" ;;
+    *) build_env="native" ;;
+  esac
+fi
+if [[ "${build_env}" != "native" && ! -f "$repo/env/${build_env}.env" ]]; then
+  echo "BUILD_ENV=${build_env} has no env file: $repo/env/${build_env}.env" >&2
+  exit 2
+fi
 
 case "$mode" in
   strong|weak) ;;
   *) echo "DRIFT_SCALING_MODE must be strong or weak: $mode" >&2; exit 2 ;;
 esac
-for value_name in runs warmup_runs macro_particles max_steps source_count ohhelp_maxfrac ohhelp_capacity_percent ohhelp_min_local; do
+for value_name in runs warmup_runs macro_particles max_steps source_count ohhelp_maxfrac ohhelp_capacity_percent ohhelp_min_local cores_per_rank; do
   value="${!value_name}"
   if ! [[ "$value" =~ ^[0-9]+$ ]]; then
     echo "$value_name must be a non-negative integer: $value" >&2
@@ -322,7 +341,7 @@ PY
 
 echo "[mpi-scaling] building MPI drift-sim"
 tssrun -p "$queue" -t 0:25:0 --rsc "$compile_rsc" \
-  bash -lc "cd '$repo' && source env/camphor.env && ENABLE_MPI_RUNTIME=1 PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh build"
+  bash -lc "cd '$repo' && BUILD_ENV='$build_env' ENABLE_MPI_RUNTIME=1 PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh build"
 
 exe=""
 while IFS= read -r candidate; do
@@ -367,7 +386,8 @@ run_case() {
     --ohhelp-capacity-percent "$ohhelp_capacity_percent" \
     --ohhelp-min-local "$ohhelp_min_local"
 
-  run_rsc="${DRIFT_MPI_RUN_RSC_PREFIX:-p=1}:t=${rank_count}:c=${rank_count}:m=8G"
+  run_rsc="${DRIFT_MPI_RUN_RSC_PREFIX:-}:p=${rank_count}:t=1:c=${cores_per_rank}:m=${memory_per_rank}"
+  run_rsc="${run_rsc#:}"
   for run_id in $(seq 1 $((warmup_runs + runs))); do
     timed_run=$((run_id - warmup_runs))
     if [[ "$timed_run" -le 0 ]]; then
@@ -378,9 +398,9 @@ run_case() {
     rm -rf "$output_dir"
     start="$(date +%s.%N)"
     status=0
-    tssrun -p "$queue" -t "$run_time" --rsc "$run_rsc" bash -lc \
-      "cd '$repo' && source env/camphor.env && \
-      I_MPI_HYDRA_BOOTSTRAP=fork mpiexec -n '$rank_count' '$exe' '$case_dir/drift.toml'" \
+    tssrun -p "$queue" -t "$run_time" --rsc "$run_rsc" -sopt srun --mpi=pmi2 bash -lc \
+      "cd '$repo' && if [[ '$build_env' != native ]]; then source 'env/$build_env.env'; fi && \
+      '$exe' '$case_dir/drift.toml'" \
       >"$log" 2>&1 || status=$?
     end="$(date +%s.%N)"
     seconds="$(awk -v start="$start" -v end="$end" 'BEGIN { printf "%.6f", end - start }')"

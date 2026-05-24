@@ -16,8 +16,8 @@ fpm test
 ```
 
 `make build` と `make test` は fpm の wrapper です。既定の `BUILD_ENV=auto` では、
-hostname が `camphor*` の場合だけ `env/camphor.env` を読み、Intel MPI wrapper と
-MPIEMSES3D と同系統の最適化 flag で build します。それ以外の環境では native fpm
+hostname が `camphor*` なら `env/camphor.env`、`gardenia*` なら `env/gardenia.env`
+を読み、Intel MPI wrapper と MPIEMSES3D と同系統の最適化 flag で build します。それ以外の環境では native fpm
 として動きます。HDF5 Fortran module と library は常に必要です。
 
 ```bash
@@ -26,9 +26,11 @@ make test
 make opt-report BUILD_ENV=camphor
 make build BUILD_ENV=camphor OPENMP=1
 make check BUILD_ENV=camphor   # IPO を切った確認 build
+make build BUILD_ENV=gardenia OPENMP=1
 ```
 
-camphor 以外で明示的に同じ設定を試す場合は `BUILD_ENV=camphor` を指定します。
+camphor/gardenia 以外で明示的に同じ設定を試す場合は `BUILD_ENV=camphor` または
+`BUILD_ENV=gardenia` を指定します。
 module 環境が無い場合は失敗します。
 
 native 環境では、HDF5 Fortran module と library を見えるようにします。

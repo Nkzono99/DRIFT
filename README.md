@@ -49,8 +49,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - `fpm`
 - Python 3.11 以上
 
-camphor では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2-impi` を読み、
-Fortran HDF5 I/O を自動有効化します。
+camphor/gardenia では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2-impi`
+を読み、Fortran HDF5 I/O を自動有効化します。
 
 ## クイックスタート
 

@@ -37,7 +37,7 @@ Use the larger 4-rank smoke after OhHelp, MPI-HDF5, particle storage, or
 streaming record changes:
 
 ```bash
-DRIFT_MPI_RUN_RSC=p=1:t=4:c=4:m=8G DRIFT_MPI_RUN_TIME=0:10:0 \
+DRIFT_MPI_RUN_RSC=p=4:t=1:c=1:m=8G DRIFT_MPI_RUN_TIME=0:10:0 \
   .agents/skills/run-mpi-tests/scripts/run_mpi_test.sh test_mpi_spatial_large_runner 4
 ```
 
@@ -46,9 +46,15 @@ Tune resources with environment variables instead of editing the command:
 ```bash
 DRIFT_TSSRUN_QUEUE=<queue> \
 DRIFT_MPI_COMPILE_RSC=p=1:t=8:c=8:m=16G \
-DRIFT_MPI_RUN_RSC=p=1:t=4:c=4:m=8G \
+DRIFT_MPI_RUN_RSC=p=4:t=1:c=1:m=8G \
   .agents/skills/run-mpi-tests/scripts/run_mpi_test.sh test_mpi_spatial_runner 4
 ```
+
+On this system, `--rsc p=...` is the MPI process count, `t` is OpenMP threads
+per process, `c` is cores per process, and `m` is memory per process. For MPI
+runtime checks and scaling measurements, `p` must match the requested rank
+count. Avoid `p=1` with `mpiexec -n N` for performance work; it can launch N
+processes inside one scheduled process allocation.
 
 If the compile phase exits nonzero after producing an executable, the runner
 continues to the explicit launcher step. This is intentional: direct `fpm`
@@ -98,9 +104,9 @@ fi
 Run the executable with the MPI launcher inside a fresh `tssrun` allocation:
 
 ```bash
-tssrun -p "${DRIFT_TSSRUN_QUEUE:-<queue>}" -t 0:10:0 --rsc p=1:t="${ranks}":c="${ranks}":m=4G \
-  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
-  I_MPI_HYDRA_BOOTSTRAP=fork mpiexec -n '"$ranks"' '"$exe"''
+tssrun -p "${DRIFT_TSSRUN_QUEUE:-<queue>}" -t 0:10:0 --rsc p="${ranks}":t=1:c=1:m=4G \
+  -sopt srun --mpi=pmi2 bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
+  '"$exe"''
 ```
 
 ## Common Outcomes

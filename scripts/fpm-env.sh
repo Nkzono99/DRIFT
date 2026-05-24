@@ -16,6 +16,7 @@ if [[ "${build_env}" == "auto" || -z "${build_env}" ]]; then
   hostname="$(uname -n)"
   case "${hostname}" in
     camphor*) build_env="camphor" ;;
+    gardenia*) build_env="gardenia" ;;
     *) build_env="native" ;;
   esac
 fi

@@ -14,7 +14,7 @@ Environment:
   DRIFT_MPI_COMPILE_TIME  Compile allocation time. Defaults to 0:25:0.
   DRIFT_MPI_COMPILE_RSC   Compile resources. Defaults to p=1:t=4:c=4:m=8G.
   DRIFT_MPI_RUN_TIME      Runtime allocation time. Defaults to 0:10:0.
-  DRIFT_MPI_RUN_RSC       Runtime resources. Defaults to p=1:t=<ranks>:c=<ranks>:m=4G.
+  DRIFT_MPI_RUN_RSC       Runtime resources. Defaults to p=<ranks>:t=1:c=1:m=4G.
   DRIFT_MPI_PROFILE       fpm profile. Defaults to debug.
 USAGE
 }
@@ -47,7 +47,7 @@ queue="${DRIFT_TSSRUN_QUEUE:-<queue>}"
 compile_time="${DRIFT_MPI_COMPILE_TIME:-0:25:0}"
 compile_rsc="${DRIFT_MPI_COMPILE_RSC:-p=1:t=4:c=4:m=8G}"
 run_time="${DRIFT_MPI_RUN_TIME:-0:10:0}"
-run_rsc="${DRIFT_MPI_RUN_RSC:-p=1:t=${ranks}:c=${ranks}:m=4G}"
+run_rsc="${DRIFT_MPI_RUN_RSC:-p=${ranks}:t=1:c=1:m=4G}"
 profile="${DRIFT_MPI_PROFILE:-debug}"
 
 printf -v compile_inner \
@@ -85,8 +85,8 @@ if [[ "$compile_status" -ne 0 ]]; then
 fi
 
 printf -v run_inner \
-  'cd %q && if [[ -f env/camphor.env ]]; then source env/camphor.env; fi && I_MPI_HYDRA_BOOTSTRAP=fork mpiexec -n %q %q' \
-  "$repo" "$ranks" "$exe"
+  'cd %q && if [[ -f env/camphor.env ]]; then source env/camphor.env; fi && %q' \
+  "$repo" "$exe"
 
 echo "[mpi-test] launch ranks=$ranks queue=$queue rsc=$run_rsc time=$run_time exe=$exe"
-tssrun -p "$queue" -t "$run_time" --rsc "$run_rsc" bash -lc "$run_inner"
+tssrun -p "$queue" -t "$run_time" --rsc "$run_rsc" -sopt srun --mpi=pmi2 bash -lc "$run_inner"

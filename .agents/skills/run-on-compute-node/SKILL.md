@@ -38,6 +38,20 @@ read multi-GB HDF5 files.
    - Large HDF5 import/prepare checks: request enough memory for the field
      arrays and surface products, often `m=32G` or more.
 
+Resource notation follows the Kyoto University supercomputer `--rsc` rules:
+
+- `p` is the number of MPI processes.
+- `t` is the number of OpenMP threads per process.
+- `c` is the number of CPU cores per process.
+- `m` is memory per process.
+
+For MPI scaling, set `p` to the intended MPI rank count. Do not emulate MPI
+ranks by requesting `p=1` and then running `mpiexec -n N`; that can start N
+processes inside one scheduled process allocation and gives misleading
+benchmark results. It is OK to make `c` larger than `t` when extra cores are
+needed for memory allocation or hyperthreading policy, but record that in the
+run summary.
+
 ## Command Pattern
 
 Run from the repository root and keep setup inside `bash -lc`:
@@ -66,13 +80,13 @@ executables directly unless a runner is configured, so tests that call
 Do not treat a plain `fpm test` MPI_Init/PMI failure as a solver regression
 until the launch method is checked.
 
-For short single-node Intel MPI smoke tests inside a `tssrun` allocation, Hydra's
-fork bootstrap avoids nested Slurm step creation:
+For short single-node Intel MPI smoke tests, request one `tssrun` process per
+MPI rank and launch the executable with the site Slurm MPI launcher:
 
 ```bash
-tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:10:0 --rsc p=1:t=2:c=2:m=4G \
-  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
-  I_MPI_HYDRA_BOOTSTRAP=fork mpiexec -n 2 ./build/<mpi-build-id>/test/test_mpi_spatial_migration'
+tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:10:0 --rsc p=2:t=1:c=1:m=4G \
+  -sopt srun --mpi=pmi2 bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
+  ./build/<mpi-build-id>/test/test_mpi_spatial_migration'
 ```
 
 Build the MPI-enabled test executable first, for example with

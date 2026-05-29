@@ -102,6 +102,7 @@ contains
 
     close (unit)
     call finalize_config(config)
+    call normalize_config_paths(config, config_base_directory(path))
   end subroutine read_drift_config
 
   subroutine apply_key_value(config, section, key, value)
@@ -260,6 +261,55 @@ contains
       error stop "parallel.ohhelp_min_local_particles must be non-negative"
     end if
   end subroutine finalize_config
+
+  subroutine normalize_config_paths(config, base_directory)
+    type(t_DriftConfig), intent(inout) :: config
+    character(len=*), intent(in) :: base_directory
+
+    call resolve_config_path(config%output_directory, base_directory)
+    call resolve_config_path(config%output_hdf5, base_directory)
+    call resolve_config_path(config%field_snapshot, base_directory)
+    call resolve_config_path(config%charging_lut, base_directory)
+    call resolve_config_path(config%source_release_kernel, base_directory)
+  end subroutine normalize_config_paths
+
+  subroutine resolve_config_path(path_value, base_directory)
+    character(len=*), intent(inout) :: path_value
+    character(len=*), intent(in) :: base_directory
+
+    if (len_trim(path_value) == 0) return
+    if (is_absolute_path(path_value)) return
+    if (len_trim(base_directory) == 0 .or. trim(base_directory) == ".") return
+    if (trim(base_directory) == "/") then
+      path_value = "/"//trim(path_value)
+    else
+      path_value = trim(base_directory)//"/"//trim(path_value)
+    end if
+  end subroutine resolve_config_path
+
+  pure function config_base_directory(path) result(base_directory)
+    character(len=*), intent(in) :: path
+    character(len=256) :: base_directory
+    integer :: pos
+
+    base_directory = "."
+    do pos = len_trim(path), 1, -1
+      if (path(pos:pos) == "/") then
+        if (pos == 1) then
+          base_directory = "/"
+        else
+          base_directory = path(:pos - 1)
+        end if
+        return
+      end if
+    end do
+  end function config_base_directory
+
+  pure logical function is_absolute_path(path) result(absolute)
+    character(len=*), intent(in) :: path
+
+    absolute = len_trim(path) > 0 .and. path(1:1) == "/"
+  end function is_absolute_path
 
   subroutine strip_comment(line)
     character(len=*), intent(inout) :: line

@@ -14,6 +14,7 @@ program test_spatial_grid_slices
   call test_field_grid_slice(decomp)
   call test_charging_table_slice(decomp)
   call test_flux_accumulator_slice(decomp)
+  call test_flux_metadata_slice_allocates_local_zeros(decomp)
 
   print *, "test_spatial_grid_slices: all tests passed."
 
@@ -93,6 +94,33 @@ contains
     call assert_close("local flux generated first", local_flux%generated_count(1), 3.0_dp)
     call assert_close("local flux impact speed first", local_flux%impact_speed(1), 30.0_dp)
   end subroutine test_flux_accumulator_slice
+
+  subroutine test_flux_metadata_slice_allocates_local_zeros(decomp)
+    type(t_SpatialDecomposition), intent(in) :: decomp
+    type(t_FluxAccumulator) :: global_flux
+    type(t_FluxAccumulator) :: local_flux
+
+    global_flux%enabled = .true.
+    global_flux%grid_shape = [4, 3, 2]
+    global_flux%nsize = 2
+    global_flux%lower = [10.0_dp, 20.0_dp, 30.0_dp]
+    global_flux%spacing = [2.0_dp, 3.0_dp, 5.0_dp]
+    global_flux%upper = global_flux%lower + global_flux%spacing * real(global_flux%grid_shape, dp)
+    global_flux%cell_volume = product(global_flux%spacing)
+    global_flux%charge_from_equilibrium = .true.
+    allocate (global_flux%size_radius(2))
+    global_flux%size_radius = [1.0e-6_dp, 2.0e-6_dp]
+
+    call slice_flux_accumulator_spatial(global_flux, decomp, local_flux)
+    call assert_true("metadata local flux enabled", local_flux%enabled)
+    call assert_equal_int("metadata local flux nx", local_flux%grid_shape(1), 2)
+    call assert_equal_int("metadata local flux nsize", local_flux%nsize, 2)
+    call assert_true("metadata local flux storage allocated", allocated(local_flux%generated_count))
+    call assert_equal_int("metadata local flux storage size", size(local_flux%generated_count), 24)
+    call assert_true("metadata local equilibrium remains lazy", .not. allocated(local_flux%equilibrium_charge))
+    call assert_close("metadata local flux starts zero", sum(local_flux%generated_count), 0.0_dp)
+    call assert_close("metadata local size radius copy", local_flux%size_radius(2), 2.0e-6_dp)
+  end subroutine test_flux_metadata_slice_allocates_local_zeros
 
   subroutine initialize_field_grid(field_grid)
     type(t_FieldGrid), intent(inout) :: field_grid

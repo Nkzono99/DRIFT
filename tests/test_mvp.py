@@ -1224,6 +1224,41 @@ charge_history = "beach_charge_history.h5"
         self.assertEqual(manifest["inputs"]["mpiemses_output"], str(emses_path))
         self.assertEqual(manifest["outputs"]["field_snapshot"], str(output_path / "field_snapshot.h5"))
 
+    def test_prepare_phase_skips_mpiemses_import_when_field_is_explicit(self) -> None:
+        field = make_field(surface=make_surface())
+        lut = make_zero_charge_lut(field)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            emses_path = tmp_path / "emses"
+            field_path = tmp_path / "field_snapshot.h5"
+            lut_path = tmp_path / "charging_lut.h5"
+            surface_lut_path = tmp_path / "surface_charging_lut.h5"
+            config_path = tmp_path / "drift.toml"
+            output_path = tmp_path / "prepare"
+            emses_path.mkdir()
+            field.write(field_path)
+            lut.write(lut_path)
+            lut.write(surface_lut_path)
+            config_path.write_text(f'[fields]\nemses_output_directory = "{emses_path}"\n', encoding="utf-8")
+
+            manifest = prepare_phase(
+                config_path=str(config_path),
+                output_directory=str(output_path),
+                field_path=str(field_path),
+                charging_lut_path=str(lut_path),
+                surface_charging_lut_path=str(surface_lut_path),
+                execute=True,
+            )
+            steps = {step["name"]: step for step in manifest["steps"]}
+
+        self.assertEqual(manifest["outputs"]["field_snapshot"], str(field_path.resolve()))
+        self.assertEqual(steps["import_mpiemses_field_snapshot"]["status"], "skipped_existing")
+        self.assertEqual(
+            steps["import_mpiemses_field_snapshot"]["outputs"]["field_snapshot"],
+            str(field_path.resolve()),
+        )
+        self.assertFalse((output_path / "field_snapshot.h5").exists())
+
     def test_prepare_phase_can_run_vdist_chain(self) -> None:
         field = make_field(surface=make_surface())
         with tempfile.TemporaryDirectory() as tmp:

@@ -121,6 +121,7 @@ def prepare_phase(
         manifest,
         emses_dir=emses_dir,
         plasma=plasma,
+        field_snapshot=field,
         output_paths=output_paths,
         execute=execute,
         progress=progress,

@@ -17,12 +17,23 @@ def import_mpiemses_field_snapshot_step(
     *,
     emses_dir: Path | None,
     plasma: Path | None,
+    field_snapshot: Path | None,
     output_paths: PrepareOutputPaths,
     execute: bool,
     progress: Callable[[str], None] | None,
 ) -> Path | None:
     if emses_dir is None:
         return None
+    if field_snapshot is not None:
+        record_step(
+            manifest,
+            name="import_mpiemses_field_snapshot",
+            status="skipped_existing",
+            inputs={"output_directory": emses_dir, "plasma_toml": plasma, "field_snapshot": field_snapshot},
+            outputs={"field_snapshot": field_snapshot},
+            notes="Using the provided field snapshot; MPIEMSES import was not rerun.",
+        )
+        return field_snapshot
     record_step(
         manifest,
         name="import_mpiemses_field_snapshot",

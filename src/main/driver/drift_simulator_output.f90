@@ -23,6 +23,7 @@ contains
     ohhelp_peak_secondary_count, ohhelp_peak_total_count, ohhelp_refresh_count, &
     ohhelp_weight_update_count, ohhelp_region_weights, ohhelp_advance_region_seconds, &
     ohhelp_advance_region_particles, ohhelp_last_advance_region_seconds, ohhelp_last_advance_region_particles, &
+    ohhelp_field_fsizes, ohhelp_charging_fsizes, ohhelp_field_storage_elements, ohhelp_charging_storage_elements, &
     runtime_total_seconds, runtime_setup_seconds, runtime_loop_seconds, runtime_inject_seconds, &
     runtime_transbound_seconds, runtime_refresh_seconds, runtime_sync_seconds, runtime_advance_seconds, &
     runtime_output_seconds, runtime_final_output_seconds &
@@ -57,6 +58,10 @@ contains
     integer, intent(in), optional :: ohhelp_advance_region_particles(:)
     real(dp), intent(in), optional :: ohhelp_last_advance_region_seconds(:)
     integer, intent(in), optional :: ohhelp_last_advance_region_particles(:)
+    integer, intent(in), optional :: ohhelp_field_fsizes(:, :)
+    integer, intent(in), optional :: ohhelp_charging_fsizes(:, :)
+    integer, intent(in), optional :: ohhelp_field_storage_elements(:)
+    integer, intent(in), optional :: ohhelp_charging_storage_elements(:)
     real(dp), intent(in), optional :: runtime_total_seconds
     real(dp), intent(in), optional :: runtime_setup_seconds
     real(dp), intent(in), optional :: runtime_loop_seconds
@@ -113,6 +118,18 @@ contains
     if (present(ohhelp_refresh_count)) write (diagnostics_unit, "(A,I0)") "ohhelp_refresh_count=", ohhelp_refresh_count
     if (present(ohhelp_weight_update_count)) then
       write (diagnostics_unit, "(A,I0)") "ohhelp_weight_update_count=", ohhelp_weight_update_count
+    end if
+    if (present(ohhelp_field_fsizes)) then
+      write (diagnostics_unit, "(A,6(I0,:,','))") "ohhelp_field_fsizes=", ohhelp_field_fsizes
+    end if
+    if (present(ohhelp_charging_fsizes)) then
+      write (diagnostics_unit, "(A,6(I0,:,','))") "ohhelp_charging_fsizes=", ohhelp_charging_fsizes
+    end if
+    if (present(ohhelp_field_storage_elements)) then
+      write (diagnostics_unit, "(A,*(I0,:,','))") "ohhelp_field_storage_elements=", ohhelp_field_storage_elements
+    end if
+    if (present(ohhelp_charging_storage_elements)) then
+      write (diagnostics_unit, "(A,*(I0,:,','))") "ohhelp_charging_storage_elements=", ohhelp_charging_storage_elements
     end if
     if (present(ohhelp_region_weights)) then
       write (diagnostics_unit, "(A,*(ES24.16,:,','))") "ohhelp_region_weights=", ohhelp_region_weights

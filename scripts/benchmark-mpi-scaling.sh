@@ -224,20 +224,20 @@ dt = 0.2
 max_steps = {max_steps}
 output_interval = {max_steps}
 [fields]
-field_snapshot = "{case_dir / 'field_snapshot.h5'}"
+field_snapshot = "field_snapshot.h5"
 [forces]
 gravity = false
 [dust]
 density = 3000.0
 [charging]
 mode = "equilibrium"
-charging_lut = "{case_dir / 'charging_lut.h5'}"
+charging_lut = "charging_lut.h5"
 [source]
 scale = 1.0
 macro_particles_per_step = {macro_per_rank}
-release_kernels = "{case_dir / 'release_kernels.h5'}"
+release_kernels = "release_kernels.h5"
 [output]
-directory = "{case_dir / 'output'}"
+directory = "output"
 grid_shape = [{nx}, {ny}, {nz}]
 [parallel]
 particle_parallel = true

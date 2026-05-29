@@ -24,7 +24,6 @@ contains
     type(t_DriftConfig), intent(in) :: config
     integer, intent(in) :: nsize
     type(t_FieldGrid), intent(in), optional :: field_grid
-    integer :: ncell
 
     flux%enabled = .false.
     if (present(field_grid) .and. .not. config%flux_grid_shape_configured) then
@@ -59,8 +58,6 @@ contains
 
     flux%nsize = max(1, nsize)
     flux%cell_volume = max(product(flux%spacing), tiny(1.0_dp))
-    ncell = product(flux%grid_shape) * flux%nsize
-    call allocate_flux_storage(flux, ncell)
   end subroutine initialize_flux_accumulator
 
   subroutine initialize_flux_accumulator_like(source, flux)

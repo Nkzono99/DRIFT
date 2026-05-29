@@ -8,6 +8,7 @@ program test_config
   integer :: unit
   character(len=*), parameter :: path = "build/test_drift_config.toml"
   character(len=*), parameter :: no_gravity_path = "build/test_drift_config_no_gravity.toml"
+  character(len=*), parameter :: absolute_path_config = "build/test_drift_config_absolute_paths.toml"
 
   call ensure_directory("build")
   open (newunit=unit, file=path, status="replace", action="write")
@@ -19,6 +20,7 @@ program test_config
   write (unit, "(A)") "max_steps = 3"
   write (unit, "(A)") "output_interval = 2"
   write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "field_snapshot = ""inputs/field_snapshot.h5"""
   write (unit, "(A)") "electric = [1.0, 2.0, 3.0]"
   write (unit, "(A)") "magnetic = [0.0, 0.0, 0.0]"
   write (unit, "(A)") "[forces]"
@@ -65,7 +67,7 @@ program test_config
   write (unit, "(A)") "[collision]"
   write (unit, "(A)") "mode = ""stick"""
   write (unit, "(A)") "[output]"
-  write (unit, "(A)") "directory = ""build/drift-config-output"""
+  write (unit, "(A)") "directory = ""drift-config-output"""
   write (unit, "(A)") "hdf5 = ""output/dust_output.h5"""
   write (unit, "(A)") "grid_shape = [4, 5, 6]"
   write (unit, "(A)") "[parallel]"
@@ -85,11 +87,12 @@ program test_config
   call assert_equal_int("output_interval", config%output_interval, 2)
   call assert_close_vec("electric", config%electric_field, [1.0_dp, 2.0_dp, 3.0_dp])
   call assert_close("dust density", config%dust_density, 3000.0_dp)
+  call assert_true("field snapshot path resolved", trim(config%field_snapshot) == "build/inputs/field_snapshot.h5")
   call assert_true("charging mode parsed", trim(config%charging_mode) == "relaxation")
-  call assert_true("charging lut parsed", trim(config%charging_lut) == "charging_lut.h5")
+  call assert_true("charging lut path resolved", trim(config%charging_lut) == "build/charging_lut.h5")
   call assert_close("source scale", config%source_scale, 8.0_dp)
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
-  call assert_true("release kernel parsed", trim(config%source_release_kernel) == "release_kernels.h5")
+  call assert_true("release kernel path resolved", trim(config%source_release_kernel) == "build/release_kernels.h5")
   call assert_true("domain configured", config%domain_configured)
   call assert_close_vec("domain lower", config%domain_lower, [-1.0_dp, -2.0_dp, -3.0_dp])
   call assert_close_vec("domain upper", config%domain_upper, [1.0_dp, 2.0_dp, 3.0_dp])
@@ -119,7 +122,8 @@ program test_config
   call assert_close("near surface debye length parsed", config%near_surface_debye_length, 2.0_dp)
   call assert_close("near surface cutoff distance parsed", config%near_surface_cutoff_distance, 3.0_dp)
   call assert_true("collision mode parsed", trim(config%collision_mode) == "stick")
-  call assert_true("output hdf5 parsed", trim(config%output_hdf5) == "output/dust_output.h5")
+  call assert_true("output directory path resolved", trim(config%output_directory) == "build/drift-config-output")
+  call assert_true("output hdf5 path resolved", trim(config%output_hdf5) == "build/output/dust_output.h5")
   call assert_true("particle parallel parsed", .not. config%particle_parallel)
   call assert_equal_int("parallel node x parsed", config%parallel_nodes(1), 1)
   call assert_equal_int("parallel node y parsed", config%parallel_nodes(2), 3)
@@ -136,6 +140,25 @@ program test_config
   call read_drift_config(no_gravity_path, config)
   call assert_true("gravity boolean parsed", .not. config%gravity_enabled)
   call assert_close_vec("disabled gravity zeroed", config%gravity, [0.0_dp, 0.0_dp, 0.0_dp])
+
+  open (newunit=unit, file=absolute_path_config, status="replace", action="write")
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "field_snapshot = ""/tmp/drift_field_snapshot.h5"""
+  write (unit, "(A)") "[charging]"
+  write (unit, "(A)") "charging_lut = ""/tmp/drift_charging_lut.h5"""
+  write (unit, "(A)") "[source]"
+  write (unit, "(A)") "release_kernels = ""/tmp/drift_release_kernels.h5"""
+  write (unit, "(A)") "[output]"
+  write (unit, "(A)") "directory = ""/tmp/drift_output"""
+  write (unit, "(A)") "hdf5 = ""/tmp/drift_output/dust_output.h5"""
+  close (unit)
+
+  call read_drift_config(absolute_path_config, config)
+  call assert_true("absolute field snapshot path unchanged", trim(config%field_snapshot) == "/tmp/drift_field_snapshot.h5")
+  call assert_true("absolute charging lut path unchanged", trim(config%charging_lut) == "/tmp/drift_charging_lut.h5")
+  call assert_true("absolute release kernel path unchanged", trim(config%source_release_kernel) == "/tmp/drift_release_kernels.h5")
+  call assert_true("absolute output directory unchanged", trim(config%output_directory) == "/tmp/drift_output")
+  call assert_true("absolute output hdf5 unchanged", trim(config%output_hdf5) == "/tmp/drift_output/dust_output.h5")
 
   print *, "test_config: all tests passed."
 end program test_config

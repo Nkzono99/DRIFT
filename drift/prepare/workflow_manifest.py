@@ -84,9 +84,11 @@ def _manifest_field_snapshot_output(
     output_paths: PrepareOutputPaths,
     resolved: ResolvedPrepareInputs,
 ) -> str | None:
+    if resolved.field is not None:
+        return str(resolved.field)
     if resolved.emses_dir is not None:
         return str(output_paths.generated_field)
-    return string_or_none(resolved.field)
+    return None
 
 
 def _manifest_vdist_lut_output(

@@ -116,6 +116,8 @@ contains
     integer :: ohhelp_weight_update_count
     integer :: ohhelp_last_region_particles(OHHELP_REGION_COUNT)
     integer :: ohhelp_region_particles(OHHELP_REGION_COUNT)
+    integer :: ohhelp_field_storage_elements(OHHELP_REGION_COUNT)
+    integer :: ohhelp_charging_storage_elements(OHHELP_REGION_COUNT)
     real(dp) :: phase_start_seconds
     real(dp) :: timing_advance_seconds
     real(dp) :: timing_final_output_seconds
@@ -208,6 +210,10 @@ contains
       min_particle_margin=max(1, config%macro_particles_per_step) &
     )
     call initialize_ohhelp_runtime_state(ohhelp_state)
+    ! Keep static field/charging refresh on the OhHelp bcast path.  The
+    ! accumulator template passed here is metadata-only; local storage is allocated
+    ! after spatial slicing, so this bcast should not recreate global flux
+    ! storage on each rank.
     call refresh_ohhelp_region_inputs( &
       ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
       global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
@@ -260,6 +266,7 @@ contains
         call transbound_ohhelp_particle_buffer( &
           ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
         )
+        call synchronize_ohhelp_refresh_required(ohhelp_refresh_required, mpi_world_size)
         timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
         call update_ohhelp_particle_profile( &
           ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -330,6 +337,7 @@ contains
       call transbound_ohhelp_particle_buffer( &
         ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
       )
+      call synchronize_ohhelp_refresh_required(ohhelp_refresh_required, mpi_world_size)
       timing_transbound_seconds = timing_transbound_seconds + wall_time_seconds() - phase_start_seconds
       call update_ohhelp_particle_profile( &
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
@@ -374,6 +382,8 @@ contains
     )
     timing_final_output_seconds = timing_final_output_seconds + wall_time_seconds() - phase_start_seconds
     timing_total_seconds = wall_time_seconds() - total_start_seconds
+    ohhelp_field_storage_elements = ohhelp_field_storage_size(ohhelp_regions)
+    ohhelp_charging_storage_elements = ohhelp_charging_storage_size(ohhelp_regions)
     call write_text_diagnostics( &
       trim(output_directory), output_particle_count, mpi_rank, mpi_world_size, local_macro_particles_per_step, &
       total_generated_weight, total_impact_weight, total_escape_weight, total_active_weight, &
@@ -383,6 +393,10 @@ contains
       ohhelp_sdid=ohhelp_state%sdid, ohhelp_peak_primary_count=ohhelp_peak_primary_count, &
       ohhelp_peak_secondary_count=ohhelp_peak_secondary_count, ohhelp_peak_total_count=ohhelp_peak_total_count, &
       ohhelp_refresh_count=ohhelp_refresh_count, ohhelp_weight_update_count=ohhelp_weight_update_count, &
+      ohhelp_field_fsizes=ohhelp_state%fsizes(:, :, 1), &
+      ohhelp_charging_fsizes=ohhelp_state%fsizes(:, :, 2), &
+      ohhelp_field_storage_elements=ohhelp_field_storage_elements, &
+      ohhelp_charging_storage_elements=ohhelp_charging_storage_elements, &
       ohhelp_region_weights=ohhelp_region_weights, ohhelp_advance_region_seconds=ohhelp_region_seconds, &
       ohhelp_advance_region_particles=ohhelp_region_particles, &
       ohhelp_last_advance_region_seconds=ohhelp_last_region_seconds, &
@@ -627,6 +641,44 @@ contains
     max_records = config%max_steps / interval + 1
     if (mod(config%max_steps, interval) /= 0) max_records = max_records + 1
   end function configured_output_record_count
+
+  function ohhelp_field_storage_size(regions) result(storage_size)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    integer :: storage_size(OHHELP_REGION_COUNT)
+    integer :: ps
+
+    storage_size = 0
+    do ps = 1, OHHELP_REGION_COUNT
+      if (allocated(regions%field_grid(ps)%electric_ohhelp)) then
+        storage_size(ps) = size(regions%field_grid(ps)%electric_ohhelp)
+      else
+        if (allocated(regions%field_grid(ps)%electric_x)) storage_size(ps) = storage_size(ps) + &
+          size(regions%field_grid(ps)%electric_x)
+        if (allocated(regions%field_grid(ps)%electric_y)) storage_size(ps) = storage_size(ps) + &
+          size(regions%field_grid(ps)%electric_y)
+        if (allocated(regions%field_grid(ps)%electric_z)) storage_size(ps) = storage_size(ps) + &
+          size(regions%field_grid(ps)%electric_z)
+      end if
+    end do
+  end function ohhelp_field_storage_size
+
+  function ohhelp_charging_storage_size(regions) result(storage_size)
+    type(t_OhhelpRegionSet), intent(in) :: regions
+    integer :: storage_size(OHHELP_REGION_COUNT)
+    integer :: ps
+
+    storage_size = 0
+    do ps = 1, OHHELP_REGION_COUNT
+      if (allocated(regions%charging_table(ps)%charging_ohhelp)) then
+        storage_size(ps) = size(regions%charging_table(ps)%charging_ohhelp)
+      else
+        if (allocated(regions%charging_table(ps)%psi_eq)) storage_size(ps) = storage_size(ps) + &
+          size(regions%charging_table(ps)%psi_eq)
+        if (allocated(regions%charging_table(ps)%tau_q)) storage_size(ps) = storage_size(ps) + &
+          size(regions%charging_table(ps)%tau_q)
+      end if
+    end do
+  end function ohhelp_charging_storage_size
 
   integer function configured_size_bin_count(launch_table) result(nsize)
     type(t_LaunchTable), intent(in) :: launch_table

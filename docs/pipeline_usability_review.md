@@ -30,8 +30,8 @@
    - `prepare/vdist/job.sh` と各 `work/job_*/job.sh` の関係も summary へ出す。
 3. HPC scheduler への接続が template 文字列依存。
    - 研究室・スパコンごとの投入方法を手で書ける柔軟性はあるが、初回利用では難しい。
-   - 当面は `.agents/skills/run-on-compute-node` と docs に導線を置き、後で DRIFTLINK
-     または plugin 化する。
+   - Codex 側の一般運用導線は KUDPC HPC plugin へ移した。DRIFT 本体としては
+     scheduler summary と job script 生成の UX を引き続き改善する。
 4. MPI runtime test の実行方法が直感的でない。
    - `ENABLE_MPI_RUNTIME=1 fpm test` は build できても、fpm が MPI launcher なしで test を
      直接起動すると `MPI_Init` が PMI metadata を取れず落ちることがある。

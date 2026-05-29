@@ -1,16 +1,22 @@
 ---
 name: run-mpi-tests
-description: Build and run DRIFT MPI-runtime Fortran tests on Kyoto University supercomputer compute nodes using tssrun plus an MPI launcher, without mistaking fpm's direct-launch PMI failures for solver regressions.
+description: Use DRIFT's repo-local MPI runtime test runner script. General KUDPC Slurm, host routing, and compiler guidance should come from the KUDPC HPC plugin.
 ---
 
 # Run MPI Tests
 
-Use this skill for Fortran tests or smoke checks that require
-`DRIFT_ENABLE_MPI_RUNTIME`, multiple ranks, or `MPI_Init`.
+Use this skill only for DRIFT's repo-local MPI runtime test wrapper:
+`.agents/skills/run-mpi-tests/scripts/run_mpi_test.sh`.
+
+For general host routing, login-node safety, resource syntax, Modules,
+compiler/MPI choices, and Slurm behavior, use the KUDPC HPC plugin skills
+(`kudpc-hpc-safe-workflows`, `kudpc-host-role-routing`, `kudpc-slurm-jobs`,
+`kudpc-env-compile`). This local skill only records DRIFT-specific target names,
+environment variables, and stale executable checks around the wrapper script.
 
 ## Policy
 
-- Run MPI checks on a compute node through `$run-on-compute-node`; do not run
+- Run MPI checks on a compute node through KUDPC plugin guidance; do not run
   MPI executables on the login node.
 - Do not treat `ENABLE_MPI_RUNTIME=1 fpm test --target ...` as the final
   runtime check. `fpm` starts the executable directly, and tests that call
@@ -26,7 +32,7 @@ Use this skill for Fortran tests or smoke checks that require
 
 Use the bundled runner script for focused MPI tests. It compiles the selected
 `fpm` target inside `tssrun`, finds the newest built executable, rejects stale
-non-MPI binaries, and launches it with `mpiexec` inside a fresh `tssrun`
+non-MPI binaries, and launches it with the site Slurm MPI launcher inside a fresh `tssrun`
 allocation.
 
 ```bash
@@ -60,10 +66,11 @@ If the compile phase exits nonzero after producing an executable, the runner
 continues to the explicit launcher step. This is intentional: direct `fpm`
 execution can fail in `MPI_Init` because it was not started by an MPI launcher.
 
-## Focused Test Workflow
+## Manual fallback
 
-Use this manual workflow when the runner script needs to be debugged or a custom
-launcher is required.
+Use KUDPC plugin guidance for the full manual workflow when the runner script
+needs to be debugged or a custom launcher is required. Keep these DRIFT-specific
+settings:
 
 Set the target and rank count explicitly:
 

@@ -1,8 +1,8 @@
 # AGENTS.md
 
-このリポジトリで作業するエージェント向けの入口です。詳細な反復手順は
-`.agents/skills/` に置き、ここにはプロジェクト固有の前提と判断基準だけを
-残します。
+このリポジトリで作業するエージェント向けの入口です。KUDPC/HPC や
+フィードバック管理の反復手順はユーザー環境の Codex plugin を優先し、
+ここには DRIFT 固有の前提、判断基準、repo-local 補助だけを残します。
 
 ## プロジェクト概要
 
@@ -17,20 +17,23 @@
   - 入出力 schema と設定例: `schemas/`, `configs/`
   - テスト: `test/test_*.f90`
   - ビルド: `fpm.toml`, `Makefile`, `pyproject.toml`
-  - エージェント用スキル: `.agents/skills/`
+  - repo-local agent 補助: `.agents/skills/`
 
-## スキルの使い分け
+## Plugin とスキルの使い分け
 
-- `$run-on-compute-node`: 京大スパコン上で `make test`, `fpm test`,
-  `drift import-mpiemses`, `drift-sim` などをログインノードではなく
-  `tssrun`/batch 経由の計算ノードで実行する。
-- `$run-fortran-tests`: `fpm test` または `fpm test --target ...` で
-  Fortran 回帰を確認する。スパコン上では原則 `$run-on-compute-node` を
-  経由する。
-- `$run-mpi-tests`: `ENABLE_MPI_RUNTIME=1` が必要な MPI test を、`tssrun`
-  上で compile と `mpiexec` 実行に分けて確認する。`fpm test` の直接起動に
-  よる PMI エラーを solver regression と混同しない。
+- `$kudpc-hpc-safe-workflows`, `$kudpc-host-role-routing`:
+  京大スパコン上での host 判定、ログインノード回避、ストレージ方針などの
+  一般運用に使う。
+- `$kudpc-slurm-jobs`: `tssrun`/`sbatch`、`--rsc`、MPI direct-launch の
+  PMI エラーの扱いなど、計算ノード実行の一般手順に使う。
+- `$kudpc-env-compile`: Modules、コンパイラ、MPI、HDF5 などの環境確認と
+  build 方針に使う。
+- `$run-mpi-tests`: DRIFT 固有の MPI runtime test runner
+  `.agents/skills/run-mpi-tests/scripts/run_mpi_test.sh` を使うときだけ使う。
+  一般的な Slurm/MPI 判断は KUDPC plugin に従う。
 - `$improve-agent-harness`: `AGENTS.md` と `.agents/skills/` 自体を更新する。
+- HarnessOps plugin (`$hops-*`): 作業摩擦、上流フィードバック、issue triage、
+  lab/eval loop を HarnessOps に記録・整理するときに使う。
 
 ## 重要ファイル
 
@@ -62,8 +65,8 @@
   python -m drift.cli validate --case all
   ```
 - スパコン上でコンパイル、Fortran test、大きな HDF5 入出力、`drift-sim` を
-  実行する場合はログインノードを避け、`$run-on-compute-node` の手順で
-  `tssrun` または batch を使う。
+  実行する場合はログインノードを避け、KUDPC plugin の手順で `tssrun`
+  または batch を使う。
 
 ## 変更時のルール
 
@@ -84,7 +87,7 @@
 ## 推奨チェック
 
 - Fortran のみ:
-  - `fpm test`
+  - `fpm test`。KUDPC ログインノード上では KUDPC plugin に従い計算ノードで実行する。
 - Fortran または Python/Fortran HDF5 interface の変更:
   - `fpm test`
   - `python -m drift.cli validate --case all`

@@ -23,6 +23,10 @@ program test_mpi_spatial_runner
   integer :: max_peak_total
   integer :: local_refresh_count
   integer :: total_refresh_count
+  integer :: local_field_storage
+  integer :: max_field_storage
+  integer :: local_charging_storage
+  integer :: max_charging_storage
   logical :: mpi_active
   real(dp) :: source_position(3)
   real(dp) :: source_normal(3)
@@ -68,19 +72,29 @@ program test_mpi_spatial_runner
   local_peak_secondary = diagnostic_integer(rank, "ohhelp_peak_secondary_count=", -1)
   local_peak_total = diagnostic_integer(rank, "ohhelp_peak_total_count=", -1)
   local_refresh_count = diagnostic_integer(rank, "ohhelp_refresh_count=", -1)
+  local_field_storage = diagnostic_integer(rank, "ohhelp_field_storage_elements=", -1)
+  local_charging_storage = diagnostic_integer(rank, "ohhelp_charging_storage_elements=", -1)
   if (local_peak_secondary < 0) failures = failures + 1
   if (local_peak_total < 0) failures = failures + 1
   if (local_refresh_count < 0) failures = failures + 1
+  if (local_field_storage < 0) failures = failures + 1
+  if (local_charging_storage < 0) failures = failures + 1
   call MPI_Allreduce(max(0, local_peak_secondary), total_peak_secondary, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
   if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce secondary diagnostics failed"
   call MPI_Allreduce(max(0, local_peak_total), max_peak_total, 1, MPI_INTEGER, MPI_MAX, MPI_COMM_WORLD, ierr)
   if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce peak diagnostics failed"
   call MPI_Allreduce(max(0, local_refresh_count), total_refresh_count, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
   if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce refresh diagnostics failed"
+  call MPI_Allreduce(max(0, local_field_storage), max_field_storage, 1, MPI_INTEGER, MPI_MAX, MPI_COMM_WORLD, ierr)
+  if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce field storage diagnostics failed"
+  call MPI_Allreduce(max(0, local_charging_storage), max_charging_storage, 1, MPI_INTEGER, MPI_MAX, MPI_COMM_WORLD, ierr)
+  if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce charging storage diagnostics failed"
   if (rank == 0) then
     if (total_peak_secondary <= 0) failures = failures + 1
     if (max_peak_total <= 0) failures = failures + 1
     if (total_refresh_count <= 0) failures = failures + 1
+    if (max_field_storage <= 0) failures = failures + 1
+    if (max_charging_storage <= 0) failures = failures + 1
   end if
   if (rank == 0) failures = failures + shared_record_failures() + shared_final_failures()
   call MPI_Allreduce(failures, total_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
@@ -143,6 +157,8 @@ contains
     logical :: has_runtime_advance
     logical :: has_runtime_total
     logical :: has_weight_update_count
+    logical :: has_field_storage
+    logical :: has_charging_storage
 
     count = 0
     write (path, '("build/test-mpi-spatial-runner/output/rank_", I6.6, "/drift_diagnostics.txt")') rank_id
@@ -161,6 +177,8 @@ contains
     has_runtime_advance = .false.
     has_runtime_total = .false.
     has_weight_update_count = .false.
+    has_field_storage = .false.
+    has_charging_storage = .false.
     open (newunit=unit, file=trim(path), status="old", action="read")
     do
       read (unit, "(A)", iostat=ios) line
@@ -172,6 +190,8 @@ contains
       if (index(line, "ohhelp_peak_capacity_fraction=") == 1) has_capacity_fraction = .true.
       if (index(line, "ohhelp_weight_update_count=") == 1) has_weight_update_count = .true.
       if (index(line, "ohhelp_region_weights=") == 1) has_region_weights = .true.
+      if (index(line, "ohhelp_field_storage_elements=") == 1) has_field_storage = .true.
+      if (index(line, "ohhelp_charging_storage_elements=") == 1) has_charging_storage = .true.
       if (index(line, "runtime_advance_seconds=") == 1) has_runtime_advance = .true.
       if (index(line, "runtime_total_seconds=") == 1) has_runtime_total = .true.
     end do
@@ -183,6 +203,8 @@ contains
     if (.not. has_capacity_fraction) count = count + 1
     if (.not. has_weight_update_count) count = count + 1
     if (.not. has_region_weights) count = count + 1
+    if (.not. has_field_storage) count = count + 1
+    if (.not. has_charging_storage) count = count + 1
     if (.not. has_runtime_advance) count = count + 1
     if (.not. has_runtime_total) count = count + 1
   end function diagnostics_failures
@@ -224,6 +246,7 @@ contains
     integer :: hdferr
     integer :: rank
     integer :: step_data(1)
+    real(dp) :: final_record_generated
     logical :: exists
 
     count = 0
@@ -297,6 +320,10 @@ contains
     call require_hdf5_ok(hdferr, "h5fclose_f(shared record)")
     call h5close_f(hdferr)
     call require_hdf5_ok(hdferr, "h5close_f(shared record)")
+
+    if (integer_1d_dataset_value("/records/record_000001/step", -1) /= 4) count = count + 1
+    final_record_generated = real64_grid_dataset_sum("/records/record_000001/grid_accumulation/generated_count")
+    if (abs(final_record_generated - 3.0_dp) > 1.0e-9_dp) count = count + 1
   end function shared_record_failures
 
   integer function shared_final_failures() result(count)
@@ -389,8 +416,56 @@ contains
     final_generated = real64_grid_dataset_sum("/grid_accumulation/generated_count")
     if (first_record_generated < 0.0_dp) count = count + 1
     if (final_generated < 0.0_dp) count = count + 1
+    if (abs(first_record_generated - 0.6_dp) > 1.0e-9_dp) count = count + 1
+    if (abs(final_generated - 3.0_dp) > 1.0e-9_dp) count = count + 1
     if (final_generated <= first_record_generated + 0.1_dp) count = count + 1
   end function shared_final_failures
+
+  integer function integer_1d_dataset_value(dataset_path, missing_value) result(value)
+    character(len=*), intent(in) :: dataset_path
+    integer, intent(in) :: missing_value
+    integer(HID_T) :: file_id
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(1)
+    integer(HSIZE_T) :: maxdims(1)
+    integer :: hdferr
+    integer :: dataset_rank
+    integer, allocatable :: values(:)
+
+    value = missing_value
+    call h5open_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5open_f(integer value)")
+    call h5fopen_f("build/test-mpi-spatial-runner/output/dust_output.h5", H5F_ACC_RDONLY_F, file_id, hdferr)
+    if (hdferr /= 0) then
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dopen_f(file_id, trim(dataset_path), dataset_id, hdferr)
+    if (hdferr /= 0) then
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dget_space_f(integer value)")
+    call h5sget_simple_extent_ndims_f(space_id, dataset_rank, hdferr)
+    call require_hdf5_ok(hdferr, "h5sget_simple_extent_ndims_f(integer value)")
+    if (dataset_rank == 1) then
+      dims = 0_HSIZE_T
+      maxdims = 0_HSIZE_T
+      call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+      if (hdferr >= 0 .and. dims(1) > 0_HSIZE_T) then
+        allocate (values(int(dims(1))))
+        call h5dread_f(dataset_id, H5T_NATIVE_INTEGER, values, dims, hdferr)
+        if (hdferr == 0) value = values(1)
+      end if
+    end if
+    call h5sclose_f(space_id, hdferr)
+    call h5dclose_f(dataset_id, hdferr)
+    call h5fclose_f(file_id, hdferr)
+    call h5close_f(hdferr)
+  end function integer_1d_dataset_value
 
   real(dp) function real64_grid_dataset_sum(dataset_path) result(total)
     character(len=*), intent(in) :: dataset_path

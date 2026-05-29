@@ -2,8 +2,8 @@ program test_hdf5_io
   use drift_domain_decomposition, only: initialize_spatial_decomposition, initialize_spatial_decomposition_from_bounds, &
     t_SpatialDecomposition
   use drift_hdf5_io, only: read_field_snapshot_hdf5, read_field_snapshot_hdf5_spatial, &
-    read_charging_lut_table_hdf5_spatial, read_field_snapshot_metadata_hdf5, read_release_kernel_sampler_hdf5, &
-    write_dust_output_hdf5
+    read_charging_lut_table_hdf5, read_charging_lut_table_hdf5_spatial, read_field_snapshot_metadata_hdf5, &
+    read_release_kernel_sampler_hdf5, write_dust_output_hdf5
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_LaunchTable
@@ -17,11 +17,14 @@ program test_hdf5_io
 
   call test_dust_output_write()
   call test_dust_output_particles_only()
+  call test_dust_output_python_contract()
   call test_field_snapshot_read()
   call test_field_snapshot_metadata_and_spatial_read()
   call test_spatial_charging_lut_read()
   call test_python_field_snapshot_read()
   call test_zero_face_release_kernel_read()
+  call test_python_release_kernel_sampler_contract()
+  call test_python_charging_lut_full_read_contract()
   print *, "test_hdf5_io: all tests passed."
 
 contains
@@ -125,6 +128,134 @@ contains
     call h5fclose_f(file_id, hdferr)
     call h5close_f(hdferr)
   end subroutine test_dust_output_particles_only
+
+  subroutine test_dust_output_python_contract()
+    character(len=*), parameter :: path = "build/test_hdf5_io_dust_output_contract.h5"
+    character(len=*), parameter :: script_path = "build/test_hdf5_io_dust_output_contract.py"
+    type(t_DustParticle) :: particles(1)
+    type(t_FluxAccumulator) :: flux
+    real(dp) :: escape_boundary_count(6)
+    real(dp) :: escape_boundary_charge(6)
+    integer :: unit
+    integer :: exitstat
+
+    call initialize_contract_flux(flux)
+    particles(1)%id = 1001
+    particles(1)%radius = 1.0e-6_dp
+    particles(1)%mass = 2.0_dp
+    particles(1)%weight = 3.0_dp
+    particles(1)%source_face = 4
+    particles(1)%source_area = 5.0_dp
+    particles(1)%source_time = 6.0_dp
+    particles(1)%status = 0
+    escape_boundary_count = [1.0_dp, 2.0_dp, 3.0_dp, 4.0_dp, 5.0_dp, 6.0_dp]
+    escape_boundary_charge = 10.0_dp * escape_boundary_count
+    call write_dust_output_hdf5( &
+      path, particles, 1, flux, &
+      7.0_dp, 8.0_dp, 9.0_dp, 10.0_dp, 11.0_dp, &
+      12.0_dp, 13.0_dp, 14.0_dp, 15.0_dp, &
+      escape_boundary_count, escape_boundary_charge &
+    )
+
+    call assert_true("python available for dust_output contract", len_trim(python_executable()) > 0)
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import h5py"
+    write (unit, "(A)") "import numpy as np"
+    write (unit, "(A)") "from drift import Drift"
+    write (unit, "(A)") "from drift.io.dust_output_schema import validate_dust_output_schema"
+    write (unit, "(A)") "path = 'build/test_hdf5_io_dust_output_contract.h5'"
+    write (unit, "(A)") "validate_dust_output_schema(path)"
+    write (unit, "(A)") "with h5py.File(path, 'r') as f:"
+    write (unit, "(A)") "    assert f['grid_accumulation/generated_count'].shape == (4, 3, 2, 2)"
+    write (unit, "(A)") "    assert f['dust_density/n_d'].shape == (4, 3, 2, 2)"
+    write (unit, "(A)") "    assert f['grid/x'].shape == (4,)"
+    write (unit, "(A)") "    assert f['grid/y'].shape == (3,)"
+    write (unit, "(A)") "    assert f['grid/z'].shape == (2,)"
+    write (unit, "(A)") "    assert np.isclose(f['grid_accumulation/generated_count'][3, 2, 1, 1], 2432.0)"
+    write (unit, "(A)") "    assert np.isclose(f['dust_density/n_d'][1, 0, 1, 0], 1712.0)"
+    write (unit, "(A)") "result = Drift(path)"
+    write (unit, "(A)") "summed = result.grid_accumulation_grid('generated_count')"
+    write (unit, "(A)") "size1 = result.grid_accumulation_grid('generated_count', size_bin=1)"
+    write (unit, "(A)") "assert summed.shape == (4, 3, 2)"
+    write (unit, "(A)") "assert np.isclose(summed[3, 2, 1], 3864.0)"
+    write (unit, "(A)") "assert np.isclose(size1[3, 2, 1], 2432.0)"
+    write (unit, "(A)") "rows = result.generated_grid(nonzero=True)"
+    write (unit, "(A)") "assert rows.size == 48"
+    write (unit, "(A)") "match = rows[(rows['i'] == 3) & (rows['j'] == 2) & (rows['k'] == 1) & (rows['size_bin'] == 1)]"
+    write (unit, "(A)") "assert match.size == 1"
+    write (unit, "(A)") "assert match['cell_id'][0] == 23"
+    write (unit, "(A)") "assert np.isclose(match['generated_count'][0], 2432.0)"
+    write (unit, "(A)") "diagnostics = result.diagnostics()"
+    write (unit, "(A)") "assert np.isclose(diagnostics['total_emission_rate'], 7.0)"
+    write (unit, "(A)") "assert np.allclose(diagnostics['escape_boundary_count'], [1, 2, 3, 4, 5, 6])"
+    close (unit)
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("dust_output Python contract", exitstat, 0)
+  end subroutine test_dust_output_python_contract
+
+  subroutine initialize_contract_flux(flux)
+    type(t_FluxAccumulator), intent(inout) :: flux
+    integer :: i
+    integer :: j
+    integer :: k
+    integer :: size_slot
+    integer :: cell
+    integer :: ncell
+    integer :: slot
+    real(dp) :: value
+
+    flux%enabled = .true.
+    flux%grid_shape = [4, 3, 2]
+    flux%nsize = 2
+    flux%lower = [10.0_dp, 20.0_dp, 30.0_dp]
+    flux%spacing = [2.0_dp, 3.0_dp, 5.0_dp]
+    flux%upper = flux%lower + flux%spacing * real(flux%grid_shape, dp)
+    flux%cell_volume = product(flux%spacing)
+    ncell = product(flux%grid_shape)
+    allocate ( &
+      flux%n_d(ncell * flux%nsize), flux%rho_q(ncell * flux%nsize), &
+      flux%solid_volume_fraction(ncell * flux%nsize), &
+      flux%gamma_x(ncell * flux%nsize), flux%gamma_y(ncell * flux%nsize), flux%gamma_z(ncell * flux%nsize), &
+      flux%charge_gamma_x(ncell * flux%nsize), flux%charge_gamma_y(ncell * flux%nsize), &
+      flux%charge_gamma_z(ncell * flux%nsize), flux%volume_gamma_x(ncell * flux%nsize), &
+      flux%volume_gamma_y(ncell * flux%nsize), flux%volume_gamma_z(ncell * flux%nsize), &
+      flux%generated_count(ncell * flux%nsize), flux%generated_charge(ncell * flux%nsize), &
+      flux%generated_volume(ncell * flux%nsize), flux%impact_count(ncell * flux%nsize), &
+      flux%impact_charge(ncell * flux%nsize), flux%impact_volume(ncell * flux%nsize), &
+      flux%impact_speed(ncell * flux%nsize) &
+    )
+    do size_slot = 1, flux%nsize
+      do k = 1, flux%grid_shape(3)
+        do j = 1, flux%grid_shape(2)
+          do i = 1, flux%grid_shape(1)
+            cell = i + (j - 1) * flux%grid_shape(1) + (k - 1) * flux%grid_shape(1) * flux%grid_shape(2)
+            slot = cell + (size_slot - 1) * ncell
+            value = 1000.0_dp * real(size_slot, dp) + 100.0_dp * real(i, dp) + &
+              10.0_dp * real(j, dp) + real(k, dp)
+            flux%n_d(slot) = value + 500.0_dp
+            flux%rho_q(slot) = value + 501.0_dp
+            flux%solid_volume_fraction(slot) = value + 502.0_dp
+            flux%gamma_x(slot) = value + 503.0_dp
+            flux%gamma_y(slot) = value + 504.0_dp
+            flux%gamma_z(slot) = value + 505.0_dp
+            flux%charge_gamma_x(slot) = value + 506.0_dp
+            flux%charge_gamma_y(slot) = value + 507.0_dp
+            flux%charge_gamma_z(slot) = value + 508.0_dp
+            flux%volume_gamma_x(slot) = value + 509.0_dp
+            flux%volume_gamma_y(slot) = value + 510.0_dp
+            flux%volume_gamma_z(slot) = value + 511.0_dp
+            flux%generated_count(slot) = value
+            flux%generated_charge(slot) = value + 1.0_dp
+            flux%generated_volume(slot) = value + 2.0_dp
+            flux%impact_count(slot) = value + 3.0_dp
+            flux%impact_charge(slot) = value + 4.0_dp
+            flux%impact_volume(slot) = value + 5.0_dp
+            flux%impact_speed(slot) = value + 6.0_dp
+          end do
+        end do
+      end do
+    end do
+  end subroutine initialize_contract_flux
 
   subroutine test_field_snapshot_read()
     character(len=*), parameter :: path = "build/test_hdf5_io_field_snapshot.h5"
@@ -369,6 +500,133 @@ contains
     call assert_equal_int("zero-face release nsize", table%nsize, 1)
     call assert_close("zero-face release total rate", table%total_rate, 0.0_dp)
   end subroutine test_zero_face_release_kernel_read
+
+  subroutine test_python_release_kernel_sampler_contract()
+    character(len=*), parameter :: release_path = "build/test_python_release_kernel_contract.h5"
+    character(len=*), parameter :: script_path = "build/test_python_release_kernel_contract.py"
+    type(t_LaunchTable) :: table
+    integer :: unit
+    integer :: exitstat
+
+    call assert_true("python available for release contract", len_trim(python_executable()) > 0)
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import numpy as np"
+    write (unit, "(A)") "from drift.io import ReleaseKernels"
+    write (unit, "(A)") "kernel = ReleaseKernels.from_arrays("
+    write (unit, "(A)") "    face_id=np.array([10, 20], dtype=np.int64),"
+    write (unit, "(A)") "    source_position=np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]),"
+    write (unit, "(A)") "    source_normal=np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),"
+    write (unit, "(A)") "    source_area=np.array([2.0, 3.0]),"
+    write (unit, "(A)") "    size_bin=np.array([0, 1], dtype=np.int64),"
+    write (unit, "(A)") "    j_emit=np.array([[1.0, 2.0], [3.0, 4.0]]),"
+    write (unit, "(A)") "    source_weight=np.array([[0.5, 1.0], [1.5, 0.0]]),"
+    write (unit, "(A)") "    launch_height=np.array([[0.1, 0.2], [0.3, 0.4]]),"
+    write (unit, "(A)") "    radius=np.array([1.0e-6, 2.0e-6]),"
+    write (unit, "(A)") "    representative_id=np.array([100, 200], dtype=np.int64),"
+    write (unit, "(A)") "    representative_face_id=np.array([10, 20], dtype=np.int64),"
+    write (unit, "(A)") "    representative_velocity=np.array([[11.0, 12.0], [21.0, 22.0]]),"
+    write (unit, "(A)") "    representative_charge=np.array([[-1.0, -2.0], [-3.0, -4.0]]),"
+    write (unit, "(A)") "    assignment_face_id=np.array([10, 10, 20, 20], dtype=np.int64),"
+    write (unit, "(A)") "    assignment_representative_id=np.array([200, 100, 100, 200], dtype=np.int64),"
+    write (unit, "(A)") "    assignment_rank=np.array([0, 0, 0, 0], dtype=np.int64),"
+    write (unit, "(A)") "    assignment_weight=np.array([0.25, 0.75, 2.0, 0.0]),"
+    write (unit, "(A)") "    assignment_distance=np.array([0.1, 0.2, 0.3, 0.4]),"
+    write (unit, "(A)") ")"
+    write (unit, "(A)") "kernel.write('build/test_python_release_kernel_contract.h5')"
+    close (unit)
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("create Python release contract fixture", exitstat, 0)
+
+    call read_release_kernel_sampler_hdf5(release_path, source_scale=10.0_dp, table=table)
+    call assert_true("release contract table enabled", table%enabled)
+    call assert_equal_int("release contract face count", table%count, 2)
+    call assert_equal_int("release contract nsize", table%nsize, 2)
+    call assert_equal_int("release contract nrep", table%nrep, 2)
+    call assert_equal_int("release contract nassign", table%nassign, 3)
+    call assert_equal_int("release contract first face id", table%source_face(1), 10)
+    call assert_equal_int("release contract second size bin", table%size_bin(2), 1)
+    call assert_close("release contract source position", table%source_position(2, 3), 6.0_dp)
+    call assert_close("release contract radius", table%radius(2), 2.0e-6_dp)
+    call assert_close("release contract rate 1", table%face_size_rate(1), 10.0_dp)
+    call assert_close("release contract rate 2", table%face_size_rate(2), 40.0_dp)
+    call assert_close("release contract rate 3", table%face_size_rate(3), 135.0_dp)
+    call assert_close("release contract rate 4", table%face_size_rate(4), 0.0_dp)
+    call assert_close("release contract cdf 4", table%face_size_cdf(4), 185.0_dp)
+    call assert_close("release contract total rate", table%total_rate, 185.0_dp)
+    call assert_close("release contract representative velocity", table%representative_velocity(2, 1), 21.0_dp)
+    call assert_equal_int("release contract face1 assignment start", table%assignment_start(1), 1)
+    call assert_equal_int("release contract face1 assignment end", table%assignment_end(1), 2)
+    call assert_equal_int("release contract face2 assignment start", table%assignment_start(2), 3)
+    call assert_equal_int("release contract face2 assignment end", table%assignment_end(2), 3)
+    call assert_equal_int("release contract assignment rep 1", table%assignment_rep_slot(1), 2)
+    call assert_equal_int("release contract assignment rep 2", table%assignment_rep_slot(2), 1)
+    call assert_equal_int("release contract assignment rep 3", table%assignment_rep_slot(3), 1)
+    call assert_close("release contract assignment cdf 1", table%assignment_cdf(1), 0.25_dp)
+    call assert_close("release contract assignment cdf 2", table%assignment_cdf(2), 1.0_dp)
+    call assert_close("release contract assignment cdf 3", table%assignment_cdf(3), 2.0_dp)
+  end subroutine test_python_release_kernel_sampler_contract
+
+  subroutine test_python_charging_lut_full_read_contract()
+    character(len=*), parameter :: lut_path = "build/test_python_charging_lut_contract.h5"
+    character(len=*), parameter :: release_path = "build/test_python_charging_release_contract.h5"
+    character(len=*), parameter :: script_path = "build/test_python_charging_lut_contract.py"
+    type(t_FieldGrid) :: field_grid
+    type(t_ChargingTable) :: table
+    integer :: unit
+    integer :: exitstat
+
+    call assert_true("python available for charging contract", len_trim(python_executable()) > 0)
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import numpy as np"
+    write (unit, "(A)") "from drift.io import ChargingLUT, ReleaseKernels"
+    write (unit, "(A)") "lut = ChargingLUT.from_arrays("
+    write (unit, "(A)") "    psi_grid=np.array([-1.0, 0.0, 1.0]),"
+    write (unit, "(A)") "    j_e=np.zeros((2, 3), dtype=np.float64),"
+    write (unit, "(A)") "    j_i=np.zeros((2, 3), dtype=np.float64),"
+    write (unit, "(A)") "    psi_eq=np.array([[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]]),"
+    write (unit, "(A)") "    tau_q=np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]),"
+    write (unit, "(A)") ")"
+    write (unit, "(A)") "lut.write('build/test_python_charging_lut_contract.h5')"
+    write (unit, "(A)") "kernel = ReleaseKernels.from_arrays("
+    write (unit, "(A)") "    face_id=np.array([0], dtype=np.int64),"
+    write (unit, "(A)") "    source_position=np.array([[0.0, 0.0, 0.0]]),"
+    write (unit, "(A)") "    source_normal=np.array([[1.0, 0.0, 0.0]]),"
+    write (unit, "(A)") "    source_area=np.array([1.0]),"
+    write (unit, "(A)") "    size_bin=np.array([0, 1, 2], dtype=np.int64),"
+    write (unit, "(A)") "    j_emit=np.ones((1, 3), dtype=np.float64),"
+    write (unit, "(A)") "    radius=np.array([1.0e-6, 2.0e-6, 3.0e-6]),"
+    write (unit, "(A)") ")"
+    write (unit, "(A)") "kernel.write('build/test_python_charging_release_contract.h5')"
+    close (unit)
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("create Python charging contract fixture", exitstat, 0)
+
+    field_grid%enabled = .true.
+    field_grid%shape = [2, 1, 1]
+    field_grid%lower = [5.0_dp, 6.0_dp, 7.0_dp]
+    field_grid%spacing = [0.5_dp, 1.0_dp, 2.0_dp]
+    call read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table)
+
+    call assert_true("charging contract enabled", table%enabled)
+    call assert_equal_int("charging contract nx", table%shape(1), 2)
+    call assert_equal_int("charging contract ny", table%shape(2), 1)
+    call assert_equal_int("charging contract nz", table%shape(3), 1)
+    call assert_equal_int("charging contract nsize", table%nsize, 3)
+    call assert_close_vec("charging contract lower", table%lower, field_grid%lower)
+    call assert_close_vec("charging contract spacing", table%spacing, field_grid%spacing)
+    call assert_close("charging contract psi node1 size1", table%psi_eq(1), 10.0_dp)
+    call assert_close("charging contract psi node2 size1", table%psi_eq(2), 40.0_dp)
+    call assert_close("charging contract psi node1 size2", table%psi_eq(3), 20.0_dp)
+    call assert_close("charging contract psi node2 size2", table%psi_eq(4), 50.0_dp)
+    call assert_close("charging contract psi node1 size3", table%psi_eq(5), 30.0_dp)
+    call assert_close("charging contract psi node2 size3", table%psi_eq(6), 60.0_dp)
+    call assert_close("charging contract tau node1 size1", table%tau_q(1), 1.0_dp)
+    call assert_close("charging contract tau node2 size1", table%tau_q(2), 4.0_dp)
+    call assert_close("charging contract tau node1 size2", table%tau_q(3), 2.0_dp)
+    call assert_close("charging contract tau node2 size2", table%tau_q(4), 5.0_dp)
+    call assert_close("charging contract tau node1 size3", table%tau_q(5), 3.0_dp)
+    call assert_close("charging contract tau node2 size3", table%tau_q(6), 6.0_dp)
+  end subroutine test_python_charging_lut_full_read_contract
 
   character(len=256) function python_executable() result(command)
     logical :: exists

@@ -5,8 +5,9 @@ program test_ohhelp_regions
     t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_ohhelp, only: oh_particle
-  use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, copy_ohhelp_primary_flux_to_local, &
-    reduce_ohhelp_region_flux, refresh_ohhelp_region_inputs, t_OhhelpRegionSet
+  use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, copy_ohhelp_primary_diagnostics_to_local, &
+    copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, reduce_ohhelp_region_flux, &
+    refresh_ohhelp_region_inputs, t_OhhelpRegionSet
   use drift_ohhelp_spatial, only: sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
   use drift_simulation_particles, only: advance_active_particles_for_regions, t_ParticleAdvanceOptions
@@ -66,6 +67,7 @@ program test_ohhelp_regions
   call assert_region_finbound("secondary finbound clone", regions%finbound_geometry(2))
   call test_region_refresh(global_shape, nodes, sdoms, field_grid, charging_table, flux, finbound_geometry)
   call test_primary_flux_copy(regions)
+  call test_region_accumulator_handoff()
   call test_region_particle_ranges(regions)
   call test_region_particle_buffer_pack(field_grid)
   call test_region_particle_advancement(regions)
@@ -287,6 +289,65 @@ contains
     call assert_close("copy primary generated", target%generated_count(1), regions%flux(1)%generated_count(1))
     call assert_close("copy primary impact", target%impact_count(1), regions%flux(1)%impact_count(1))
   end subroutine test_primary_flux_copy
+
+  subroutine test_region_accumulator_handoff()
+    type(t_OhhelpRegionSet) :: handoff_regions
+    type(t_FluxAccumulator) :: template_flux
+    type(t_FluxAccumulator) :: target
+    real(dp) :: escape_boundary_count(6)
+    real(dp) :: escape_boundary_charge(6)
+    real(dp) :: impact_boundary_count(6)
+    real(dp) :: impact_boundary_charge(6)
+    real(dp) :: impact_boundary_volume(6)
+    real(dp) :: total_escape_weight
+    real(dp) :: total_impact_weight
+
+    call initialize_flux(template_flux)
+    handoff_regions%active = [.true., .true.]
+    handoff_regions%flux(1) = template_flux
+    handoff_regions%flux(2) = template_flux
+    target = template_flux
+    call zero_flux(handoff_regions%flux(1))
+    call zero_flux(handoff_regions%flux(2))
+    call zero_flux(target)
+
+    handoff_regions%flux(1)%generated_count(1) = 10.0_dp
+    handoff_regions%flux(1)%impact_count(1) = 20.0_dp
+    handoff_regions%flux(2)%generated_count(1) = 2.5_dp
+    handoff_regions%flux(2)%impact_count(1) = 3.5_dp
+    handoff_regions%escape_boundary_count(2, 1) = 4.0_dp
+    handoff_regions%escape_boundary_count(2, 2) = 5.0_dp
+    handoff_regions%escape_boundary_charge(2, 1) = 6.0_dp
+    handoff_regions%escape_boundary_charge(2, 2) = 7.0_dp
+    handoff_regions%impact_boundary_count(3, 1) = 8.0_dp
+    handoff_regions%impact_boundary_count(3, 2) = 9.0_dp
+    handoff_regions%impact_boundary_charge(3, 1) = 10.0_dp
+    handoff_regions%impact_boundary_charge(3, 2) = 11.0_dp
+    handoff_regions%impact_boundary_volume(3, 1) = 12.0_dp
+    handoff_regions%impact_boundary_volume(3, 2) = 13.0_dp
+    handoff_regions%total_escape_weight = [14.0_dp, 15.0_dp]
+    handoff_regions%total_impact_weight = [16.0_dp, 17.0_dp]
+
+    call reduce_ohhelp_region_flux(handoff_regions)
+    call merge_ohhelp_region_diagnostics(handoff_regions)
+    call copy_ohhelp_primary_flux_to_local(handoff_regions, target)
+    call copy_ohhelp_primary_diagnostics_to_local( &
+      handoff_regions, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+      impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+    )
+
+    call assert_close("handoff generated sum", target%generated_count(1), 12.5_dp)
+    call assert_close("handoff impact sum", target%impact_count(1), 23.5_dp)
+    call assert_close("handoff secondary generated zeroed", handoff_regions%flux(2)%generated_count(1), 0.0_dp)
+    call assert_close("handoff escape count sum", escape_boundary_count(2), 9.0_dp)
+    call assert_close("handoff escape charge sum", escape_boundary_charge(2), 13.0_dp)
+    call assert_close("handoff impact count sum", impact_boundary_count(3), 17.0_dp)
+    call assert_close("handoff impact charge sum", impact_boundary_charge(3), 21.0_dp)
+    call assert_close("handoff impact volume sum", impact_boundary_volume(3), 25.0_dp)
+    call assert_close("handoff total escape sum", total_escape_weight, 29.0_dp)
+    call assert_close("handoff total impact sum", total_impact_weight, 33.0_dp)
+    call assert_close("handoff secondary diagnostics zeroed", handoff_regions%total_escape_weight(2), 0.0_dp)
+  end subroutine test_region_accumulator_handoff
 
   subroutine test_region_particle_ranges(regions)
     type(t_OhhelpRegionSet), intent(in) :: regions

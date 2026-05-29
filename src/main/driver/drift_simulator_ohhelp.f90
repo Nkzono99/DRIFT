@@ -26,6 +26,7 @@ module drift_simulator_ohhelp
   private
 
   public :: advance_ohhelp_particle_buffer
+  public :: handoff_ohhelp_accumulators
   public :: inject_ohhelp_particles_to_primary
   public :: materialize_ohhelp_particle_view
   public :: prepare_ohhelp_for_output
@@ -48,14 +49,34 @@ contains
     real(dp), intent(inout) :: impact_boundary_volume(6)
     real(dp), intent(inout) :: total_impact_weight
 
+    call handoff_ohhelp_accumulators( &
+      regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+      impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+    )
+  end subroutine prepare_ohhelp_for_output
+
+  subroutine handoff_ohhelp_accumulators( &
+    regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+    impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+  )
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+    type(t_FluxAccumulator), intent(inout) :: flux
+    real(dp), intent(inout) :: escape_boundary_count(6)
+    real(dp), intent(inout) :: escape_boundary_charge(6)
+    real(dp), intent(inout) :: total_escape_weight
+    real(dp), intent(inout) :: impact_boundary_count(6)
+    real(dp), intent(inout) :: impact_boundary_charge(6)
+    real(dp), intent(inout) :: impact_boundary_volume(6)
+    real(dp), intent(inout) :: total_impact_weight
+
     call reduce_ohhelp_region_flux(regions, collective=.true.)
-    call merge_ohhelp_region_diagnostics(regions)
+    call merge_ohhelp_region_diagnostics(regions, collective=.true.)
     call copy_ohhelp_primary_flux_to_local(regions, flux)
     call copy_ohhelp_primary_diagnostics_to_local( &
       regions, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
       impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
     )
-  end subroutine prepare_ohhelp_for_output
+  end subroutine handoff_ohhelp_accumulators
 
   subroutine inject_ohhelp_particles_to_primary( &
     config, launch_table, ohhelp_state, ownership_field_grid, nodes, next_particle_id, step, generated_count, &

@@ -105,7 +105,7 @@ contains
     write (unit, "(A)") "[time]"
     write (unit, "(A)") "dt = 0.6"
     write (unit, "(A)") "max_steps = 4"
-    write (unit, "(A)") "output_interval = 1"
+    write (unit, "(A)") "output_interval = 10"
     write (unit, "(A)") "[fields]"
     write (unit, "(A)") "field_snapshot = ""field_snapshot.h5"""
     write (unit, "(A)") "[forces]"
@@ -309,6 +309,8 @@ contains
     integer(HSIZE_T) :: maxdims1(1)
     integer :: hdferr
     integer :: rank
+    real(dp) :: final_generated
+    real(dp) :: first_record_generated
     logical :: exists
 
     count = 0
@@ -382,7 +384,68 @@ contains
     call require_hdf5_ok(hdferr, "h5fclose_f(shared final)")
     call h5close_f(hdferr)
     call require_hdf5_ok(hdferr, "h5close_f(shared final)")
+
+    first_record_generated = real64_grid_dataset_sum("/records/record_000000/grid_accumulation/generated_count")
+    final_generated = real64_grid_dataset_sum("/grid_accumulation/generated_count")
+    if (first_record_generated < 0.0_dp) count = count + 1
+    if (final_generated < 0.0_dp) count = count + 1
+    if (final_generated <= first_record_generated + 0.1_dp) count = count + 1
   end function shared_final_failures
+
+  real(dp) function real64_grid_dataset_sum(dataset_path) result(total)
+    character(len=*), intent(in) :: dataset_path
+    integer(HID_T) :: file_id
+    integer(HID_T) :: dataset_id
+    integer(HID_T) :: space_id
+    integer(HSIZE_T) :: dims(4)
+    integer(HSIZE_T) :: maxdims(4)
+    integer :: hdferr
+    integer :: dataset_rank
+    real(dp), allocatable :: values(:, :, :, :)
+
+    total = -1.0_dp
+    call h5open_f(hdferr)
+    call require_hdf5_ok(hdferr, "h5open_f(sum)")
+    call h5fopen_f("build/test-mpi-spatial-runner/output/dust_output.h5", H5F_ACC_RDONLY_F, file_id, hdferr)
+    if (hdferr /= 0) then
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dopen_f(file_id, trim(dataset_path), dataset_id, hdferr)
+    if (hdferr /= 0) then
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    call h5dget_space_f(dataset_id, space_id, hdferr)
+    call require_hdf5_ok(hdferr, "h5dget_space_f(sum)")
+    call h5sget_simple_extent_ndims_f(space_id, dataset_rank, hdferr)
+    call require_hdf5_ok(hdferr, "h5sget_simple_extent_ndims_f(sum)")
+    if (dataset_rank /= 4) then
+      call h5sclose_f(space_id, hdferr)
+      call h5dclose_f(dataset_id, hdferr)
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    dims = 0_HSIZE_T
+    maxdims = 0_HSIZE_T
+    call h5sget_simple_extent_dims_f(space_id, dims, maxdims, hdferr)
+    if (hdferr < 0) then
+      call h5sclose_f(space_id, hdferr)
+      call h5dclose_f(dataset_id, hdferr)
+      call h5fclose_f(file_id, hdferr)
+      call h5close_f(hdferr)
+      return
+    end if
+    allocate (values(int(dims(1)), int(dims(2)), int(dims(3)), int(dims(4))))
+    call h5dread_f(dataset_id, H5T_NATIVE_DOUBLE, values, dims, hdferr)
+    if (hdferr == 0) total = sum(values)
+    call h5sclose_f(space_id, hdferr)
+    call h5dclose_f(dataset_id, hdferr)
+    call h5fclose_f(file_id, hdferr)
+    call h5close_f(hdferr)
+  end function real64_grid_dataset_sum
 
 #else
   implicit none

@@ -903,18 +903,23 @@ contains
     end associate
   end subroutine copy_ohhelp_primary_flux_to_local
 
-  subroutine merge_ohhelp_region_diagnostics(regions)
+  subroutine merge_ohhelp_region_diagnostics(regions, collective)
     type(t_OhhelpRegionSet), intent(inout) :: regions
+    logical, intent(in), optional :: collective
+    logical :: use_collective
 
     if (.not. regions%active(OHHELP_PRIMARY)) return
 
-    call merge_boundary_diagnostics(regions%escape_boundary_count, regions%active(OHHELP_SECONDARY))
-    call merge_boundary_diagnostics(regions%escape_boundary_charge, regions%active(OHHELP_SECONDARY))
-    call merge_boundary_diagnostics(regions%impact_boundary_count, regions%active(OHHELP_SECONDARY))
-    call merge_boundary_diagnostics(regions%impact_boundary_charge, regions%active(OHHELP_SECONDARY))
-    call merge_boundary_diagnostics(regions%impact_boundary_volume, regions%active(OHHELP_SECONDARY))
-    call merge_scalar_diagnostic(regions%total_escape_weight, regions%active(OHHELP_SECONDARY))
-    call merge_scalar_diagnostic(regions%total_impact_weight, regions%active(OHHELP_SECONDARY))
+    use_collective = .false.
+    if (present(collective)) use_collective = collective
+
+    call merge_boundary_diagnostics(regions%escape_boundary_count, regions%active(OHHELP_SECONDARY), use_collective)
+    call merge_boundary_diagnostics(regions%escape_boundary_charge, regions%active(OHHELP_SECONDARY), use_collective)
+    call merge_boundary_diagnostics(regions%impact_boundary_count, regions%active(OHHELP_SECONDARY), use_collective)
+    call merge_boundary_diagnostics(regions%impact_boundary_charge, regions%active(OHHELP_SECONDARY), use_collective)
+    call merge_boundary_diagnostics(regions%impact_boundary_volume, regions%active(OHHELP_SECONDARY), use_collective)
+    call merge_scalar_diagnostic(regions%total_escape_weight, regions%active(OHHELP_SECONDARY), use_collective)
+    call merge_scalar_diagnostic(regions%total_impact_weight, regions%active(OHHELP_SECONDARY), use_collective)
   end subroutine merge_ohhelp_region_diagnostics
 
   subroutine copy_ohhelp_primary_diagnostics_to_local( &
@@ -963,19 +968,44 @@ contains
     end if
   end subroutine reduce_region_flux_array
 
-  subroutine merge_boundary_diagnostics(values, secondary_active)
+  subroutine merge_boundary_diagnostics(values, secondary_active, collective)
     real(dp), intent(inout) :: values(6, OHHELP_REGION_COUNT)
     logical, intent(in) :: secondary_active
+    logical, intent(in) :: collective
+    real(dp) :: empty(0)
 
-    if (secondary_active) values(:, OHHELP_PRIMARY) = values(:, OHHELP_PRIMARY) + values(:, OHHELP_SECONDARY)
+    if (collective) then
+      if (secondary_active) then
+        call ohhelp_reduce_real_sum(values(:, OHHELP_PRIMARY), values(:, OHHELP_SECONDARY))
+      else
+        call ohhelp_reduce_real_sum(values(:, OHHELP_PRIMARY), empty)
+      end if
+    else if (secondary_active) then
+      values(:, OHHELP_PRIMARY) = values(:, OHHELP_PRIMARY) + values(:, OHHELP_SECONDARY)
+    end if
     values(:, OHHELP_SECONDARY) = 0.0_dp
   end subroutine merge_boundary_diagnostics
 
-  subroutine merge_scalar_diagnostic(values, secondary_active)
+  subroutine merge_scalar_diagnostic(values, secondary_active, collective)
     real(dp), intent(inout) :: values(OHHELP_REGION_COUNT)
     logical, intent(in) :: secondary_active
+    logical, intent(in) :: collective
+    real(dp) :: primary(1)
+    real(dp) :: secondary(1)
+    real(dp) :: empty(0)
 
-    if (secondary_active) values(OHHELP_PRIMARY) = values(OHHELP_PRIMARY) + values(OHHELP_SECONDARY)
+    if (collective) then
+      primary = [values(OHHELP_PRIMARY)]
+      if (secondary_active) then
+        secondary = [values(OHHELP_SECONDARY)]
+        call ohhelp_reduce_real_sum(primary, secondary)
+      else
+        call ohhelp_reduce_real_sum(primary, empty)
+      end if
+      values(OHHELP_PRIMARY) = primary(1)
+    else if (secondary_active) then
+      values(OHHELP_PRIMARY) = values(OHHELP_PRIMARY) + values(OHHELP_SECONDARY)
+    end if
     values(OHHELP_SECONDARY) = 0.0_dp
   end subroutine merge_scalar_diagnostic
 

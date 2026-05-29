@@ -22,7 +22,7 @@ module drift_simulator
   use drift_simulator_output, only: flush_hdf5_record_if_requested, write_hdf5_output_if_requested, &
     write_text_diagnostics
   use drift_simulator_ohhelp, only: advance_ohhelp_particle_buffer, inject_ohhelp_particles_to_primary, &
-    materialize_ohhelp_particle_view, prepare_ohhelp_for_output, &
+    handoff_ohhelp_accumulators, materialize_ohhelp_particle_view, prepare_ohhelp_for_output, &
     sync_ohhelp_particles_before_advance, transbound_ohhelp_particle_buffer
   use drift_simulation_types, only: t_ChargingTable, t_DriftSimulation, t_FieldGrid, t_FluxAccumulator, &
     t_LaunchTable, t_SurfaceMesh
@@ -263,6 +263,13 @@ contains
       end if
       if (source_emission_step_active(config, step)) then
         phase_start_seconds = wall_time_seconds()
+        ! OhHelp may require an immediate bcast/refresh after transbound.  Flush
+        ! dynamic accumulators before entering that protocol state so refresh can
+        ! rebuild static field/charging buffers without dropping secondary work.
+        call handoff_ohhelp_accumulators( &
+          ohhelp_regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+          impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+        )
         call transbound_ohhelp_particle_buffer( &
           ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
         )
@@ -334,6 +341,12 @@ contains
         ohhelp_state, ohhelp_peak_primary_count, ohhelp_peak_secondary_count, ohhelp_peak_total_count &
       )
       phase_start_seconds = wall_time_seconds()
+      ! See the source-emission transbound path above: dynamic reductions must
+      ! complete before OhHelp can switch into the bcast-required refresh state.
+      call handoff_ohhelp_accumulators( &
+        ohhelp_regions, flux, escape_boundary_count, escape_boundary_charge, total_escape_weight, &
+        impact_boundary_count, impact_boundary_charge, impact_boundary_volume, total_impact_weight &
+      )
       call transbound_ohhelp_particle_buffer( &
         ohhelp_state, ohhelp_mode, ohhelp_refresh_required, refresh_counts=.false. &
       )

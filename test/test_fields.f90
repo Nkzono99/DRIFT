@@ -25,6 +25,7 @@ contains
     type(t_FieldGrid) :: field_grid
     type(t_UniformField) :: uniform_field
     real(dp) :: electric(3)
+    real(dp) :: coordinate(3)
     real(dp) :: value
     integer :: i
     integer :: j
@@ -52,7 +53,8 @@ contains
     end do
 
     uniform_field%electric = [9.0_dp, 9.0_dp, 9.0_dp]
-    electric = electric_at(uniform_field, field_grid, [1.0_dp, 0.6_dp, 0.7_dp])
+    coordinate = [1.0_dp, 0.6_dp, 0.7_dp]
+    electric = electric_at(uniform_field, field_grid, coordinate)
 
     call assert_close_vec("component-offset electric interpolation", electric, [3.5_dp, 25.5_dp, 215.0_dp])
   end subroutine test_electric_component_offsets
@@ -106,6 +108,7 @@ contains
     type(t_FieldGrid) :: field_grid
     type(t_UniformField) :: uniform_field
     real(dp) :: electric(3)
+    real(dp) :: coordinate(3)
     real(dp) :: value
     integer :: i
     integer :: j
@@ -140,7 +143,8 @@ contains
     end do
 
     uniform_field%electric = [9.0_dp, 9.0_dp, 9.0_dp]
-    electric = electric_at(uniform_field, field_grid, [1.0_dp, 0.6_dp, 0.7_dp])
+    coordinate = [1.0_dp, 0.6_dp, 0.7_dp]
+    electric = electric_at(uniform_field, field_grid, coordinate)
 
     call assert_close_vec("OhHelp-layout electric interpolation", electric, [3.5_dp, 25.5_dp, 215.0_dp])
   end subroutine test_electric_ohhelp_layout
@@ -149,6 +153,7 @@ contains
     type(t_ChargingTable) :: table
     real(dp) :: psi_eq
     real(dp) :: tau_q
+    real(dp) :: coordinate(3)
     integer :: i
     integer :: j
     integer :: k
@@ -170,7 +175,8 @@ contains
       end do
     end do
 
-    call charging_values_at(table, [0.5_dp, 0.5_dp, 0.5_dp], 0, psi_eq, tau_q)
+    coordinate = [0.5_dp, 0.5_dp, 0.5_dp]
+    call charging_values_at(table, coordinate, 0, psi_eq, tau_q)
 
     call assert_close("charging psi trilinear", psi_eq, 1.5_dp)
     call assert_close("charging tau trilinear", tau_q, 15.0_dp)
@@ -230,6 +236,7 @@ contains
     integer :: iy
     integer :: iz
     real(dp) :: value
+    real(dp) :: coordinate(3)
 
     table%enabled = .true.
     table%shape = [2, 2, 2]
@@ -254,7 +261,8 @@ contains
       end do
     end do
 
-    call charging_values_at(table, [0.5_dp, 0.5_dp, 0.5_dp], 0, psi_eq, tau_q)
+    coordinate = [0.5_dp, 0.5_dp, 0.5_dp]
+    call charging_values_at(table, coordinate, 0, psi_eq, tau_q)
 
     call assert_close("OhHelp-layout charging psi trilinear", psi_eq, 1.5_dp)
     call assert_close("OhHelp-layout charging tau trilinear", tau_q, 15.0_dp)

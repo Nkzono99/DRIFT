@@ -656,6 +656,10 @@ contains
     type(t_ChargingTable) :: partial_table
     integer :: unit
     integer :: exitstat
+    integer :: nodes(3)
+    integer :: partial_nodes(3)
+    integer :: partial_lower(3)
+    integer :: partial_upper(3)
 
     open (newunit=unit, file=script_path, status="replace", action="write")
     write (unit, "(A)") "import h5py"
@@ -680,7 +684,8 @@ contains
     field_grid%shape = [4, 3, 2]
     field_grid%lower = [10.0_dp, 20.0_dp, 30.0_dp]
     field_grid%spacing = [2.0_dp, 3.0_dp, 5.0_dp]
-    call initialize_spatial_decomposition(field_grid%shape, [2, 1, 1], 1, decomp, ghost_width=1)
+    nodes = [2, 1, 1]
+    call initialize_spatial_decomposition(field_grid%shape, nodes, 1, decomp, ghost_width=1)
     call read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, table, include_ghost=.false.)
 
     call assert_true("spatial charging enabled", table%enabled)
@@ -693,8 +698,11 @@ contains
     call assert_close("spatial charging first psi size 2", table%psi_eq(13), 1002.0_dp)
     call assert_close("spatial charging first tau", table%tau_q(1), 12.0_dp)
 
+    partial_nodes = [1, 1, 1]
+    partial_lower = [2, 2, 1]
+    partial_upper = [3, 3, 2]
     call initialize_spatial_decomposition_from_bounds( &
-      field_grid%shape, [1, 1, 1], 0, [2, 2, 1], [3, 3, 2], decomp, ghost_width=0 &
+      field_grid%shape, partial_nodes, 0, partial_lower, partial_upper, decomp, ghost_width=0 &
     )
     call read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, partial_table, include_ghost=.false.)
 

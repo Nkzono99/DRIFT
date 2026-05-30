@@ -18,6 +18,8 @@ contains
   subroutine test_flux_segment_cic_midpoint()
     type(t_FluxAccumulator) :: flux
     type(t_DustParticle) :: particle
+    real(dp) :: segment_start(3)
+    logical :: periodic_axes(3)
 
     flux%enabled = .true.
     flux%grid_shape = [2, 1, 1]
@@ -50,9 +52,11 @@ contains
     particle%charge = 3.0_dp
     particle%radius = 0.0_dp
     particle%size_bin = 0
+    segment_start = [1.0_dp, 0.5_dp, 0.5_dp]
+    periodic_axes = [.false., .false., .false.]
 
     call accumulate_flux_segment( &
-      flux, [1.0_dp, 0.5_dp, 0.5_dp], particle, 2.0_dp, [.false., .false., .false.] &
+      flux, segment_start, particle, 2.0_dp, periodic_axes &
     )
 
     call assert_close("flux CIC n_d cell 1", flux%n_d(1), 1.0_dp)
@@ -70,6 +74,9 @@ contains
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
     real(dp) :: expected_charge
+    real(dp) :: segment_start(3)
+    real(dp) :: size_radius(1)
+    logical :: periodic_axes(3)
 
     flux%enabled = .true.
     flux%grid_shape = [1, 1, 1]
@@ -89,7 +96,8 @@ contains
     table%psi_eq = 2.0_dp
     table%tau_q = 1.0_dp
 
-    call configure_flux_equilibrium_charge(flux, size_radius=[2.0e-6_dp], charging_table=table)
+    size_radius = [2.0e-6_dp]
+    call configure_flux_equilibrium_charge(flux, size_radius=size_radius, charging_table=table)
     expected_charge = 4.0_dp * pi * epsilon_0 * 2.0e-6_dp * 2.0_dp
     call assert_close("equilibrium flux charge table", flux%equilibrium_charge(1), expected_charge)
 
@@ -98,10 +106,12 @@ contains
     particle%charge = 99.0_dp
     particle%radius = 2.0e-6_dp
     particle%size_bin = 0
+    segment_start = [0.25_dp, 0.5_dp, 0.5_dp]
+    periodic_axes = [.false., .false., .false.]
 
     call accumulate_grid_generation_cic(flux, particle)
     call accumulate_flux_segment( &
-      flux, [0.25_dp, 0.5_dp, 0.5_dp], particle, 1.0_dp, [.false., .false., .false.] &
+      flux, segment_start, particle, 1.0_dp, periodic_axes &
     )
 
     call assert_close("equilibrium generated count deposits", flux%generated_count(1), 1.0_dp)

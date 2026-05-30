@@ -60,6 +60,8 @@ contains
     real(dp) :: surface_position_si(3)
     real(dp) :: displacement(3)
     real(dp) :: displacement_si(3)
+    real(dp) :: domain_lower_coordinate(3)
+    real(dp) :: domain_upper_coordinate(3)
     real(dp) :: segment_dt
     real(dp) :: hit_fraction
     integer :: boundary
@@ -147,9 +149,10 @@ contains
       end if
     end if
     if (options%domain_configured) then
+      domain_lower_coordinate = si_position_to_grid_coordinate(units, options%domain_lower)
+      domain_upper_coordinate = si_position_to_grid_coordinate(units, options%domain_upper)
       call first_domain_boundary_intersection( &
-        old_coordinate, new_coordinate, si_position_to_grid_coordinate(units, options%domain_lower), &
-        si_position_to_grid_coordinate(units, options%domain_upper), options%periodic_axes, &
+        old_coordinate, new_coordinate, domain_lower_coordinate, domain_upper_coordinate, options%periodic_axes, &
         boundary, hit_position, hit_fraction &
       )
       if (boundary > 0) then
@@ -441,7 +444,8 @@ contains
     integer :: axis
     real(dp) :: span
 
-    position = grid_coordinate_to_si_position(units, [particle%x, particle%y, particle%z])
+    coordinate = [particle%x, particle%y, particle%z]
+    position = grid_coordinate_to_si_position(units, coordinate)
     do axis = 1, 3
       span = domain_upper(axis) - domain_lower(axis)
       if (periodic_axes(axis) .and. span > 0.0_dp) then

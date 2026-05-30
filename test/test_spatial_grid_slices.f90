@@ -8,8 +8,12 @@ program test_spatial_grid_slices
   implicit none
 
   type(t_SpatialDecomposition) :: decomp
+  integer :: global_shape(3)
+  integer :: nodes(3)
 
-  call initialize_spatial_decomposition([4, 3, 2], [2, 1, 1], 1, decomp, ghost_width=1)
+  global_shape = [4, 3, 2]
+  nodes = [2, 1, 1]
+  call initialize_spatial_decomposition(global_shape, nodes, 1, decomp, ghost_width=1)
   call test_field_grid_geometry_copy()
   call test_field_grid_slice(decomp)
   call test_charging_table_slice(decomp)

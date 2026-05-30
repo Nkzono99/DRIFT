@@ -32,8 +32,12 @@ contains
   subroutine test_kinetic_energy()
     use drift_particle, only: t_DustParticle
     type(t_DustParticle) :: particle
+    real(dp) :: position(3)
+    real(dp) :: velocity(3)
 
-    particle = make_dust_particle([0.0_dp, 0.0_dp, 0.0_dp], [3.0_dp, 4.0_dp, 0.0_dp], mass=2.0_dp)
+    position = [0.0_dp, 0.0_dp, 0.0_dp]
+    velocity = [3.0_dp, 4.0_dp, 0.0_dp]
+    particle = make_dust_particle(position, velocity, mass=2.0_dp)
     call assert_close("kinetic energy", kinetic_energy(particle), 25.0_dp)
   end subroutine test_kinetic_energy
 
@@ -42,9 +46,12 @@ contains
     type(t_DustParticle) :: particle
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp), parameter :: epsilon_0 = 8.8541878128e-12_dp
+    real(dp) :: position(3)
+    real(dp) :: velocity(3)
 
-    particle = make_dust_particle([0.0_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 0.0_dp], &
-      radius=2.0e-6_dp, charge=4.0e-15_dp)
+    position = [0.0_dp, 0.0_dp, 0.0_dp]
+    velocity = [0.0_dp, 0.0_dp, 0.0_dp]
+    particle = make_dust_particle(position, velocity, radius=2.0e-6_dp, charge=4.0e-15_dp)
     call assert_close("particle potential", particle_potential(particle), &
       particle%charge / (4.0_dp * pi * epsilon_0 * particle%radius))
 

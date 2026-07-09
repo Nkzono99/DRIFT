@@ -23,6 +23,7 @@ class _LutInterpolationArrays:
     tau_q: np.ndarray | None
     psi_eq: np.ndarray | None
     equilibrium_status: np.ndarray | None
+    solver_status: np.ndarray | None
     statistical_error: np.ndarray | None
 
 
@@ -127,6 +128,7 @@ def _allocate_lut_arrays(sparse_lut: ChargingLUT, total: int) -> _LutInterpolati
         tau_q=None if sparse_lut.tau_q is None else np.empty((total, *sparse_lut.tau_q.shape[1:]), dtype=np.float64),
         psi_eq=None if sparse_lut.psi_eq is None else np.empty((total, *sparse_lut.psi_eq.shape[1:]), dtype=np.float64),
         equilibrium_status=None if sparse_lut.equilibrium_status is None else np.empty(total, dtype=np.int32),
+        solver_status=None if sparse_lut.solver_status is None else np.empty(shape, dtype=np.int32),
         statistical_error=None if sparse_lut.statistical_error is None else np.empty(shape, dtype=np.float64),
     )
 
@@ -152,6 +154,8 @@ def _fill_lut_chunk(
         arrays.statistical_error[target] = weighted_rows(weight, sparse_lut.statistical_error[index])
     if arrays.equilibrium_status is not None and sparse_lut.equilibrium_status is not None:
         arrays.equilibrium_status[target] = sparse_lut.equilibrium_status[index[:, 0]]
+    if arrays.solver_status is not None and sparse_lut.solver_status is not None:
+        arrays.solver_status[target] = sparse_lut.solver_status[index[:, 0]]
 
 
 def _lut_from_interpolated_arrays(sparse_lut: ChargingLUT, arrays: _LutInterpolationArrays) -> ChargingLUT:
@@ -164,6 +168,7 @@ def _lut_from_interpolated_arrays(sparse_lut: ChargingLUT, arrays: _LutInterpola
         tau_q=arrays.tau_q,
         psi_eq=arrays.psi_eq,
         equilibrium_status=arrays.equilibrium_status,
+        solver_status=arrays.solver_status,
         statistical_error=arrays.statistical_error,
     )
 

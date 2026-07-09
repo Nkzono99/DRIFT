@@ -6,11 +6,24 @@
 
 SPEC v0.1 MVP として必要な本線は実装済みです。
 
-- Python: prepare、MPIEMSES3D/BEACH/vdist 連携、canonical HDF5 入出力、解析、可視化。
+- Python: prepare、MPIEMSES3D/BEACH/vdist 連携、設定モデル由来 release kernel、canonical HDF5 入出力、解析、可視化。
 - Fortran: 粒子注入、帯電、力評価、表面衝突、時間発展、HDF5 output と text diagnostics を行う simulation runner。
 - HDF5: Fortran は `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読み、combined `dust_output.h5` を直接書けます。
 - dust simulation の本線は MPI/OhHelp configured runner の `drift-sim drift.toml` です。
   Python CLI は prepare と解析を担当します。
+
+## ワークフロー別の到達点
+
+| プロセス | 状況 | 備考 |
+| --- | --- | --- |
+| MPIEMSES3D output -> `field_snapshot.h5` | 実装済み | `drift import-mpiemses`。単一 snapshot を SI 単位の canonical product へ変換する。 |
+| vdist-solver input/runlist -> `charging_lut.h5` | 実装済み | DRIFT は job input/runlist 生成、currents 集約、LUT 化を担当。vdist-solver 本体の実行は外部。 |
+| BEACH representative case plan/work | 実装済み | 代表 surface face の plan、非代表 face の assignment、case work directory 生成まで。BEACH 本体の実行は外部。 |
+| BEACH history -> `release_kernels.h5` | 実装済み | `drift build-release-kernels --beach ...`。付着・離脱 diagnostics と任意の surface charging gate に対応。 |
+| 設定モデル -> `release_kernels.h5` | 実装済み | `drift build-release-kernels` を `--beach` なしで実行。Maxwell/lognormal/exponential/histogram speed、angle model、日照 selector に対応。 |
+| `field_snapshot.h5` + `charging_lut.h5` + `release_kernels.h5` -> `drift-sim` | 実装済み | Fortran runner が HDF5 を直接読み、MPI/OhHelp で forward 粒子計算を行う。 |
+| `dust_output.h5` analysis/plot | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output`, `drift plot-surface`。 |
+| 全体 DAG / scheduler orchestration | 設計中 | DRIFTLINK 相当の production orchestration はまだ未実装。 |
 
 ## 実装済み
 
@@ -24,9 +37,10 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface`。`[vdist] max_surface_targets` で代表 surface face だけを解き、dense surface LUT へ kNN 補間できる。 |
 | grid/surface split vdist scaffold/build | 実装済み | `drift scaffold`, `drift build-kernels`。grid/surface とも代表点 vdist + dense LUT 補間に対応。 |
 | BEACH representative case work scaffold | 実装済み | `drift scaffold`, `drift build-beach-case-work` |
-| vdist velocity range hint | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加 |
-| photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成 |
-| BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach`, 低レベル入口は `drift build-release-kernels --beach` |
+| vdist velocity range hint / species jobs | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加。`[vdist] species_mode = auto/per_species` で species ごとの job に展開し、`psi,j` を `j_e/j_i` へ合算 |
+| photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成。`solver_status` も per `node, psi` diagnostic として保存 |
+| BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach` |
+| 設定モデル release kernel | 実装済み | `drift build-release-kernels` を `--beach` なしで実行。`release_kernel.toml` の analytic / histogram speed・angle model と local selector から `/launch_models` を書く。 |
 | BEACH release kernel charging gate | 実装済み | `drift build-release-kernels --charging-lut ...` で明示した LUT を使う |
 | Fortran runner | 実装済み | `drift-sim`。configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と `parallel.nodes` product = MPI world size が必須。 |
 | Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B`。MPI/spatial 実行では axes/offset metadata と local hyperslab `Ex/Ey/Ez` read を使う。reader は `drift_hdf5_field_snapshot` に分離済み。 |

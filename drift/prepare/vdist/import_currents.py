@@ -12,7 +12,15 @@ from .units import resolve_vdist_units
 
 REQUIRED_COLUMNS = ("node", "target_kind", "target_id", "psi", "j_e", "j_i")
 METADATA_COLUMNS = ("job_id",)
-OPTIONAL_COLUMNS = ("j_photo", "j_total", "tau_Q", "psi_eq", "equilibrium_status", "statistical_error")
+OPTIONAL_COLUMNS = (
+    "j_photo",
+    "j_total",
+    "tau_Q",
+    "psi_eq",
+    "equilibrium_status",
+    "solver_status",
+    "statistical_error",
+)
 ALLOWED_COLUMNS = REQUIRED_COLUMNS + METADATA_COLUMNS + OPTIONAL_COLUMNS
 
 
@@ -48,16 +56,18 @@ def import_vdist_currents(
     j_photo = np.full(shape, np.nan, dtype=np.float64)
     j_total = np.full(shape, np.nan, dtype=np.float64)
     statistical_error = np.full(shape, np.nan, dtype=np.float64)
+    solver_status = np.full(shape, -1, dtype=np.int32)
     tau_q = np.full(len(node_ids), np.nan, dtype=np.float64)
     psi_eq = np.full(len(node_ids), np.nan, dtype=np.float64)
     equilibrium_status = np.full(len(node_ids), -1, dtype=np.int32)
+    psi_eq_provided = np.zeros(len(node_ids), dtype=bool)
+    equilibrium_status_provided = np.zeros(len(node_ids), dtype=bool)
     target_id = np.arange(len(node_ids), dtype=np.int64)
     has_photo = False
     has_total = False
     has_error = False
+    has_solver_status = False
     has_tau = False
-    has_psi_eq = False
-    has_status = False
     for row in rows:
         node = int(row["node"])
         psi_slot = psi_index[float(row["psi"])]
@@ -74,15 +84,24 @@ def import_vdist_currents(
         if row.get("statistical_error") is not None:
             statistical_error[node, psi_slot] = row["statistical_error"]
             has_error = True
+        if row.get("solver_status") is not None:
+            solver_status[node, psi_slot] = _integer_value(row["solver_status"], "solver_status")
+            has_solver_status = True
         if row.get("tau_Q") is not None:
             tau_q[node] = row["tau_Q"]
             has_tau = True
         if row.get("psi_eq") is not None:
-            psi_eq[node] = row["psi_eq"]
-            has_psi_eq = True
+            value = float(row["psi_eq"])
+            if psi_eq_provided[node] and not np.isclose(psi_eq[node], value, rtol=0.0, atol=0.0):
+                raise ValueError("psi_eq must be consistent for each node")
+            psi_eq[node] = value
+            psi_eq_provided[node] = True
         if row.get("equilibrium_status") is not None:
-            equilibrium_status[node] = int(row["equilibrium_status"])
-            has_status = True
+            value = _integer_value(row["equilibrium_status"], "equilibrium_status")
+            if equilibrium_status_provided[node] and equilibrium_status[node] != value:
+                raise ValueError("equilibrium_status must be consistent for each node")
+            equilibrium_status[node] = value
+            equilibrium_status_provided[node] = True
     if np.isnan(j_e).any() or np.isnan(j_i).any():
         raise ValueError("vdist current table must contain every node/psi pair")
     if has_photo:
@@ -91,14 +110,12 @@ def import_vdist_currents(
         j_total = np.nan_to_num(j_total, nan=0.0)
     else:
         j_total = j_e + j_i + (j_photo if has_photo else 0.0)
-    if not has_psi_eq or not has_status:
+    if not np.all(psi_eq_provided) or not np.all(equilibrium_status_provided):
         computed_psi, computed_status = _equilibrium_from_current_density(psi_grid, j_total)
-        if not has_psi_eq:
-            psi_eq = computed_psi
-            has_psi_eq = True
-        if not has_status:
-            equilibrium_status = computed_status
-            has_status = True
+        if not np.all(psi_eq_provided):
+            psi_eq[~psi_eq_provided] = computed_psi[~psi_eq_provided]
+        if not np.all(equilibrium_status_provided):
+            equilibrium_status[~equilibrium_status_provided] = computed_status[~equilibrium_status_provided]
     lut = ChargingLUT.from_arrays(
         psi_grid=psi_grid,
         j_e=j_e,
@@ -106,8 +123,9 @@ def import_vdist_currents(
         j_photo=None if not has_photo else j_photo,
         j_total=j_total,
         tau_q=None if not has_tau else np.nan_to_num(tau_q, nan=0.0),
-        psi_eq=None if not has_psi_eq else np.nan_to_num(psi_eq, nan=0.0),
-        equilibrium_status=None if not has_status else equilibrium_status,
+        psi_eq=psi_eq,
+        equilibrium_status=equilibrium_status,
+        solver_status=None if not has_solver_status else solver_status,
         statistical_error=None if not has_error else np.nan_to_num(statistical_error, nan=0.0),
     )
     if field_path is not None:
@@ -177,6 +195,13 @@ def _required(value: str | None, name: str) -> str:
     if value is None or value.strip() == "":
         raise ValueError(f"vdist current table is missing required column: {name}")
     return value
+
+
+def _integer_value(value: object, name: str) -> int:
+    integer = int(value)
+    if float(integer) != float(value):
+        raise ValueError(f"{name} must be an integer")
+    return integer
 
 
 def _convert_vdist_row_to_si(row: dict[str, object], units: EmsesUnitSystem) -> dict[str, object]:

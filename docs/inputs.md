@@ -11,10 +11,10 @@
 | ファイル | 主な読み手 | 役割 |
 |---|---|---|
 | `drift.toml` | `drift scaffold`, `drift pre-sim`, `drift-sim` | ケース全体の標準設定。prepare 用 vdist/BEACH case plan 設定と dust simulation 用設定を同じ root で管理する。 |
-| `release_kernel.toml` | `drift build-release-kernels`, `drift build-kernels`, `drift prepare` | BEACH charge history などから `release_kernels.h5` を作る後処理設定。`drift.toml` には混ぜず、CLI の `--release-config` または標準 `release_kernel.toml` で渡す。 |
+| `release_kernel.toml` | `drift build-release-kernels`, `drift build-kernels`, `drift prepare` | BEACH charge history からの後処理、または BEACH なしの analytic / histogram launch model から `release_kernels.h5` を作る設定。`drift.toml` には混ぜず、CLI の `--release-config` または標準 `release_kernel.toml` で渡す。 |
 | `inputs/plasma.toml` | import / scaffold | MPIEMSES3D の geometry、周期境界、finbound、surface 情報の入力。DRIFT 側で直接編集する対象ではない。 |
 | `configs/example_drift.toml` | 利用者 / テスト | 本線の飛翔シミュレーション、prepare phase、Fortran runner の設定例。 |
-| `configs/example_release_kernel.toml` | 利用者 / テスト | BEACH charge history から `release_kernels.h5` を作る設定例。 |
+| `configs/example_release_kernel.toml` | 利用者 / テスト | BEACH charge history または設定モデルから `release_kernels.h5` を作る設定例。 |
 | `schemas/drift_config.schema.json` | editor / 利用者 | `drift.toml` 用 JSON Schema。`drift init` が生成する `drift.toml` は GitHub raw の `#:schema` コメントでこれを参照する。 |
 | `schemas/*.schema.yaml` | validation / 開発者 | canonical HDF5 product の draft schema。 |
 
@@ -29,11 +29,11 @@ configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と
 |---|---|---|
 | Workspace setup | `drift init <drift-root>` | 標準 directory と `drift.toml`, `release_kernel.toml` を配置する。 |
 | Scaffold | `drift scaffold` | CLI 引数が TOML より優先。標準では grid/surface の vdist job、BEACH 代表 case など DRIFT 内部生成物を作る。 |
-| Build kernels | `drift build-kernels` | scaffold 済み job の出力を集約し、charging LUT と BEACH release kernel を標準 product 配置へ置く。 |
+| Build kernels | `drift build-kernels` | scaffold 済み vdist 出力を集約し、charging LUT と release kernel を標準 product 配置へ置く。release kernel は BEACH history ありでも、設定モデルだけでも作れる。 |
 | Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
 | Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
 | Fortran runner | MPI runtime 有効 build の `drift-sim drift.toml` | input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
-| Release kernel builder | `drift build-release-kernels --release-config ...` | BEACH history または簡易設定から `release_kernels.h5` を作る。 |
+| Release kernel builder | `drift build-release-kernels --release-config ...` | BEACH history または analytic / histogram launch model から `release_kernels.h5` を作る。`--beach` を省略すると model-only 経路になる。 |
 
 時間発展、力、衝突、蓄積のシミュレーション本体は Fortran runner が担当します。
 
@@ -94,7 +94,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。Fortran の equilibrium/relaxation は loadable な `charging_lut`, `release_kernels`, `field_snapshot` が必須。 |
 | `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。Fortran runner はこの明示パスが存在する場合に `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。prepare/release builder で明示指定する。 |
-| `[photoemission] current_density` | real | `0` | prepare/pipeline | A/m2 | current-balance LUT に入れる光電子電流密度。 |
+| `[photoemission] current_density` | real | `0` | prepare/pipeline | A/m2 | current-balance LUT に入れる dust-origin 光電子電流密度。EMSES boundary photoelectron species は vdist wrapper が別 species として解き、`j_e` に合算する。 |
 | `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
 | `[photoemission] species_index` | integer | - | prepare | - | MPIEMSES3D の `nflag_emit = 2` species index。`import-mpiemses` が記録する。 |
 | `[photoemission] ray_zenith_angle_deg`, `ray_azimuth_angle_deg` | real | MPIEMSES `[emissn] ray_*`、未設定なら `vdthz(1)` / `vdthxy(1)-180` | prepare | deg | MPIEMSES3D raycast 条件。 |
@@ -156,6 +156,7 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[vdist] workdir` | path | `prepare/vdist/<target>/work` | job ごとの `input.json` / `output.csv` 作業 directory。通常は未指定でよい。 |
 | `[vdist] input_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
 | `[vdist] output_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
+| `[vdist] species_mode` | string | `"auto"` | `auto`, `per_species`, `combined`。`auto` / `per_species` では `[[vdist_velocity_range.species]]` ごとに runlist job を作り、`collect-vdist-currents` が `psi,j` を電荷符号別に `j_e/j_i` へ合算する。 |
 | `[vdist] max_grid_targets` | integer | `8192` | grid vdist の代表点上限。`grid_selection = "feature_stratified"` では代表点だけを vdist で解き、dense grid LUT は特徴量空間 kNN で補間する。`<=0` または `grid_selection = "all"` で全 grid 点。 |
 | `[vdist] max_surface_targets` | integer | `8192` | surface vdist の代表面上限。`surface_selection = "feature_stratified"` では代表 surface face だけを vdist で解き、dense surface LUT は surface feature 空間 kNN で補間する。`<=0` または `surface_selection = "all"` で全 surface face。 |
 | `[vdist] grid_selection` | string | `"feature_stratified"` | grid 代表点選択。`"all"` で全 grid 点。 |
@@ -167,6 +168,7 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[vdist_velocity_range] margin_fraction` | real | `0` | speed bound の相対 margin。 |
 | `[vdist_velocity_range] margin_speed` | real | `0` | speed bound の絶対 margin。 |
 | `[[vdist_velocity_range.species]] name` | string | 必須 | 種名。 |
+| `[[vdist_velocity_range.species]] species_index` | integer | - | EMSES species index。per-species runlist payload と `{species_index}` placeholder に渡す。 |
 | `[[vdist_velocity_range.species]] charge` | real | 必須 | C。 |
 | `[[vdist_velocity_range.species]] mass` | real | 必須 | kg。 |
 | `[[vdist_velocity_range.species]] speed_quantile` | real | 必須 | 既知境界速度分布の quantile speed。 |
@@ -206,6 +208,11 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 ## `release_kernel.toml` 設定
 
 以下は `release_kernel.toml` 用です。`drift.toml` には入れません。
+`drift build-release-kernels --beach ...` では BEACH charge history と組み合わせて
+付着・離脱 diagnostics を作ります。`--beach` を省略した場合は、`[source]`,
+`[source_geometry]`, `[dust]`, `[launch.<model>.speed]`,
+`[launch.<model>.angle]` だけから analytic / histogram model の
+`release_kernels.h5` を作ります。
 
 | Key | 型 | 既定値 | 単位 | 説明 |
 |---|---|---:|---|---|
@@ -276,9 +283,9 @@ release when W_elec(t, a) >= W_barrier(a)
 | Product | 生成 CLI | 消費側 | 内容 |
 |---|---|---|---|
 | `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare / Fortran | SI 単位へ変換済みの場、surface、finbound primitives、metadata。 |
-| `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, optional `j_photo`, `j_total`, `psi_eq`, `tau_Q`, `equilibrium_status`。 |
+| `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, optional `j_photo`, `j_total`, `psi_eq`, `tau_Q`, `equilibrium_status`, `solver_status`。 |
 | `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
-| `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline / Fortran | release source の位置・法線・代表面積、size bin ごとの release rate と launch distribution。 |
+| `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline / Fortran | release source の位置・法線・代表面積、size bin ごとの release rate と launch distribution。BEACH 由来でも設定モデル由来でも同じ canonical product になる。 |
 | `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
 | `dust_output.h5` | `drift-sim` | analysis / plot | final active particles, flux, accumulation, diagnostics。 |
 

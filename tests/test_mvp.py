@@ -19,6 +19,7 @@ from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.charging.raycast_photoemission import PhotoelectronRaycastModel, sun_direction_from_angles
 from drift.cli import build_parser
 from drift.cli.build_kernels import build_charging_kernels, build_release_kernels
+from drift.cli.build_kernels import main as build_kernels_main
 from drift.cli.import_mpiemses import main as import_mpiemses_main
 from drift.cli.init import init_workspace
 from drift.cli.inspect.beach import inspect_beach
@@ -547,6 +548,67 @@ class FieldSnapshotTests(unittest.TestCase):
         np.testing.assert_allclose(lut.tau_q, [0.5, 1.5])
         np.testing.assert_allclose(lut.psi_eq, [0.0, 0.0])
         np.testing.assert_array_equal(lut.equilibrium_status, [0, 0])
+        self.assertEqual(summary["equilibrium_status_counts"], {"0": 2})
+
+    def test_import_vdist_currents_flags_no_equilibrium_crossing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            currents_path.write_text(
+                "node,target_kind,target_id,psi,j_e,j_i\n"
+                "0,grid,0,-1.0,1.0,0.0\n"
+                "0,grid,0,0.0,2.0,0.0\n"
+                "0,grid,0,1.0,3.0,0.0\n",
+                encoding="utf-8",
+            )
+            import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+            lut = ChargingLUT.read(lut_path)
+            summary = inspect_charging_lut(input_path=str(lut_path))
+
+        np.testing.assert_allclose(lut.psi_eq, [-1.0])
+        np.testing.assert_array_equal(lut.equilibrium_status, [1])
+        self.assertEqual(summary["equilibrium_status_counts"], {"1": 1})
+
+    def test_import_vdist_currents_flags_multiple_equilibrium_crossings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            currents_path.write_text(
+                "node,target_kind,target_id,psi,j_e,j_i\n"
+                "0,grid,0,-1.0,-1.0,0.0\n"
+                "0,grid,0,0.0,1.0,0.0\n"
+                "0,grid,0,1.0,-1.0,0.0\n"
+                "0,grid,0,2.0,1.0,0.0\n",
+                encoding="utf-8",
+            )
+            import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+            lut = ChargingLUT.read(lut_path)
+
+        np.testing.assert_allclose(lut.psi_eq, [0.5])
+        np.testing.assert_array_equal(lut.equilibrium_status, [2])
+
+    def test_import_vdist_currents_computes_missing_equilibrium_metadata_per_node(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            currents_path.write_text(
+                "node,target_kind,target_id,psi,j_e,j_i,psi_eq,equilibrium_status\n"
+                "0,grid,0,-1.0,-1.0,0.0,0.25,2\n"
+                "0,grid,0,0.0,1.0,0.0,0.25,2\n"
+                "0,grid,0,1.0,-1.0,0.0,0.25,2\n"
+                "1,grid,1,-1.0,2.0,0.0,,\n"
+                "1,grid,1,0.0,1.0,0.0,,\n"
+                "1,grid,1,1.0,-1.0,0.0,,\n",
+                encoding="utf-8",
+            )
+            import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+            lut = ChargingLUT.read(lut_path)
+
+        np.testing.assert_allclose(lut.psi_eq, [0.25, 0.5])
+        np.testing.assert_array_equal(lut.equilibrium_status, [2, 0])
 
     def test_import_vdist_currents_converts_emses_units_to_si(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -672,11 +734,80 @@ class FieldSnapshotTests(unittest.TestCase):
             first_script = tmp_path / "work" / "job_000000" / "job.sh"
             first_payload = json.loads(first_input.read_text(encoding="utf-8"))
             first_script_text = first_script.read_text(encoding="utf-8")
-        self.assertEqual(rows[0], "job_id,target_kind,target_id,input_json,output_csv,workdir,command")
+        self.assertEqual(
+            rows[0],
+            "job_id,target_job_id,target_kind,target_id,species_name,species_index,"
+            "species_charge,species_mass,input_json,output_csv,workdir,command",
+        )
         self.assertIn("./job.sh", rows[1])
         self.assertIn("--target 0", first_script_text)
         self.assertEqual(first_payload["target"]["target_kind"], "surface")
         self.assertEqual(first_payload["psi_grid"], [-1.0, 0.0, 1.0])
+
+    def test_build_vdist_runlist_expands_velocity_species(self) -> None:
+        field = make_field(surface=make_surface())
+        velocity_config = velocity_range_config_from_mapping(
+            {
+                "enabled": True,
+                "reference": "z_upper",
+                "species": [
+                    {
+                        "name": "ambient_electron",
+                        "species_index": 0,
+                        "charge": -1.0,
+                        "mass": 1.0,
+                        "speed_quantile": 2.0,
+                    },
+                    {
+                        "name": "boundary_photoelectron",
+                        "species_index": 2,
+                        "charge": -1.0,
+                        "mass": 1.0,
+                        "speed_quantile": 3.0,
+                    },
+                    {
+                        "name": "ion",
+                        "species_index": 1,
+                        "charge": 1.0,
+                        "mass": 2.0,
+                        "speed_quantile": 1.0,
+                    },
+                ],
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="surface",
+                velocity_range_config=velocity_config,
+                max_surface_targets=1,
+            )
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                command_template="python solve.py --species {species_index} --input {input_json_q}",
+                psi_grid=[0.0],
+            )
+            with runlist_path.open("r", encoding="utf-8", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            payload = json.loads((tmp_path / "work" / "job_000001" / "input.json").read_text(encoding="utf-8"))
+            script_text = (tmp_path / "work" / "job_000001" / "job.sh").read_text(encoding="utf-8")
+
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([row["target_job_id"] for row in rows], ["0", "0", "0"])
+        self.assertEqual([row["species_name"] for row in rows], ["ambient_electron", "boundary_photoelectron", "ion"])
+        self.assertEqual([row["species_index"] for row in rows], ["0", "2", "1"])
+        self.assertEqual(payload["species"]["name"], "boundary_photoelectron")
+        self.assertEqual(payload["species"]["species_index"], 2)
+        self.assertEqual(len(payload["target"]["velocity_range"]["species"]), 1)
+        self.assertEqual(payload["target"]["velocity_range"]["species"][0]["name"], "boundary_photoelectron")
+        self.assertIn("--species 2", script_text)
 
     def test_build_vdist_runlist_converts_si_psi_grid_to_emses_units(self) -> None:
         field = make_field(surface=make_surface())
@@ -785,18 +916,80 @@ class FieldSnapshotTests(unittest.TestCase):
             for job_id in range(2):
                 current_path = tmp_path / "work" / f"job_{job_id:06d}" / "currents.csv"
                 current_path.write_text(
-                    "psi,j_e,j_i,tau_Q,psi_eq\n"
-                    f"-1.0,{-2.0 - job_id},1.0,0.5,0.0\n"
-                    f"0.0,{-1.0 - job_id},1.0,0.5,0.0\n",
+                    "psi,j_e,j_i,tau_Q,psi_eq,solver_status\n"
+                    f"-1.0,{-2.0 - job_id},1.0,0.5,0.0,0\n"
+                    f"0.0,{-1.0 - job_id},1.0,0.5,0.0,{job_id + 1}\n",
+                    encoding="utf-8",
+                )
+            collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
+            import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
+            collected_text = currents_path.read_text(encoding="utf-8")
+            summary = inspect_charging_lut(input_path=str(lut_path))
+            lut = ChargingLUT.read(lut_path)
+        self.assertIn("node,job_id,target_kind,target_id,psi,j_e,j_i", collected_text)
+        self.assertIn("solver_status", collected_text)
+        self.assertEqual(lut.node_count, 2)
+        np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0])
+        np.testing.assert_array_equal(lut.solver_status, [[0, 1], [0, 2]])
+        self.assertEqual(summary["solver_status_counts"], {"0": 2, "1": 1, "2": 1})
+
+    def test_collect_vdist_currents_aggregates_species_jobs(self) -> None:
+        field = make_field(surface=make_surface())
+        velocity_config = velocity_range_config_from_mapping(
+            {
+                "enabled": True,
+                "reference": "z_upper",
+                "species": [
+                    {"name": "ambient_electron", "species_index": 0, "charge": -1.0, "mass": 1.0, "speed_quantile": 2.0},
+                    {"name": "boundary_photoelectron", "species_index": 2, "charge": -1.0, "mass": 1.0, "speed_quantile": 3.0},
+                    {"name": "ion", "species_index": 1, "charge": 1.0, "mass": 2.0, "speed_quantile": 1.0},
+                ],
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            jobs_path = tmp_path / "vdist_jobs.csv"
+            runlist_path = tmp_path / "vdist_runlist.csv"
+            currents_path = tmp_path / "vdist_currents.csv"
+            lut_path = tmp_path / "charging_lut.h5"
+            field.write(field_path)
+            build_vdist_jobs(
+                field_path=str(field_path),
+                output_path=str(jobs_path),
+                targets="surface",
+                velocity_range_config=velocity_config,
+                max_surface_targets=1,
+            )
+            build_vdist_runlist(
+                jobs_path=str(jobs_path),
+                output_path=str(runlist_path),
+                workdir="work",
+                psi_grid=[-1.0, 0.0],
+            )
+            species_currents = [
+                (-2.0, -1.0, 0),
+                (-0.5, -0.25, 1),
+                (1.0, 1.2, 2),
+            ]
+            for job_id, (j0, j1, status) in enumerate(species_currents):
+                current_path = tmp_path / "work" / f"job_{job_id:06d}" / "currents.csv"
+                current_path.write_text(
+                    "psi,j,solver_status\n"
+                    f"-1.0,{j0},{status}\n"
+                    f"0.0,{j1},{status}\n",
                     encoding="utf-8",
                 )
             collect_vdist_currents(runlist_path=str(runlist_path), output_path=str(currents_path))
             import_vdist_currents(input_path=str(currents_path), output_path=str(lut_path))
             collected_text = currents_path.read_text(encoding="utf-8")
             lut = ChargingLUT.read(lut_path)
-        self.assertIn("node,job_id,target_kind,target_id,psi,j_e,j_i", collected_text)
-        self.assertEqual(lut.node_count, 2)
-        np.testing.assert_allclose(lut.electron_current_density[1], [-3.0, -2.0])
+
+        self.assertIn("0,0,surface,0,-1.0,-2.5,1.0", collected_text)
+        self.assertEqual(lut.node_count, 1)
+        np.testing.assert_allclose(lut.electron_current_density[0], [-2.5, -1.25])
+        np.testing.assert_allclose(lut.ion_current_density[0], [1.0, 1.2])
+        np.testing.assert_array_equal(lut.solver_status, [[2, 2]])
 
     def test_collect_vdist_currents_reindexes_missing_jobs(self) -> None:
         field = make_field(surface=make_surface())
@@ -863,10 +1056,10 @@ class FieldSnapshotTests(unittest.TestCase):
             )
             with jobs_path.open("r", encoding="utf-8", newline="") as stream:
                 jobs = list(csv.DictReader(stream))
-            rows = ["node,target_kind,target_id,psi,j_e,j_i,j_photo\n"]
+            rows = ["node,target_kind,target_id,psi,j_e,j_i,j_photo,solver_status\n"]
             for node, job in enumerate(jobs):
                 for psi in [-1.0, 0.0, 1.0]:
-                    rows.append(f"{node},grid,{job['target_id']},{psi},{-1.0 + psi},1.0,0.5\n")
+                    rows.append(f"{node},grid,{job['target_id']},{psi},{-1.0 + psi},1.0,0.5,{node}\n")
             currents_path.write_text("".join(rows), encoding="utf-8")
             import_vdist_currents(
                 input_path=str(currents_path),
@@ -881,6 +1074,8 @@ class FieldSnapshotTests(unittest.TestCase):
         self.assertIsNotNone(lut.photoelectron_current_density)
         self.assertIsNotNone(lut.total_current_density)
         self.assertIsNotNone(lut.psi_eq)
+        self.assertIsNotNone(lut.solver_status)
+        self.assertEqual(lut.solver_status.shape, lut.electron_current_density.shape)
 
     def test_sparse_surface_vdist_interpolates_dense_charging_lut(self) -> None:
         field = make_field(surface=make_surface())
@@ -2109,6 +2304,7 @@ max_periodic_shift = 12.0
         self.assertIn("description", schema["properties"]["fields"])
         self.assertIn("description", schema["properties"]["photoemission"]["properties"]["ray_zenith_angle_deg"])
         self.assertIs(schema["properties"]["mpiemses"], False)
+        self.assertIn("species_mode", schema["properties"]["vdist"]["properties"])
         for section, definition in schema["properties"].items():
             if isinstance(definition, dict) and definition.get("type") == "object":
                 self.assertFalse(definition["additionalProperties"], section)
@@ -2116,6 +2312,7 @@ max_periodic_shift = 12.0
         species_schema = schema["properties"]["vdist_velocity_range"]["properties"]["species"]["items"]
         self.assertFalse(species_schema["additionalProperties"])
         self.assertNotIn("boundary_speed_quantile", species_schema["properties"])
+        self.assertIn("species_index", species_schema["properties"])
         self.assertIn("speed_quantile", species_schema["properties"])
         self.assertIn("margin_fraction", species_schema["properties"])
         self.assertIn("margin_speed", species_schema["properties"])
@@ -3471,6 +3668,60 @@ shadow_values = [0]
         self.assertEqual(kernel.launch_models.speed_distribution[2], "lognormal")
         self.assertEqual(kernel.launch_models.angle_distribution[1], "cosine_power")
         self.assertEqual(kernel.launch_models.angle_distribution[2], "cone")
+
+    def test_build_release_kernels_cli_builds_model_only_kernel(self) -> None:
+        field = make_field(surface=make_surface())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            prepare_dir = tmp_path / "prepare"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[dust]
+size_bins = [1.0e-6]
+
+[source]
+flux = 2.5
+
+[source_geometry]
+max_sources = 1
+
+[launch.default.speed]
+distribution = "maxwell_flux"
+mean_speed = 0.12
+
+[launch.default.angle]
+distribution = "cosine_power"
+power = 2.0
+""",
+                encoding="utf-8",
+            )
+            args = build_parser().parse_args(
+                [
+                    "build-release-kernels",
+                    "--field",
+                    str(field_path),
+                    "--release-config",
+                    str(config_path),
+                    "--output",
+                    str(output_path),
+                    "--prepare",
+                    str(prepare_dir),
+                ]
+            )
+            with mock.patch("builtins.print") as print_mock:
+                self.assertEqual(build_kernels_main(args), 0)
+            kernel = ReleaseKernels.read(output_path)
+
+        print_mock.assert_any_call(f"wrote {output_path}")
+        self.assertIsNotNone(kernel.launch_models)
+        assert kernel.launch_models is not None
+        self.assertEqual(kernel.launch_models.speed_distribution, ("maxwell_flux",))
+        self.assertEqual(kernel.launch_models.angle_distribution, ("cosine_power",))
+        np.testing.assert_allclose(kernel.j_emit, [[2.5]])
 
     def test_release_kernel_schema_and_inspect_report_launch_models(self) -> None:
         surface = make_surface()

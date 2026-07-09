@@ -75,6 +75,9 @@ surface_velocity_distribution.h5 + local field/geometry diagnostics
   -> release_kernel_assignment.csv
   -> release_kernels.h5
 
+field_snapshot.h5 + release_kernel.toml
+  -> release_kernels.h5      # model-only route; BEACH を仮定で置き換える場合
+
 field_snapshot.h5 + charging_lut.h5 + release_kernels.h5
   -> Fortran runner
   -> dust_output.h5
@@ -202,6 +205,9 @@ surface face 全体
 その後、正規化した axisymmetric distribution に Hellinger 距離
 または Jensen-Shannon 距離を適用します。`drift build-release-kernels --beach`
 は代表 case の BEACH 結果を assignment に従って release source へ展開します。
+BEACH 代表 case の妥当性をまだ固定しない段階では、`drift build-release-kernels`
+を `--beach` なしで使い、`release_kernel.toml` の analytic / histogram launch model
+から同じ canonical `release_kernels.h5` を作れます。
 
 `surface_velocity_distribution.h5` が無い場合は、surface face の `phi`, `E_n`,
 `|E_t|`, face area, normal, surface charge, illumination, solar incidence と、

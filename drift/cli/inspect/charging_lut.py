@@ -9,6 +9,12 @@ from drift.cli.inspect.utils import numeric_range, print_summary, write_summary_
 from drift.io.charging_lut import ChargingLUT
 
 
+def _integer_counts(values: np.ndarray) -> dict[str, int]:
+    flattened = np.asarray(values, dtype=np.int64).reshape(-1)
+    unique, counts = np.unique(flattened, return_counts=True)
+    return {str(int(value)): int(count) for value, count in zip(unique, counts)}
+
+
 def inspect_charging_lut(*, input_path: str, output_path: str | None = None) -> dict[str, object]:
     lut = ChargingLUT.read(input_path)
     summary: dict[str, object] = {
@@ -30,10 +36,16 @@ def inspect_charging_lut(*, input_path: str, output_path: str | None = None) -> 
         "has_psi_eq": lut.psi_eq is not None,
         "has_j_photo": lut.photoelectron_current_density is not None,
         "has_equilibrium_status": lut.equilibrium_status is not None,
+        "has_solver_status": lut.solver_status is not None,
         "has_statistical_error": lut.statistical_error is not None,
         "tau_Q": None if lut.tau_q is None else numeric_range(lut.tau_q),
         "psi_eq": None if lut.psi_eq is None else numeric_range(lut.psi_eq),
         "equilibrium_status": None if lut.equilibrium_status is None else numeric_range(lut.equilibrium_status),
+        "equilibrium_status_counts": None
+        if lut.equilibrium_status is None
+        else _integer_counts(lut.equilibrium_status),
+        "solver_status": None if lut.solver_status is None else numeric_range(lut.solver_status),
+        "solver_status_counts": None if lut.solver_status is None else _integer_counts(lut.solver_status),
         "statistical_error": None if lut.statistical_error is None else numeric_range(lut.statistical_error),
     }
     write_summary_if_requested(summary, output_path)

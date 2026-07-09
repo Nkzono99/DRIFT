@@ -201,6 +201,7 @@ def record_and_build_vdist_runlist(
             "psi_grid": settings.psi_grid,
             "input_units": settings.input_units,
             "output_units": settings.output_units,
+            "species_mode": settings.species_mode,
         },
         outputs={
             "vdist_runlist": target_paths.runlist_path,
@@ -219,6 +220,7 @@ def record_and_build_vdist_runlist(
             psi_grid=settings.psi_grid,
             input_unit_system=settings.input_units,
             plasma_toml=None if plasma is None else str(plasma),
+            species_mode=settings.species_mode,
         )
         last_step(manifest)["status"] = "done"
 

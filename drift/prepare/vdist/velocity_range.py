@@ -10,6 +10,7 @@ from drift.io.field_snapshot import FieldSnapshot
 @dataclass(frozen=True)
 class VdistVelocitySpecies:
     name: str
+    species_index: int | None
     charge: float
     mass: float
     speed_quantile: float
@@ -49,6 +50,7 @@ def velocity_range_config_from_mapping(mapping: dict[str, object] | None) -> Vdi
         species.append(
             VdistVelocitySpecies(
                 name=name,
+                species_index=None if row.get("species_index") is None else int(row["species_index"]),
                 charge=float(row.get("charge", 0.0)),
                 mass=mass,
                 speed_quantile=float(row.get("speed_quantile", 0.0)),
@@ -78,6 +80,7 @@ def velocity_range_context(
         "species": [
             {
                 "name": species.name,
+                "species_index": species.species_index,
                 "charge": species.charge,
                 "mass": species.mass,
                 "speed_quantile": species.speed_quantile,
@@ -111,6 +114,7 @@ def velocity_range_payload(
         species_payload.append(
             {
                 "name": row["name"],
+                "species_index": row.get("species_index"),
                 "charge": charge,
                 "mass": mass,
                 "reference_phi": reference_phi,

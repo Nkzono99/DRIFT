@@ -237,8 +237,12 @@ vdist-solver-fortran から生成される。
 推奨項目：
 
 ```text
+  j_photo[node, psi]
+  j_total[node, psi]
   tau_Q[node, size_bin]
   psi_eq[node, size_bin]
+  equilibrium_status[node]
+  solver_status[node, psi]
   statistical_error
 ```
 
@@ -265,11 +269,27 @@ I_\mathrm{ph}(\psi;\mathbf{x})
 
 を解く。
 
+`j_e` / `j_i` は vdist wrapper が EMSES species ごとに解いた捕集電流を電荷符号ごとに
+合算したものとする。EMSES で ambient electron と boundary photoelectron が別 species
+で定義される場合、wrapper はそれぞれの species index を別に解いて `j_e` に足す。
+`j_photo` は dust 表面から出る dust-origin photoemission 用であり、
+`P_escape(psi)` または同等の return/escape モデルを掛けた値を入れる。
+
+`psi_eq` は `j_total(psi)=0` の根を `psi_grid` 上で線形補間して求める。
+根が無い場合は `|j_total|` が最小の grid 点を暫定値にし、
+`equilibrium_status = 1` で記録する。複数根がある場合は負の slope を持つ根を優先し、
+`equilibrium_status = 2` で記録する。通常に一意な根が得られた場合は
+`equilibrium_status = 0` とする。`solver_status` は vdist wrapper 側の計算状態を
+`node, psi` ごとに保存する optional diagnostic で、octree sampling の capacity 超過や
+収束失敗を DRIFT 側の inspect に残すために使う。
+
 ---
 
 ### 5.3 `release_kernels.h5`
 
 DRIFT の `build-release-kernels` で生成される。
+入力は BEACH charge history でも、`release_kernel.toml` の analytic / histogram
+launch model だけでもよい。
 または外部で生成して DRIFT に渡してもよい。
 
 表面セル・粒径ビンごとの source condition を持つ。
@@ -305,6 +325,12 @@ Fortran runner は launch 位置・法線・代表面積をこの product から
 /release/charge
   representation
   parameters or histogram
+
+/launch_models                  # optional runtime launch sampling table
+  model_id
+  name
+  speed/*
+  angle/*
 ```
 
 `radius` は size bin の代表半径で、charging LUT の `size_bin` と対応する。
@@ -790,9 +816,14 @@ DRIFT の launch sampler は、
 
 ---
 
-## 9. BEACH 後処理による release kernel 生成
+## 9. BEACH 後処理または設定モデルによる release kernel 生成
 
 DRIFT の `build-release-kernels` は、BEACH の mesh charge history から release kernel を生成する。
+`--beach` を省略した場合は、`field_snapshot.h5` の surface geometry と
+`release_kernel.toml` の `[source_geometry]`, `[dust]`, `[source]`,
+`[launch.<model>.speed]`, `[launch.<model>.angle]` だけから仮定 release kernel を生成する。
+この model-only 経路では BEACH 由来の `Q_crit_mean`, `t_charge_mean`,
+`release_margin` などの diagnostics は入らない。
 
 ### 9.1 基本入力
 
@@ -1198,10 +1229,17 @@ rolling on surface
 ### 12.1 release kernel 生成
 
 ```bash
+# BEACH history route
 drift build-release-kernels \
   --field field_snapshot.h5 \
   --beach beach_charge_history.h5 \
   --charging-lut charging_lut.h5 \
+  --release-config release_kernel.toml \
+  --output release_kernels.h5
+
+# model-only route
+drift build-release-kernels \
+  --field field_snapshot.h5 \
   --release-config release_kernel.toml \
   --output release_kernels.h5
 
@@ -1265,6 +1303,18 @@ drift inspect-charging-lut \
 同じ流れは `drift prepare --execute --run-vdist` でも実行できる。`drift.toml` の
 `[vdist] command_template` または CLI の `--vdist-command-template` で、各 target の
 `output_csv` に `psi,j_e,j_i` を含む current table を書く外部 wrapper を指定する。
+外部 wrapper は vdist の通常積分でも octree probability solver でもよく、DRIFT 側は
+同じ CSV から `charging_lut.h5` を作る。wrapper が `solver_status` や
+`statistical_error` を出せば、`drift inspect-charging-lut` で sweep 点ごとの非 OK 状態を
+確認できる。
+ambient electron と boundary photoelectron が EMSES 上で別 species の場合は、
+wrapper が両方を species ごとに解き、負電荷捕集電流として `j_e` に合算する。
+dust-origin photoemission は `P_escape(psi)` を含む `j_photo` として追加する。
+DRIFT の runlist は `species_mode = auto/per_species` で `[[vdist_velocity_range.species]]`
+を species ごとの job に展開できる。この場合、各 species job は `psi,j` を出し、
+`collect-vdist-currents` が `species_charge` の符号で `j_e/j_i` へ合算する。
+`species_mode = combined` では wrapper が target ごとに全 species をまとめて解き、
+`psi,j_e,j_i` を直接出す。
 標準 workflow では `drift scaffold` が `prepare/vdist/{grid,surface}/work/job_*/job.sh`
 を作り、外部 scheduler で実行したあと `drift build-kernels` が
 `prepare/vdist/grid/charging_lut.h5`,

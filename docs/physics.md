@@ -151,8 +151,9 @@ query では index を再利用します。
 ## 帯電モデル
 
 `charging_lut.h5` は `psi_grid`, `j_e(node, psi)`, `j_i(node, psi)` を持ちます。
-任意で `tau_Q`, `psi_eq`, `statistical_error` を持てます。`psi_eq` が無い場合は
-次の電流バランスを `psi_grid` 上で探します。
+任意で `j_photo`, `j_total`, `tau_Q`, `psi_eq`, `equilibrium_status`,
+`solver_status`, `statistical_error` を持てます。`psi_eq` が無い場合は次の
+電流バランスを `psi_grid` 上で探します。
 
 ```text
 I(psi) = pi a^2 (j_e + j_i) + I_photo(psi)
@@ -160,8 +161,18 @@ I(psi_eq) = 0
 Q_eq = 4 pi eps0 a psi_eq
 ```
 
+`j_e` と `j_i` は vdist wrapper が EMSES species ごとに解いた捕集電流を、
+電荷符号ごとに合算した値です。EMSES で ambient electron と boundary photoelectron が
+別 species になっている場合、wrapper はそれぞれの species index について vdist を解き、
+どちらも dust へ入射する負電荷粒子として `j_e` に足します。これは EMSES boundary
+由来の光電子であり、dust 表面から新たに出る光電子ではありません。
+
 符号が反転する区間があれば線形補間し、完全な 0 があればその点を使います。反転が
-無い場合は `|I|` が最小の grid 点を使います。
+無い場合は `|I|` が最小の grid 点を使い、`equilibrium_status = 1` として記録します。
+一意な根が得られた場合は `equilibrium_status = 0`、複数根がある場合は負の slope の
+根を優先して `equilibrium_status = 2` とします。`solver_status(node, psi)` は
+vdist wrapper 側の計算状態です。octree probability solver を使う wrapper は、
+capacity 超過、収束失敗、sample 不足などをここに残せます。
 
 `[charging] mode`:
 
@@ -186,9 +197,13 @@ P_escape = exp(-psi/E_escape) (psi > 0)
 ```
 
 です。`E_escape` は Python の current-balance helper 内のモデル定数で、
-`drift.toml` の設定キーではありません。光電子電流は prepare/vdist 段階で
+`drift.toml` の設定キーではありません。ここでの `I_photo` / `j_photo` は dust-origin
+photoemission だけを指します。EMSES boundary photoelectron species は vdist の
+電子捕集電流として `j_e` に含めます。dust-origin 光電子電流は prepare/vdist 段階で
 `j_photo` または `j_total` に含め、`psi_eq` を作り直してから Fortran runner に渡します。
 runner は `dQ = I_photo dt` のような explicit 後足しをしません。
+`equilibrium_status` と `solver_status` は現在は Python 側の inspect / diagnostics 用で、
+Fortran runner は `psi_eq` と `tau_Q` だけを使います。
 
 主要パラメータ:
 
@@ -386,7 +401,19 @@ gate 用 surface LUT を分けます。
 runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}`,
 `{target_id}`, `{target_kind}` と、shell quote 済みの `{input_json_q}`,
 `{output_csv_q}`, `{workdir_q}` を使えます。外部 vdist wrapper は `psi`, `j_e`,
-`j_i` を含む CSV を `output_csv` に書く想定です。
+`j_i` を含む CSV を `output_csv` に書く想定です。vdist の octree probability solver を
+使う場合も、wrapper が電流密度へ畳み込んで同じ CSV を書けば DRIFT 側は同じ
+`charging_lut.h5` を生成します。`solver_status` と `statistical_error` は optional で、
+`drift inspect-charging-lut` の counts/range で確認します。
+EMSES species が ambient electron と boundary photoelectron に分かれる場合、wrapper は
+それぞれを別に解いてから `j_e` へ合算します。dust 表面からの photoemission は
+`P_escape(psi)` を掛けた dust-origin current として `j_photo` に入れます。
+`[vdist] species_mode = "auto"` または `"per_species"` では DRIFT の runlist が
+species ごとの job に展開され、各 job payload の `species` と command template の
+`{species_index}`, `{species_name}`, `{species_charge}`, `{species_mass}` を使えます。
+その場合の job output は `psi,j` を書き、`collect-vdist-currents` が電荷符号で
+`j_e/j_i` に合算します。`species_mode = "combined"` では従来通り target ごとに
+1 job とし、wrapper が `psi,j_e,j_i` を直接出します。
 
 主要パラメータ:
 
@@ -397,13 +424,14 @@ runlist の `command_template` では `{input_json}`, `{output_csv}`, `{workdir}
 | `[vdist] workdir` | `prepare/vdist/<target>/work` | job input/output の作業ディレクトリ。通常は未指定でよい。 |
 | `[vdist] input_unit_system` | `emses` if `plasma.toml` exists, else `si` | vdist job input の単位系。 |
 | `[vdist] output_unit_system` | `emses` if `plasma.toml` exists, else `si` | vdist current output の単位系。 |
+| `[vdist] species_mode` | `"auto"` | species runlist 展開。`auto`, `per_species`, `combined`。 |
 | `--vdist-targets` | `"both"` | `grid`, `surface`, `both`。 |
 | `--run-vdist` | `false` | runlist を実行し LUT import まで進める。 |
 | `[charging] surface_charging_lut` | 未設定 | BEACH release gate 用の surface LUT。 |
 | `[vdist_velocity_range] enabled` | `false` | target JSON に energy-bound speed range を追加。 |
 | `[vdist_velocity_range] reference` | `"z_upper"` | 既知速度分布を置く境界。`z_upper`, `z_lower`, `domain`。 |
 | `[vdist_velocity_range] reference_phi_mode` | `"accelerating_extreme"` | 種ごとの加速側 phi extreme を使う。`mean`, `min`, `max` も可。 |
-| `[[vdist_velocity_range.species]]` | 未設定 | `name`, `charge`, `mass`, `speed_quantile` と margin。 |
+| `[[vdist_velocity_range.species]]` | 未設定 | `name`, optional `species_index`, `charge`, `mass`, `speed_quantile` と margin。 |
 | `[beach_cases] representative_count` / `--beach-representative-count` | 未設定 | BEACH を実行する代表 surface face 数。 |
 | `[beach_cases] assignment_neighbors` | `3` | 非代表 face に割り当てる近傍代表 case 数。 |
 | `[beach_cases] assignment_sigma` | 自動 | 距離重み `exp(-(d/sigma)^2)` の scale。 |

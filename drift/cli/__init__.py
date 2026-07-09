@@ -78,6 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     vdist_runlist.add_argument("--psi", type=float, action="append", default=None)
     vdist_runlist.add_argument("--input-units", choices=["si", "emses"], default="si")
     vdist_runlist.add_argument("--plasma-toml", required=False)
+    vdist_runlist.add_argument("--species-mode", choices=["auto", "per_species", "combined"], default="auto")
 
     beach_case_plan = subparsers.add_parser("build-beach-case-plan")
     beach_case_plan.add_argument("--field", required=True)
@@ -245,6 +246,7 @@ def _add_prepare_like_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--vdist-workdir", required=False)
     parser.add_argument("--vdist-psi", type=float, action="append", default=None)
     parser.add_argument("--vdist-input-units", choices=["si", "emses"], default=None)
+    parser.add_argument("--vdist-species-mode", choices=["auto", "per_species", "combined"], default=None)
     parser.add_argument("--vdist-max-grid-targets", type=int, default=None)
     parser.add_argument("--vdist-max-surface-targets", type=int, default=None)
     parser.add_argument("--beach-representative-count", type=int, default=None)

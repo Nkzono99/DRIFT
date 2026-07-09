@@ -57,6 +57,7 @@ CHARGING_LUT_UNITS = {
     "/charging_lut/tau_Q": "s",
     "/charging_lut/psi_eq": "V",
     "/charging_lut/equilibrium_status": "1",
+    "/charging_lut/solver_status": "1",
     "/charging_lut/statistical_error": "1",
 }
 

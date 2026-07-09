@@ -21,6 +21,7 @@ CURRENT_SUMMARY_ALLOWED_COLUMNS = (
     "tau_Q",
     "psi_eq",
     "equilibrium_status",
+    "solver_status",
     "statistical_error",
     "job_id",
 )

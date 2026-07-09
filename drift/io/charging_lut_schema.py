@@ -35,6 +35,8 @@ def validate_charging_lut_schema(path: Union[str, Path]) -> None:
                 _require_node_or_node_size(group[name], node_count, f"/charging_lut/{name}")
         if "equilibrium_status" in group and group["equilibrium_status"].shape != (node_count,):
             raise ValueError(f"/charging_lut/equilibrium_status must have shape ({node_count},)")
+        if "solver_status" in group and group["solver_status"].shape != j_e.shape:
+            raise ValueError("/charging_lut/solver_status must have the same shape as /charging_lut/j_e")
         if "statistical_error" in group and group["statistical_error"].shape != j_e.shape:
             raise ValueError("/charging_lut/statistical_error must have the same shape as /charging_lut/j_e")
 

@@ -50,6 +50,7 @@ class ResolvedPrepareInputs:
     vdist_grid_selection: str
     vdist_surface_selection: str
     vdist_interpolation_neighbors: int
+    vdist_species_mode: str
     vdist_velocity_range_config: Any
     vdist_target_mode: str
     beach_representative_count: int | None
@@ -82,6 +83,7 @@ def resolve_prepare_inputs(
     vdist_workdir: str | None,
     vdist_psi_grid: list[float] | None,
     vdist_input_units: str | None,
+    vdist_species_mode: str | None,
     vdist_max_grid_targets: int | None,
     vdist_max_surface_targets: int | None,
     beach_representative_count: int | None,
@@ -113,6 +115,7 @@ def resolve_prepare_inputs(
         workdir=vdist_workdir,
         psi_grid=vdist_psi_grid,
         input_units=vdist_input_units,
+        species_mode=vdist_species_mode,
         max_grid_targets=vdist_max_grid_targets,
         max_surface_targets=vdist_max_surface_targets,
     )
@@ -169,6 +172,7 @@ def resolve_prepare_inputs(
         vdist_grid_selection=resolved_vdist.grid_selection,
         vdist_surface_selection=resolved_vdist.surface_selection,
         vdist_interpolation_neighbors=resolved_vdist.interpolation_neighbors,
+        vdist_species_mode=resolved_vdist.species_mode,
         vdist_velocity_range_config=resolved_vdist.velocity_range_config,
         vdist_target_mode=resolved_vdist.target_mode,
         beach_representative_count=resolved_beach.representative_count,
@@ -227,6 +231,7 @@ def vdist_prepare_settings(resolved: ResolvedPrepareInputs) -> VdistPrepareSetti
         grid_selection=resolved.vdist_grid_selection,
         surface_selection=resolved.vdist_surface_selection,
         interpolation_neighbors=resolved.vdist_interpolation_neighbors,
+        species_mode=resolved.vdist_species_mode,
         velocity_range_config=resolved.vdist_velocity_range_config,
     )
 

@@ -22,6 +22,7 @@ optional_datasets:
     - tau_Q
     - psi_eq
     - equilibrium_status
+    - solver_status
     - statistical_error
 required_shapes:
   /charging_lut/psi_grid: [n_psi]
@@ -37,4 +38,5 @@ optional_shapes:
     - [n_node]
     - [n_node, n_size_bin]
   /charging_lut/equilibrium_status: [n_node]
+  /charging_lut/solver_status: [n_node, n_psi]
   /charging_lut/statistical_error: [n_node, n_psi]

@@ -26,7 +26,7 @@ class _BuildKernelMode:
 _BUILD_KERNEL_MODES = {
     "build-kernels": _BuildKernelMode(charging=True, release=True, require_beach=False),
     "build-charging-kernels": _BuildKernelMode(charging=True, release=False, require_beach=False),
-    "build-release-kernels": _BuildKernelMode(charging=False, release=True, require_beach=True),
+    "build-release-kernels": _BuildKernelMode(charging=False, release=True, require_beach=False),
 }
 
 
@@ -66,11 +66,12 @@ def build_charging_kernels(
 def build_release_kernels(
     *,
     field_path: str | Path = FIELD_SNAPSHOT,
-    beach_path: str | Path,
+    beach_path: str | Path | None = None,
     release_config_path: str | Path = RELEASE_CONFIG_FILE,
     output_path: str | Path = PREPARE_RELEASE_KERNELS,
     prepare_dir: str | Path = PREPARE_DIR,
     charging_lut_path: str | Path | None = None,
+    require_beach: bool = False,
 ) -> Path:
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -79,10 +80,10 @@ def build_release_kernels(
         field_path=str(field_path),
         config_path=str(release_config_path),
         output_path=str(output),
-        beach_path=str(beach_path),
+        beach_path=None if beach_path is None else str(beach_path),
         charging_lut_path=None if charging_lut_path is None else str(charging_lut_path),
         assignment_path=str(assignment_path) if assignment_path.exists() else None,
-        require_beach=True,
+        require_beach=require_beach,
     )
     return output
 
@@ -117,6 +118,14 @@ def _resolve_beach_path(args: Any, mode: _BuildKernelMode) -> Path | str | None:
     return beach_path
 
 
+def _should_build_release(args: Any, mode: _BuildKernelMode, beach_path: Path | str | None) -> bool:
+    if not mode.release:
+        return False
+    if args.command == "build-release-kernels" or beach_path is not None:
+        return True
+    return Path(args.field).exists() and Path(args.release_config).exists()
+
+
 def main(args: Any) -> int:
     mode = _mode_for_command(args.command)
     built: list[Path] = []
@@ -133,7 +142,7 @@ def main(args: Any) -> int:
             )
         )
     beach_path = _resolve_beach_path(args, mode)
-    if beach_path is not None:
+    if _should_build_release(args, mode, beach_path):
         built.append(
             build_release_kernels(
                 field_path=args.field,
@@ -142,6 +151,7 @@ def main(args: Any) -> int:
                 output_path=_release_output_path(args),
                 prepare_dir=args.prepare,
                 charging_lut_path=args.charging_lut,
+                require_beach=mode.require_beach,
             )
         )
     if not built:

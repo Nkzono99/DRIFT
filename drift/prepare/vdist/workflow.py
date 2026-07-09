@@ -33,6 +33,7 @@ class VdistPrepareSettings:
     grid_selection: str
     surface_selection: str
     interpolation_neighbors: int
+    species_mode: str
     velocity_range_config: Any
 
 

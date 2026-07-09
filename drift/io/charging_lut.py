@@ -84,6 +84,7 @@ class ChargingLUT:
     tau_q: Optional[np.ndarray] = None
     psi_eq: Optional[np.ndarray] = None
     equilibrium_status: Optional[np.ndarray] = None
+    solver_status: Optional[np.ndarray] = None
     statistical_error: Optional[np.ndarray] = None
 
     @classmethod
@@ -98,6 +99,7 @@ class ChargingLUT:
         tau_q: Optional[object] = None,
         psi_eq: Optional[object] = None,
         equilibrium_status: Optional[object] = None,
+        solver_status: Optional[object] = None,
         statistical_error: Optional[object] = None,
     ) -> "ChargingLUT":
         psi = np.asarray(psi_grid, dtype=np.float64)
@@ -117,6 +119,9 @@ class ChargingLUT:
         status = None if equilibrium_status is None else np.asarray(equilibrium_status, dtype=np.int32)
         if status is not None and status.shape != (electron.shape[0],):
             raise ValueError("equilibrium_status must have shape (node,)")
+        solver = None if solver_status is None else np.asarray(solver_status, dtype=np.int32)
+        if solver is not None and solver.shape != electron.shape:
+            raise ValueError("solver_status must have shape (node, psi)")
         return cls(
             psi_grid=np.ascontiguousarray(psi),
             electron_current_density=np.ascontiguousarray(electron),
@@ -126,6 +131,7 @@ class ChargingLUT:
             tau_q=None if tau_q is None else np.asarray(tau_q, dtype=np.float64),
             psi_eq=None if psi_eq is None else np.asarray(psi_eq, dtype=np.float64),
             equilibrium_status=None if status is None else np.ascontiguousarray(status),
+            solver_status=None if solver is None else np.ascontiguousarray(solver),
             statistical_error=None if statistical_error is None else np.asarray(statistical_error, dtype=np.float64),
         )
 
@@ -142,6 +148,7 @@ class ChargingLUT:
                 tau_q=_optional(group, "tau_Q"),
                 psi_eq=_optional(group, "psi_eq"),
                 equilibrium_status=_optional(group, "equilibrium_status"),
+                solver_status=_optional(group, "solver_status"),
                 statistical_error=_optional(group, "statistical_error"),
             )
 
@@ -162,6 +169,8 @@ class ChargingLUT:
                 group.create_dataset("psi_eq", data=self.psi_eq)
             if self.equilibrium_status is not None:
                 group.create_dataset("equilibrium_status", data=self.equilibrium_status)
+            if self.solver_status is not None:
+                group.create_dataset("solver_status", data=self.solver_status)
             if self.statistical_error is not None:
                 group.create_dataset("statistical_error", data=self.statistical_error)
             annotate_units(handle, CHARGING_LUT_UNITS)

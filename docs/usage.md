@@ -16,10 +16,15 @@ Fortran executable は `drift-sim` とします。
 2. setup: `drift init` で DRIFT simulation root を作る
 3. import: `drift import-mpiemses` で EMSES 出力を取り込む
 4. scaffold: `drift scaffold` で vdist / BEACH の雛形と `job.sh` を作る
-5. external jobs: 必要な `job.sh` を自分の環境で投入して実行する
-6. build kernels: `drift build-kernels` で vdist / BEACH 結果を product 化する
+5. external jobs: 必要な vdist / BEACH `job.sh` を自分の環境で投入して実行する
+6. build kernels: `drift build-kernels` で vdist 結果と release kernel を product 化する
 7. dust-simulation: `drift-sim drift.toml`
 8. analysis
+
+release kernel は 2 経路あります。BEACH 由来の `beach_charge_history.h5` から
+付着・離脱診断を使って作る経路と、`release_kernel.toml` の source geometry /
+launch model だけから仮定 product として作る経路です。後者を使う場合、BEACH の
+external job は不要です。
 
 コマンド例は `pip install -e .` 後の `drift` コマンドを前提にします。未インストールの
 作業ツリーから直接実行する場合は、`drift ...` を `python -m drift.cli ...` に
@@ -240,6 +245,8 @@ HPC scheduler に投げる場合は、`job.sh` を自分の投入方法で実行
 BEACH 本体も DRIFT の外部です。`[beach_cases].command_template` を設定している場合は
 `prepare/release_kernels/work/case_*/job.sh` も投入対象になります。完了後の
 `beach_charge_history.h5` を `drift build-release-kernels` に渡します。
+`release_kernel.toml` のモデルだけで release kernel を作る場合、この BEACH 実行は
+スキップできます。
 
 ## 6. Build Kernels
 
@@ -258,9 +265,22 @@ drift build-charging-kernels
 
 vdist current output は `j_e`, `j_i` に加えて `j_photo` または `j_total` を含められます。
 `j_photo` がある場合、`build-kernels` は `j_total = j_e + j_i + j_photo` から
-`psi_eq` と `equilibrium_status` を計算します。
+`psi_eq` と `equilibrium_status` を計算します。`equilibrium_status` は、0 が一意な根、
+1 が `psi_grid` 内に根なしで `|j_total|` 最小点を使った fallback、2 が複数根です。
+vdist wrapper が octree probability solver などを使う場合も、最終的に同じ CSV へ
+`psi,j_e,j_i` を書けば同じ経路で LUT 化できます。`solver_status` を optional column として
+出すと、各 `node, psi` の solver 側状態を `charging_lut.h5` に保存できます。
+EMSES で ambient electron と boundary photoelectron が別 species の場合、vdist wrapper は
+各 species を別に解き、負電荷 species の捕集電流を `j_e` へ合算します。`j_photo` は
+dust 表面から出る dust-origin photoemission 用で、`P_escape(psi)` を掛けた値を入れます。
+`[vdist] species_mode = "auto"` では `[[vdist_velocity_range.species]]` があると
+runlist は species ごとの job に展開されます。この場合、各 job の output CSV は
+`psi,j` を書けばよく、`collect-vdist-currents` が `species_charge` の符号で `j_e/j_i` に
+合算します。従来通り wrapper が全 species をまとめて `psi,j_e,j_i` として出す場合は
+`species_mode = "combined"` を使います。
 
-BEACH 結果から release kernel を作ります。
+release kernel は、BEACH 結果から作るか、設定ファイルの model だけから作ります。
+BEACH 結果を使う場合は次のようにします。
 
 ```bash
 drift build-release-kernels \
@@ -290,6 +310,72 @@ drift build-kernels \
 
 `--charging-lut` を省略した場合、release kernel は BEACH history と
 `release_kernel.toml` だけから作られ、charging LUT による gate は使いません。
+
+BEACH をまだ使わず、仮定した release model だけで進める場合は `--beach` を渡しません。
+この経路では `field_snapshot.h5` の surface geometry、`release_kernel.toml` の
+`[source_geometry]`, `[dust]`, `[source]`, `[launch.*]` から
+`release_kernels.h5` を作ります。
+
+```bash
+drift build-release-kernels \
+  --field inputs/field_snapshot.h5 \
+  --release-config release_kernel.toml \
+  --output prepare/release_kernels/release_kernels.h5
+```
+
+最小例:
+
+```toml
+[dust]
+size_bins = [1.0e-6, 3.0e-6, 10.0e-6]
+
+[source]
+flux = 1.0
+
+[source_geometry]
+method = "area_stratified"
+max_sources = 8192
+
+[launch.default.speed]
+distribution = "maxwell_flux" # constant, lognormal, energy_exponential, maxwell_speed, maxwell_flux, histogram
+mean_speed = 0.2
+
+[launch.default.angle]
+distribution = "cosine_power" # surface_normal, cone, cosine_power, histogram
+power = 1.0
+```
+
+日照条件などで局所的に分ける場合は、複数 model と selector を書きます。
+
+```toml
+[launch.illuminated.speed]
+distribution = "maxwell_flux"
+mean_speed = 0.2
+
+[launch.illuminated.angle]
+distribution = "cosine_power"
+power = 1.0
+
+[launch.shadow.speed]
+distribution = "lognormal"
+mean = 0.03
+sigma_ln = 0.5
+
+[launch.shadow.angle]
+distribution = "cone"
+direction_theta_rms_deg = 5.0
+
+[launch.local_selector]
+kind = "illumination_flag"
+illuminated_values = [1]
+shadow_values = [0]
+```
+
+`drift build-kernels` も `--beach` なしで model-only release kernel を作れます。
+vdist の runlist と `currents.csv` が揃っていれば charging LUT も同時に作ります。
+vdist が未完了の状態で release kernel だけを書きたい場合は、上の
+`drift build-release-kernels` を使ってください。BEACH 由来の `Q_crit_mean`,
+`t_charge_mean`, `release_margin` などの diagnostics は、この model-only 経路では入りません。
 
 ## 7. Dust-Simulation
 

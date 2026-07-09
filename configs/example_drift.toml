@@ -35,8 +35,10 @@ mode = "fixed"
 
 [photoemission]
 current_density = 1.0e-5
-# MPIEMSES3D-style photoelectron settings used by prepare/vdist when building
-# charging_lut.h5. The Fortran runner reads the resulting psi_eq from the LUT.
+# Dust-origin photoelectron settings used by prepare/vdist when building
+# charging_lut.h5. EMSES boundary photoelectron species should be solved by the
+# vdist wrapper as a separate negative species and summed into j_e. The Fortran
+# runner reads the resulting psi_eq from the LUT.
 # plasma_toml = "plasma.toml"
 # current_density = 1.0e-5
 # ray_zenith_angle_deg = 0.0
@@ -127,6 +129,7 @@ interpolation_neighbors = 4
 # scaffold defaults vdist job input/output to EMSES units for vdist-solver-fortran.
 # input_unit_system = "emses"
 # output_unit_system = "emses"
+# species_mode = "auto" # auto/per_species/combined. auto expands species entries into per-species jobs.
 
 [vdist_velocity_range]
 # Optional speed-range hint for vdist input JSON. The target speed bound is
@@ -140,12 +143,14 @@ interpolation_neighbors = 4
 #
 # [[vdist_velocity_range.species]]
 # name = "electron"
+# species_index = 0
 # charge = -1.602176634e-19
 # mass = 9.1093837015e-31
 # speed_quantile = 2.0e6
 #
 # [[vdist_velocity_range.species]]
 # name = "proton"
+# species_index = 1
 # charge = 1.602176634e-19
 # mass = 1.67262192369e-27
 # speed_quantile = 1.0e5

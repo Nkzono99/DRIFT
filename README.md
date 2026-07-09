@@ -19,7 +19,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - fpm / Makefile / setuptools: Fortran テスト、runner build、Python package の骨格
 - Python workflow layer:
   - `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` の読み書き
-  - release kernel sampling
+  - BEACH 由来または設定モデル由来の release kernel 生成と sampling
   - `dust_output.h5` 優先の解析、可視化、text diagnostics の補助
   - `beach_charge_history.h5` の読み込みと target 総電荷計算
   - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` の
@@ -67,7 +67,7 @@ python -m drift.cli validate --case all
 | [使用方法](docs/usage.md) | 現在の最小 API と将来の実行フロー |
 | [実装状況](docs/implementation_status.md) | 実装済み、未実装、検証済みコマンドの一覧 |
 | [仕様ドラフト](SPEC.md) | DRIFT の目的、入出力、物理モデル、CLI、検証項目 |
-| [入力・パラメータ仕様](docs/inputs.md) | `drift.toml`、prepare、BEACH release kernel、canonical HDF5 入力のキー仕様 |
+| [入力・パラメータ仕様](docs/inputs.md) | `drift.toml`、prepare、BEACH / 設定モデル release kernel、canonical HDF5 入力のキー仕様 |
 | [物理モデル](docs/physics.md) | テスト粒子法、帯電、境界、衝突、BEACH 付着モデル、実装済みモデル |
 | [アーキテクチャ](docs/architecture.md) | Fortran / Python レイアウトと拡張ポイント |
 | [開発ガイド](docs/development.md) | ビルド、テスト、貢献手順 |

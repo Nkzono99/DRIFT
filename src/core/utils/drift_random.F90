@@ -66,7 +66,7 @@ contains
     integer(c_int64_t) :: stream_key(2)
     integer(int_hash) :: hash_seed(2)
 
-    stream_key = [seed, ieor(shiftl(rank, 32), thread_id)]
+    stream_key = [seed, ieor(ishft(rank, 32), thread_id)]
     hash_seed = [0_int_hash, 0_int_hash]
     hash_code = spooky_hash(stream_key, hash_seed)
     stream_id = hash_code(1)

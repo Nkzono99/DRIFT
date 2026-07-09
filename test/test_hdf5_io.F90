@@ -24,6 +24,7 @@ program test_hdf5_io
   call test_python_field_snapshot_read()
   call test_zero_face_release_kernel_read()
   call test_python_release_kernel_sampler_contract()
+  call test_python_release_kernel_launch_models_contract()
   call test_python_charging_lut_full_read_contract()
   print *, "test_hdf5_io: all tests passed."
 
@@ -565,6 +566,79 @@ contains
     call assert_close("release contract assignment cdf 2", table%assignment_cdf(2), 1.0_dp)
     call assert_close("release contract assignment cdf 3", table%assignment_cdf(3), 2.0_dp)
   end subroutine test_python_release_kernel_sampler_contract
+
+  subroutine test_python_release_kernel_launch_models_contract()
+    character(len=*), parameter :: release_path = "build/test_python_release_kernel_launch_models.h5"
+    character(len=*), parameter :: script_path = "build/test_python_release_kernel_launch_models.py"
+    type(t_LaunchTable) :: table
+    integer :: unit
+    integer :: exitstat
+
+    call assert_true("python available for launch model release contract", len_trim(python_executable()) > 0)
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import numpy as np"
+    write (unit, "(A)") "from drift.io import ReleaseKernels"
+    write (unit, "(A)") "from drift.io.release_launch_model import LaunchModelTable"
+    write (unit, "(A)") "models = LaunchModelTable("
+    write (unit, "(A)") "    model_id=np.array([0, 1], dtype=np.int64),"
+    write (unit, "(A)") "    model_name=('default', 'shadow'),"
+    write (unit, "(A)") "    selector_kind='illumination_flag',"
+    write (unit, "(A)") "    speed_distribution=('maxwell_speed', 'energy_exponential'),"
+    write (unit, "(A)") "    speed_param1=np.array([4.0, 5.0]),"
+    write (unit, "(A)") "    speed_param2=np.array([1.5, 0.0]),"
+    write (unit, "(A)") "    speed_param3=np.array([4.0, 5.0]),"
+    write (unit, "(A)") "    speed_histogram_start=np.array([0, 0], dtype=np.int64),"
+    write (unit, "(A)") "    speed_histogram_count=np.array([0, 0], dtype=np.int64),"
+    write (unit, "(A)") "    speed_histogram_bin_edges=np.array([], dtype=np.float64),"
+    write (unit, "(A)") "    speed_histogram_cdf=np.array([], dtype=np.float64),"
+    write (unit, "(A)") "    angle_distribution=('cosine_power', 'cone'),"
+    write (unit, "(A)") "    angle_param1=np.array([1.0, 0.25]),"
+    write (unit, "(A)") "    angle_param2=np.array([0.0, 0.0]),"
+    write (unit, "(A)") "    angle_histogram_start=np.array([0, 0], dtype=np.int64),"
+    write (unit, "(A)") "    angle_histogram_count=np.array([0, 0], dtype=np.int64),"
+    write (unit, "(A)") "    angle_theta_edges=np.array([], dtype=np.float64),"
+    write (unit, "(A)") "    angle_phi_edges=np.array([], dtype=np.float64),"
+    write (unit, "(A)") "    angle_histogram_cdf=np.array([], dtype=np.float64),"
+    write (unit, "(A)") ")"
+    write (unit, "(A)") "kernel = ReleaseKernels.from_arrays("
+    write (unit, "(A)") "    face_id=np.array([10, 20], dtype=np.int64),"
+    write (unit, "(A)") "    source_position=np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]),"
+    write (unit, "(A)") "    source_normal=np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),"
+    write (unit, "(A)") "    source_area=np.array([2.0, 3.0]),"
+    write (unit, "(A)") "    size_bin=np.array([0], dtype=np.int64),"
+    write (unit, "(A)") "    j_emit=np.array([[1.0], [2.0]]),"
+    write (unit, "(A)") "    source_weight=np.array([[1.0], [1.0]]),"
+    write (unit, "(A)") "    launch_height=np.array([[0.1], [0.2]]),"
+    write (unit, "(A)") "    radius=np.array([1.0e-6]),"
+    write (unit, "(A)") "    representative_id=np.array([100, 200], dtype=np.int64),"
+    write (unit, "(A)") "    representative_face_id=np.array([10, 20], dtype=np.int64),"
+    write (unit, "(A)") "    representative_velocity=np.array([[11.0], [22.0]]),"
+    write (unit, "(A)") "    representative_charge=np.array([[-1.0], [-2.0]]),"
+    write (unit, "(A)") "    assignment_face_id=np.array([10, 20], dtype=np.int64),"
+    write (unit, "(A)") "    assignment_representative_id=np.array([100, 200], dtype=np.int64),"
+    write (unit, "(A)") "    assignment_rank=np.array([0, 0], dtype=np.int64),"
+    write (unit, "(A)") "    assignment_weight=np.array([1.0, 1.0]),"
+    write (unit, "(A)") "    assignment_distance=np.array([0.1, 0.2]),"
+    write (unit, "(A)") "    launch_model_id=np.array([0, 1], dtype=np.int64),"
+    write (unit, "(A)") "    launch_models=models,"
+    write (unit, "(A)") ")"
+    write (unit, "(A)") "kernel.write('build/test_python_release_kernel_launch_models.h5')"
+    close (unit)
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("create Python release launch model fixture", exitstat, 0)
+
+    call read_release_kernel_sampler_hdf5(release_path, source_scale=1.0_dp, table=table)
+    call assert_true("release launch model table enabled", table%launch_model_enabled)
+    call assert_equal_int("release launch model count", table%nlaunch_model, 2)
+    call assert_equal_int("release launch model face1 slot", table%launch_model_id(1), 1)
+    call assert_equal_int("release launch model face2 slot", table%launch_model_id(2), 2)
+    call assert_equal_int("release launch model speed kind 1", table%launch_speed_kind(1), 3)
+    call assert_equal_int("release launch model speed kind 2", table%launch_speed_kind(2), 2)
+    call assert_equal_int("release launch model angle kind 1", table%launch_angle_kind(1), 2)
+    call assert_equal_int("release launch model angle kind 2", table%launch_angle_kind(2), 1)
+    call assert_close("release launch model speed param", table%launch_speed_param2(1), 1.5_dp)
+    call assert_close("release launch model angle param", table%launch_angle_param1(2), 0.25_dp)
+  end subroutine test_python_release_kernel_launch_models_contract
 
   subroutine test_python_charging_lut_full_read_contract()
     character(len=*), parameter :: lut_path = "build/test_python_charging_lut_contract.h5"

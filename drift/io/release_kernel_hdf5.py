@@ -10,6 +10,7 @@ import numpy as np
 
 from drift.io.distribution_spec import DistributionSpec
 from drift.io.distribution_spec import decode_hdf5_attr
+from drift.io.release_launch_model import LaunchModelTable
 from drift.io.metadata import RELEASE_KERNEL_UNITS
 from drift.io.metadata import annotate_units
 from drift.io.metadata import write_product_metadata
@@ -32,6 +33,8 @@ class ReleaseKernelsLike(Protocol):
     representative_velocity: np.ndarray
     representative_charge: np.ndarray
     direction: DistributionSpec
+    launch_model_id: np.ndarray | None
+    launch_models: LaunchModelTable | None
     assignment_face_id: np.ndarray
     assignment_representative_id: np.ndarray
     assignment_rank: np.ndarray
@@ -68,6 +71,8 @@ def read_release_kernels(path: str | Path, kernel_cls: type[ReleaseKernelsT]) ->
                 representative_velocity=np.asarray(representatives["velocity"]["value"]),
                 representative_charge=np.asarray(representatives["charge"]["value"]),
                 direction=DistributionSpec.read(representatives["direction"], default="surface_normal"),
+                launch_model_id=_optional(release, "launch_model_id"),
+                launch_models=LaunchModelTable.from_hdf5(handle["launch_models"]) if "launch_models" in handle else None,
                 assignment_face_id=np.asarray(assignment["face_id"]),
                 assignment_representative_id=np.asarray(assignment["representative_id"]),
                 assignment_rank=np.asarray(assignment["rank"]),
@@ -99,6 +104,8 @@ def write_release_kernels(kernel: ReleaseKernelsLike, path: str | Path) -> None:
         release.attrs["radius_sampling"] = kernel.radius_sampling
         if kernel.radius_edges is not None:
             release.create_dataset("radius_edges", data=kernel.radius_edges)
+        if kernel.launch_model_id is not None:
+            release.create_dataset("launch_model_id", data=kernel.launch_model_id)
         representatives = handle.create_group("representatives")
         representatives.create_dataset("representative_id", data=kernel.representative_id)
         representatives.create_dataset("face_id", data=kernel.representative_face_id)
@@ -110,6 +117,8 @@ def write_release_kernels(kernel: ReleaseKernelsLike, path: str | Path) -> None:
         charge.create_dataset("value", data=kernel.representative_charge)
         direction = representatives.create_group("direction")
         kernel.direction.write(direction)
+        if kernel.launch_models is not None:
+            kernel.launch_models.write_hdf5(handle.create_group("launch_models"))
         assignment = handle.create_group("assignment")
         assignment.create_dataset("face_id", data=kernel.assignment_face_id)
         assignment.create_dataset("representative_id", data=kernel.assignment_representative_id)

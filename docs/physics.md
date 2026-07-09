@@ -322,6 +322,14 @@ release when W_elec(t, a) >= W_barrier(a)
 サンプルし、速度 sample と weighted histogram から release kernel の速度分布を
 作ります。
 
+BEACH 代表 case から得た速度分布をそのまま全配置へ代表させるのが不安定な場合は、
+`release_kernel.toml` の `[launch.<model>.speed]` / `[launch.<model>.angle]` で
+analytic launch model を仮定できます。speed は `lognormal`, `energy_exponential`,
+`maxwell_speed`, `maxwell_flux`, `histogram`、angle は `surface_normal`, `cone`,
+`cosine_power`, `histogram` を保存し、Python sampler と Fortran runner が粒子注入時に
+乱数 sampling します。`[launch.local_selector]` で `illumination_flag` または
+`solar_incidence_angle` による face-local model 切替もできます。
+
 `[launch] use_beach_q_crit_charge = true` が既定で、BEACH history から
 `Q_crit_mean` が得られる場合は release 初期電荷として保存します。無効化した場合、
 または `Q_crit_mean` が有限値でない場合は `[launch] charge` / `charge_distribution`

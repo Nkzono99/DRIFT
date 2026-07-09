@@ -7,6 +7,7 @@ from typing import Optional, Union
 import numpy as np
 
 from drift.io.distribution_spec import DistributionSpec
+from drift.io.release_launch_model import LaunchModelTable
 from drift.io.release_kernel_arrays import normalize_assignment
 from drift.io.release_kernel_arrays import normalize_direction_spec
 from drift.io.release_kernel_arrays import representative_scalar_values
@@ -35,6 +36,8 @@ class ReleaseKernels:
     representative_velocity: np.ndarray
     representative_charge: np.ndarray
     direction: DistributionSpec
+    launch_model_id: np.ndarray | None
+    launch_models: LaunchModelTable | None
     assignment_face_id: np.ndarray
     assignment_representative_id: np.ndarray
     assignment_rank: np.ndarray
@@ -60,6 +63,8 @@ class ReleaseKernels:
         velocity: Optional[DistributionSpec] = None,
         direction: Optional[DistributionSpec] = None,
         charge: Optional[DistributionSpec] = None,
+        launch_model_id: Optional[object] = None,
+        launch_models: LaunchModelTable | None = None,
         diagnostics: Optional[dict[str, object]] = None,
         representative_id: Optional[object] = None,
         representative_face_id: Optional[object] = None,
@@ -128,6 +133,11 @@ class ReleaseKernels:
             positive=False,
         )
         direction_spec = normalize_direction_spec(direction)
+        model_id = None if launch_model_id is None else np.asarray(launch_model_id, dtype=np.int64)
+        if model_id is not None and model_id.shape != (faces.size,):
+            raise ValueError("launch_model_id must have shape (n_face,)")
+        if model_id is not None and launch_models is None:
+            raise ValueError("launch_models is required when launch_model_id is provided")
         assign_face, assign_rep, assign_rank, assign_weight, assign_distance = normalize_assignment(
             faces,
             rep_id,
@@ -155,6 +165,8 @@ class ReleaseKernels:
             representative_velocity=np.ascontiguousarray(velocity_value),
             representative_charge=np.ascontiguousarray(charge_value),
             direction=direction_spec,
+            launch_model_id=None if model_id is None else np.ascontiguousarray(model_id),
+            launch_models=launch_models,
             assignment_face_id=np.ascontiguousarray(assign_face),
             assignment_representative_id=np.ascontiguousarray(assign_rep),
             assignment_rank=np.ascontiguousarray(assign_rank),

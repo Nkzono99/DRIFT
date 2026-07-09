@@ -28,6 +28,7 @@ required_datasets:
 optional_datasets:
   /release:
     - radius_edges
+    - launch_model_id
   /representatives:
     - representative_id
     - face_id
@@ -71,9 +72,32 @@ optional_datasets:
     - R_star_adh
     - adhesion_contact_count
     - adhesion_peel_factor
+  /launch_models:
+    - model_id
+    - name
+  /launch_models/speed:
+    - distribution_code
+    - param1
+    - param2
+    - param3
+    - histogram_start
+    - histogram_count
+    - histogram_bin_edges
+    - histogram_cdf
+  /launch_models/angle:
+    - distribution_code
+    - param1
+    - param2
+    - histogram_start
+    - histogram_count
+    - theta_bin_edges
+    - phi_bin_edges
+    - histogram_cdf
 optional_attrs:
   /release:
     - radius_sampling
+  /launch_models:
+    - selector_kind
 supported_radius_sampling:
   - bin_center
   - uniform
@@ -89,3 +113,22 @@ supported_representative_distributions:
     - surface_normal
   charge:
     - constant_by_representative_size
+supported_launch_model_speed_distributions:
+  constant: 0
+  lognormal: 1
+  energy_exponential: 2
+  maxwell_speed: 3
+  maxwell_flux: 4
+  histogram: 5
+supported_launch_model_angle_distributions:
+  surface_normal: 0
+  cone: 1
+  cosine_power: 2
+  histogram: 3
+launch_model_histogram_encoding:
+  histogram_start: zero_based_bin_offset_into_flattened_cdf_contiguous_by_model
+  histogram_count: number_of_bins_for_model
+  speed_histogram_bin_edges: paired_left_right_edges_with_length_2x_sum_count
+  angle_theta_bin_edges: paired_left_right_theta_edges_with_length_2x_sum_count
+  angle_phi_bin_edges: paired_left_right_phi_edges_with_length_2x_sum_count
+  histogram_cdf: per_model_normalized_cdf_values_flattened_by_bin

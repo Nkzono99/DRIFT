@@ -16,6 +16,7 @@ from drift.io.hdf5_schema import (
     validate_charging_lut_schema,
     validate_field_snapshot_schema,
 )
+from drift.io.release_launch_model import LaunchModelTable
 from drift.io.release_kernel import ReleaseKernels
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 
@@ -91,6 +92,12 @@ def build_simple_release_kernel(
     velocity = scalar_distribution_from_launch(launch, prefix="speed", default=speed)
     charge_distribution = scalar_distribution_from_launch(launch, prefix="charge", default=charge)
     direction = launch_direction_from_config(launch)
+    launch_model_id, launch_models = LaunchModelTable.from_config(
+        launch,
+        surface=field.surface,
+        face_id=face_id,
+        legacy_speed=speed,
+    )
     beach_results = build_beach_release_results(
         inputs.beach_paths,
         beach,
@@ -169,6 +176,8 @@ def build_simple_release_kernel(
         velocity=velocity,
         direction=direction,
         charge=charge_distribution,
+        launch_model_id=launch_model_id,
+        launch_models=launch_models,
         representative_id=assignment.representative_id,
         representative_face_id=assignment.representative_face,
         representative_velocity=representative_velocity,

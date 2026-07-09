@@ -43,6 +43,49 @@ use_beach_q_crit_charge = true
 # direction = "cone"
 # direction_theta_rms_deg = 5.0
 
+# Optional analytic runtime launch models. When these nested tables are present,
+# release_kernels.h5 stores /launch_models and the Python sampler / Fortran runner
+# draw launch speed and direction at particle injection time instead of using the
+# representative speed above.
+#
+# [launch.default.speed]
+# distribution = "maxwell_speed" # constant, lognormal, energy_exponential, maxwell_speed, maxwell_flux, histogram
+# mean_speed = 0.1
+#
+# [launch.default.angle]
+# distribution = "cosine_power" # surface_normal, cone, cosine_power, histogram
+# power = 1.0
+#
+# [launch.illuminated.speed]
+# distribution = "maxwell_flux"
+# mean_speed = 0.2
+#
+# [launch.illuminated.angle]
+# distribution = "cosine_power"
+# power = 1.0
+#
+# [launch.shadow.speed]
+# distribution = "lognormal"
+# mean = 0.03
+# sigma_ln = 0.5
+#
+# [launch.shadow.angle]
+# distribution = "cone"
+# direction_theta_rms_deg = 5.0
+#
+# [launch.local_selector]
+# kind = "illumination_flag" # none, illumination_flag, solar_incidence_angle
+# illuminated_values = [1]
+# shadow_values = [0]
+#
+# For solar-incidence selection:
+# [[launch.local_selector.angle_bins]]
+# max_angle_deg = 60.0
+# model = "illuminated"
+# [[launch.local_selector.angle_bins]]
+# max_angle_deg = 180.0
+# model = "shadow"
+
 [adhesion]
 # MVP model from _handoff/adh.md:
 # pull-off force F_adh = eta A_H R* / (6 z0^2)

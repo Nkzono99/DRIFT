@@ -57,6 +57,8 @@ def inspect_release_kernels(
                 for name in diagnostic_names
             },
         }
+        if "launch_models" in handle and "launch_model_id" in release:
+            summary.update(_launch_model_summary(handle["launch_models"], release["launch_model_id"]))
     write_summary_if_requested(summary, output_path)
     return summary
 
@@ -97,6 +99,49 @@ def _dataset_summary(dataset: h5py.Dataset) -> dict[str, object]:
     if np.issubdtype(dataset.dtype, np.number) and dataset.size:
         out.update(_dataset_range(dataset))
     return out
+
+
+def _launch_model_summary(group: h5py.Group, launch_model_id: h5py.Dataset) -> dict[str, object]:
+    names = _decode_string_array(group["name"])
+    speed_codes = np.asarray(group["speed/distribution_code"], dtype=np.int64)
+    angle_codes = np.asarray(group["angle/distribution_code"], dtype=np.int64)
+    return {
+        "launch_model_count": int(group["model_id"].shape[0]),
+        "launch_model_selector": _decode_attr(group.attrs.get("selector_kind"), "none"),
+        "launch_model_id": _dataset_range(launch_model_id),
+        "launch_models": {
+            "name": names,
+            "speed_distribution": [_speed_distribution_name(code) for code in speed_codes],
+            "angle_distribution": [_angle_distribution_name(code) for code in angle_codes],
+        },
+    }
+
+
+def _decode_string_array(dataset: h5py.Dataset) -> list[str]:
+    values = np.asarray(dataset)
+    return [value.decode("utf-8") if isinstance(value, bytes) else str(value) for value in values]
+
+
+def _speed_distribution_name(code: object) -> str:
+    names = {
+        0: "constant",
+        1: "lognormal",
+        2: "energy_exponential",
+        3: "maxwell_speed",
+        4: "maxwell_flux",
+        5: "histogram",
+    }
+    return names.get(int(code), f"unknown:{int(code)}")
+
+
+def _angle_distribution_name(code: object) -> str:
+    names = {
+        0: "surface_normal",
+        1: "cone",
+        2: "cosine_power",
+        3: "histogram",
+    }
+    return names.get(int(code), f"unknown:{int(code)}")
 
 
 def _source_strength_sums(

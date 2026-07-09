@@ -1,6 +1,8 @@
 module drift_simulation_source
   use drift_config, only: t_DriftConfig
   use drift_kinds, only: dp
+  use drift_launch_models, only: LAUNCH_ANGLE_HISTOGRAM, LAUNCH_SPEED_HISTOGRAM, &
+    sample_launch_histogram_direction, sample_launch_histogram_speed, sample_launch_model_direction, sample_launch_model_speed
   use drift_particle, only: t_DustParticle
   use drift_random, only: random_uniform
   use drift_simulation_accumulators, only: particle_solid_volume
@@ -84,9 +86,13 @@ contains
     integer :: assignment_slot
     integer :: assignment_begin
     integer :: assignment_end
+    integer :: launch_model_slot
     integer :: flat
     real(dp) :: threshold
     real(dp) :: assignment_total
+    real(dp) :: launch_speed
+    real(dp) :: launch_direction(3)
+    real(dp) :: launch_normal(3)
 
     particle_weight = -1.0_dp
     if (.not. table%enabled) return
@@ -116,11 +122,46 @@ contains
     end if
     if (rep_slot < 1 .or. rep_slot > table%nrep) rep_slot = 1
 
-    particle%position = table%source_position(face_slot, :) + &
-      table%launch_height(face_slot, size_slot) * table%source_normal(face_slot, :)
-    particle%velocity = table%representative_velocity(rep_slot, size_slot) * table%source_normal(face_slot, :)
     particle%radius = table%radius(size_slot)
     particle%mass = particle_mass_for_radius(config, particle%radius)
+    particle%position = table%source_position(face_slot, :) + &
+      table%launch_height(face_slot, size_slot) * table%source_normal(face_slot, :)
+    launch_normal = table%source_normal(face_slot, :)
+    if (table%launch_model_enabled .and. allocated(table%launch_model_id)) then
+      launch_model_slot = table%launch_model_id(face_slot)
+      if (launch_model_slot >= 1 .and. launch_model_slot <= table%nlaunch_model) then
+        if (table%launch_speed_kind(launch_model_slot) == LAUNCH_SPEED_HISTOGRAM) then
+          launch_speed = sample_launch_histogram_speed( &
+            table%launch_speed_histogram_start(launch_model_slot), &
+            table%launch_speed_histogram_count(launch_model_slot), &
+            table%launch_speed_histogram_bin_edges, table%launch_speed_histogram_cdf &
+          )
+        else
+          launch_speed = sample_launch_model_speed( &
+            table%launch_speed_kind(launch_model_slot), table%launch_speed_param1(launch_model_slot), &
+            table%launch_speed_param2(launch_model_slot), table%launch_speed_param3(launch_model_slot), particle%mass &
+          )
+        end if
+        if (table%launch_angle_kind(launch_model_slot) == LAUNCH_ANGLE_HISTOGRAM) then
+          call sample_launch_histogram_direction( &
+            table%launch_angle_histogram_start(launch_model_slot), &
+            table%launch_angle_histogram_count(launch_model_slot), &
+            table%launch_angle_theta_edges, table%launch_angle_phi_edges, table%launch_angle_histogram_cdf, &
+            launch_normal, launch_direction &
+          )
+        else
+          call sample_launch_model_direction( &
+            table%launch_angle_kind(launch_model_slot), table%launch_angle_param1(launch_model_slot), &
+            table%launch_angle_param2(launch_model_slot), launch_normal, launch_direction &
+          )
+        end if
+        particle%velocity = launch_speed * launch_direction
+      else
+        particle%velocity = table%representative_velocity(rep_slot, size_slot) * launch_normal
+      end if
+    else
+      particle%velocity = table%representative_velocity(rep_slot, size_slot) * launch_normal
+    end if
     particle%charge = table%representative_charge(rep_slot, size_slot)
     particle%source_area = max(table%source_area(face_slot), tiny(1.0_dp))
     particle%source_face = table%source_face(face_slot)

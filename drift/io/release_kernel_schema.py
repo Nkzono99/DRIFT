@@ -6,6 +6,8 @@ from typing import Union
 import h5py
 import numpy as np
 
+from drift.io.release_launch_model import ANGLE_DISTRIBUTION_NAMES
+from drift.io.release_launch_model import SPEED_DISTRIBUTION_NAMES
 from drift.io.hdf5_schema_common import decode_attr as _decode_attr
 from drift.io.hdf5_schema_common import require_dataset as _require_dataset
 from drift.io.hdf5_schema_common import require_group as _require_group
@@ -94,6 +96,8 @@ def validate_release_kernels_schema(path: Union[str, Path]) -> None:
 
         if "diagnostics" in release:
             _validate_release_diagnostics(release["diagnostics"], nface, nsize)
+        if "launch_model_id" in release or "launch_models" in handle:
+            _validate_launch_models(handle, release, nface)
 
 
 def _validate_direction_distribution(group: object, path: str) -> None:
@@ -168,6 +172,106 @@ def _validate_release_diagnostics(group: object, nface: int, nsize: int) -> None
             _require_rank(dataset, 2, f"/release/diagnostics/{name}")
             if dataset.shape[1] != nsize:
                 raise ValueError(f"/release/diagnostics/{name} second dimension must be {nsize}")
+
+
+def _validate_launch_models(handle: h5py.File, release: h5py.Group, nface: int) -> None:
+    _require_dataset(release, "launch_model_id")
+    _require_rank(release["launch_model_id"], 1, "/release/launch_model_id")
+    if release["launch_model_id"].shape != (nface,):
+        raise ValueError(f"/release/launch_model_id must have shape ({nface},)")
+    _require_group(handle, "launch_models")
+    launch_models = handle["launch_models"]
+    for name in ["model_id", "name"]:
+        _require_dataset(launch_models, name)
+        _require_rank(launch_models[name], 1, f"/launch_models/{name}")
+    nmodel = launch_models["model_id"].shape[0]
+    if launch_models["name"].shape != (nmodel,):
+        raise ValueError(f"/launch_models/name must have shape ({nmodel},)")
+    model_ids = np.asarray(launch_models["model_id"], dtype=np.int64)
+    launch_model_id = np.asarray(release["launch_model_id"], dtype=np.int64)
+    if np.any(launch_model_id < 0) or np.any(launch_model_id >= nmodel):
+        raise ValueError("/release/launch_model_id contains model ids outside /launch_models/model_id")
+    if not np.array_equal(model_ids, np.arange(nmodel, dtype=np.int64)):
+        raise ValueError("/launch_models/model_id must be contiguous zero-based ids")
+
+    _validate_launch_model_kind_group(
+        launch_models,
+        "speed",
+        nmodel,
+        set(SPEED_DISTRIBUTION_NAMES),
+        required_real=("param1", "param2", "param3"),
+        required_int=("histogram_start", "histogram_count"),
+        flattened=("histogram_bin_edges", "histogram_cdf"),
+    )
+    _validate_launch_model_kind_group(
+        launch_models,
+        "angle",
+        nmodel,
+        set(ANGLE_DISTRIBUTION_NAMES),
+        required_real=("param1", "param2"),
+        required_int=("histogram_start", "histogram_count"),
+        flattened=("theta_bin_edges", "phi_bin_edges", "histogram_cdf"),
+    )
+
+
+def _validate_launch_model_kind_group(
+    launch_models: h5py.Group,
+    group_name: str,
+    nmodel: int,
+    supported_codes: set[int],
+    *,
+    required_real: tuple[str, ...],
+    required_int: tuple[str, ...],
+    flattened: tuple[str, ...],
+) -> None:
+    _require_group(launch_models, group_name)
+    group = launch_models[group_name]
+    _require_dataset(group, "distribution_code")
+    _require_rank(group["distribution_code"], 1, f"/launch_models/{group_name}/distribution_code")
+    if group["distribution_code"].shape != (nmodel,):
+        raise ValueError(f"/launch_models/{group_name}/distribution_code must have shape ({nmodel},)")
+    codes = np.asarray(group["distribution_code"], dtype=np.int64)
+    missing = sorted(set(int(code) for code in codes) - supported_codes)
+    if missing:
+        raise ValueError(f"/launch_models/{group_name}/distribution_code has unsupported code: {missing[0]}")
+    for name in required_real:
+        _require_dataset(group, name)
+        _require_rank(group[name], 1, f"/launch_models/{group_name}/{name}")
+        if group[name].shape != (nmodel,):
+            raise ValueError(f"/launch_models/{group_name}/{name} must have shape ({nmodel},)")
+        values = np.asarray(group[name], dtype=np.float64)
+        if np.any(~np.isfinite(values)):
+            raise ValueError(f"/launch_models/{group_name}/{name} must be finite")
+    for name in required_int:
+        _require_dataset(group, name)
+        _require_rank(group[name], 1, f"/launch_models/{group_name}/{name}")
+        if group[name].shape != (nmodel,):
+            raise ValueError(f"/launch_models/{group_name}/{name} must have shape ({nmodel},)")
+    for name in flattened:
+        _require_dataset(group, name)
+        _require_rank(group[name], 1, f"/launch_models/{group_name}/{name}")
+    starts = np.asarray(group["histogram_start"], dtype=np.int64)
+    counts = np.asarray(group["histogram_count"], dtype=np.int64)
+    if np.any(starts < 0) or np.any(counts < 0):
+        raise ValueError(f"/launch_models/{group_name}/histogram_start/count must be non-negative")
+    total_count = int(np.sum(counts))
+    expected_start = 0
+    for start, count in zip(starts, counts):
+        if int(start) != expected_start:
+            raise ValueError(f"/launch_models/{group_name}/histogram_start/count must define contiguous ranges")
+        expected_start += int(count)
+    if group_name == "speed":
+        if group["histogram_bin_edges"].shape != (2 * total_count,):
+            raise ValueError("/launch_models/speed/histogram_bin_edges must store paired bin edges")
+        if group["histogram_cdf"].shape != (total_count,):
+            raise ValueError("/launch_models/speed/histogram_cdf must have one value per histogram bin")
+    if group_name == "angle":
+        if group["theta_bin_edges"].shape != (2 * total_count,):
+            raise ValueError("/launch_models/angle/theta_bin_edges must store paired bin edges")
+        if group["phi_bin_edges"].shape != (2 * total_count,):
+            raise ValueError("/launch_models/angle/phi_bin_edges must store paired bin edges")
+        if group["histogram_cdf"].shape != (total_count,):
+            raise ValueError("/launch_models/angle/histogram_cdf must have one value per histogram bin")
 
 
 __all__ = ["validate_release_kernels_schema"]

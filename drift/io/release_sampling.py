@@ -49,8 +49,25 @@ def sample_release_launches(
     position = centers + height[:, None] * normals
 
     rep_slot = sample_representative_slots(kernel, source_face, rng)
-    speed = kernel.representative_velocity[rep_slot, size_slot]
-    direction = sample_directions(kernel.direction, normals, rng)
+    if getattr(kernel, "launch_models", None) is not None and getattr(kernel, "launch_model_id", None) is not None:
+        model_slot = kernel.launch_model_id[face_slot]
+        speed = np.asarray(
+            [
+                kernel.launch_models.sample_speed(int(model), mass=float(particle_mass), rng=rng)
+                for model, particle_mass in zip(model_slot, mass)
+            ],
+            dtype=np.float64,
+        )
+        direction = np.asarray(
+            [
+                kernel.launch_models.sample_direction(int(model), normal, rng=rng)
+                for model, normal in zip(model_slot, normals)
+            ],
+            dtype=np.float64,
+        )
+    else:
+        speed = kernel.representative_velocity[rep_slot, size_slot]
+        direction = sample_directions(kernel.direction, normals, rng)
     velocity = speed[:, None] * direction
     charge = kernel.representative_charge[rep_slot, size_slot]
     weight = np.full(n_particles, total_rate / float(n_particles), dtype=np.float64)

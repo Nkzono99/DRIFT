@@ -58,6 +58,8 @@ module drift_simulation_types
     integer :: nsize = 0
     integer :: nrep = 0
     integer :: nassign = 0
+    integer :: nlaunch_model = 0
+    logical :: launch_model_enabled = .false.
     real(dp) :: total_rate = 0.0_dp
     real(dp), allocatable :: source_position(:, :)
     real(dp), allocatable :: source_normal(:, :)
@@ -75,6 +77,23 @@ module drift_simulation_types
     integer, allocatable :: assignment_start(:)
     integer, allocatable :: assignment_end(:)
     integer, allocatable :: assignment_rep_slot(:)
+    integer, allocatable :: launch_model_id(:)
+    integer, allocatable :: launch_speed_kind(:)
+    integer, allocatable :: launch_angle_kind(:)
+    real(dp), allocatable :: launch_speed_param1(:)
+    real(dp), allocatable :: launch_speed_param2(:)
+    real(dp), allocatable :: launch_speed_param3(:)
+    real(dp), allocatable :: launch_angle_param1(:)
+    real(dp), allocatable :: launch_angle_param2(:)
+    integer, allocatable :: launch_speed_histogram_start(:)
+    integer, allocatable :: launch_speed_histogram_count(:)
+    integer, allocatable :: launch_angle_histogram_start(:)
+    integer, allocatable :: launch_angle_histogram_count(:)
+    real(dp), allocatable :: launch_speed_histogram_bin_edges(:)
+    real(dp), allocatable :: launch_speed_histogram_cdf(:)
+    real(dp), allocatable :: launch_angle_theta_edges(:)
+    real(dp), allocatable :: launch_angle_phi_edges(:)
+    real(dp), allocatable :: launch_angle_histogram_cdf(:)
   end type t_LaunchTable
 
   type :: t_FieldGrid

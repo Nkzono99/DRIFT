@@ -22,6 +22,8 @@ contains
     table%nsize = 0
     table%nrep = 0
     table%nassign = 0
+    table%nlaunch_model = 0
+    table%launch_model_enabled = .false.
     table%total_rate = 0.0_dp
     if (allocated(table%source_position)) deallocate (table%source_position)
     if (allocated(table%source_normal)) deallocate (table%source_normal)
@@ -39,6 +41,23 @@ contains
     if (allocated(table%assignment_start)) deallocate (table%assignment_start)
     if (allocated(table%assignment_end)) deallocate (table%assignment_end)
     if (allocated(table%assignment_rep_slot)) deallocate (table%assignment_rep_slot)
+    if (allocated(table%launch_model_id)) deallocate (table%launch_model_id)
+    if (allocated(table%launch_speed_kind)) deallocate (table%launch_speed_kind)
+    if (allocated(table%launch_angle_kind)) deallocate (table%launch_angle_kind)
+    if (allocated(table%launch_speed_param1)) deallocate (table%launch_speed_param1)
+    if (allocated(table%launch_speed_param2)) deallocate (table%launch_speed_param2)
+    if (allocated(table%launch_speed_param3)) deallocate (table%launch_speed_param3)
+    if (allocated(table%launch_angle_param1)) deallocate (table%launch_angle_param1)
+    if (allocated(table%launch_angle_param2)) deallocate (table%launch_angle_param2)
+    if (allocated(table%launch_speed_histogram_start)) deallocate (table%launch_speed_histogram_start)
+    if (allocated(table%launch_speed_histogram_count)) deallocate (table%launch_speed_histogram_count)
+    if (allocated(table%launch_speed_histogram_bin_edges)) deallocate (table%launch_speed_histogram_bin_edges)
+    if (allocated(table%launch_speed_histogram_cdf)) deallocate (table%launch_speed_histogram_cdf)
+    if (allocated(table%launch_angle_histogram_start)) deallocate (table%launch_angle_histogram_start)
+    if (allocated(table%launch_angle_histogram_count)) deallocate (table%launch_angle_histogram_count)
+    if (allocated(table%launch_angle_theta_edges)) deallocate (table%launch_angle_theta_edges)
+    if (allocated(table%launch_angle_phi_edges)) deallocate (table%launch_angle_phi_edges)
+    if (allocated(table%launch_angle_histogram_cdf)) deallocate (table%launch_angle_histogram_cdf)
   end subroutine reset_launch_table
 
   subroutine reset_charging_table(table)
@@ -74,6 +93,14 @@ contains
     integer, allocatable :: assignment_face_id(:)
     integer, allocatable :: assignment_representative_id(:)
     integer, allocatable :: assignment_rank(:)
+    integer, allocatable :: launch_model_id(:)
+    integer, allocatable :: launch_model_model_id(:)
+    integer, allocatable :: launch_speed_kind(:)
+    integer, allocatable :: launch_angle_kind(:)
+    integer, allocatable :: launch_speed_histogram_start(:)
+    integer, allocatable :: launch_speed_histogram_count(:)
+    integer, allocatable :: launch_angle_histogram_start(:)
+    integer, allocatable :: launch_angle_histogram_count(:)
     real(dp), allocatable :: source_position(:, :)
     real(dp), allocatable :: source_normal(:, :)
     real(dp), allocatable :: source_area(:)
@@ -85,6 +112,16 @@ contains
     real(dp), allocatable :: representative_charge(:, :)
     real(dp), allocatable :: assignment_weight(:)
     real(dp), allocatable :: assignment_distance(:)
+    real(dp), allocatable :: launch_speed_param1(:)
+    real(dp), allocatable :: launch_speed_param2(:)
+    real(dp), allocatable :: launch_speed_param3(:)
+    real(dp), allocatable :: launch_angle_param1(:)
+    real(dp), allocatable :: launch_angle_param2(:)
+    real(dp), allocatable :: launch_speed_histogram_bin_edges(:)
+    real(dp), allocatable :: launch_speed_histogram_cdf(:)
+    real(dp), allocatable :: launch_angle_theta_edges(:)
+    real(dp), allocatable :: launch_angle_phi_edges(:)
+    real(dp), allocatable :: launch_angle_histogram_cdf(:)
     integer :: face_slot
     integer :: size_slot
     integer :: flat
@@ -92,6 +129,7 @@ contains
     integer :: nsize
     integer :: nrep
     integer :: nassign
+    logical :: has_launch_models
 
     call reset_launch_table(table)
     if (len_trim(release_path) == 0) return
@@ -119,6 +157,30 @@ contains
     call read_int32_1d_dataset(release_file, "/assignment/rank", assignment_rank)
     call read_real64_1d_dataset(release_file, "/assignment/weight", assignment_weight)
     call read_real64_1d_dataset(release_file, "/assignment/distance", assignment_distance)
+    has_launch_models = link_exists(release_file, "/launch_models") .or. link_exists(release_file, "/release/launch_model_id")
+    if (has_launch_models) then
+      if (.not. link_exists(release_file, "/launch_models")) error stop "release launch models group is missing"
+      if (.not. link_exists(release_file, "/release/launch_model_id")) error stop "release launch_model_id is missing"
+      call read_int32_1d_dataset(release_file, "/release/launch_model_id", launch_model_id)
+      call read_int32_1d_dataset(release_file, "/launch_models/model_id", launch_model_model_id)
+      call read_int32_1d_dataset(release_file, "/launch_models/speed/distribution_code", launch_speed_kind)
+      call read_real64_1d_dataset(release_file, "/launch_models/speed/param1", launch_speed_param1)
+      call read_real64_1d_dataset(release_file, "/launch_models/speed/param2", launch_speed_param2)
+      call read_real64_1d_dataset(release_file, "/launch_models/speed/param3", launch_speed_param3)
+      call read_int32_1d_dataset(release_file, "/launch_models/speed/histogram_start", launch_speed_histogram_start)
+      call read_int32_1d_dataset(release_file, "/launch_models/speed/histogram_count", launch_speed_histogram_count)
+      call read_real64_1d_dataset(release_file, "/launch_models/speed/histogram_bin_edges", &
+        launch_speed_histogram_bin_edges)
+      call read_real64_1d_dataset(release_file, "/launch_models/speed/histogram_cdf", launch_speed_histogram_cdf)
+      call read_int32_1d_dataset(release_file, "/launch_models/angle/distribution_code", launch_angle_kind)
+      call read_real64_1d_dataset(release_file, "/launch_models/angle/param1", launch_angle_param1)
+      call read_real64_1d_dataset(release_file, "/launch_models/angle/param2", launch_angle_param2)
+      call read_int32_1d_dataset(release_file, "/launch_models/angle/histogram_start", launch_angle_histogram_start)
+      call read_int32_1d_dataset(release_file, "/launch_models/angle/histogram_count", launch_angle_histogram_count)
+      call read_real64_1d_dataset(release_file, "/launch_models/angle/theta_bin_edges", launch_angle_theta_edges)
+      call read_real64_1d_dataset(release_file, "/launch_models/angle/phi_bin_edges", launch_angle_phi_edges)
+      call read_real64_1d_dataset(release_file, "/launch_models/angle/histogram_cdf", launch_angle_histogram_cdf)
+    end if
 
     call h5fclose_f(release_file, hdferr)
     call require_ok(hdferr, "h5fclose_f")
@@ -134,6 +196,15 @@ contains
       representative_velocity, representative_charge, j_emit, assignment_representative_id, assignment_rank, &
       assignment_weight, assignment_distance &
     )
+    if (has_launch_models) then
+      call validate_release_launch_models( &
+        nface, launch_model_id, launch_model_model_id, launch_speed_kind, launch_speed_param1, launch_speed_param2, &
+        launch_speed_param3, launch_speed_histogram_start, launch_speed_histogram_count, &
+        launch_speed_histogram_bin_edges, launch_speed_histogram_cdf, launch_angle_kind, launch_angle_param1, &
+        launch_angle_param2, launch_angle_histogram_start, launch_angle_histogram_count, launch_angle_theta_edges, &
+        launch_angle_phi_edges, launch_angle_histogram_cdf &
+      )
+    end if
     table%enabled = .true.
     table%count = nface
     table%nsize = nsize
@@ -158,6 +229,42 @@ contains
     table%representative_id = representative_id
     table%assignment_start = 0
     table%assignment_end = 0
+    if (has_launch_models) then
+      table%launch_model_enabled = .true.
+      table%nlaunch_model = size(launch_model_model_id)
+      allocate ( &
+        table%launch_model_id(nface), table%launch_speed_kind(table%nlaunch_model), &
+        table%launch_angle_kind(table%nlaunch_model), table%launch_speed_param1(table%nlaunch_model), &
+        table%launch_speed_param2(table%nlaunch_model), table%launch_speed_param3(table%nlaunch_model), &
+        table%launch_angle_param1(table%nlaunch_model), table%launch_angle_param2(table%nlaunch_model), &
+        table%launch_speed_histogram_start(table%nlaunch_model), &
+        table%launch_speed_histogram_count(table%nlaunch_model), &
+        table%launch_angle_histogram_start(table%nlaunch_model), &
+        table%launch_angle_histogram_count(table%nlaunch_model), &
+        table%launch_speed_histogram_bin_edges(size(launch_speed_histogram_bin_edges)), &
+        table%launch_speed_histogram_cdf(size(launch_speed_histogram_cdf)), &
+        table%launch_angle_theta_edges(size(launch_angle_theta_edges)), &
+        table%launch_angle_phi_edges(size(launch_angle_phi_edges)), &
+        table%launch_angle_histogram_cdf(size(launch_angle_histogram_cdf)) &
+      )
+      table%launch_model_id = launch_model_id + 1
+      table%launch_speed_kind = launch_speed_kind
+      table%launch_speed_param1 = launch_speed_param1
+      table%launch_speed_param2 = launch_speed_param2
+      table%launch_speed_param3 = launch_speed_param3
+      table%launch_angle_kind = launch_angle_kind
+      table%launch_angle_param1 = launch_angle_param1
+      table%launch_angle_param2 = launch_angle_param2
+      table%launch_speed_histogram_start = launch_speed_histogram_start
+      table%launch_speed_histogram_count = launch_speed_histogram_count
+      table%launch_speed_histogram_bin_edges = launch_speed_histogram_bin_edges
+      table%launch_speed_histogram_cdf = launch_speed_histogram_cdf
+      table%launch_angle_histogram_start = launch_angle_histogram_start
+      table%launch_angle_histogram_count = launch_angle_histogram_count
+      table%launch_angle_theta_edges = launch_angle_theta_edges
+      table%launch_angle_phi_edges = launch_angle_phi_edges
+      table%launch_angle_histogram_cdf = launch_angle_histogram_cdf
+    end if
 
     flat = 0
     table%total_rate = 0.0_dp
@@ -175,6 +282,98 @@ contains
       table, face_id, representative_id, assignment_face_id, assignment_representative_id, assignment_weight &
     )
   end subroutine read_release_kernel_sampler_hdf5
+
+  subroutine validate_release_launch_models( &
+    nface, launch_model_id, launch_model_model_id, launch_speed_kind, launch_speed_param1, launch_speed_param2, &
+    launch_speed_param3, launch_speed_histogram_start, launch_speed_histogram_count, &
+    launch_speed_histogram_bin_edges, launch_speed_histogram_cdf, launch_angle_kind, launch_angle_param1, &
+    launch_angle_param2, launch_angle_histogram_start, launch_angle_histogram_count, launch_angle_theta_edges, &
+    launch_angle_phi_edges, launch_angle_histogram_cdf &
+  )
+    integer, intent(in) :: nface
+    integer, intent(in) :: launch_model_id(:)
+    integer, intent(in) :: launch_model_model_id(:)
+    integer, intent(in) :: launch_speed_kind(:)
+    integer, intent(in) :: launch_angle_kind(:)
+    integer, intent(in) :: launch_speed_histogram_start(:)
+    integer, intent(in) :: launch_speed_histogram_count(:)
+    integer, intent(in) :: launch_angle_histogram_start(:)
+    integer, intent(in) :: launch_angle_histogram_count(:)
+    real(dp), intent(in) :: launch_speed_param1(:)
+    real(dp), intent(in) :: launch_speed_param2(:)
+    real(dp), intent(in) :: launch_speed_param3(:)
+    real(dp), intent(in) :: launch_angle_param1(:)
+    real(dp), intent(in) :: launch_angle_param2(:)
+    real(dp), intent(in) :: launch_speed_histogram_bin_edges(:)
+    real(dp), intent(in) :: launch_speed_histogram_cdf(:)
+    real(dp), intent(in) :: launch_angle_theta_edges(:)
+    real(dp), intent(in) :: launch_angle_phi_edges(:)
+    real(dp), intent(in) :: launch_angle_histogram_cdf(:)
+    integer :: model_slot
+    integer :: nmodel
+
+    nmodel = size(launch_model_model_id)
+    if (size(launch_model_id) /= nface) error stop "release launch_model_id shape mismatch"
+    if (size(launch_speed_kind) /= nmodel) error stop "release launch speed kind shape mismatch"
+    if (size(launch_speed_param1) /= nmodel) error stop "release launch speed param1 shape mismatch"
+    if (size(launch_speed_param2) /= nmodel) error stop "release launch speed param2 shape mismatch"
+    if (size(launch_speed_param3) /= nmodel) error stop "release launch speed param3 shape mismatch"
+    if (size(launch_speed_histogram_start) /= nmodel) error stop "release launch speed histogram start shape mismatch"
+    if (size(launch_speed_histogram_count) /= nmodel) error stop "release launch speed histogram count shape mismatch"
+    if (size(launch_angle_kind) /= nmodel) error stop "release launch angle kind shape mismatch"
+    if (size(launch_angle_param1) /= nmodel) error stop "release launch angle param1 shape mismatch"
+    if (size(launch_angle_param2) /= nmodel) error stop "release launch angle param2 shape mismatch"
+    if (size(launch_angle_histogram_start) /= nmodel) error stop "release launch angle histogram start shape mismatch"
+    if (size(launch_angle_histogram_count) /= nmodel) error stop "release launch angle histogram count shape mismatch"
+    do model_slot = 1, nmodel
+      if (launch_model_model_id(model_slot) /= model_slot - 1) error stop "release launch model ids must be contiguous"
+    end do
+    do model_slot = 1, size(launch_model_id)
+      if (launch_model_id(model_slot) < 0 .or. launch_model_id(model_slot) >= nmodel) then
+        error stop "release launch_model_id outside launch model table"
+      end if
+    end do
+    call validate_launch_histogram_vectors( &
+      "speed", launch_speed_histogram_start, launch_speed_histogram_count, launch_speed_histogram_bin_edges, &
+      launch_speed_histogram_cdf &
+    )
+    call validate_launch_histogram_vectors( &
+      "angle", launch_angle_histogram_start, launch_angle_histogram_count, launch_angle_theta_edges, &
+      launch_angle_histogram_cdf, second_edges=launch_angle_phi_edges &
+    )
+  end subroutine validate_release_launch_models
+
+  subroutine validate_launch_histogram_vectors(label, starts, counts, edges, cdf, second_edges)
+    character(len=*), intent(in) :: label
+    integer, intent(in) :: starts(:)
+    integer, intent(in) :: counts(:)
+    real(dp), intent(in) :: edges(:)
+    real(dp), intent(in) :: cdf(:)
+    real(dp), intent(in), optional :: second_edges(:)
+    integer :: slot
+    integer :: total_count
+    integer :: last_bin
+    integer :: expected_start
+
+    total_count = sum(counts)
+    if (size(edges) /= 2 * total_count) error stop "release launch histogram edge shape mismatch"
+    if (present(second_edges)) then
+      if (size(second_edges) /= 2 * total_count) error stop "release launch angle phi edge shape mismatch"
+    end if
+    if (size(cdf) /= total_count) error stop "release launch histogram cdf shape mismatch"
+    expected_start = 0
+    do slot = 1, size(starts)
+      if (starts(slot) < 0 .or. counts(slot) < 0) error stop "release launch histogram bounds are negative"
+      if (starts(slot) /= expected_start) error stop "release launch histogram ranges must be contiguous"
+      last_bin = starts(slot) + counts(slot)
+      if (last_bin > total_count) error stop "release launch histogram bounds exceed table"
+      if (counts(slot) > 0 .and. cdf(last_bin) <= 0.0_dp) then
+        write (0, "(A,A)") "invalid release launch histogram cdf for ", trim(label)
+        error stop "release launch histogram cdf must be positive"
+      end if
+      expected_start = last_bin
+    end do
+  end subroutine validate_launch_histogram_vectors
 
   subroutine build_release_assignment_index( &
     table, face_id, representative_id, assignment_face_id, assignment_representative_id, assignment_weight &

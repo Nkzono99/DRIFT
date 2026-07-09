@@ -231,6 +231,18 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[launch] direction` | string | `"surface_normal"` | - | launch direction model。 |
 | `[launch] direction_theta_rms_deg` | real | `0` | degree | cone direction の角度幅。 |
 | `[launch] direction_theta_bin_edges`, `direction_phi_bin_edges`, `direction_pdf` | arrays | - | rad, rad, - | histogram direction model の bin edges と PDF。 |
+| `[launch.<model>.speed] distribution` | string | - | - | 実行時 sampling 用 speed model。`"constant"`, `"lognormal"`, `"energy_exponential"`, `"maxwell_speed"`, `"maxwell_flux"`, `"histogram"`。 |
+| `[launch.<model>.speed] value` | real | - | m/s | `constant` speed。 |
+| `[launch.<model>.speed] mean`, `sigma_ln` | real | - | m/s, - | `lognormal` speed。`mean` は算術平均。 |
+| `[launch.<model>.speed] mean_speed`, `v_th` | real | - | m/s | `energy_exponential`, `maxwell_speed`, `maxwell_flux` の代表速度。`v_th` 指定時は thermal speed を優先。 |
+| `[launch.<model>.speed] bin_edges`, `pdf` | arrays | - | m/s, - | `histogram` speed。 |
+| `[launch.<model>.angle] distribution` | string | - | - | 実行時 sampling 用 angle model。`"surface_normal"`, `"cone"`, `"cosine_power"`, `"histogram"`。 |
+| `[launch.<model>.angle] power` | real | `1` | - | `cosine_power` の指数。`power = 1` は Lambertian に相当する。 |
+| `[launch.<model>.angle] theta_rms_deg` / `direction_theta_rms_deg` | real | `0` | degree | `cone` angle の RMS 幅。 |
+| `[launch.<model>.angle] theta_bin_edges`, `phi_bin_edges`, `pdf` | arrays | - | rad, rad, - | `histogram` angle。 |
+| `[launch.local_selector] kind` | string | `"none"` | - | `"none"`, `"illumination_flag"`, `"solar_incidence_angle"`。surface の局所日照条件で model を切り替える。 |
+| `[launch.local_selector] illuminated_values`, `shadow_values` | integer[] | `[1]`, `[0]` | - | `illumination_flag` 用。`illuminated` / `shadow` model が定義されていれば各 face に割り当てる。 |
+| `[[launch.local_selector.angle_bins]] max_angle_deg`, `model` | real / string | - | degree / - | `solar_incidence_angle` 用。小さい `max_angle_deg` から順に最初に一致した model を使う。 |
 | `[adhesion] model` | string | `"vdw_work"` | - | BEACH postprocess 用付着モデル。 |
 | `[adhesion] hamaker_constant` | real | 必須 | J | `A_H`。 |
 | `[adhesion] contact_distance` | real | 必須 | m | `z0`。 |

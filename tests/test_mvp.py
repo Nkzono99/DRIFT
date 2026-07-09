@@ -45,6 +45,7 @@ from drift.io.mpiemses_geometry import (
     import_plasma_toml_boundaries,
     import_plasma_toml_finbound_primitives,
 )
+from drift.io.release_launch_model import LaunchModelTable
 from drift.io.release_kernel import DistributionSpec, ReleaseKernels
 from drift.prepare.beach import build_beach_case_plan
 from drift.prepare.release import build_simple_release_kernel
@@ -3399,6 +3400,229 @@ direction_theta_rms_deg = 5.0
         self.assertEqual(kernel.direction.representation, "cone")
         self.assertAlmostEqual(float(kernel.direction.attrs["theta_rms"]), np.deg2rad(5.0))
 
+    def test_build_release_kernel_writes_analytic_launch_models(self) -> None:
+        surface = make_surface()
+        surface = SurfaceMesh.from_arrays(
+            vertices=surface.vertices,
+            faces=surface.faces,
+            face_center=surface.face_center,
+            face_area=surface.face_area,
+            face_normal=surface.face_normal,
+            illumination_flag=[1, 0],
+        )
+        field = make_field(surface=surface)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[dust]
+size_bins = [1.0e-6]
+
+[source_geometry]
+max_sources = 2
+
+[launch.default.speed]
+distribution = "constant"
+value = 0.01
+
+[launch.default.angle]
+distribution = "surface_normal"
+
+[launch.illuminated.speed]
+distribution = "energy_exponential"
+mean_speed = 0.20
+
+[launch.illuminated.angle]
+distribution = "cosine_power"
+power = 1.0
+
+[launch.shadow.speed]
+distribution = "lognormal"
+mean = 0.03
+sigma_ln = 0.5
+
+[launch.shadow.angle]
+distribution = "cone"
+direction_theta_rms_deg = 5.0
+
+[launch.local_selector]
+kind = "illumination_flag"
+illuminated_values = [1]
+shadow_values = [0]
+""",
+                encoding="utf-8",
+            )
+            build_simple_release_kernel(
+                field_path=str(field_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+            )
+            kernel = ReleaseKernels.read(output_path)
+
+        self.assertIsNotNone(kernel.launch_models)
+        assert kernel.launch_models is not None
+        np.testing.assert_array_equal(kernel.launch_model_id, [1, 2])
+        self.assertEqual(kernel.launch_models.model_name, ("default", "illuminated", "shadow"))
+        self.assertEqual(kernel.launch_models.speed_distribution[1], "energy_exponential")
+        self.assertEqual(kernel.launch_models.speed_distribution[2], "lognormal")
+        self.assertEqual(kernel.launch_models.angle_distribution[1], "cosine_power")
+        self.assertEqual(kernel.launch_models.angle_distribution[2], "cone")
+
+    def test_release_kernel_schema_and_inspect_report_launch_models(self) -> None:
+        surface = make_surface()
+        surface = SurfaceMesh.from_arrays(
+            vertices=surface.vertices,
+            faces=surface.faces,
+            face_center=surface.face_center,
+            face_area=surface.face_area,
+            face_normal=surface.face_normal,
+            illumination_flag=[1, 0],
+        )
+        field = make_field(surface=surface)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            field_path = tmp_path / "field_snapshot.h5"
+            config_path = tmp_path / "release.toml"
+            output_path = tmp_path / "release_kernels.h5"
+            summary_path = tmp_path / "release_summary.json"
+            field.write(field_path)
+            config_path.write_text(
+                """
+[dust]
+size_bins = [1.0e-6]
+
+[source_geometry]
+max_sources = 2
+
+[launch.default.speed]
+distribution = "constant"
+value = 0.01
+
+[launch.default.angle]
+distribution = "surface_normal"
+
+[launch.illuminated.speed]
+distribution = "maxwell_flux"
+mean_speed = 0.20
+
+[launch.illuminated.angle]
+distribution = "cosine_power"
+power = 1.0
+
+[launch.shadow.speed]
+distribution = "lognormal"
+mean = 0.03
+sigma_ln = 0.5
+
+[launch.shadow.angle]
+distribution = "cone"
+direction_theta_rms_deg = 5.0
+
+[launch.local_selector]
+kind = "illumination_flag"
+illuminated_values = [1]
+shadow_values = [0]
+""",
+                encoding="utf-8",
+            )
+            build_simple_release_kernel(
+                field_path=str(field_path),
+                config_path=str(config_path),
+                output_path=str(output_path),
+            )
+            validate_release_kernels_schema(output_path)
+            summary = inspect_release_kernels(
+                input_path=str(output_path),
+                output_path=str(summary_path),
+                field_path=str(field_path),
+            )
+            summary_written = summary_path.exists()
+
+        self.assertEqual(summary["launch_model_count"], 3)
+        self.assertEqual(summary["launch_model_selector"], "illumination_flag")
+        self.assertEqual(summary["launch_models"]["name"], ["default", "illuminated", "shadow"])
+        self.assertEqual(summary["launch_models"]["speed_distribution"][1], "maxwell_flux")
+        self.assertEqual(summary["launch_models"]["angle_distribution"][1], "cosine_power")
+        self.assertTrue(summary_written)
+
+    def test_launch_model_histogram_offsets_are_per_model(self) -> None:
+        field = make_field()
+        _, launch_models = LaunchModelTable.from_config(
+            {
+                "default": {
+                    "speed": {
+                        "distribution": "histogram",
+                        "bin_edges": [1.0, 2.0],
+                        "pdf": [1.0],
+                    },
+                    "angle": {
+                        "distribution": "histogram",
+                        "theta_bin_edges": [0.0, 0.1],
+                        "phi_bin_edges": [0.0, 1.0],
+                        "pdf": [[1.0]],
+                    },
+                },
+                "shadow": {
+                    "speed": {
+                        "distribution": "histogram",
+                        "bin_edges": [10.0, 11.0],
+                        "pdf": [1.0],
+                    },
+                    "angle": {
+                        "distribution": "histogram",
+                        "theta_bin_edges": [0.7, 0.8],
+                        "phi_bin_edges": [2.0, 3.0],
+                        "pdf": [[1.0]],
+                    },
+                },
+            },
+            surface=field.surface,
+            face_id=np.array([0], dtype=np.int64),
+            legacy_speed=0.0,
+        )
+        assert launch_models is not None
+
+        self.assertEqual(int(launch_models.speed_histogram_start[1]), 1)
+        self.assertEqual(int(launch_models.angle_histogram_start[1]), 1)
+        shadow_speed = np.asarray(
+            [launch_models.sample_speed(1, mass=1.0, rng=np.random.default_rng(seed)) for seed in range(20)]
+        )
+        shadow_direction = np.asarray(
+            [
+                launch_models.sample_direction(1, field.surface.face_normal[0], rng=np.random.default_rng(seed))
+                for seed in range(20)
+            ]
+        )
+        shadow_theta = np.arccos(np.clip(shadow_direction @ field.surface.face_normal[0], -1.0, 1.0))
+        self.assertGreaterEqual(float(shadow_speed.min()), 10.0)
+        self.assertLessEqual(float(shadow_speed.max()), 11.0)
+        self.assertGreaterEqual(float(shadow_theta.min()), 0.7)
+        self.assertLessEqual(float(shadow_theta.max()), 0.8)
+        kernel = ReleaseKernels.from_arrays(
+            face_id=[0],
+            source_position=field.surface.face_center[[0]],
+            source_normal=field.surface.face_normal[[0]],
+            source_area=field.surface.face_area[[0]],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            launch_height=np.array([[0.1]]),
+            radius=[1.0e-6],
+            launch_model_id=np.array([1], dtype=np.int64),
+            launch_models=launch_models,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "release_kernels.h5"
+            kernel.write(path)
+            validate_release_kernels_schema(path)
+            loaded = ReleaseKernels.read(path)
+        assert loaded.launch_models is not None
+        self.assertEqual(int(loaded.launch_models.speed_histogram_start[1]), 1)
+        self.assertEqual(int(loaded.launch_models.angle_histogram_start[1]), 1)
+
     def test_build_release_kernel_reads_direction_histogram_config(self) -> None:
         field = make_field()
         with tempfile.TemporaryDirectory() as tmp:
@@ -3481,6 +3705,48 @@ direction_pdf = [[1.0]]
         self.assertGreaterEqual(float(batch.radius.min()), 0.5e-6)
         self.assertLessEqual(float(batch.radius.max()), 1.5e-6)
         self.assertGreater(float(np.std(batch.radius)), 0.0)
+
+    def test_python_sampling_uses_analytic_speed_and_angle_models(self) -> None:
+        field = make_field()
+        launch_model_id, launch_models = LaunchModelTable.from_config(
+            {
+                "default": {
+                    "speed": {"distribution": "lognormal", "mean": 1.0, "sigma_ln": 0.25},
+                    "angle": {"distribution": "cosine_power", "power": 4.0},
+                }
+            },
+            surface=field.surface,
+            face_id=np.array([0], dtype=np.int64),
+            legacy_speed=0.0,
+        )
+        kernel = ReleaseKernels.from_arrays(
+            face_id=[0],
+            source_position=field.surface.face_center[[0]],
+            source_normal=field.surface.face_normal[[0]],
+            source_area=field.surface.face_area[[0]],
+            size_bin=[0],
+            j_emit=np.array([[1.0]]),
+            launch_height=np.array([[0.1]]),
+            radius=[1.0e-6],
+            velocity=DistributionSpec.constant(10.0),
+            charge=DistributionSpec.constant(0.0),
+            launch_model_id=launch_model_id,
+            launch_models=launch_models,
+        )
+        batch = kernel.sample_launches(
+            n_particles=4000,
+            rng=np.random.default_rng(987),
+            dust_density=3000.0,
+        )
+
+        speed = np.linalg.norm(batch.velocity, axis=1)
+        self.assertGreater(float(np.std(speed)), 0.1)
+        self.assertGreater(float(np.mean(speed)), 0.9)
+        self.assertLess(float(np.mean(speed)), 1.1)
+        direction = batch.velocity / speed[:, None]
+        cos_theta = np.sum(direction * field.surface.face_normal[0], axis=1)
+        self.assertGreater(float(np.mean(cos_theta)), 0.78)
+        self.assertLess(float(np.mean(cos_theta)), 0.88)
 
     def test_direction_histogram_samples_relative_to_surface_normal(self) -> None:
         field = make_field()

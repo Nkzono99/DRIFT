@@ -225,7 +225,7 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[dust] radius_sampling`, `radius_edges` | string / real[] | `"bin_center"` / - | -, m | release kernel の半径 sampling。 |
 | `[source] flux` | real | `1` | relative or 1/s | release rate の全体 scale。 |
 | `[source] use_beach_charging_time` | logical | `true` | - | BEACH history から charging time / release probability を使う。 |
-| `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を `--charging-lut` または prepare の `surface_charging_lut` で明示したときに、`Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
+| `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を `--charging-lut` または prepare の `surface_charging_lut` で明示したときに、`Q_eq_release > Q_crit_mean` の bin だけを許可する。 Release gate の LUT は surface face ID 順の全 face を含む必要があります。格子点数と face 数が等しい場合も格子補間せず、face ID で参照します。 |
 | `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。面積重みの代表点に粗視化する。 |
 | `[source_geometry] max_sources` | integer | `8192` | count | release source 上限。正の整数が必要。surface face 数がこの値以下なら全 face をそのまま使う。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |
@@ -293,3 +293,4 @@ Fortran core は `field_snapshot.h5` の格子電場、surface mesh、finbound p
 `release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
 release sampling は `release_kernels.h5` 内の source geometry を使うため、dense surface mesh には依存しません。
 Python は import、scaffold、pre-simulation、解析、可視化を担当します。
+

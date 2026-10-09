@@ -6,7 +6,6 @@ from typing import Any, Optional
 
 import numpy as np
 
-from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.config import load_toml as _load_toml
 from drift.config import section as _section
 from drift.io.charging_lut import ChargingLUT
@@ -228,16 +227,15 @@ def _release_equilibrium_charge(
     size_bin: np.ndarray,
 ) -> np.ndarray:
     lut = ChargingLUT.read(charging_lut_path)
-    model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
+    if lut.node_count != field.surface.nfaces:
+        raise ValueError("surface charging LUT node count must match the field surface face count")
     q_eq = np.zeros((face_id.size, size_bin.size), dtype=np.float64)
     for face_slot, face in enumerate(face_id):
-        position = field.surface.face_center[int(face)]
         for size_slot, size in enumerate(size_bin):
-            q_eq[face_slot, size_slot], _ = model.charge_at(
-                position,
+            q_eq[face_slot, size_slot], _ = lut.equilibrium_charge(
+                int(face),
                 float(radii[size_slot]),
                 size_bin=int(size),
-                source_face=int(face),
             )
     return q_eq
 
@@ -256,3 +254,4 @@ def _as_bool(value: object) -> bool:
 
 
 __all__ = ["build_simple_release_kernel"]
+

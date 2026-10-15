@@ -12,6 +12,7 @@ program test_release_models
 
   call test_fill_particle_samples_launch_model_direction()
   call test_fill_particle_samples_histogram_launch_model()
+  call test_surface_equilibrium_sampled_radius()
 
   print *, "test_release_models: all tests passed."
 
@@ -63,6 +64,33 @@ contains
     call assert_true("histogram launch angle upper", theta <= 0.8_dp)
     call assert_close("histogram launch model particle weight", particle_weight, 1.0_dp)
   end subroutine test_fill_particle_samples_histogram_launch_model
+
+  subroutine test_surface_equilibrium_sampled_radius()
+    type(t_DriftConfig) :: config
+    type(t_LaunchTable) :: table
+    type(t_DustParticle) :: particle
+    real(dp) :: weight, capacitance
+    integer :: i
+
+    config%dt = 1.0_dp
+    config%dust_density = 3000.0_dp
+    call configure_single_source_launch_table(table)
+    table%representative_charge = 7.0_dp
+    call fill_particle_from_launch_table(config, table, particle, weight, 1)
+    call assert_close("legacy launch charge unchanged", particle%charge, 7.0_dp)
+    allocate (table%representative_surface_potential(1, 1), table%radius_edges(2))
+    table%representative_surface_potential = -3.0_dp
+    table%radius_edges = [0.5e-6_dp, 2.0e-6_dp]
+    do i = 1, 2
+      table%radius_sampling = "uniform"
+      if (i == 2) table%radius_sampling = "log_uniform"
+      call fill_particle_from_launch_table(config, table, particle, weight, 1)
+      call assert_true("sampled radius within bin", particle%radius >= 0.5e-6_dp .and. particle%radius <= 2.0e-6_dp)
+      call assert_true("radius sampled rather than bin centre", particle%radius /= table%radius(1))
+      capacitance = 4.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * particle%radius
+      call assert_close("charge uses actual radius", particle%charge / capacitance, -3.0_dp)
+    end do
+  end subroutine test_surface_equilibrium_sampled_radius
 
   subroutine configure_single_source_launch_table(table)
     type(t_LaunchTable), intent(out) :: table

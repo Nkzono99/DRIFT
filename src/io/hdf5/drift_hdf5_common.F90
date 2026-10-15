@@ -10,6 +10,7 @@ module drift_hdf5_common
   public :: read_node_size_row_block_dataset
   public :: read_node_size_row_blocks_dataset
   public :: read_optional_real64_attribute
+  public :: read_optional_string_attribute
   public :: read_real64_1d_dataset
   public :: read_real64_1d_row_block_dataset
   public :: read_real64_1d_row_blocks_dataset
@@ -26,6 +27,70 @@ module drift_hdf5_common
   public :: write_string_attribute
 
 contains
+
+  subroutine read_optional_string_attribute(object_id, name, default_value, value)
+    use HDF5
+    use iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_char, c_int
+    integer(HID_T), intent(in) :: object_id
+    character(len=*), intent(in) :: name, default_value
+    character(len=*), intent(out) :: value
+    integer(HID_T) :: attr_id, type_id
+    integer(SIZE_T) :: width
+    integer(HSIZE_T) :: dims(1)
+    integer :: hdferr, i
+    logical :: exists, variable
+    type(c_ptr), target :: pointer
+    character(kind=c_char), pointer :: chars(:)
+    character(len=:), allocatable :: buffer
+    interface
+      function read_attribute_c(attribute, datatype, address) bind(C, name="H5Aread") result(status)
+        import :: HID_T, c_ptr, c_int
+        integer(HID_T), value :: attribute, datatype
+        type(c_ptr), value :: address
+        integer(c_int) :: status
+      end function read_attribute_c
+      function free_memory_c(address) bind(C, name="H5free_memory") result(status)
+        import :: c_ptr, c_int
+        type(c_ptr), value :: address
+        integer(c_int) :: status
+      end function free_memory_c
+    end interface
+
+    value = default_value
+    call h5aexists_f(object_id, name, exists, hdferr)
+    call require_ok(hdferr, "h5aexists_f(string)")
+    if (.not. exists) return
+    call h5aopen_f(object_id, name, attr_id, hdferr)
+    call require_ok(hdferr, "h5aopen_f(string)")
+    call h5aget_type_f(attr_id, type_id, hdferr)
+    call require_ok(hdferr, "h5aget_type_f(string)")
+    call h5tis_variable_str_f(type_id, variable, hdferr)
+    call require_ok(hdferr, "h5tis_variable_str_f")
+    if (variable) then
+      hdferr = read_attribute_c(attr_id, type_id, c_loc(pointer))
+      call require_ok(hdferr, "H5Aread(variable string)")
+      call c_f_pointer(pointer, chars, [len(value) + 1])
+      value = ""
+      do i = 1, len(value)
+        if (iachar(chars(i)) == 0) exit
+        value(i:i) = chars(i)
+      end do
+      hdferr = free_memory_c(pointer)
+      call require_ok(hdferr, "H5free_memory")
+    else
+      call h5tget_size_f(type_id, width, hdferr)
+      call require_ok(hdferr, "h5tget_size_f(string)")
+      allocate (character(len=int(width)) :: buffer)
+      dims = [1_HSIZE_T]
+      call h5aread_f(attr_id, type_id, buffer, dims, hdferr)
+      call require_ok(hdferr, "h5aread_f(string)")
+      value = buffer
+    end if
+    call h5tclose_f(type_id, hdferr)
+    call require_ok(hdferr, "h5tclose_f(string)")
+    call h5aclose_f(attr_id, hdferr)
+    call require_ok(hdferr, "h5aclose_f(string)")
+  end subroutine read_optional_string_attribute
 
   subroutine write_string_attribute(object_id, name, value)
     use HDF5

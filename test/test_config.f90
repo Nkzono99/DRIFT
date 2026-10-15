@@ -5,13 +5,37 @@ program test_config
   implicit none
 
   type(t_DriftConfig) :: config
-  integer :: unit
+  integer :: unit, exitstat, ios
+  character(len=512) :: executable
+  character(len=512) :: error_line
+  character(len=64) :: argument
+  logical :: unknown_key_reported
   character(len=*), parameter :: path = "build/test_drift_config.toml"
   character(len=*), parameter :: no_gravity_path = "build/test_drift_config_no_gravity.toml"
   character(len=*), parameter :: absolute_path_config = "build/test_drift_config_absolute_paths.toml"
 
+  call get_command_argument(1, argument)
+  if (trim(argument) == "--unknown-runtime-key") then
+    call read_drift_config("build/test_drift_config_unknown.toml", config)
+    stop 0
+  end if
+
   call ensure_directory("build")
   open (newunit=unit, file=path, status="replace", action="write")
+  write (unit, "(A)") "[pipeline]"
+  write (unit, "(A)") 'level = 1'
+  write (unit, "(A)") 'fields = "mpiemses"'
+  write (unit, "(A)") 'charging = "oml_maxwell"'
+  write (unit, "(A)") 'release = "model"'
+  write (unit, "(A)") "[vdist.solver]"
+  write (unit, "(A)") 'future_solver_option = "accepted by prepare"'
+  write (unit, "(A)") "[[oml.species]]"
+  write (unit, "(A)") 'name = "electron"'
+  write (unit, "(A)") 'temperature_ev = 10.0'
+  write (unit, "(A)") "[[vdist_velocity_range.species]]"
+  write (unit, "(A)") 'name = "ion"'
+  write (unit, "(A)") "[jobs.vdist]"
+  write (unit, "(A)") 'ntasks = 8'
   write (unit, "(A)") "[run]"
   write (unit, "(A)") "random_seed = 42"
   write (unit, "(A)") "[time]"
@@ -159,6 +183,24 @@ program test_config
   call assert_true("absolute release kernel path unchanged", trim(config%source_release_kernel) == "/tmp/drift_release_kernels.h5")
   call assert_true("absolute output directory unchanged", trim(config%output_directory) == "/tmp/drift_output")
   call assert_true("absolute output hdf5 unchanged", trim(config%output_hdf5) == "/tmp/drift_output/dust_output.h5")
+
+  open (newunit=unit, file="build/test_drift_config_unknown.toml", status="replace", action="write")
+  write (unit, "(A)") "[fields]"
+  write (unit, "(A)") "unknown_runtime_key = 1"
+  close (unit)
+  call get_command_argument(0, executable)
+  call execute_command_line('"'//trim(executable)//'" --unknown-runtime-key > build/test_config_unknown.log 2>&1', &
+    exitstat=exitstat)
+  call assert_true("unknown runtime key rejected", exitstat /= 0)
+  unknown_key_reported = .false.
+  open (newunit=unit, file="build/test_config_unknown.log", status="old", action="read")
+  do
+    read (unit, "(A)", iostat=ios) error_line
+    if (ios /= 0) exit
+    unknown_key_reported = unknown_key_reported .or. index(error_line, "unknown key in drift.toml") > 0
+  end do
+  close (unit)
+  call assert_true("unknown runtime key diagnostic", unknown_key_reported)
 
   print *, "test_config: all tests passed."
 end program test_config

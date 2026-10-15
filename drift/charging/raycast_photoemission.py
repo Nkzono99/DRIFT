@@ -237,6 +237,71 @@ class PhotoelectronRaycastModel:
         end = start + float(ray_length) * self.sun_direction
         return start, end
 
+    def is_illuminated_many(
+        self, positions: np.ndarray, surface: SurfaceMesh, *, ignore_faces: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Batch parallel rays, grouped by projected index cell, with bounded pair arrays.
+
+        A sphere has no incidence-normal factor. Face centres can ignore their
+        own face; all other intersection rules match ``is_illuminated``.
+        """
+        points = np.asarray(positions, dtype=np.float64)
+        if points.ndim != 2 or points.shape[1] != 3 or np.any(~np.isfinite(points)):
+            raise ValueError("raycast positions must be finite with shape (n, 3)")
+        ignored = np.full(len(points), -1) if ignore_faces is None else np.asarray(ignore_faces)
+        if ignored.shape != (len(points),):
+            raise ValueError("ignore_faces must have shape (n,)")
+        lit = np.ones(len(points), dtype=bool)
+        if not surface.nfaces or not len(points):
+            return lit
+        index = self._index_for_surface(surface)
+        starts = points + self.ray_origin_offset * self.sun_direction
+        iu = np.floor((starts @ index.basis_u - index.grid_min_u) / index.cell_u).astype(np.int64)
+        iv = np.floor((starts @ index.basis_v - index.grid_min_v) / index.cell_v).astype(np.int64)
+        valid = (iu >= 0) & (iu < index.nu) & (iv >= 0) & (iv < index.nv)
+        if surface.nfaces < 32:
+            valid[:] = True
+            iu[:] = 0
+            iv[:] = 0
+        ids = np.flatnonzero(valid)
+        if not ids.size:
+            return lit
+        keys = iu[ids] * index.nv + iv[ids]
+        order = np.argsort(keys, kind="stable")
+        ids, keys = ids[order], keys[order]
+        boundaries = np.r_[0, np.flatnonzero(np.diff(keys)) + 1, len(keys)]
+        length = float(self.ray_length or (4.0 * _surface_extent(surface) + 1.0))
+        direction = length * self.sun_direction
+        tolerance = 1.0e-10
+        for begin, end in zip(boundaries[:-1], boundaries[1:]):
+            key = int(keys[begin])
+            faces = (np.arange(surface.nfaces) if surface.nfaces < 32 else
+                     np.asarray(index.cells.get((key // index.nv, key % index.nv), ()), dtype=np.int64))
+            if not faces.size:
+                continue
+            for fstart in range(0, faces.size, 256):
+                face_ids = faces[fstart:fstart + 256]
+                triangles = index.triangles[face_ids]
+                edge1 = triangles[:, 1] - triangles[:, 0]
+                edge2 = triangles[:, 2] - triangles[:, 0]
+                h = np.cross(direction, edge2)
+                determinant = np.sum(edge1 * h, axis=1)
+                usable = np.abs(determinant) >= tolerance
+                inverse = np.divide(1.0, determinant, out=np.zeros_like(determinant), where=usable)
+                stride = max(1, 131072 // len(face_ids))
+                for pstart in range(begin, end, stride):
+                    rows = ids[pstart:min(pstart + stride, end)]
+                    offset = starts[rows, None, :] - triangles[None, :, 0, :]
+                    u = np.sum(offset * h, axis=-1) * inverse
+                    cross = np.cross(offset, edge1)
+                    v = np.sum(cross * direction, axis=-1) * inverse
+                    fraction = np.sum(cross * edge2, axis=-1) * inverse
+                    hit = (usable & (u >= -tolerance) & (u <= 1.0 + tolerance) & (v >= -tolerance)
+                           & (u + v <= 1.0 + tolerance) & (fraction > tolerance)
+                           & (fraction <= 1.0 + tolerance) & (ignored[rows, None] != face_ids))
+                    lit[rows] &= ~hit.any(axis=1)
+        return lit
+
     def _index_for_surface(self, surface: SurfaceMesh) -> _ProjectedRayIndex:
         key = (id(surface), surface.nfaces)
         index = self._index_cache.get(key)

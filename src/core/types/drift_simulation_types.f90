@@ -64,6 +64,9 @@ module drift_simulation_types
     real(dp), allocatable :: source_position(:, :)
     real(dp), allocatable :: source_normal(:, :)
     real(dp), allocatable :: launch_height(:, :)
+    character(len=16) :: radius_sampling = "bin_center"
+    real(dp), allocatable :: radius_edges(:)
+    real(dp), allocatable :: representative_surface_potential(:, :)
     real(dp), allocatable :: radius(:)
     real(dp), allocatable :: source_area(:)
     real(dp), allocatable :: face_size_rate(:)

@@ -2,7 +2,7 @@ module drift_hdf5_tables
   use drift_domain_decomposition, only: t_SpatialDecomposition
   use drift_hdf5_common, only: link_exists, read_int32_1d_dataset, read_node_size_dataset, &
     read_node_size_row_blocks_dataset, read_real64_1d_dataset, read_real64_2d_dataset, &
-    read_real64_2d_row_blocks_dataset, require_ok
+    read_real64_2d_row_blocks_dataset, read_optional_string_attribute, require_ok
   use drift_kinds, only: dp
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_LaunchTable
   implicit none
@@ -17,6 +17,9 @@ contains
   subroutine reset_launch_table(table)
     type(t_LaunchTable), intent(inout) :: table
 
+    table%radius_sampling = "bin_center"
+    if (allocated(table%radius_edges)) deallocate (table%radius_edges)
+    if (allocated(table%representative_surface_potential)) deallocate (table%representative_surface_potential)
     table%enabled = .false.
     table%count = 0
     table%nsize = 0
@@ -84,7 +87,7 @@ contains
     character(len=*), intent(in) :: release_path
     real(dp), intent(in) :: source_scale
     type(t_LaunchTable), intent(inout) :: table
-    integer(HID_T) :: release_file
+    integer(HID_T) :: release_file, release_group
     integer :: hdferr
     integer, allocatable :: face_id(:)
     integer, allocatable :: size_bin(:)
@@ -152,6 +155,18 @@ contains
     call read_int32_1d_dataset(release_file, "/representatives/face_id", representative_face_id)
     call read_real64_2d_dataset(release_file, "/representatives/velocity/value", representative_velocity)
     call read_real64_2d_dataset(release_file, "/representatives/charge/value", representative_charge)
+    if (link_exists(release_file, "/representatives/charge/surface_potential")) then
+      call read_real64_2d_dataset(release_file, "/representatives/charge/surface_potential", &
+        table%representative_surface_potential)
+    end if
+    if (link_exists(release_file, "/release/radius_edges")) then
+      call read_real64_1d_dataset(release_file, "/release/radius_edges", table%radius_edges)
+    end if
+    call h5gopen_f(release_file, "/release", release_group, hdferr)
+    call require_ok(hdferr, "h5gopen_f(release)")
+    call read_optional_string_attribute(release_group, "radius_sampling", "bin_center", table%radius_sampling)
+    call h5gclose_f(release_group, hdferr)
+    call require_ok(hdferr, "h5gclose_f(release)")
     call read_int32_1d_dataset(release_file, "/assignment/face_id", assignment_face_id)
     call read_int32_1d_dataset(release_file, "/assignment/representative_id", assignment_representative_id)
     call read_int32_1d_dataset(release_file, "/assignment/rank", assignment_rank)
@@ -191,6 +206,22 @@ contains
     nsize = size(size_bin)
     nrep = size(representative_id)
     nassign = size(assignment_face_id)
+    if (allocated(table%representative_surface_potential)) then
+      if (any(shape(table%representative_surface_potential) /= [nrep, nsize])) &
+        error stop "release surface_potential shape mismatch"
+    end if
+    select case (trim(table%radius_sampling))
+    case ("bin_center")
+    case ("uniform", "log_uniform")
+      if (.not. allocated(table%radius_edges)) error stop "radius sampling requires radius_edges"
+    case default
+      error stop "unknown radius_sampling"
+    end select
+    if (allocated(table%radius_edges)) then
+      if (size(table%radius_edges) /= nsize + 1) error stop "radius_edges shape mismatch"
+      if (any(table%radius_edges <= 0.0_dp)) error stop "radius_edges must be positive"
+      if (any(table%radius_edges(2:) <= table%radius_edges(:nsize))) error stop "radius_edges must increase"
+    end if
     call validate_release_kernel_shapes( &
       nface, nsize, nrep, nassign, source_position, source_normal, source_area, radius, representative_face_id, &
       representative_velocity, representative_charge, j_emit, assignment_representative_id, assignment_rank, &

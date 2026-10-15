@@ -529,3 +529,53 @@ drift analyze \
   --field inputs/field_snapshot.h5 \
   --output analysis/
 ```
+
+### Level 1: EMSES 場 + 解析 OML + model-only 放出
+
+EMSES の import 後、外部 vdist/BEACH 計算なしで電流 LUT と放出 kernel を作れる。
+`drift.toml` には次を設定する（既存の同名 section は置き換える）。
+
+```toml
+[pipeline]
+level = 1
+fields = "mpiemses"
+charging = "oml_maxwell"
+release = "model"
+
+[fields]
+field_snapshot = "inputs/field_snapshot.h5"
+plasma_toml = "inputs/plasma.toml"
+
+[charging]
+mode = "equilibrium"
+charging_lut = "prepare/charging/oml_maxwell/charging_lut.h5"
+surface_charging_lut = "prepare/charging/oml_maxwell/surface_charging_lut.h5"
+
+[oml]
+species = "auto"
+reference = "z_upper"
+
+[source]
+release_kernels = "prepare/release_kernels/release_kernels.h5"
+scale = 1.0
+macro_particles_per_step = 100
+```
+
+`release_kernel.toml` は、例えば `[launch] charge_model="surface_equilibrium", speed=0.1`、
+`[source] flux=1.0, rate_model="uniform"` とし、dust.size_bins 等は既存例に従う。
+以下の LUT 生成・simulation は KUDPC では計算ノード上で実行する。
+
+```bash
+drift build-oml-charging-lut --config drift.toml --targets both
+drift build-release-kernels \
+  --field inputs/field_snapshot.h5 \
+  --release-config release_kernel.toml \
+  --charging-lut prepare/charging/oml_maxwell/surface_charging_lut.h5
+drift-sim drift.toml
+```
+
+builder は drift.toml からの相対パスに出力する。既存の build-release-kernels は現在の
+作業ディレクトリを基準にするため、上の例では case のルートから実行する。
+OML LUT は tau_Q を持たない。mode=relaxation でも現状の fallback により平衡値になる。
+`pipeline` 宣言からの DAG 自動選択・init の level 選択 UI は後続フェーズの対象。
+モデルの仮定と species override は [charging_models.md](charging_models.md) を参照。

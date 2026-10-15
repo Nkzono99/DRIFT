@@ -1,6 +1,6 @@
 # 実装状況
 
-最終更新: 2026-07-09
+最終更新: 2026-10-15
 
 ## 結論
 
@@ -23,6 +23,11 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | 設定モデル -> `release_kernels.h5` | 実装済み | `drift build-release-kernels` を `--beach` なしで実行。Maxwell/lognormal/exponential/histogram speed、angle model、日照 selector に対応。 |
 | `field_snapshot.h5` + `charging_lut.h5` + `release_kernels.h5` -> `drift-sim` | 実装済み | Fortran runner が HDF5 を直接読み、MPI/OhHelp で forward 粒子計算を行う。 |
 | `dust_output.h5` analysis/plot | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output`, `drift plot-surface`。 |
+| `[pipeline]` source 宣言 | 実装済み | Python の列挙値・mode 整合検証、旧設定からの推定、manifest 記録。prepare DAG の切替は後続。 |
+| Maxwell–OML grid/surface LUT | 実装済み | `drift build-oml-charging-lut`、SI species 自動導出/override、基準電位 energy filter、dust raycast photoemission。tau_Q は未計算。 |
+| surface equilibrium 初期電荷 | 実装済み | optional surface_potential dataset と抽出半径を用いた Python/Fortran の Q0 計算。 |
+| model-only 日照依存 release rate | 実装済み | uniform / cos_incidence / illuminated。flux の面積・時間当たりの規約を保持。 |
+| prepare-only section の Fortran 読み飛ばし | 実装済み | dotted table、array of tables を含む。runtime の未知キーは拒否。 |
 | 全体 DAG / scheduler orchestration | 設計中 | DRIFTLINK 相当の production orchestration はまだ未実装。 |
 
 ## 実装済み

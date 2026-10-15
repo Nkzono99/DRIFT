@@ -293,3 +293,80 @@ Fortran core は `field_snapshot.h5` の格子電場、surface mesh、finbound p
 `release_kernels.h5`、`charging_lut.h5`、combined `dust_output.h5` を直接扱えます。
 release sampling は `release_kernels.h5` 内の source geometry を使うため、dense surface mesh には依存しません。
 Python は import、scaffold、pre-simulation、解析、可視化を担当します。
+
+## Level 1: pipeline と解析 OML の prepare 設定
+
+`[pipeline]` は prepare 専用宣言で、Fortran runtime の設定を置き換えない。
+本フェーズでは宣言の検証・manifest への記録のみで、DAG の自動切替は後続フェーズ。
+`pipeline`, `oml`, `vdist`, `vdist_velocity_range`, `beach_cases`, `jobs` は dotted sub-table と
+array of tables を含めて Fortran が読み飛ばす。runtime section の未知キーは従来どおりエラー。
+
+| 設定 | 型・既定 | 意味 |
+|---|---|---|
+| `[pipeline] level` | optional integer 0–3 | 情報用 preset ID。3 つの source 宣言を上書きしない。 |
+| `[pipeline] fields` | `uniform` / `mpiemses` / `file` | 場の取得元。 |
+| `[pipeline] charging` | `fixed` / `oml_maxwell` / `vdist` / `file` | 帯電 product の取得元。 |
+| `[pipeline] release` | `model` / `beach` / `file` | 放出 product の取得元。 |
+| `[oml] species` | `"auto"`（既定）/ `"manual"` または species table 配列 | auto は plasma.toml から全 species を導出。 |
+| `[oml] species_mode` | `"auto"` / `"manual"` | `[[oml.species]]` と mode を併記するための別名。manual は指定テーブルだけを使う。 |
+| `[oml] reference` | `"z_upper"`（既定）/ `"z_lower"` / `"domain"` | ambient species の phi_ref を求める面・領域の算術平均。 |
+| `[oml] psi_grid` | optional real[] [V] | 有限かつ厳密昇順、2 点以上。既定は最大温度 [eV] の ±12 倍、257 点。 |
+| `[oml] dust_photoemission` | `none` / `uniform` / `raycast` | 正の光電子電流密度・mesh・sun direction が揃う場合のみ既定 raycast、それ以外 none。 |
+| `[[oml.species]] name`, `species_index` | 必須 string / optional 0-based integer | 名前または index で auto species を照合。 |
+| `[[oml.species]] charge`, `mass`, `density` | real [C], [kg], [m^-3] | 新規/manual species は必須。q != 0、m > 0、n >= 0。 |
+| `[[oml.species]] temperature_ev` または `thermal_speed` | real [eV] または [m/s] | 正の温度または v_t=sqrt(2kT/m)。両者の同時指定は不可。 |
+| `[[oml.species]] drift_speed` | real、既定 0 [m/s] | 非負の速度の大きさ。 |
+| `[[oml.species]] reference` | string または real [V] | 上記 3 種、`surface_mean`、または明示的な基準電位。放出 species の既定は surface_mean。 |
+| `[[oml.species]] enabled` | boolean、既定 true | false なら電流和・psi_grid 範囲から除外。 |
+
+宣言がない場合（部分宣言の未指定キーも同様）の後方互換推定は次の優先順。
+
+- fields: `fields.emses_output_directory` が非空なら mpiemses、次に非空 field_snapshot があれば file、それ以外 uniform。
+- charging: mode が未指定、fixed、explicit なら fixed。次に非空 charging_lut があれば file、それ以外 vdist。
+- release: `source.release_kernels` が既存ファイルを指せば file、それ以外 model。
+
+`PipelineDeclaration.from_config(dict)` の存在確認は渡されたパスを使うため、直接使う場合は
+相対パスの基準を呼出側で揃える。prepare は drift.toml のディレクトリを基準にする。
+明示した `pipeline.charging="fixed"` と mode=equilibrium/relaxation の組合せはエラー。
+非 fixed 宣言と mode=fixed は product の先行生成用として警告なく許容する。
+
+TOML の同一キー制約により、次のように mode と override を書く。
+
+```toml
+[oml]
+species_mode = "auto"
+reference = "z_upper"
+
+[[oml.species]]
+name = "photoelectron"
+species_index = 2
+reference = "surface_mean"
+enabled = true
+```
+
+数式・SI 導出・適用範囲は [charging_models.md](charging_models.md) を参照。
+
+## release_kernel.toml の level 1 拡張
+
+| 設定 | 値・既定 | 意味 |
+|---|---|---|
+| `[launch] charge_model` | `fixed` / `distribution` / `beach_q_crit` / `surface_equilibrium` | 明示値が旧キーより優先。fixed は charge、distribution は既存 charge_distribution の代表値、beach_q_crit は既存 BEACH Q_crit。 |
+| `[launch] charge_model="surface_equilibrium"` | `--charging-lut` 必須 | surface face 順 LUT から psi_eq(face) を読み、Q0=4 pi epsilon_0 a psi_eq。source face ごとに代表を作る。 |
+| `[source] rate_model` | `uniform`（既定）/ `cos_incidence` / `illuminated` | model-only の J_emit に係数 1 / max(cos(angle),0) / (illumination_flag==1) を掛ける。 |
+
+charge_model 未指定時は既存の use_beach_q_crit_charge（既定 true）、次に明示的な
+charge_distribution 等、最後に charge の順で推定する。BEACH 結果がなければ従来の
+charge/charge_distribution の代表値へ fallback する。
+
+surface_equilibrium は source face ごとに直接 LUT を参照し、BEACH assignment は使わない。
+`/representatives/charge/value` は代表半径での電荷 [C]、追加の optional
+`/representatives/charge/surface_potential` [nrep,nsize] は psi [V]。
+この dataset があれば Python/Fortran sampler は抽出半径から電荷を再計算する。
+存在しなければ従来の value を使う。radius_sampling=uniform/log_uniform は正の昇順
+radius_edges を必要とする。
+
+flux は **各 size bin の単位面積・単位時間当たり**の放出率であり、総個数への再正規化はしない。
+`J_emit=flux*rate_factor`、`source_weight=1`、総 rate は
+`sum_face,size(J_emit*source_weight*source_area)`。source_area は粗視化した代表面積を含む。
+cos_incidence の角度は radians。illuminated は flag が厳密に 1 の面だけを使う。
+BEACH history と非 uniform rate_model の併用はこのフェーズではエラーとする。

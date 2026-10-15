@@ -43,6 +43,7 @@ class ReleaseKernels:
     assignment_rank: np.ndarray
     assignment_weight: np.ndarray
     assignment_distance: np.ndarray
+    representative_surface_potential: np.ndarray | None = None
     diagnostics: dict[str, np.ndarray] = field(default_factory=dict)
 
     @classmethod
@@ -70,6 +71,7 @@ class ReleaseKernels:
         representative_face_id: Optional[object] = None,
         representative_velocity: Optional[object] = None,
         representative_charge: Optional[object] = None,
+        representative_surface_potential: Optional[object] = None,
         assignment_face_id: Optional[object] = None,
         assignment_representative_id: Optional[object] = None,
         assignment_rank: Optional[object] = None,
@@ -132,6 +134,9 @@ class ReleaseKernels:
             sizes.size,
             positive=False,
         )
+        potential = None if representative_surface_potential is None else np.asarray(representative_surface_potential, dtype=np.float64)
+        if potential is not None and (potential.shape != charge_value.shape or np.any(~np.isfinite(potential))):
+            raise ValueError("representative_surface_potential must be finite with shape (nrep, nsize)")
         direction_spec = normalize_direction_spec(direction)
         model_id = None if launch_model_id is None else np.asarray(launch_model_id, dtype=np.int64)
         if model_id is not None and model_id.shape != (faces.size,):
@@ -163,6 +168,7 @@ class ReleaseKernels:
             representative_id=np.ascontiguousarray(rep_id),
             representative_face_id=np.ascontiguousarray(rep_face),
             representative_velocity=np.ascontiguousarray(velocity_value),
+            representative_surface_potential=potential,
             representative_charge=np.ascontiguousarray(charge_value),
             direction=direction_spec,
             launch_model_id=None if model_id is None else np.ascontiguousarray(model_id),

@@ -27,6 +27,7 @@ _COMMAND_MAIN: dict[str, tuple[str, str]] = {
     "build-beach-case-work": ("drift.prepare.beach.case_work", "main"),
     "build-kernels": ("drift.cli.build_kernels", "main"),
     "build-charging-kernels": ("drift.cli.build_kernels", "main"),
+    "build-oml-charging-lut": ("drift.prepare.oml_maxwell", "main"),
     "build-release-kernels": ("drift.cli.build_kernels", "main"),
     "run-vdist-runlist": ("drift.prepare.vdist.run_runlist", "main"),
     "analyze": ("drift.cli.analyze", "main"),
@@ -53,6 +54,9 @@ _PREPARE_COMMANDS: dict[str, tuple[str, bool]] = {
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="drift")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    oml = subparsers.add_parser("build-oml-charging-lut")
+    oml.add_argument("--config", default="drift.toml")
+    oml.add_argument("--targets", choices=["grid", "surface", "both"], default="both")
     init = subparsers.add_parser("init")
     init.add_argument("root", nargs="?", default=".")
     init.add_argument("--config-template", required=False)

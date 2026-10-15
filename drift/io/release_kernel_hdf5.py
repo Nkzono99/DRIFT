@@ -31,6 +31,7 @@ class ReleaseKernelsLike(Protocol):
     representative_id: np.ndarray
     representative_face_id: np.ndarray
     representative_velocity: np.ndarray
+    representative_surface_potential: np.ndarray | None
     representative_charge: np.ndarray
     direction: DistributionSpec
     launch_model_id: np.ndarray | None
@@ -69,6 +70,7 @@ def read_release_kernels(path: str | Path, kernel_cls: type[ReleaseKernelsT]) ->
                 representative_id=np.asarray(representatives["representative_id"]),
                 representative_face_id=np.asarray(representatives["face_id"]),
                 representative_velocity=np.asarray(representatives["velocity"]["value"]),
+                representative_surface_potential=_optional(representatives["charge"], "surface_potential"),
                 representative_charge=np.asarray(representatives["charge"]["value"]),
                 direction=DistributionSpec.read(representatives["direction"], default="surface_normal"),
                 launch_model_id=_optional(release, "launch_model_id"),
@@ -115,6 +117,8 @@ def write_release_kernels(kernel: ReleaseKernelsLike, path: str | Path) -> None:
         charge = representatives.create_group("charge")
         charge.attrs["representation"] = "constant_by_representative_size"
         charge.create_dataset("value", data=kernel.representative_charge)
+        if kernel.representative_surface_potential is not None:
+            charge.create_dataset("surface_potential", data=kernel.representative_surface_potential)
         direction = representatives.create_group("direction")
         kernel.direction.write(direction)
         if kernel.launch_models is not None:

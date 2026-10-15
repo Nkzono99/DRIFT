@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import asdict
+from drift.prepare.pipeline import PipelineDeclaration
+
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
@@ -57,6 +60,11 @@ def prepare_phase(
     config = _load_toml(str(config_file))
     _require_known_sections(config, DRIFT_CONFIG_SECTIONS, path=str(config_file))
     base_dir = config_file.parent
+    declaration_config = dict(config)
+    declaration_config["source"] = dict(config.get("source", {}))
+    if declaration_config["source"].get("release_kernels"):
+        declaration_config["source"]["release_kernels"] = str(base_dir / declaration_config["source"]["release_kernels"])
+    declaration = PipelineDeclaration.from_config(declaration_config)
     workspace_dir = base_dir
     output = Path(output_directory).resolve()
     _progress(progress, f"using prepare output directory {output}")
@@ -115,6 +123,8 @@ def prepare_phase(
         run_vdist=run_vdist,
         resolved=resolved,
     )
+
+    manifest["pipeline"] = asdict(declaration)
 
     if resolved.beach_representative_count is not None and int(resolved.beach_representative_count) < 0:
         raise ValueError("beach representative count must be non-negative")

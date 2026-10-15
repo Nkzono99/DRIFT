@@ -12,6 +12,7 @@
 - [Pipeline 設計](pipeline.md)
 - [Pipeline 使い勝手レビュー](pipeline_usability_review.md)
 - [並列化方針](parallelization.md)
+- [vdist-solver-fortran 連携と prepare 整理の設計計画（暫定）](vdist_integration_plan.md)
 - [アーキテクチャ](architecture.md)
 - [スキーマメモ](SCHEMA.md)
 - [検証計画](VALIDATION.md)

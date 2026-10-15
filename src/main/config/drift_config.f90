@@ -111,6 +111,8 @@ contains
     character(len=*), intent(in) :: key
     character(len=*), intent(in) :: value
 
+    if (is_prepare_only_section(section)) return
+
     select case (trim(section)//"."//trim(key))
     case ("run.random_seed")
       call parse_integer(value, config%random_seed)
@@ -330,16 +332,20 @@ contains
     character(len=*), intent(in) :: line
     character(len=*), intent(out) :: section
     integer :: close_pos
+    integer :: first
 
+    first = 2
+    if (line(1:2) == "[[") first = 3
     close_pos = index(line, "]")
     if (close_pos > 2) then
-      section = trim(adjustl(line(2:close_pos - 1)))
+      section = trim(adjustl(line(first:close_pos - 1)))
     end if
   end subroutine parse_section
 
   subroutine validate_section(section)
     character(len=*), intent(in) :: section
 
+    if (is_prepare_only_section(section)) return
     if (is_drift_config_section(section)) return
     if (is_release_kernel_section(section)) then
       error stop "release_kernel.toml section found in drift.toml"
@@ -352,8 +358,7 @@ contains
 
     select case (trim(section))
     case ("", "run", "time", "fields", "dust", "charging", "photoemission", "forces", "gravity", &
-        "polarization", "image_force", "ion_drag", "near_surface", "collision", "domain", "source", "vdist", &
-        "vdist_velocity_range", "beach_cases", "output", "parallel")
+        "polarization", "image_force", "ion_drag", "near_surface", "collision", "domain", "source", "output", "parallel")
       known = .true.
     case default
       known = .false.
@@ -372,6 +377,22 @@ contains
     end select
   end function is_release_kernel_section
 
+  logical function is_prepare_only_section(section) result(prepare_only)
+    character(len=*), intent(in) :: section
+    character(len=128) :: root
+    integer :: dot
+
+    root = trim(section)
+    dot = index(root, ".")
+    if (dot > 0) root = root(:dot - 1)
+    select case (trim(root))
+    case ("pipeline", "oml", "vdist", "vdist_velocity_range", "beach_cases", "jobs")
+      prepare_only = .true.
+    case default
+      prepare_only = .false.
+    end select
+  end function is_prepare_only_section
+
   logical function is_prepare_only_key(section, key) result(prepare_only)
     character(len=*), intent(in) :: section
     character(len=*), intent(in) :: key
@@ -382,17 +403,7 @@ contains
         "photoemission.current_density", "photoemission.decrease_current_according_to_incident_angle", &
         "photoemission.plasma_toml", "photoemission.species_index", "photoemission.ray_zenith_angle_deg", &
         "photoemission.ray_azimuth_angle_deg", "photoemission.periodic_raycast", &
-        "photoemission.max_periodic_shift", "vdist.psi_grid", "vdist.command_template", "vdist.workdir", &
-        "vdist.input_unit_system", "vdist.output_unit_system", "vdist.max_grid_targets", &
-        "vdist.max_surface_targets", "vdist.grid_selection", "vdist.surface_selection", &
-        "vdist.interpolation_neighbors", "vdist_velocity_range.enabled", &
-        "vdist_velocity_range.reference", "vdist_velocity_range.reference_phi_mode", &
-        "vdist_velocity_range.margin_fraction", "vdist_velocity_range.margin_speed", &
-        "vdist_velocity_range.speed_min", "beach_cases.representative_count", &
-        "beach_cases.velocity_distribution", "beach_cases.velocity_distance_metric", &
-        "beach_cases.velocity_weight", "beach_cases.feature_weight", "beach_cases.velocity_radial_bins", &
-        "beach_cases.assignment_neighbors", "beach_cases.assignment_sigma", "beach_cases.command_template", &
-        "beach_cases.workdir" &
+        "photoemission.max_periodic_shift" &
       )
       prepare_only = .true.
     case default

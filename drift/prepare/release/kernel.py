@@ -5,11 +5,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
+import h5py
 
 from drift.charging.equilibrium import EquilibriumChargingModel
 from drift.config import load_toml as _load_toml
 from drift.config import section as _section
-from drift.io.charging_lut import ChargingLUT
+from drift.io.charging_lut import ChargingLUT, EPSILON_0
 from drift.io.field_snapshot import FieldSnapshot
 from drift.io.hdf5_schema import (
     validate_beach_charge_history_schema,
@@ -20,7 +21,7 @@ from drift.io.release_launch_model import LaunchModelTable
 from drift.io.release_kernel import ReleaseKernels
 from drift.release.adhesion import AdhesionModel, adhesion_diagnostics
 
-from .assignment import read_release_assignment
+from .assignment import ReleaseAssignment, read_release_assignment
 from .beach_results import build_beach_release_results
 from .beach_results import empty_beach_release_diagnostics
 from .beach_results import expand_beach_paths
@@ -87,10 +88,18 @@ def build_simple_release_kernel(
     launch_height = np.tile((launch_height_factor * radii)[None, :], (face_id.size, 1))
     speed = float(launch.get("speed", 0.0))
     charge = float(launch.get("charge", 0.0))
+    charge_model = _charge_model(launch)
+    if charge_model == "surface_equilibrium" and charging_lut_path is None:
+        raise ValueError("surface_equilibrium charge_model requires --charging-lut (surface LUT)")
+    rate_factor = _source_rate_factor(source, field, face_id)
+    if inputs.beach_paths and str(source.get("rate_model", "uniform")) != "uniform":
+        raise ValueError("source rate_model other than uniform is supported only for model-only release")
+    j_emit *= rate_factor[:, None]
     adhesion_model = AdhesionModel.from_config(adhesion)
     diagnostics = adhesion_diagnostics(adhesion_model, radii, face_id.size)
     velocity = scalar_distribution_from_launch(launch, prefix="speed", default=speed)
-    charge_distribution = scalar_distribution_from_launch(launch, prefix="charge", default=charge)
+    charge_distribution = scalar_distribution_from_launch(
+        launch if charge_model != "fixed" else {"charge": charge}, prefix="charge", default=charge)
     direction = launch_direction_from_config(launch)
     launch_model_id, launch_models = LaunchModelTable.from_config(
         launch,
@@ -119,6 +128,10 @@ def build_simple_release_kernel(
     )
     diagnostics.update(beach_result.diagnostics)
     assignment = read_release_assignment(assignment_path, face_id)
+    if charge_model == "surface_equilibrium":
+        # Each source face needs its own equilibrium, independent of BEACH representatives.
+        assignment = ReleaseAssignment(face_id.copy(), face_id.copy(), face_id.copy(), face_id.copy(),
+                                       np.zeros(face_id.size, dtype=np.int64), np.ones(face_id.size), np.zeros(face_id.size))
     if use_any_beach_charging_time(source, beach_results, size_bin.size):
         j_emit *= face_emission_rate_from_assignments(
             assignment,
@@ -127,7 +140,8 @@ def build_simple_release_kernel(
             nsize=size_bin.size,
         )
     if charging_lut_path is not None:
-        q_eq_release = _release_equilibrium_charge(field, charging_lut_path, face_id, radii, size_bin)
+        q_eq_release = _release_equilibrium_charge(field, charging_lut_path, face_id, radii, size_bin,
+                                                    require_surface=charge_model == "surface_equilibrium")
         diagnostics["Q_eq_release"] = q_eq_release
         if "Q_crit_mean" in diagnostics:
             release_allowed = _release_allowed_by_charging(q_eq_release, diagnostics["Q_crit_mean"])
@@ -158,8 +172,13 @@ def build_simple_release_kernel(
         beach_results,
         fallback=charge_distribution,
         nsize=size_bin.size,
-        use_beach_q_crit=use_beach_q_crit_charge(launch),
+        use_beach_q_crit=charge_model == "beach_q_crit",
     )
+
+    surface_potential = None
+    if charge_model == "surface_equilibrium":
+        representative_charge = q_eq_release
+        surface_potential = q_eq_release / (4.0 * np.pi * EPSILON_0 * radii[None, :])
 
     kernel = ReleaseKernels.from_arrays(
         face_id=face_id,
@@ -182,6 +201,7 @@ def build_simple_release_kernel(
         representative_face_id=assignment.representative_face,
         representative_velocity=representative_velocity,
         representative_charge=representative_charge,
+        representative_surface_potential=surface_potential,
         assignment_face_id=assignment.face_id,
         assignment_representative_id=assignment.assignment_representative_id,
         assignment_rank=assignment.rank,
@@ -226,8 +246,18 @@ def _release_equilibrium_charge(
     face_id: np.ndarray,
     radii: np.ndarray,
     size_bin: np.ndarray,
+    *, require_surface: bool = False,
 ) -> np.ndarray:
     lut = ChargingLUT.read(charging_lut_path)
+    if require_surface and lut.node_count != field.surface.nfaces:
+        raise ValueError("surface_equilibrium requires one charging LUT row per surface face")
+    if require_surface:
+        with h5py.File(charging_lut_path, "r") as handle:
+            target = handle.attrs.get("target_kind", "surface")
+            if target in {"grid", b"grid"}:
+                raise ValueError("surface_equilibrium requires a surface charging LUT, not a grid LUT")
+        return np.asarray([[lut.equilibrium_charge(int(face), float(radius), size_bin=int(size))[0]
+                            for radius, size in zip(radii, size_bin)] for face in face_id])
     model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
     q_eq = np.zeros((face_id.size, size_bin.size), dtype=np.float64)
     for face_slot, face in enumerate(face_id):
@@ -253,6 +283,30 @@ def _as_bool(value: object) -> bool:
     if isinstance(value, str):
         return value.strip().lower() not in {"0", "false", "no", "off"}
     return bool(value)
+
+
+def _charge_model(launch: dict) -> str:
+    explicit = launch.get("charge_model")
+    model = explicit if explicit is not None else (
+        "beach_q_crit" if use_beach_q_crit_charge(launch) else
+        "distribution" if has_explicit_scalar_distribution(launch, "charge") else "fixed")
+    if model not in {"fixed", "distribution", "beach_q_crit", "surface_equilibrium"}:
+        raise ValueError("launch charge_model must be fixed, distribution, beach_q_crit, or surface_equilibrium")
+    return model
+
+
+def _source_rate_factor(source: dict, field: FieldSnapshot, faces: np.ndarray) -> np.ndarray:
+    model = source.get("rate_model", "uniform")
+    if model == "uniform":
+        return np.ones(faces.size)
+    if model == "illuminated":
+        return (field.surface.illumination_flag[faces] == 1).astype(float)
+    if model == "cos_incidence":
+        angles = field.surface.solar_incidence_angle[faces]
+        if np.any(~np.isfinite(angles)):
+            raise ValueError("cos_incidence rate_model requires finite solar incidence angles")
+        return np.maximum(np.cos(angles), 0.0)
+    raise ValueError("source rate_model must be uniform, cos_incidence, or illuminated")
 
 
 __all__ = ["build_simple_release_kernel"]

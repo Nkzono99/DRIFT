@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 from drift.config import load_toml
-from drift.io.emses_units import EmsesUnitSystem
 
 
 @dataclass(frozen=True)
@@ -150,6 +149,8 @@ def _current_density_si_from_toml(
     species_index: int,
     plasma_toml: str | Path,
 ) -> float:
+    from drift.io.emses_units import EmsesUnitSystem
+
     physical_species = data.get("meta", {}).get("physical", {}).get("species", [])
     if isinstance(physical_species, list) and species_index < len(physical_species):
         physical = physical_species[species_index]

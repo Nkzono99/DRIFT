@@ -40,3 +40,12 @@ optional_shapes:
   /charging_lut/equilibrium_status: [n_node]
   /charging_lut/solver_status: [n_node, n_psi]
   /charging_lut/statistical_error: [n_node, n_psi]
+
+# Optional analytical-builder provenance. species_json includes SI parameters and reference_phi (V).
+optional_root_attrs:
+  - model
+  - target_kind
+  - node_order
+  - species_json
+  - dust_photoemission
+  - config_path

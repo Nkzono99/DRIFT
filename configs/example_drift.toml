@@ -1,5 +1,12 @@
 #:schema https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json
 
+# Optional prepare-only source declaration matching this example.
+# [pipeline]
+# level = 0
+# fields = "mpiemses"
+# charging = "fixed"
+# release = "model"
+
 [run]
 random_seed = 12345
 
@@ -194,3 +201,10 @@ ohhelp_maxfrac = 10
 ohhelp_capacity_percent = 10
 # Minimum local pbuf capacity. Leave 0 for automatic sizing.
 ohhelp_min_local_particles = 0
+
+# Level 1: set pipeline.charging="oml_maxwell" and charging.mode="equilibrium",
+# then point charging_lut at prepare/charging/oml_maxwell/charging_lut.h5.
+# [oml]
+# species = "auto"
+# reference = "z_upper"
+# dust_photoemission = "raycast"

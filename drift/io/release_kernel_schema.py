@@ -81,6 +81,10 @@ def validate_release_kernels_schema(path: Union[str, Path]) -> None:
             _require_dataset(group, "value")
             if group["value"].shape != (nrep, nsize):
                 raise ValueError(f"/representatives/{group_name}/value must have shape ({nrep}, {nsize})")
+        if "surface_potential" in representatives["charge"]:
+            potential = np.asarray(representatives["charge/surface_potential"])
+            if potential.shape != (nrep, nsize) or np.any(~np.isfinite(potential)):
+                raise ValueError("/representatives/charge/surface_potential must be finite with shape (nrep, nsize)")
         _require_group(representatives, "direction")
         _validate_direction_distribution(representatives["direction"], "/representatives/direction")
 

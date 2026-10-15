@@ -76,6 +76,7 @@ RELEASE_KERNEL_UNITS = {
     "/representatives/face_id": "1",
     "/representatives/velocity/value": "m/s",
     "/representatives/charge/value": "C",
+    "/representatives/charge/surface_potential": "V",
     "/representatives/direction/theta_bin_edges": "rad",
     "/representatives/direction/phi_bin_edges": "rad",
     "/representatives/direction/pdf": "1",

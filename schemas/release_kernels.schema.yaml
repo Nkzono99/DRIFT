@@ -36,6 +36,7 @@ optional_datasets:
     - value
   /representatives/charge:
     - value
+    - surface_potential
   /assignment:
     - face_id
     - representative_id
@@ -132,3 +133,7 @@ launch_model_histogram_encoding:
   angle_theta_bin_edges: paired_left_right_theta_edges_with_length_2x_sum_count
   angle_phi_bin_edges: paired_left_right_phi_edges_with_length_2x_sum_count
   histogram_cdf: per_model_normalized_cdf_values_flattened_by_bin
+
+# Optional; launch charge uses the sampled radius when present.
+optional_shapes:
+  /representatives/charge/surface_potential: [n_representative, n_size_bin]

@@ -5,6 +5,8 @@ from typing import Any
 
 import numpy as np
 
+from drift.charging.current_balance import equilibrium_from_current_density as _equilibrium_from_current_density
+
 from drift.io.emses_units import EmsesUnitSystem
 from drift.io.charging_lut import ChargingLUT
 from drift.prepare.csv_table import read_csv_rows
@@ -219,33 +221,6 @@ def _convert_vdist_row_to_si(row: dict[str, object], units: EmsesUnitSystem) -> 
         converted["psi_eq"] = converted["psi_eq"] * units.potential
     return converted
 
-
-def _equilibrium_from_current_density(psi_grid: np.ndarray, current_density: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    psi_eq = np.zeros(current_density.shape[0], dtype=np.float64)
-    status = np.zeros(current_density.shape[0], dtype=np.int32)
-    for node, current in enumerate(current_density):
-        exact = np.where(current == 0.0)[0]
-        if exact.size:
-            psi_eq[node] = float(psi_grid[int(exact[0])])
-            status[node] = 0
-            continue
-        signs = np.sign(current)
-        crossings = np.where(signs[:-1] * signs[1:] < 0.0)[0]
-        if crossings.size:
-            slopes = current[crossings + 1] - current[crossings]
-            stable = np.where(slopes < 0.0)[0]
-            slot = int(crossings[int(stable[0])]) if stable.size else int(crossings[0])
-            x0 = psi_grid[slot]
-            x1 = psi_grid[slot + 1]
-            y0 = current[slot]
-            y1 = current[slot + 1]
-            psi_eq[node] = float(x0 - y0 * (x1 - x0) / (y1 - y0))
-            status[node] = 2 if crossings.size > 1 else 0
-            continue
-        nearest = int(np.argmin(np.abs(current)))
-        psi_eq[node] = float(psi_grid[nearest])
-        status[node] = 1
-    return psi_eq, status
 
 
 def _looks_like_grid_targets(rows: list[dict[str, object]]) -> bool:

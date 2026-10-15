@@ -523,6 +523,8 @@ contains
     write (unit, "(A)") "    source_weight=np.array([[0.5, 1.0], [1.5, 0.0]]),"
     write (unit, "(A)") "    launch_height=np.array([[0.1, 0.2], [0.3, 0.4]]),"
     write (unit, "(A)") "    radius=np.array([1.0e-6, 2.0e-6]),"
+    write (unit, "(A)") "    radius_edges=[0.5e-6, 1.5e-6, 3.0e-6], radius_sampling='log_uniform',"
+    write (unit, "(A)") "    representative_surface_potential=[[-1.0, -2.0], [-3.0, -4.0]],"
     write (unit, "(A)") "    representative_id=np.array([100, 200], dtype=np.int64),"
     write (unit, "(A)") "    representative_face_id=np.array([10, 20], dtype=np.int64),"
     write (unit, "(A)") "    representative_velocity=np.array([[11.0, 12.0], [21.0, 22.0]]),"
@@ -548,6 +550,9 @@ contains
     call assert_equal_int("release contract second size bin", table%size_bin(2), 1)
     call assert_close("release contract source position", table%source_position(2, 3), 6.0_dp)
     call assert_close("release contract radius", table%radius(2), 2.0e-6_dp)
+    call assert_true("release radius sampling attr", trim(table%radius_sampling) == "log_uniform")
+    call assert_close("release radius edges", table%radius_edges(3) / 1.0e-6_dp, 3.0_dp)
+    call assert_close("release surface potential order", table%representative_surface_potential(2, 1), -3.0_dp)
     call assert_close("release contract rate 1", table%face_size_rate(1), 10.0_dp)
     call assert_close("release contract rate 2", table%face_size_rate(2), 40.0_dp)
     call assert_close("release contract rate 3", table%face_size_rate(3), 135.0_dp)

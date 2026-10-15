@@ -70,6 +70,9 @@ def sample_release_launches(
         direction = sample_directions(kernel.direction, normals, rng)
     velocity = speed[:, None] * direction
     charge = kernel.representative_charge[rep_slot, size_slot]
+    if kernel.representative_surface_potential is not None:
+        from drift.io.charging_lut import EPSILON_0
+        charge = 4.0 * np.pi * EPSILON_0 * radius * kernel.representative_surface_potential[rep_slot, size_slot]
     weight = np.full(n_particles, total_rate / float(n_particles), dtype=np.float64)
 
     return LaunchBatch(

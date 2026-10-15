@@ -550,6 +550,158 @@
           "description": "Minimum rank-local OhHelp particle capacity. Zero enables automatic estimation."
         }
       }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Prepare source declarations; level is informational.",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "fields": {
+          "type": "string",
+          "enum": [
+            "uniform",
+            "mpiemses",
+            "file"
+          ]
+        },
+        "charging": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "oml_maxwell",
+            "vdist",
+            "file"
+          ]
+        },
+        "release": {
+          "type": "string",
+          "enum": [
+            "model",
+            "beach",
+            "file"
+          ]
+        }
+      }
+    },
+    "oml": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Analytical isotropised drifting-Maxwellian OML; all overrides are SI. With species tables use species_mode for auto/manual.",
+      "properties": {
+        "species": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "auto",
+                "manual"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "species_index": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "charge": {
+                    "type": "number",
+                    "not": {
+                      "const": 0
+                    }
+                  },
+                  "mass": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "density": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "temperature_ev": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "thermal_speed": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "drift_speed": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "reference": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "z_upper",
+                          "z_lower",
+                          "domain",
+                          "surface_mean"
+                        ]
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "species_mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "manual"
+          ],
+          "default": "auto"
+        },
+        "reference": {
+          "type": "string",
+          "enum": [
+            "z_upper",
+            "z_lower",
+            "domain"
+          ],
+          "default": "z_upper"
+        },
+        "psi_grid": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "number"
+          }
+        },
+        "dust_photoemission": {
+          "type": "string",
+          "enum": [
+            "none",
+            "uniform",
+            "raycast"
+          ]
+        }
+      }
     }
   },
   "definitions": {

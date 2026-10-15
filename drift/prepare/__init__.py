@@ -9,8 +9,10 @@ from .vdist.jobs import build_vdist_jobs, velocity_range_config_from_mapping
 from .vdist.run_runlist import run_vdist_runlist
 from .vdist.runlist import build_vdist_runlist
 from .workflow import prepare_phase
+from .oml_maxwell import build_oml_maxwell_luts
 
 __all__ = [
+    "build_oml_maxwell_luts",
     "build_beach_case_plan",
     "build_beach_case_work",
     "build_simple_release_kernel",

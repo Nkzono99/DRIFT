@@ -123,6 +123,16 @@ contains
     if (rep_slot < 1 .or. rep_slot > table%nrep) rep_slot = 1
 
     particle%radius = table%radius(size_slot)
+    if (allocated(table%radius_edges)) then
+      select case (trim(table%radius_sampling))
+      case ("uniform")
+        particle%radius = table%radius_edges(size_slot) + random_uniform() * &
+          (table%radius_edges(size_slot + 1) - table%radius_edges(size_slot))
+      case ("log_uniform")
+        particle%radius = exp(log(table%radius_edges(size_slot)) + random_uniform() * &
+          log(table%radius_edges(size_slot + 1) / table%radius_edges(size_slot)))
+      end select
+    end if
     particle%mass = particle_mass_for_radius(config, particle%radius)
     particle%position = table%source_position(face_slot, :) + &
       table%launch_height(face_slot, size_slot) * table%source_normal(face_slot, :)
@@ -163,6 +173,10 @@ contains
       particle%velocity = table%representative_velocity(rep_slot, size_slot) * launch_normal
     end if
     particle%charge = table%representative_charge(rep_slot, size_slot)
+    if (allocated(table%representative_surface_potential)) then
+      particle%charge = 4.0_dp * acos(-1.0_dp) * 8.8541878128e-12_dp * particle%radius * &
+        table%representative_surface_potential(rep_slot, size_slot)
+    end if
     particle%source_area = max(table%source_area(face_slot), tiny(1.0_dp))
     particle%source_face = table%source_face(face_slot)
     particle%size_bin = table%size_bin(size_slot)

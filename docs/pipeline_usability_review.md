@@ -18,20 +18,17 @@
 
 ## 主な摩擦点
 
-1. `drift prepare`, `drift scaffold`, `drift pre-sim` の境界がやや曖昧。
-   - `scaffold` は外部 job 雛形作成、`pre-sim` はローカル実行補助、`prepare` は DAG 実行に
-     見えるが、ユーザー視点ではどれを選ぶべきか迷いやすい。
-   - 次の改善では、通常 workflow を `drift prepare --stage scaffold|collect|build|all`
-     のような stage 指定へ寄せるか、`scaffold` を明確に dry-run/generate-only として
-     文書・help を揃える。
-2. external job の状態確認が manifest JSON 依存で、人間が読むには情報が散らばる。
-   - `inspect-prepare` はあるが、未完了 job 数、欠損 output、次に実行する command を
-     一画面で出す summary が必要。
-   - `prepare/vdist/job.sh` と各 `work/job_*/job.sh` の関係も summary へ出す。
-3. HPC scheduler への接続が template 文字列依存。
-   - 研究室・スパコンごとの投入方法を手で書ける柔軟性はあるが、初回利用では難しい。
-   - Codex 側の一般運用導線は KUDPC HPC plugin へ移した。DRIFT 本体としては
-     scheduler summary と job script 生成の UX を引き続き改善する。
+1. prepare/scaffold/pre-sim の入口の混乱。**Phase 2 で解決済み。**
+   通常は source 宣言と `init / prepare / status / submit / build` を使い、低レベル処理は
+   `drift tool` に集約した。値ごとの override は通常 CLI から除去し、drift.toml を設定入口にした。
+2. manifest の手読み、鮮度判定と外部結果の追跡。**Phase 2 で解決済み。**
+   `prepare/state.json` と入力 fingerprint を使い、status に product 鮮度、kind 別 job 状態と
+   次の単一コマンドを表示する。prepare 再実行で不要な計算を避ける。
+3. launcher と runtime product path の手作業。**Phase 2 で基本経路を実装済み。**
+   `jobs.*.launcher_template` に投入方法を宣言し、status.json に時刻・command・scheduler output・
+   job id と実行終了状態を記録する。`submit --dry-run/--local` に対応する。
+   init が products/ の runtime path を設定し、prepare が不整合を修正行付きで検出する。
+   scheduler polling、cancel、dependency、大規模 batch 分割は今後の対象。
 4. MPI runtime test の実行方法が直感的でない。
    - `ENABLE_MPI_RUNTIME=1 fpm test` は build できても、fpm が MPI launcher なしで test を
      直接起動すると `MPI_Init` が PMI metadata を取れず落ちることがある。
@@ -48,9 +45,14 @@
 
 ## 次に直す順
 
-1. `inspect-prepare` を強化し、未完了 external job、欠損 product、次の推奨 command を表示する。
-2. `make mpi-build` / `make mpi-test-*` または skill 用 command を追加し、MPI runtime の
-   build/test の混乱を減らす。
-3. `[output] grid_shape` / `output_spacing` を workflow の help/docs に前面化し、
-   dust output grid を EMSES field grid から明示的に切り離す。
-4. `scaffold` と `prepare` の help と docs を整理し、通常使う入口を一つに寄せる。
+1. MPI runtime の runner 付き build/test 導線を引き続き改善する。
+2. `[output] grid_shape` と coarse-graining の選択を研究規模に合わせて案内する。
+3. production 規模での batch 分割、scheduler polling/dependency、BEACH adaptive refinement を進める。
+
+## Phase 2 の検証
+
+level 0–3 の synthetic workflow、2 回目 prepare の no-op、input touch と無関係な config 変更、
+fake launcher と dry-run、互換 alias/tool dispatch を Python 回帰で確認する。
+`drift validate --case workflow` は実 solver を使わず、小規模なので all にも含める。
+BEACH と vdist を同時に準備するため、代表点選定は利用可能な field/geometry と明示的な
+velocity distribution に固定し、後から完成する surface currents で暗黙に選び直さない。

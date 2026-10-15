@@ -1,11 +1,11 @@
 #:schema https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json
 
-# Optional prepare-only source declaration matching this example.
-# [pipeline]
-# level = 0
-# fields = "mpiemses"
-# charging = "fixed"
-# release = "model"
+# Custom source declaration (init --level 0..3 creates the standard presets).
+[pipeline]
+fields = "mpiemses"
+charging = "fixed"
+release = "model"
+release_config = "release_kernel.toml"
 
 [run]
 random_seed = 12345
@@ -115,13 +115,12 @@ scale = 1.0
 macro_particles_per_step = 10
 start_step = 0
 end_step = -1
-release_kernels = "inputs/release_kernels.h5"
+release_kernels = "products/release_kernels.h5"
 
 [vdist]
-# drift scaffold creates prepare/vdist/job.sh, prepare/vdist/work, target
-# jobs.csv/runlist.csv, and per-target input.json/job.sh files for an external
-# vdist/current wrapper. After the jobs write psi,j_e,j_i CSV rows, use
-# drift build-charging-kernels or drift build-kernels to create the LUT products.
+# With pipeline.charging = "vdist", drift prepare creates grid/surface
+# aggregate jobs under prepare/jobs/ and per-target jobs.csv/runlist.csv work.
+# After drift submit writes psi,j_e,j_i CSV rows, drift build collects products.
 psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
 # Grid charging uses representative vdist targets by default when this is set;
 # build-kernels interpolates representative currents back to dense LUTs.
@@ -131,9 +130,9 @@ grid_selection = "feature_stratified"
 surface_selection = "feature_stratified"
 interpolation_neighbors = 4
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
-# workdir is normally omitted; scaffold uses prepare/vdist/<target>/work.
+# workdir is normally omitted; prepare uses prepare/vdist/<target>/work.
 # field_snapshot.h5 is canonical SI. When inputs/plasma.toml is available,
-# scaffold defaults vdist job input/output to EMSES units for vdist-solver-fortran.
+# prepare defaults vdist job input/output to EMSES units for vdist-solver-fortran.
 # input_unit_system = "emses"
 # output_unit_system = "emses"
 # species_mode = "auto" # auto/per_species/combined. auto expands species entries into per-species jobs.
@@ -176,8 +175,8 @@ representative_count = 16
 # velocity_radial_bins = 32
 # assignment_neighbors = 3
 # assignment_sigma = 0.0
-# Optional BEACH representative-case job script. When set, drift scaffold writes
-# prepare/release_kernels/work/case_*/job.sh. Without it, scaffold still writes
+# Optional BEACH representative-case job script. When set, drift prepare writes
+# prepare/release_kernels/work/case_*/job.sh. Without it, prepare still writes
 # case input.json files for external workflow integration.
 # command_template = "python run_beach_case.py --input {input_json_q} --output {output_h5_q}"
 # workdir is normally omitted; scaffold uses prepare/release_kernels/work.
@@ -203,8 +202,16 @@ ohhelp_capacity_percent = 10
 ohhelp_min_local_particles = 0
 
 # Level 1: set pipeline.charging="oml_maxwell" and charging.mode="equilibrium",
-# then point charging_lut at prepare/charging/oml_maxwell/charging_lut.h5.
+# then point charging_lut at products/charging_lut.h5.
 # [oml]
 # species = "auto"
 # reference = "z_upper"
 # dust_photoemission = "raycast"
+
+# External launchers for the state-driven workflow. Set these before submit,
+# or use drift submit --local for small local jobs.
+[jobs.vdist]
+# launcher_template = "tssrun -p <partition> -t 1:00:00 --rsc p=1:t=8:c=8 bash {job_sh_q}"
+
+[jobs.beach]
+# launcher_template = "sbatch {job_sh_q}"

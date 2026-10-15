@@ -16,37 +16,39 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 
 | プロセス | 状況 | 備考 |
 | --- | --- | --- |
-| MPIEMSES3D output -> `field_snapshot.h5` | 実装済み | `drift import-mpiemses`。単一 snapshot を SI 単位の canonical product へ変換する。 |
+| MPIEMSES3D output -> `field_snapshot.h5` | 実装済み | `drift tool import-mpiemses`。単一 snapshot を SI 単位の canonical product へ変換する。 |
 | vdist-solver input/runlist -> `charging_lut.h5` | 実装済み | DRIFT は job input/runlist 生成、currents 集約、LUT 化を担当。vdist-solver 本体の実行は外部。 |
 | BEACH representative case plan/work | 実装済み | 代表 surface face の plan、非代表 face の assignment、case work directory 生成まで。BEACH 本体の実行は外部。 |
-| BEACH history -> `release_kernels.h5` | 実装済み | `drift build-release-kernels --beach ...`。付着・離脱 diagnostics と任意の surface charging gate に対応。 |
-| 設定モデル -> `release_kernels.h5` | 実装済み | `drift build-release-kernels` を `--beach` なしで実行。Maxwell/lognormal/exponential/histogram speed、angle model、日照 selector に対応。 |
+| BEACH history -> `release_kernels.h5` | 実装済み | `drift tool build-release-kernels --beach ...`。付着・離脱 diagnostics と任意の surface charging gate に対応。 |
+| 設定モデル -> `release_kernels.h5` | 実装済み | `drift tool build-release-kernels` を `--beach` なしで実行。Maxwell/lognormal/exponential/histogram speed、angle model、日照 selector に対応。 |
 | `field_snapshot.h5` + `charging_lut.h5` + `release_kernels.h5` -> `drift-sim` | 実装済み | Fortran runner が HDF5 を直接読み、MPI/OhHelp で forward 粒子計算を行う。 |
-| `dust_output.h5` analysis/plot | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output`, `drift plot-surface`。 |
-| `[pipeline]` source 宣言 | 実装済み | Python の列挙値・mode 整合検証、旧設定からの推定、manifest 記録。prepare DAG の切替は後続。 |
-| Maxwell–OML grid/surface LUT | 実装済み | `drift build-oml-charging-lut`、SI species 自動導出/override、基準電位 energy filter、dust raycast photoemission。tau_Q は未計算。 |
+| `dust_output.h5` analysis/plot | 実装済み | `Drift(path)`, `drift analyze`, `drift tool inspect-output`, `drift plot-surface`。 |
+| `[pipeline]` source 宣言 | 実装済み | source 宣言から DAG を導出。release_config と jobs.* の検証、state.json による鮮度管理。 |
+| Maxwell–OML grid/surface LUT | 実装済み | `drift tool build-oml-charging-lut`、SI species 自動導出/override、基準電位 energy filter、dust raycast photoemission。tau_Q は未計算。 |
 | surface equilibrium 初期電荷 | 実装済み | optional surface_potential dataset と抽出半径を用いた Python/Fortran の Q0 計算。 |
 | model-only 日照依存 release rate | 実装済み | uniform / cos_incidence / illuminated。flux の面積・時間当たりの規約を保持。 |
 | prepare-only section の Fortran 読み飛ばし | 実装済み | dotted table、array of tables を含む。runtime の未知キーは拒否。 |
-| 全体 DAG / scheduler orchestration | 設計中 | DRIFTLINK 相当の production orchestration はまだ未実装。 |
+| 状態駆動 prepare / status / submit / build | 実装済み | level 0–3 preset、冪等な内部処理、vdist/BEACH job 共通化、launcher 投入と収集。 |
+| CLI の整理 | 実装済み | 通常 9 command と drift tool。旧名は警告付き非表示 alias。 |
+| production campaign orchestration | 設計中 | 大規模 batch 分割、scheduler polling/dependency、restart/checkpoint は対象外。 |
 
 ## 実装済み
 
 | 領域 | 状況 | 主な入口 |
 | --- | --- | --- |
 | canonical HDF5 schema validation | 実装済み | `drift.io.hdf5_schema`, `drift validate --case hdf5_schema` |
-| MPIEMSES3D import | 実装済み | `drift import-mpiemses`, `drift.io.mpiemses` |
+| MPIEMSES3D import | 実装済み | `drift tool import-mpiemses`, `drift.io.mpiemses` |
 | `plasma.toml` finbound/surface/periodic import | 実装済み | `drift.io.mpiemses_geometry` が SI 変換前の finbound primitives と派生 surface mesh を構築し、`drift.io.mpiemses` が SI 座標へ変換して `field_snapshot.h5` へ格納 |
 | DRIFT root setup | 実装済み | `drift init <drift-root>` |
-| vdist grid current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets grid`, `drift build-charging-kernels --vdist-targets grid`。`max_grid_targets` による代表点 vdist と feature-kNN dense 補間に対応 |
-| vdist surface current-phi LUT scaffold/build | 実装済み | `drift scaffold --vdist-targets surface`, `drift build-charging-kernels --vdist-targets surface`。`[vdist] max_surface_targets` で代表 surface face だけを解き、dense surface LUT へ kNN 補間できる。 |
-| grid/surface split vdist scaffold/build | 実装済み | `drift scaffold`, `drift build-kernels`。grid/surface とも代表点 vdist + dense LUT 補間に対応。 |
-| BEACH representative case work scaffold | 実装済み | `drift scaffold`, `drift build-beach-case-work` |
+| vdist grid current-phi LUT scaffold/build | 実装済み | `drift tool scaffold --vdist-targets grid`, `drift tool build-charging-kernels --vdist-targets grid`。`max_grid_targets` による代表点 vdist と feature-kNN dense 補間に対応 |
+| vdist surface current-phi LUT scaffold/build | 実装済み | `drift tool scaffold --vdist-targets surface`, `drift tool build-charging-kernels --vdist-targets surface`。`[vdist] max_surface_targets` で代表 surface face だけを解き、dense surface LUT へ kNN 補間できる。 |
+| grid/surface split vdist scaffold/build | 実装済み | `drift tool scaffold`, `drift tool build-kernels`。grid/surface とも代表点 vdist + dense LUT 補間に対応。 |
+| BEACH representative case work scaffold | 実装済み | `drift tool scaffold`, `drift tool build-beach-case-work` |
 | vdist velocity range hint / species jobs | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加。`[vdist] species_mode = auto/per_species` で species ごとの job に展開し、`psi,j` を `j_e/j_i` へ合算 |
 | photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成。`solver_status` も per `node, psi` diagnostic として保存 |
-| BEACH charge-history postprocess | 実装済み | `drift build-release-kernels --beach` |
-| 設定モデル release kernel | 実装済み | `drift build-release-kernels` を `--beach` なしで実行。`release_kernel.toml` の analytic / histogram speed・angle model と local selector から `/launch_models` を書く。 |
-| BEACH release kernel charging gate | 実装済み | `drift build-release-kernels --charging-lut ...` で明示した LUT を使う |
+| BEACH charge-history postprocess | 実装済み | `drift tool build-release-kernels --beach` |
+| 設定モデル release kernel | 実装済み | `drift tool build-release-kernels` を `--beach` なしで実行。`release_kernel.toml` の analytic / histogram speed・angle model と local selector から `/launch_models` を書く。 |
+| BEACH release kernel charging gate | 実装済み | `drift tool build-release-kernels --charging-lut ...` で明示した LUT を使う |
 | Fortran runner | 実装済み | `drift-sim`。configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と `parallel.nodes` product = MPI world size が必須。 |
 | Fortran HDF5 field input | 実装済み | `field_snapshot.h5`, component offset 付き trilinear `Ex/Ey/Ez`, uniform `B`。MPI/spatial 実行では axes/offset metadata と local hyperslab `Ex/Ey/Ez` read を使う。reader は `drift_hdf5_field_snapshot` に分離済み。 |
 | Fortran HDF5 release input | 実装済み | `release_kernels.h5` の source/size rate CDF、representative assignment CDF、optional `/launch_models` から runtime direct sampling。analytic speed/angle model と local selector 済み `launch_model_id` に対応 |
@@ -56,7 +58,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | Fortran force options | 実装済み | Lorentz E/B, gravity, polarization, image, ion drag, near-surface |
 | Fortran particle storage | 実装済み / OhHelp 最適化中 | configured runner は source injection から active 粒子の advance/transbound まで native `pbuf/pbase` で行い、`t_DustParticle(:)` は inactive/output 用 view として復元する。native `pbuf/maxlocalp` は固定通信容量なので、超過時は明示停止する。`run_uniform_steps` は単体テスト用の一様場 helper として残す。 |
 | Fortran parallel controls | 実装済み / 最適化中 | OpenMP particle loop は thread-local accumulation + merge。MPI は OhHelp primary/secondary 空間分割と `ohhelp_transbound` に一本化。field 入力は HDF5 hyperslab local read、charging 入力は HDF5 row-block local read。`ohhelp_transbound` が secondary refresh を要求した場合は、field/charging の secondary buffer を OhHelp broadcast 経路で更新する。advance region 別の粒子あたり実行時間を MPI rank 間で集約し、EMA 平滑化した region weights を OhHelp に戻す。 |
-| Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift inspect-output` |
+| Output analysis | 実装済み | `Drift(path)`, `drift analyze`, `drift tool inspect-output` |
 | Surface visualization | 実装済み | `drift plot-surface` |
 
 ## 現時点で未実装または将来拡張
@@ -134,6 +136,20 @@ docker run --rm -v "${PWD}:/work" -w /work gcc:12 bash -lc `
 - BEACH release kernel
 - prepare pipeline
 - canonical HDF5 schema
+- workflow（level 0–3 synthetic、fake vdist/BEACH を含み 60 秒未満）
 
 軌道積分、force、collision、Fortran HDF5 flux/accumulation と diagnostics は
 `fpm test` の Fortran 回帰で確認します。
+
+
+## prepare Phase 2（2026-10-15）
+
+通常の入口を init / prepare / status / submit / build に整理済み。
+init は単一 base template と level 別 fragment から runtime product path を設定する。
+prepare は必要な内部処理・job 生成・収集を進め、status は product 鮮度、外部 job 状態と
+単一の次コマンドを表示する。値ごとの CLI override、product の手動コピー、manifest の
+手読みを通常手順から除いた。旧 tool は互換 manifest を保持する。
+
+Python の workflow 検証は小規模 synthetic データで全 level の product schema、2 回目の
+no-op、stale input、dry-run と fake launcher を確認する。実 solver/scheduler 接続と
+Fortran の物理検証は別に行う。

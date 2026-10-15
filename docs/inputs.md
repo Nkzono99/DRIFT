@@ -10,8 +10,8 @@
 
 | ファイル | 主な読み手 | 役割 |
 |---|---|---|
-| `drift.toml` | `drift scaffold`, `drift pre-sim`, `drift-sim` | ケース全体の標準設定。prepare 用 vdist/BEACH case plan 設定と dust simulation 用設定を同じ root で管理する。 |
-| `release_kernel.toml` | `drift build-release-kernels`, `drift build-kernels`, `drift prepare` | BEACH charge history からの後処理、または BEACH なしの analytic / histogram launch model から `release_kernels.h5` を作る設定。`drift.toml` には混ぜず、CLI の `--release-config` または標準 `release_kernel.toml` で渡す。 |
+| `drift.toml` | `drift prepare/status/submit/build`, `drift-sim` | ケース全体の標準設定。prepare 用 vdist/BEACH case plan 設定と dust simulation 用設定を同じ root で管理する。 |
+| `release_kernel.toml` | `drift tool build-release-kernels`, `drift tool build-kernels`, `drift prepare` | BEACH charge history からの後処理、または BEACH なしの analytic / histogram launch model から `release_kernels.h5` を作る設定。`drift.toml` には混ぜず、`[pipeline] release_config`（既定 `release_kernel.toml`）で指定する。 |
 | `inputs/plasma.toml` | import / scaffold | MPIEMSES3D の geometry、周期境界、finbound、surface 情報の入力。DRIFT 側で直接編集する対象ではない。 |
 | `configs/example_drift.toml` | 利用者 / テスト | 本線の飛翔シミュレーション、prepare phase、Fortran runner の設定例。 |
 | `configs/example_release_kernel.toml` | 利用者 / テスト | BEACH charge history または設定モデルから `release_kernels.h5` を作る設定例。 |
@@ -28,12 +28,13 @@ configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と
 | 読み手 | 主な入力 | 備考 |
 |---|---|---|
 | Workspace setup | `drift init <drift-root>` | 標準 directory と `drift.toml`, `release_kernel.toml` を配置する。 |
-| Scaffold | `drift scaffold` | CLI 引数が TOML より優先。標準では grid/surface の vdist job、BEACH 代表 case など DRIFT 内部生成物を作る。 |
-| Build kernels | `drift build-kernels` | scaffold 済み vdist 出力を集約し、charging LUT と release kernel を標準 product 配置へ置く。release kernel は BEACH history ありでも、設定モデルだけでも作れる。 |
-| Pre-simulation | `drift pre-sim` | ローカルで実行できる vdist `job.sh` を scaffold から実行まで続けて行う補助コマンド。 |
-| Low-level prepare | `drift prepare --config drift.toml` | `scaffold` / `pre-sim` の内部実行経路。手動で `--execute` / `--run-vdist` を制御したい場合に使う。 |
+| Prepare | `drift prepare [--config drift.toml]` | source 宣言から可能な内部処理・job 生成・収集を進める。値ごとの override は受け付けない。 |
+| Status | `drift status [--json]` | product の存在・鮮度、外部 job 状態、次コマンドを表示する。 |
+| Submit | `drift submit [--only vdist\|beach]` | jobs.* の launcher を使って投入。local/dry-run に対応。 |
+| Build | `drift build [--only charging\|release]` | collection/product 構築だけを行い、欠損一覧を報告する。 |
+| Legacy tools | `drift tool prepare/scaffold/pre-sim` | 従来のフラグ・manifest と個別 override を必要とする上級利用向け。 |
 | Fortran runner | MPI runtime 有効 build の `drift-sim drift.toml` | input/output HDF5 を直接扱うシミュレーション本体。Python CLI の `drift` と衝突しないよう executable 名は `drift-sim`。 |
-| Release kernel builder | `drift build-release-kernels --release-config ...` | BEACH history または analytic / histogram launch model から `release_kernels.h5` を作る。`--beach` を省略すると model-only 経路になる。 |
+| Release kernel builder | `drift tool build-release-kernels --release-config ...` | BEACH history または analytic / histogram launch model から `release_kernels.h5` を作る。`--beach` を省略すると model-only 経路になる。 |
 
 時間発展、力、衝突、蓄積のシミュレーション本体は Fortran runner が担当します。
 
@@ -49,6 +50,7 @@ configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と
 | `[forces]`, `[gravity]`, `[polarization]`, `[image_force]`, `[ion_drag]`, `[near_surface]` | pipeline / Fortran | 基本力、polarization、image、ion drag、near-surface 補正。 |
 | `[collision]`, `[domain]` | prepare/pipeline / Fortran | 衝突モデル、finbound、surface mesh、領域境界、周期軸。 |
 | `[source]` | prepare/pipeline / Fortran | 連続注入、release kernel。 |
+| `[pipeline]`, `[jobs.*]` | prepare | source 宣言、release_config、外部 job launcher。 |
 | `[vdist]`, `[vdist_velocity_range]` | prepare | vdist job/runlist、current-phi LUT、速度範囲 hint。 |
 | `[beach_cases]` | prepare | BEACH 代表 surface case と全 face への割当。 |
 | `[output]`, `[parallel]` | pipeline / Fortran | 出力先、HDF5/診断出力、OpenMP/MPI 空間分割。 |
@@ -71,9 +73,9 @@ configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と
 | `[fields] magnetic` | real[3] | `[0,0,0]` | pipeline / Fortran | T | 一様磁場。 |
 | `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / Fortran | - | canonical `field_snapshot.h5`。Fortran はこの明示パスが存在する場合に `/grid/x,y,z,Ex,Ey,Ez`、surface mesh、finbound primitives を読む。 |
 | `[fields] plasma_toml` | path | `"inputs/plasma.toml"` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
-| `[fields] emses_output_directory` | path | `""` | prepare | - | MPIEMSES3D 出力 directory。CLI 指定が最優先。 |
+| `[fields] emses_output_directory` | path | `""` | prepare | - | 計算済み MPIEMSES3D root/output directory。新 prepare ではこの設定だけを参照。 |
 
-MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で coarse face-level mesh になります。カレントに `drift.toml` がある場合、`[fields]` だけでなく MPIEMSES grid 由来の `[domain] lower/upper/periodic_axes`、`[emissn] pe_ray_cast` + `nflag_emit = 2` から推定した `[photoemission]`、EMSES 側の物理メタデータから取れる `[gravity]` / `[ion_drag]` の初期値も更新します。
+MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座標と物理量は SI へ変換します。既定では最後の HDF5 timestep (`--timestep -1`) を読みます。mesh 近似ではない finbound collision primitives も `field_snapshot.h5` の `/geometry/finbound` に入り、Fortran runner が `finbound%check_collision` 用に直接読みます。surface mesh、表面電位、表面電荷密度も同じ product に入ります。surface mesh の分割密度は `drift tool import-mpiemses --surface-mesh-target-length <grid-length>` で調整でき、既定は `1.0` grid unit、`0` 以下で coarse face-level mesh になります。カレントに `drift.toml` がある場合、`[fields]` だけでなく MPIEMSES grid 由来の `[domain] lower/upper/periodic_axes`、`[emissn] pe_ray_cast` + `nflag_emit = 2` から推定した `[photoemission]`、EMSES 側の物理メタデータから取れる `[gravity]` / `[ion_drag]` の初期値も更新します。
 
 ## ダスト・source・domain
 
@@ -153,7 +155,7 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 |---|---|---:|---|
 | `[vdist] psi_grid` | real[] | - | potential sweep grid。 |
 | `[vdist] command_template` | string | - | 外部 vdist/current wrapper 実行コマンド。 |
-| `[vdist] workdir` | path | `prepare/vdist/<target>/work` | job ごとの `input.json` / `output.csv` 作業 directory。通常は未指定でよい。 |
+| `[vdist] workdir` | path | `prepare/vdist/<target>/work` | legacy tool 用の workdir。新 workflow は prepare/vdist/<target>/work に統一する。 |
 | `[vdist] input_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
 | `[vdist] output_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
 | `[vdist] species_mode` | string | `"auto"` | `auto`, `per_species`, `combined`。`auto` / `per_species` では `[[vdist_velocity_range.species]]` ごとに runlist job を作り、`collect-vdist-currents` が `psi,j` を電荷符号別に `j_e/j_i` へ合算する。 |
@@ -181,9 +183,9 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 | `[beach_cases] feature_weight` | real | `0.25` if velocity exists | 場・幾何 feature 距離の重み。 |
 | `[beach_cases] velocity_radial_bins` | integer | 自動 | Cartesian tangent velocity を軸対称化する radial bin 数。 |
 | `[beach_cases] command_template` | string | - | `prepare/release_kernels/work/case_*` に作る BEACH job script。`{input_json_q}`, `{output_h5_q}`, `{case_id}`, `{representative_face}` などを展開できる。 |
-| `[beach_cases] workdir` | path | `prepare/release_kernels/work` | BEACH representative case の `input.json` / `beach_charge_history.h5` 作業 directory。通常は未指定でよい。 |
+| `[beach_cases] workdir` | path | `prepare/release_kernels/work` | legacy tool 用の workdir。新 workflow は prepare/release_kernels/work と prepare/jobs/beach_NNNN へのリンクを使う。 |
 
-`drift scaffold` は vdist target ごとの `runlist.csv` に加えて
+`drift tool scaffold` は vdist target ごとの `runlist.csv` に加えて
 `prepare/vdist/job.sh` と `prepare/vdist/run_vdist.sh` を生成します。HPC では通常この
 top-level `job.sh` を投入し、個別制御が必要な場合だけ
 `prepare/vdist/{grid,surface}/work/job_*/job.sh` を直接使います。
@@ -208,7 +210,7 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 ## `release_kernel.toml` 設定
 
 以下は `release_kernel.toml` 用です。`drift.toml` には入れません。
-`drift build-release-kernels --beach ...` では BEACH charge history と組み合わせて
+`drift tool build-release-kernels --beach ...` では BEACH charge history と組み合わせて
 付着・離脱 diagnostics を作ります。`--beach` を省略した場合は、`[source]`,
 `[source_geometry]`, `[dust]`, `[launch.<model>.speed]`,
 `[launch.<model>.angle]` だけから analytic / histogram model の
@@ -225,7 +227,7 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[dust] radius_sampling`, `radius_edges` | string / real[] | `"bin_center"` / - | -, m | release kernel の半径 sampling。 |
 | `[source] flux` | real | `1` | relative or 1/s | release rate の全体 scale。 |
 | `[source] use_beach_charging_time` | logical | `true` | - | BEACH history から charging time / release probability を使う。 |
-| `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を `--charging-lut` または prepare の `surface_charging_lut` で明示したときに、`Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
+| `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を tool の `--charging-lut` または `[charging] surface_charging_lut` で明示したときに、`Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
 | `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。面積重みの代表点に粗視化する。 |
 | `[source_geometry] max_sources` | integer | `8192` | count | release source 上限。正の整数が必要。surface face 数がこの値以下なら全 face をそのまま使う。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |
@@ -282,11 +284,11 @@ release when W_elec(t, a) >= W_barrier(a)
 
 | Product | 生成 CLI | 消費側 | 内容 |
 |---|---|---|---|
-| `inputs/field_snapshot.h5` | `drift import-mpiemses <emses-root>` | Python / prepare / Fortran | SI 単位へ変換済みの場、surface、finbound primitives、metadata。 |
-| `prepare/vdist/grid/charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | Python / prepare | grid node ごとの `j_e`, `j_i`, optional `j_photo`, `j_total`, `psi_eq`, `tau_Q`, `equilibrium_status`, `solver_status`。 |
-| `prepare/vdist/surface/surface_charging_lut.h5` | `drift build-charging-kernels`, `drift build-kernels` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
-| `prepare/release_kernels/release_kernels.h5` | `drift build-release-kernels`, `drift build-kernels` | Python / pipeline / Fortran | release source の位置・法線・代表面積、size bin ごとの release rate と launch distribution。BEACH 由来でも設定モデル由来でも同じ canonical product になる。 |
-| `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift build-release-kernels --beach ...` | representative BEACH case の charge history。 |
+| `inputs/field_snapshot.h5` | `drift tool import-mpiemses <emses-root>` | Python / prepare / Fortran | SI 単位へ変換済みの場、surface、finbound primitives、metadata。 |
+| `products/charging_lut.h5` | `drift prepare`, `drift build` | Python / prepare | grid node ごとの `j_e`, `j_i`, optional `j_photo`, `j_total`, `psi_eq`, `tau_Q`, `equilibrium_status`, `solver_status`。 |
+| `products/surface_charging_lut.h5` | `drift prepare`, `drift build` | release kernel builder | surface face ごとの release gate 用 current LUT。 |
+| `products/release_kernels.h5` | `drift prepare`, `drift build` | Python / pipeline / Fortran | release source の位置・法線・代表面積、size bin ごとの release rate と launch distribution。BEACH 由来でも設定モデル由来でも同じ canonical product になる。 |
+| `prepare/release_kernels/work/case_*/beach_charge_history.h5` | 外部 BEACH job | `drift tool build-release-kernels --beach ...` | representative BEACH case の charge history。 |
 | `dust_output.h5` | `drift-sim` | analysis / plot | final active particles, flux, accumulation, diagnostics。 |
 
 Fortran core は `field_snapshot.h5` の格子電場、surface mesh、finbound primitives、
@@ -294,10 +296,10 @@ Fortran core は `field_snapshot.h5` の格子電場、surface mesh、finbound p
 release sampling は `release_kernels.h5` 内の source geometry を使うため、dense surface mesh には依存しません。
 Python は import、scaffold、pre-simulation、解析、可視化を担当します。
 
-## Level 1: pipeline と解析 OML の prepare 設定
+## pipeline と解析 OML の prepare 設定
 
 `[pipeline]` は prepare 専用宣言で、Fortran runtime の設定を置き換えない。
-本フェーズでは宣言の検証・manifest への記録のみで、DAG の自動切替は後続フェーズ。
+prepare/status/submit/build は宣言から DAG を導き、prepare/state.json に鮮度を記録する。
 `pipeline`, `oml`, `vdist`, `vdist_velocity_range`, `beach_cases`, `jobs` は dotted sub-table と
 array of tables を含めて Fortran が読み飛ばす。runtime section の未知キーは従来どおりエラー。
 
@@ -307,6 +309,9 @@ array of tables を含めて Fortran が読み飛ばす。runtime section の未
 | `[pipeline] fields` | `uniform` / `mpiemses` / `file` | 場の取得元。 |
 | `[pipeline] charging` | `fixed` / `oml_maxwell` / `vdist` / `file` | 帯電 product の取得元。 |
 | `[pipeline] release` | `model` / `beach` / `file` | 放出 product の取得元。 |
+| `[pipeline] release_config` | string、既定 `"release_kernel.toml"` | config-relative な release builder 設定 path。 |
+| `[jobs.vdist] launcher_template` | string、既定なし | vdist aggregate job の投入 command。submit --local 以外では必須。 |
+| `[jobs.beach] launcher_template` | string、既定なし | BEACH case job の投入 command。submit --local 以外では必須。 |
 | `[oml] species` | `"auto"`（既定）/ `"manual"` または species table 配列 | auto は plasma.toml から全 species を導出。 |
 | `[oml] species_mode` | `"auto"` / `"manual"` | `[[oml.species]]` と mode を併記するための別名。manual は指定テーブルだけを使う。 |
 | `[oml] reference` | `"z_upper"`（既定）/ `"z_lower"` / `"domain"` | ambient species の phi_ref を求める面・領域の算術平均。 |
@@ -325,8 +330,8 @@ array of tables を含めて Fortran が読み飛ばす。runtime section の未
 - charging: mode が未指定、fixed、explicit なら fixed。次に非空 charging_lut があれば file、それ以外 vdist。
 - release: `source.release_kernels` が既存ファイルを指せば file、それ以外 model。
 
-`PipelineDeclaration.from_config(dict)` の存在確認は渡されたパスを使うため、直接使う場合は
-相対パスの基準を呼出側で揃える。prepare は drift.toml のディレクトリを基準にする。
+`PipelineDeclaration.from_config(dict, base_dir=...)` は release file の後方互換推定にも
+指定基準を使う。省略時は current directory。prepare は drift.toml の directory を使う。
 明示した `pipeline.charging="fixed"` と mode=equilibrium/relaxation の組合せはエラー。
 非 fixed 宣言と mode=fixed は product の先行生成用として警告なく許容する。
 
@@ -351,7 +356,7 @@ enabled = true
 | 設定 | 値・既定 | 意味 |
 |---|---|---|
 | `[launch] charge_model` | `fixed` / `distribution` / `beach_q_crit` / `surface_equilibrium` | 明示値が旧キーより優先。fixed は charge、distribution は既存 charge_distribution の代表値、beach_q_crit は既存 BEACH Q_crit。 |
-| `[launch] charge_model="surface_equilibrium"` | `--charging-lut` 必須 | surface face 順 LUT から psi_eq(face) を読み、Q0=4 pi epsilon_0 a psi_eq。source face ごとに代表を作る。 |
+| `[launch] charge_model="surface_equilibrium"` | `charging.surface_charging_lut` 必須（tool は `--charging-lut`） | surface face 順 LUT から psi_eq(face) を読み、Q0=4 pi epsilon_0 a psi_eq。source face ごとに代表を作る。 |
 | `[source] rate_model` | `uniform`（既定）/ `cos_incidence` / `illuminated` | model-only の J_emit に係数 1 / max(cos(angle),0) / (illumination_flag==1) を掛ける。 |
 
 charge_model 未指定時は既存の use_beach_q_crit_charge（既定 true）、次に明示的な
@@ -370,3 +375,36 @@ flux は **各 size bin の単位面積・単位時間当たり**の放出率で
 `sum_face,size(J_emit*source_weight*source_area)`。source_area は粗視化した代表面積を含む。
 cos_incidence の角度は radians。illuminated は flag が厳密に 1 の面だけを使う。
 BEACH history と非 uniform rate_model の併用はこのフェーズではエラーとする。
+
+
+## 外部 job launcher と生成 product の整合
+
+```toml
+[pipeline]
+level = 2
+fields = "mpiemses"
+charging = "vdist"
+release = "model"
+release_config = "release_kernel.toml"
+
+[jobs.vdist]
+launcher_template = "tssrun -p <partition> -t 1:00:00 --rsc p=1:t=8:c=8 bash {job_sh_q}"
+
+[jobs.beach]
+launcher_template = "sbatch {job_sh_q}"
+```
+
+`<partition>` は実際の partition に置換する。launcher placeholders は `{job_sh}`（script の絶対 path）、
+`{job_sh_q}`（shell quote 済み）、`{job_dir}`, `{job_dir_q}`, `{name}`。
+command_template は job 内の solver command、launcher_template はその job の投入 command。
+空 launcher は未設定扱いで、submit --local を除いて設定例付きのエラーになる。
+
+新 workflow で non-file charging/release を宣言するときは runtime path も
+`charging_lut = "products/charging_lut.h5"`、必要なら
+`surface_charging_lut = "products/surface_charging_lut.h5"`、
+`release_kernels = "products/release_kernels.h5"` に揃える。init が設定する。
+異なる場合は prepare が修正行を表示し、自動書換えはしない。
+持込 file source は任意 path の HDF5 schema を検証する。
+
+level 0 の uniform/model は builder の surface 入力として小さな平面 snapshot を生成する。
+宣言、鮮度、job directory の詳細は [pipeline.md](pipeline.md)、通常手順は [usage.md](usage.md)。

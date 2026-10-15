@@ -1,108 +1,111 @@
-# DRIFT Pipeline Design
+# DRIFT Pipeline
 
-この文書は、MPIEMSES3D、vdist-solver-fortran、BEACH、DRIFT をつなぐ
-運用 pipeline の設計メモです。実装済みの scaffold / pre-simulation と、今後
-DRIFTLINK 側に持たせる campaign 管理を分けて記述します。
+## 宣言と DAG
 
-## 基本方針
+`drift.toml` を設定入口とし、`[pipeline]` の 3 つの source 宣言から step を導きます。
+`level` は init の preset ID です。宣言を編集した場合はその宣言が実体になります。
+`release_config` の既定は `release_kernel.toml`。相対 path は config の directory が基準です。
 
-MPIEMSES3D の simulation directory は入力として扱い、DRIFT/DRIFTLINK の case
-directory を別に作ることを推奨します。EMSES 側の `plasma.toml`、出力 HDF5、
-`mpiemses3D`、`job.sh` は provenance として参照し、派生 product、job plan、
-checkpoint、log は case directory 側に置きます。
+| 宣言 | 内部 step / 入力 | 外部 job | product |
+|---|---|---|---|
+| fields=uniform | 原則不要。release builder/runner が必要とする平面 snapshot を小さく合成 | なし | 必要時 inputs/field_snapshot.h5 |
+| fields=mpiemses | 計算済み MPIEMSES3D を import。fields/domain/photoemission/力設定の更新キーを表示 | なし | inputs/field_snapshot.h5, inputs/plasma.toml |
+| fields=file | field_snapshot の HDF5 schema 検証 | なし | 指定ファイル |
+| charging=fixed | なし | なし | なし |
+| charging=oml_maxwell | field + plasma/手動 species から OML 積分。release が必要なら surface も生成 | なし | products/charging_lut.h5, 必要時 surface_charging_lut.h5 |
+| charging=vdist | field + plasma → jobs.csv → runlist.csv。外部出力を collect/import | vdist_grid, vdist_surface の各 1 job | products/charging_lut.h5, products/surface_charging_lut.h5 |
+| charging=file | grid LUT と必要な surface LUT の schema 検証 | なし | 指定ファイル |
+| release=model | field + release_config、必要なら surface LUT → release builder | なし | products/release_kernels.h5 |
+| release=beach | field/geometry + 任意 velocity distribution → case plan / assignment。全 history を収集 | 代表 case ごとに 1 job | products/release_kernels.h5 |
+| release=file | release_kernels の HDF5 schema 検証 | なし | 指定ファイル |
+
+surface LUT の条件は release config の `launch.charge_model = "surface_equilibrium"` または
+`source.use_charging_lut_release_gate = true` です。BEACH の代表点選定は field/geometry を
+使って vdist と独立に準備します。vdist が後から完成しても代表点を変えません。
+追加の velocity-distribution 特徴量は `[beach_cases] velocity_distribution` で明示します。
+従来 tool 経路の current summary 付き case-plan 生成も引き続き使えます。
 
 ```text
-case-A/
+mpiemses import / supplied field / synthetic uniform surface
+  ├── OML ───────────────────────────────────┐
+  ├── vdist jobs → external currents → LUT ──┤
+  └── BEACH plan → external histories ───────┤
+release_kernel.toml + field + required LUT ──┴→ release_kernels.h5
+```
+
+## 状態と鮮度
+
+`prepare/state.json` が新 workflow の状態です。step は name、category、依存 step、status
+(`done`, `pending_external`, `missing_input`, `stale`, `failed`)、input fingerprints、output paths、
+output fingerprints、created/updated/completed timestamps、message を記録します。
+
+- ファイル入力: size + mtime_ns。64 MiB 未満は sha256 も記録。
+- TOML 設定: step が読む section/キーを canonical JSON（キー順ソート、空白なし）にして sha256。
+  release config も意味上の内容を使い、コメント追加だけでは再構築しない。
+- 入力 fingerprint の相違、出力の欠損・変更、依存 step の未完了で鮮度を失う。
+  無関係な `[output]` / `[time]` の変更では prepare product を再構築しない。
+- status は保存済み状態と現ファイルを比較する読み取り専用操作。
+- 外部 job は全 expected output があれば done。vdist は全 per-target currents.csv が必要。
+  非同期 scheduler は監視しないため、未完了 job の submitted は出力が揃うまで維持する。
+- stale な外部入力で prepare を再実行すると、旧 work/job directory を `prepare/archive/` に
+  退避して再生成する。過去の currents/history を新 job の完了として使わない。
+- 完成済み product は内部 step が再生成するまで stale と表示する。
+
+prepare は実行可能な内部 step を順に進め、外部計算待ちは状態を残して正常終了します。
+2 回目以降は欠損・stale step だけを処理します。`--only` はカテゴリを限定し、依存 step を
+暗黙実行しません。build は collection/product step のみに限定し、欠損一覧付きで失敗します。
+`--allow-missing` は不完全 step を保留します。
+
+新 workflow は prepare_manifest.json を生成しません。旧 `drift tool prepare/scaffold/pre-sim`
+と旧 build/inspect API が使う manifest は互換用として残します。
+`drift tool inspect-prepare --input prepare/state.json` も新状態を読めます。
+
+## Job directory
+
+```text
+case/
   drift.toml
   release_kernel.toml
-  inputs/
-    field_snapshot.h5
-    plasma.toml
-    charging_lut.h5
-    release_kernels.h5
+  inputs/{field_snapshot.h5,plasma.toml}
+  products/{charging_lut.h5,surface_charging_lut.h5,release_kernels.h5}
   prepare/
-    vdist/
-      job.sh
-      run_vdist.sh
-      work/
-      grid/
-        jobs.csv
-        runlist.csv
-        currents.csv
-        charging_lut.h5
-        work/job_000000/{input.json,job.sh,currents.csv}
-      surface/
-        jobs.csv
-        runlist.csv
-        currents.csv
-        surface_charging_lut.h5
-        work/job_000000/{input.json,job.sh,currents.csv}
+    state.json
+    jobs/
+      vdist_grid/{input.json,job.json,job.sh,status.json,log/}
+      vdist_surface/{input.json,job.json,job.sh,status.json,log/}
+      beach_0000/ -> ../release_kernels/work/case_000000/
+      beach_0001/ -> ../release_kernels/work/case_000001/
+    vdist/{grid,surface}/
+      jobs.csv
+      runlist.csv
+      currents.csv
+      work/job_000000/{input.json,job.sh,currents.csv}
     release_kernels/
       beach_case_plan.csv
       release_kernel_assignment.csv
-      release_kernels.h5
-      work/case_000000/{input.json,job.sh,beach_charge_history.h5}
-    prepare_manifest.json
-  run/
-    raw/
-    staging/
-  output/
-    dust_output.h5
+      work/case_000000/{input.json,job.json,job.sh,status.json,log/,beach_charge_history.h5}
+    archive/
+  output/dust_output.h5
   analysis/
 ```
 
-DRIFT 本体は canonical HDF5 product を扱います。大規模な
-job 分割、再実行、代表 case 選定、HPC scheduler script 生成は DRIFTLINK 側の
-責務に寄せます。
+vdist aggregate job は同じ Python environment の `drift tool run-vdist-runlist` を実行します。
+BEACH job は従来 case work へのリンクです。job.json は kind、所属 step、expected outputs を
+記録します。submit 後の status.json は投入時刻、展開 command、stdout/stderr と scheduler
+output、return code、解析できた job id を記録します。local 実行では終了時刻も記録します。
 
-## Product DAG
+`[jobs.vdist]` / `[jobs.beach] launcher_template` には scheduler を明示します。placeholders は
+`{job_sh}`, `{job_sh_q}`, `{job_dir}`, `{job_dir_q}`, `{name}`。既定 launcher はありません。
+`--local` は bash を順次実行、`--dry-run` は展開だけで状態を変更しません。
+failed / missing output は再投入対象、submitted / done は再投入しません。
+scheduler の完了検知・cancel・ジョブ依存チェーン・大規模 batch 分割は今後の拡張です。
 
-推奨する依存関係は次の通りです。
+runtime path と生成先の整合は prepare 開始時に検証します。non-file charging/release の
+生成先は products/ に固定し、違う場合は修正行を表示します。file source は任意 path を
+検証して使用します。MPIEMSES3D import に伴う既存の config 更新以外で runtime path を
+書き換えることはありません。
 
-```text
-MPIEMSES3D plasma.toml + output
-  -> field_snapshot.h5
-
-field_snapshot.h5 + vdist-solver-fortran
-  -> surface_velocity_distribution.h5
-  -> charging_lut.h5
-  -> surface_charging_lut.h5
-
-surface_velocity_distribution.h5 + local field/geometry diagnostics
-  -> beach_case_plan.csv
-  -> BEACH representative cases
-  -> beach_charge_history.h5
-  -> release_kernel_assignment.csv
-  -> release_kernels.h5
-
-field_snapshot.h5 + release_kernel.toml
-  -> release_kernels.h5      # model-only route; BEACH を仮定で置き換える場合
-
-field_snapshot.h5 + charging_lut.h5 + release_kernels.h5
-  -> Fortran runner
-  -> dust_output.h5
-```
-
-`field_snapshot.h5`、current 場、release kernel は SI 単位の canonical product ですが、
-MPIEMSES grid の node/face 対応は保持します。Fortran runner は field、charging、
-release、surface、finbound primitives を HDF5 から直接読みます。
-
-現実装の `drift scaffold` は、`drift.toml` の次の設定で代表 case plan を作ります。
-
-```toml
-[beach_cases]
-representative_count = 64
-assignment_neighbors = 3
-# assignment_sigma = 0.0  # 未指定または 0 なら距離分布から自動推定
-# velocity_distribution = "products/surface_velocity_distribution.h5"
-# velocity_distance_metric = "hellinger"
-# velocity_weight = 1.0
-# feature_weight = 0.25
-```
-
-`representative_count` が正のとき、prepare は `beach_case_plan.csv` と
-`release_kernel_assignment.csv` を出力します。`--beach-representative-count` を
-渡すと TOML の値を上書きします。
+以下は数値 product と将来の大規模運用に関する設計メモです。
 
 ## Current Kernel
 
@@ -203,9 +206,9 @@ surface face 全体
 回転不変な速度分布距離を使います。`pdf(face, v_n, v_t, phi)` は phi 方向を集約し、
 `pdf(face, v_n, v_t1, v_t2)` は `v_t = sqrt(v_t1^2 + v_t2^2)` の radial bin に集約します。
 その後、正規化した axisymmetric distribution に Hellinger 距離
-または Jensen-Shannon 距離を適用します。`drift build-release-kernels --beach`
+または Jensen-Shannon 距離を適用します。`drift tool build-release-kernels --beach`
 は代表 case の BEACH 結果を assignment に従って release source へ展開します。
-BEACH 代表 case の妥当性をまだ固定しない段階では、`drift build-release-kernels`
+BEACH 代表 case の妥当性をまだ固定しない段階では、`drift tool build-release-kernels`
 を `--beach` なしで使い、`release_kernel.toml` の analytic / histogram launch model
 から同じ canonical `release_kernels.h5` を作れます。
 
@@ -283,4 +286,4 @@ postprocess、BEACH 代表 case plan、Fortran runner が入っています。
 - `surface_velocity_distribution.h5`
 - 回転同値な速度分布距離
 - BEACH 代表 case adaptive refinement
-- DRIFTLINK による HPC job orchestration
+- production 規模の batch 分割と scheduler dependency/campaign 管理

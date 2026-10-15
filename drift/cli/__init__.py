@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 from importlib import import_module
 from typing import Callable, Optional
@@ -51,7 +52,7 @@ _PREPARE_COMMANDS: dict[str, tuple[str, bool]] = {
 }
 
 
-def build_parser() -> argparse.ArgumentParser:
+def _legacy_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="drift")
     subparsers = parser.add_subparsers(dest="command", required=True)
     oml = subparsers.add_parser("build-oml-charging-lut")
@@ -227,10 +228,54 @@ def build_parser() -> argparse.ArgumentParser:
         default="hdf5_schema",
         help=(
             "validation case: release_sampling, charging_equilibrium, source_scaling, "
-            "beach_release_kernel, prepare_pipeline, hdf5_schema "
+            "beach_release_kernel, prepare_pipeline, workflow (synthetic levels 0–3), hdf5_schema "
             "(field_snapshot, charging_lut, release_kernel), or all. For trajectory physics use fpm test."
         ),
     )
+    return parser
+
+
+_PUBLIC = ("init", "prepare", "status", "submit", "build", "analyze", "plot-surface", "validate", "tool")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    legacy = _legacy_parser()
+    # Reuse the existing parsers so tool commands keep exactly their old flags.
+    legacy_commands = legacy._subparsers._group_actions[0].choices
+    parser = argparse.ArgumentParser(prog="drift")
+    subparsers = parser.add_subparsers(dest="command", required=True, metavar="{" + ",".join(_PUBLIC) + "}")
+    init = subparsers.add_parser("init", help="create a workspace for fidelity level 0–3")
+    init.add_argument("root", nargs="?", default=".")
+    init.add_argument("--level", type=int, choices=range(4), default=1)
+    init.add_argument("--force", action="store_true")
+    for name, help_text, choices in (
+        ("prepare", "prepare all ready steps and external jobs", ["fields", "charging", "release"]),
+        ("status", "show products, freshness, jobs, and the next command", None),
+        ("submit", "submit pending external jobs", ["vdist", "beach"]),
+        ("build", "collect external outputs and build products", ["charging", "release"]),
+    ):
+        command = subparsers.add_parser(name, help=help_text)
+        command.add_argument("--config", default="drift.toml")
+        if choices:
+            command.add_argument("--only", choices=choices)
+        if name == "status":
+            command.add_argument("--json", action="store_true")
+        if name == "submit":
+            command.add_argument("--local", action="store_true")
+            command.add_argument("--dry-run", action="store_true")
+        if name == "build":
+            command.add_argument("--allow-missing", action="store_true")
+    for name in ("analyze", "plot-surface", "validate"):
+        subparsers.add_parser(name, parents=[legacy_commands[name]], add_help=False, help=legacy_commands[name].description or name)
+    tool = subparsers.add_parser("tool", help="advanced low-level commands")
+    tools = tool.add_subparsers(dest="tool_command", required=True)
+    for name, command in legacy_commands.items():
+        if name in {"init", "analyze", "plot-surface", "validate"}:
+            continue
+        tools.add_parser(name, parents=[command], add_help=False)
+        if name != "prepare":
+            # No help entry: hidden aliases remain parseable for one release.
+            subparsers.add_parser(name, parents=[command], add_help=False)
     return parser
 
 
@@ -290,13 +335,31 @@ def _load_command_main(command: str) -> _CommandMain:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in (_COMMAND_MAIN.keys() | _PREPARE_COMMANDS.keys()) - set(_PUBLIC):
+        print(f"deprecated: drift {argv[0]}; use drift tool {argv[0]}", file=sys.stderr)
+    # 'prepare' is shared by the old and new interfaces. Old override flags
+    # unambiguously select the legacy tool for the compatibility release.
+    legacy_prepare_flags = {"--output", "--execute", "--run-vdist", "--mpiemses-output", "--plasma-toml", "--field",
+        "--charging-lut", "--surface-charging-lut", "--release-kernels", "--beach", "--release-config"}
+    if argv and argv[0] == "prepare" and any(
+        arg.split("=", 1)[0] in legacy_prepare_flags or arg.startswith(("--vdist-", "--beach-")) for arg in argv[1:]
+    ):
+        print("deprecated: drift prepare with legacy flags; use drift tool prepare", file=sys.stderr)
+        argv.insert(0, "tool")
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "tool":
+        args.command = args.tool_command
     try:
-        command_main = _load_command_main(args.command)
-    except ValueError:
-        parser.error(f"unknown command: {args.command}")
-    return int(command_main(args))
+        if args.command in {"prepare", "status", "submit", "build"} and not hasattr(args, "tool_command"):
+            from drift.prepare.state_workflow import main as command_main
+        else:
+            command_main = _load_command_main(args.command)
+        return int(command_main(args))
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 __all__ = ["build_parser", "main"]

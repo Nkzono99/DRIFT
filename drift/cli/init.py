@@ -29,6 +29,7 @@ def init_workspace(
     config_template: str | Path | None = None,
     release_config_template: str | Path | None = None,
     force: bool = False,
+    level: int = 1,
     progress: Callable[[str], None] | None = None,
 ) -> Path:
     root_path = Path(root).expanduser().resolve()
@@ -50,24 +51,25 @@ def init_workspace(
     _report(progress, f"ensuring {len(directories)} standard directories")
     for directory in directories:
         (root_path / directory).mkdir(parents=True, exist_ok=True)
-    config_status = _copy_template(
-        config_template or _repo_root() / "configs" / "example_drift.toml",
-        root_path / CONFIG_FILE,
-        force=force,
-    )
+    from drift.prepare.presets import workspace_templates
+
+    config_text, release_text = workspace_templates(level)
+    (root_path / "products").mkdir(exist_ok=True)
+    config_status = _write_preset(root_path / CONFIG_FILE, config_text, config_template, force)
     _report(progress, f"{config_status} {root_path / CONFIG_FILE}")
-    release_status = _copy_template(
-        release_config_template or _repo_root() / "configs" / "example_release_kernel.toml",
-        root_path / RELEASE_CONFIG_FILE,
-        force=force,
-    )
+    release_status = _write_preset(root_path / RELEASE_CONFIG_FILE, release_text, release_config_template, force)
     _report(progress, f"{release_status} {root_path / RELEASE_CONFIG_FILE}")
     _report(progress, "workspace initialization complete")
     return root_path
 
 
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+def _write_preset(path: Path, text: str, template: str | Path | None, force: bool) -> str:
+    if template is not None:
+        return _copy_template(template, path, force=force)
+    if path.exists() and not force:
+        return "kept existing"
+    path.write_text(text, encoding="utf-8")
+    return "wrote"
 
 
 def _copy_template(source: str | Path, destination: Path, *, force: bool) -> str:
@@ -90,8 +92,9 @@ def main(args: Any) -> int:
     progress = create_progress_reporter("init")
     root = init_workspace(
         root=args.root,
-        config_template=args.config_template,
-        release_config_template=args.release_config_template,
+        config_template=getattr(args, "config_template", None),
+        release_config_template=getattr(args, "release_config_template", None),
+        level=getattr(args, "level", 1),
         force=args.force,
         progress=progress,
     )

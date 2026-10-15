@@ -13,9 +13,10 @@ class PipelineDeclaration:
     charging: str
     release: str
     level: int | None = None
+    release_config: str = "release_kernel.toml"
 
     @classmethod
-    def from_config(cls, config: dict) -> "PipelineDeclaration":
+    def from_config(cls, config: dict, *, base_dir: Path | None = None) -> "PipelineDeclaration":
         fields, charging, source = (section(config, key) for key in ("fields", "charging", "source"))
         mode = charging.get("mode", "fixed")
         path = source.get("release_kernels")
@@ -24,10 +25,10 @@ class PipelineDeclaration:
                 "file" if fields.get("field_snapshot") else "uniform"),
             "charging": "fixed" if mode in {"fixed", "explicit"} else (
                 "file" if charging.get("charging_lut") else "vdist"),
-            "release": "file" if path and Path(path).is_file() else "model",
+            "release": "file" if path and ((base_dir or Path.cwd()) / path).is_file() else "model",
         }
         declaration = section(config, "pipeline")
-        unknown = declaration.keys() - {"level", "fields", "charging", "release"}
+        unknown = declaration.keys() - {"level", "fields", "charging", "release", "release_config"}
         if unknown:
             raise ValueError(f"[pipeline] unsupported key(s): {', '.join(sorted(unknown))}")
         allowed = {"fields": {"uniform", "mpiemses", "file"},
@@ -43,4 +44,7 @@ class PipelineDeclaration:
             raise ValueError("[pipeline] level must be an integer from 0 to 3")
         if inferred["charging"] == "fixed" and mode in {"equilibrium", "relaxation"}:
             raise ValueError(f'[pipeline] charging = "fixed" conflicts with [charging] mode = "{mode}"')
-        return cls(**inferred, level=level)
+        release_config = declaration.get("release_config", "release_kernel.toml")
+        if not isinstance(release_config, str) or not release_config.strip():
+            raise ValueError("[pipeline] release_config must be a nonempty path string")
+        return cls(**inferred, level=level, release_config=release_config)

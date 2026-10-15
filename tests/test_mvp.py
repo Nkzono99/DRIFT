@@ -203,7 +203,7 @@ class CliParserTests(unittest.TestCase):
         cases = [
             (
                 [
-                    "prepare",
+                    "tool", "prepare",
                     "--config",
                     "drift.toml",
                     "--output",
@@ -278,9 +278,10 @@ class CliParserTests(unittest.TestCase):
         ]
         for argv, command in cases:
             with self.subTest(command=command):
-                self.assertEqual(parser.parse_args(argv).command, command)
+                args = parser.parse_args(argv)
+                self.assertEqual(getattr(args, "tool_command", args.command), command)
         self.assertEqual(parser.parse_args(["scaffold"]).vdist_targets, "both")
-        self.assertEqual(parser.parse_args(["prepare"]).vdist_targets, "both")
+        self.assertEqual(parser.parse_args(["tool", "prepare"]).vdist_targets, "both")
 
 
 class FieldSnapshotTests(unittest.TestCase):

@@ -12,6 +12,12 @@ from drift.cli.inspect.utils import print_summary, write_summary_if_requested
 def inspect_prepare(*, input_path: str, output_path: str | None = None) -> dict[str, object]:
     manifest_path = Path(input_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("schema") == "drift.prepare_state":
+        from drift.prepare.state_workflow import Workflow
+
+        summary = Workflow(manifest["config"]).report()
+        write_summary_if_requested(summary, output_path)
+        return summary
     steps = list(manifest.get("steps", []))
     status_counts = Counter(str(step.get("status", "unknown")) for step in steps)
     summary: dict[str, object] = {

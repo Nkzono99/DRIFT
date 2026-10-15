@@ -68,6 +68,7 @@ def main(args: Any) -> int:
                     plasma_output=plasma_output,
                     field_output=output,
                     emses_output_directory=output_directory,
+                    config_base=config.resolve().parent,
                 ),
             )
             print(f"updated {config}")
@@ -83,9 +84,9 @@ def _emses_root_from_args(args: Any) -> Path:
     return Path(value).expanduser().resolve()
 
 
-def _path_for_config(path: Path) -> str:
+def _path_for_config(path: Path, base: Path | None = None) -> str:
     try:
-        return str(path.resolve().relative_to(Path.cwd().resolve()))
+        return str(path.resolve().relative_to((base or Path.cwd()).resolve()))
     except ValueError:
         return str(path.resolve())
 
@@ -97,12 +98,13 @@ def _drift_config_sections(
     plasma_output: Path,
     field_output: Path,
     emses_output_directory: Path,
+    config_base: Path | None = None,
 ) -> dict[str, dict[str, Any]]:
     sections: dict[str, dict[str, Any]] = {
         "fields": {
-            "field_snapshot": _path_for_config(field_output),
-            "plasma_toml": _path_for_config(plasma_output),
-            "emses_output_directory": _path_for_config(emses_output_directory),
+            "field_snapshot": _path_for_config(field_output, config_base),
+            "plasma_toml": _path_for_config(plasma_output, config_base),
+            "emses_output_directory": _path_for_config(emses_output_directory, config_base),
         },
         "domain": {
             "lower": [float(field.x[0]), float(field.y[0]), float(field.z[0])],
@@ -135,16 +137,16 @@ def _drift_config_sections(
     ion_drag = _ion_drag_config_from_plasma_toml(plasma_toml)
     if ion_drag:
         sections["ion_drag"] = ion_drag
-    photoemission = _photoemission_config_from_plasma_toml(plasma_toml, plasma_output)
+    photoemission = _photoemission_config_from_plasma_toml(plasma_toml, plasma_output, config_base)
     if photoemission:
         sections["photoemission"] = photoemission
     return sections
 
 
-def _photoemission_config_from_plasma_toml(plasma_toml: Path, plasma_output: Path) -> dict[str, Any]:
+def _photoemission_config_from_plasma_toml(plasma_toml: Path, plasma_output: Path, config_base: Path | None = None) -> dict[str, Any]:
     return drift_photoemission_section(
         plasma_toml=plasma_toml,
-        plasma_output_path=_path_for_config(plasma_output),
+        plasma_output_path=_path_for_config(plasma_output, config_base),
     )
 
 

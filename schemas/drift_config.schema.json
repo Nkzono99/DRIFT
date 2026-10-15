@@ -551,11 +551,46 @@
         }
       }
     },
+    "jobs": {
+      "type": "object",
+      "description": "Prepare-only external job launchers; no scheduler is assumed.",
+      "additionalProperties": false,
+      "properties": {
+        "vdist": {
+          "type": "object",
+          "description": "vdist job submission settings.",
+          "additionalProperties": false,
+          "properties": {
+            "launcher_template": {
+              "type": "string",
+              "description": "Shell launcher with {job_sh}, {job_sh_q}, {job_dir}, {job_dir_q}, {name}. Required for submit unless --local."
+            }
+          }
+        },
+        "beach": {
+          "type": "object",
+          "description": "beach job submission settings.",
+          "additionalProperties": false,
+          "properties": {
+            "launcher_template": {
+              "type": "string",
+              "description": "Shell launcher with {job_sh}, {job_sh_q}, {job_dir}, {job_dir_q}, {name}. Required for submit unless --local."
+            }
+          }
+        }
+      }
+    },
     "pipeline": {
       "type": "object",
       "additionalProperties": false,
       "description": "Prepare source declarations; level is informational.",
       "properties": {
+        "release_config": {
+          "type": "string",
+          "minLength": 1,
+          "default": "release_kernel.toml",
+          "description": "Config-relative path to the release builder configuration."
+        },
         "level": {
           "type": "integer",
           "minimum": 0,

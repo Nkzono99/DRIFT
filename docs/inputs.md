@@ -156,6 +156,49 @@ current_balance は LUT 電流を陰的に積分し、stochastic は species ご
 | `[parallel] ohhelp_capacity_percent` | integer | `10` | Fortran | OhHelp `pbuf` の rank-local 自動容量 headroom percent。`ohhelp_maxfrac` とは独立。0 以上。 |
 | `[parallel] ohhelp_min_local_particles` | integer | `0` | Fortran | OhHelp `pbuf` の rank-local 最小容量。0 なら自動推定。bursty source injection の一時偏りを許すベンチでは明示的に増やす。 |
 
+## vdist batch backend（level 2/3 の既定）
+
+| キー | 既定 | 内容 |
+|---|---|---|
+| `[fields] emses_timestep` | `-1` | import-mpiemses が記録する output timestep **index**。bundle と同じ index を使う。 |
+| `[vdist] backend` | `"batch"` | `batch` / `command`。下の runlist/CSV 設定は command 用。 |
+| `[vdist] species` | `"auto"` | plasma.toml の全 species を自動解決。TOML の制約により `[[vdist.species]]` と scalar `species` は併記できない。tables のみでも auto。 |
+| `[[vdist.species]]` | なし | name または species_index で選択。SI の charge, mass, density, temperature_ev または thermal_speed, drift_speed, reference, enabled。reference は z_upper/z_lower/domain/surface_mean または V。 |
+| `[vdist] reference` | `"z_upper"` | thermal bound の参照電位。放出種の既定は surface_mean。 |
+| `[vdist] batch_size` | `4096` | (kind, species) ごとの 1 job あたり target 上限。 |
+| `[vdist] psi_grid` | species の最大温度の ±12 倍、257 点 | 厳密増加の SI 電位差 V。batch 入力のみ EMSES 単位へ変換。 |
+| `[vdist_velocity_range] mode` | `"thermal"` | `thermal`（tier 1）/ `manual`（tier 0、既存 speed_quantile tables）。autorange は未実装。 |
+| `[vdist_velocity_range] coverage_sigma` | `5` | sigma=sqrt(kT/m)。異方 source は最大 principal sigma を保守的に使う。 |
+| `[vdist_velocity_range] margin_fraction`, `margin_speed` | `0.2`, `0` | 相対 margin と SI speed margin m/s。thermal では共通値、manual では種ごとの既存値も利用。 |
+| `[jobs.vdist] run_prefix` | `""` | 確保した資源内で executable の直前に挿入する shell command。 |
+| `[jobs.vdist] launcher_template` | なし | job.sh の投入 command。`submit --local` は launcher を省略し run_prefix を使って実行。 |
+
+`[[vdist.species]] density` は **返された F に掛ける SI 密度係数**の override。
+通常の放出 patch では F に密度が既に含まれるため、物理密度そのものを再度指定しないこと。
+境界・raycast・patch の正規化は [charging_models.md](charging_models.md) の vdist 節を参照。
+charge/mass/temperature/drift の override は DRIFT の係数と速度 box を変え、vdist 内の EMSES
+source 分布や qm は書き換えない。元 namelist と物理的に整合する値を指定する。
+無効化は `enabled = false`。各 enabled species は有効な 0 始まり species_index を必要とする。
+
+`[vdist.solver]` は prepare 専用:
+
+| キー | 既定 |
+|---|---|
+| executable / method | `vdsolverf-batch` / `octree`（現在これのみ） |
+| dt / max_step / use_adaptive_dt | EMSES namelist の tmgrid.dt / `30000` / `false` |
+| scout_bins / max_depth | `[9,9,9]` / `6` |
+| max_samples_per_cell / max_leaves_per_cell | `50000` / `4096` |
+| refine_threshold_rel / edge_threshold_rel | `1e-4` / `1e-4` |
+| expand_factor / max_expansions | `1.5` / `3` |
+| chunk_size / surface_offset | `16` / `0.5` grid units |
+| use_electric_field / use_magnetic_field | `true` / `true`（bundle と batch で一致） |
+
+surface の offset 位置を input.json に SI で記録する。法線方向は mesh の outward normal。
+全 field bundle 配列は little-endian float64 の EMSES 単位。batch の input_unit_system /
+output_unit_system は固定 EMSES で、LUT は固定 SI。これら 2 キーは command backend のみで使用する。
+bundle は入力 HDF5、plasma.toml、timestep、enabled species、field flags を fingerprint し、
+速度 box、batch_size、target 選択、run_prefix の変更だけでは書き直さない。
+
 ## Prepare phase・vdist・BEACH 代表 case
 
 | Key | 型 | 既定値 | 説明 |
@@ -165,7 +208,7 @@ current_balance は LUT 電流を陰的に積分し、stochastic は species ご
 | `[vdist] workdir` | path | `prepare/vdist/<target>/work` | legacy tool 用の workdir。新 workflow は prepare/vdist/<target>/work に統一する。 |
 | `[vdist] input_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |
 | `[vdist] output_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | vdist が書く current table の単位系。`build-kernels` / `import-vdist-currents` で SI の `charging_lut.h5` に戻す。 |
-| `[vdist] species_mode` | string | `"auto"` | `auto`, `per_species`, `combined`。`auto` / `per_species` では `[[vdist_velocity_range.species]]` ごとに runlist job を作り、`collect-vdist-currents` が `psi,j` を電荷符号別に `j_e/j_i` へ合算する。 |
+| `[vdist] species_mode` | string | `"auto"` | command backend 専用。 `auto`, `per_species`, `combined`。`auto` / `per_species` では `[[vdist_velocity_range.species]]` ごとに runlist job を作り、`collect-vdist-currents` が `psi,j` を電荷符号別に `j_e/j_i` へ合算する。 |
 | `[vdist] max_grid_targets` | integer | `8192` | grid vdist の代表点上限。`grid_selection = "feature_stratified"` では代表点だけを vdist で解き、dense grid LUT は特徴量空間 kNN で補間する。`<=0` または `grid_selection = "all"` で全 grid 点。 |
 | `[vdist] max_surface_targets` | integer | `8192` | surface vdist の代表面上限。`surface_selection = "feature_stratified"` では代表 surface face だけを vdist で解き、dense surface LUT は surface feature 空間 kNN で補間する。`<=0` または `surface_selection = "all"` で全 surface face。 |
 | `[vdist] grid_selection` | string | `"feature_stratified"` | grid 代表点選択。`"all"` で全 grid 点。 |
@@ -174,7 +217,7 @@ current_balance は LUT 電流を陰的に積分し、stochastic は species ご
 | `[vdist_velocity_range] enabled` | logical | `false` | target JSON に speed range hint を追加。 |
 | `[vdist_velocity_range] reference` | string | `"z_upper"` | 既知速度分布の境界。`z_upper`, `z_lower`, `domain`。 |
 | `[vdist_velocity_range] reference_phi_mode` | string | `"accelerating_extreme"` | 種ごとの加速側 phi extreme。`mean`, `min`, `max` も可。 |
-| `[vdist_velocity_range] margin_fraction` | real | `0` | speed bound の相対 margin。 |
+| `[vdist_velocity_range] margin_fraction` | real | `0.2` | speed bound の相対 margin。 |
 | `[vdist_velocity_range] margin_speed` | real | `0` | speed bound の絶対 margin。 |
 | `[[vdist_velocity_range.species]] name` | string | 必須 | 種名。 |
 | `[[vdist_velocity_range.species]] species_index` | integer | - | EMSES species index。per-species runlist payload と `{species_index}` placeholder に渡す。 |
@@ -317,7 +360,7 @@ array of tables を含めて Fortran が読み飛ばす。runtime section の未
 | `[pipeline] charging` | `fixed` / `oml_maxwell` / `vdist` / `file` | 帯電 product の取得元。 |
 | `[pipeline] release` | `model` / `beach` / `file` | 放出 product の取得元。 |
 | `[pipeline] release_config` | string、既定 `"release_kernel.toml"` | config-relative な release builder 設定 path。 |
-| `[jobs.vdist] launcher_template` | string、既定なし | vdist aggregate job の投入 command。submit --local 以外では必須。 |
+| `[jobs.vdist] launcher_template` | string、既定なし | vdist batch または command aggregate job の投入 command。submit --local 以外では必須。 |
 | `[jobs.beach] launcher_template` | string、既定なし | BEACH case job の投入 command。submit --local 以外では必須。 |
 | `[oml] species` | `"auto"`（既定）/ `"manual"` または species table 配列 | auto は plasma.toml から全 species を導出。 |
 | `[oml] species_mode` | `"auto"` / `"manual"` | `[[oml.species]]` と mode を併記するための別名。manual は指定テーブルだけを使う。 |

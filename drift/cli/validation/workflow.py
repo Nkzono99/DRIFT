@@ -63,7 +63,7 @@ def fake_solver_settings(root: Path, level: int) -> dict:
     writer = root / "fake_currents.py"
     writer.write_text("import pathlib,sys\npathlib.Path(sys.argv[1]).write_text("
                       "'psi,j_e,j_i\\n-10,-0.1,1\\n0,-1,1\\n10,-2,0.1\\n')\n", encoding="utf-8")
-    settings = {"vdist": {"command_template": f"{shlex.quote(sys.executable)} {shlex.quote(str(writer))} {{output_csv_q}}",
+    settings = {"vdist": {"backend": "command", "command_template": f"{shlex.quote(sys.executable)} {shlex.quote(str(writer))} {{output_csv_q}}",
                            "input_unit_system": "si", "output_unit_system": "si", "species_mode": "combined",
                            "max_grid_targets": 2, "max_surface_targets": 2},
                 "jobs.vdist": {"launcher_template": "bash {job_sh_q}"}}
@@ -111,3 +111,8 @@ def validate_workflow() -> None:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             for level in range(4):
                 workflow_level(level, Path(directory) / f"level{level}")
+            import importlib.util
+            if importlib.util.find_spec("vdsolverf") is not None:
+                from .vdist_batch import batch_executable, workflow_batch
+                if batch_executable():
+                    workflow_batch(Path(directory) / "level2_batch")

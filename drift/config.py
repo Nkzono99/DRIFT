@@ -60,10 +60,17 @@ def validate_prepare_config(config: dict[str, Any]) -> None:
     for kind, values in jobs.items():
         if kind not in {"vdist", "beach"}:
             raise ValueError(f"[jobs] unsupported kind: {kind}")
-        if not isinstance(values, dict) or values.keys() - {"launcher_template"}:
-            raise ValueError(f"[jobs.{kind}] accepts only launcher_template")
-        if "launcher_template" in values and not isinstance(values["launcher_template"], str):
-            raise ValueError(f"[jobs.{kind}] launcher_template must be a string")
+        allowed = {"launcher_template", "run_prefix"} if kind == "vdist" else {"launcher_template"}
+        if not isinstance(values, dict) or values.keys() - allowed:
+            raise ValueError(f"[jobs.{kind}] accepts only {', '.join(sorted(allowed))}")
+        for key in allowed & values.keys():
+            if not isinstance(values[key], str):
+                raise ValueError(f"[jobs.{kind}] {key} must be a string")
+    from drift.prepare.vdist.batch_workflow import backend
+    backend(config)
+    fields = section(config, "fields")
+    if "emses_timestep" in fields and type(fields["emses_timestep"]) is not int:
+        raise ValueError("[fields] emses_timestep must be an integer timestep index")
 
 
 __all__ = ["DRIFT_CONFIG_SECTIONS", "load_toml", "require_known_sections", "section", "validate_prepare_config"]

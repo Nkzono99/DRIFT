@@ -85,6 +85,10 @@ class Workflow:
         base = self.root / f"prepare/vdist/{target}"
         return base / "jobs.csv", base / "runlist.csv", base / "currents.csv"
 
+    def batch_backend(self) -> bool:
+        from .vdist.batch_workflow import backend
+        return backend(self.config) == "batch"
+
     def rows(self, path: Path) -> list[dict]:
         if not path.is_file():
             return []
@@ -93,6 +97,9 @@ class Workflow:
 
     def external_outputs(self, step: Step) -> list[Path]:
         if step.action == "collect_vdist":
+            if self.batch_backend():
+                from .vdist.batch_workflow import batch_records, result_files
+                return [path for record in batch_records(self, step.target) for path in result_files(record)]
             return [Path(row["output_csv"]) for row in self.rows(self.vdist_paths(step.target)[1])]
         if step.action == "release_beach":
             return [Path(job["expected_outputs"][0]) for job in jobs_for_steps(self.root, {"beach"})]
@@ -109,7 +116,7 @@ class Workflow:
         if action == "import_fields":
             source = fields.get("emses_output_directory", "")
             cfg["fields"] = {key: fields.get(key) for key in
-                             ("emses_output_directory", "field_snapshot", "plasma_toml")}
+                             ("emses_output_directory", "emses_timestep", "field_snapshot", "plasma_toml")}
             directory = self.path(source) if source else self.root / "__set_emses_output_directory__"
             if directory.is_dir():
                 from drift.io.mpiemses_grid import discover_mpiemses_output_directory, discover_mpiemses_plasma_toml
@@ -164,6 +171,26 @@ class Workflow:
                     outputs = [self.lut(t) for t in (("grid", "surface") if step.target == "both" else ("grid",))]
                 else:
                     cfg.update(vdist=self.config.get("vdist", {}), velocity_range=self.config.get("vdist_velocity_range", {}))
+                    if self.batch_backend():
+                        from .vdist.batch_workflow import batch_records, bundle_outputs, manifest_path, source_files
+                        if self.plasma not in files:
+                            files.append(self.plasma)
+                        manifest = manifest_path(self, step.target)
+                        if action == "vdist_jobs":
+                            cfg["source"] = {key: fields.get(key) for key in ("emses_output_directory", "emses_timestep")}
+                            cfg["run_prefix"] = self.config.get("jobs", {}).get("vdist", {}).get("run_prefix", "")
+                            files += source_files(self.root, self.config)
+                            outputs = [manifest, *bundle_outputs(self.root)]
+                            for record in batch_records(self, step.target):
+                                directory = Path(record["job_dir"])
+                                outputs += [directory / name for name in
+                                            ("batch.nml", "targets.npy", "psi.npy", "input.json", "job.sh", "job.json")]
+                        else:
+                            cfg.update(photoemission=self.config.get("photoemission", {}),
+                                       dust_photoemission=self.config.get("oml", {}).get("dust_photoemission"))
+                            files.append(manifest)
+                            outputs = [self.lut(step.target)]
+                        return cfg, files, outputs, external
                     jobs, runlist, currents = self.vdist_paths(step.target)
                     if action == "vdist_jobs":
                         directory = self.root / f"prepare/jobs/vdist_{step.target}"
@@ -213,7 +240,11 @@ class Workflow:
         missing_inputs = [str(p) for p in files if not p.is_file()]
         missing_external = [str(p) for p in external if not p.is_file()]
         if step.action == "collect_vdist" and not external:
-            missing_external.append(str(self.vdist_paths(step.target)[1]) + " (runlist outputs not prepared)")
+            if self.batch_backend():
+                from .vdist.batch_workflow import manifest_path
+                missing_external.append(str(manifest_path(self, step.target)) + " (batch outputs not prepared)")
+            else:
+                missing_external.append(str(self.vdist_paths(step.target)[1]) + " (runlist outputs not prepared)")
         if step.action == "release_beach" and not external:
             missing_external.append("BEACH jobs not prepared; run drift prepare")
         complete = bool(outputs) and all(path.is_file() for path in outputs)
@@ -255,7 +286,8 @@ class Workflow:
             before = load_toml(str(self.config_path))
             import_main(SimpleNamespace(
                 emses_directory=str(self.path(self.config["fields"]["emses_output_directory"])),
-                plasma_toml=None, timestep=-1, surface_mesh_target_length=1.0, skip_charge_components=False,
+                plasma_toml=None, timestep=self.config["fields"].get("emses_timestep", -1),
+                surface_mesh_target_length=1.0, skip_charge_components=False,
                 output=str(self.root / "inputs/field_snapshot.h5"), plasma_output=str(self.root / "inputs/plasma.toml"),
                 config=str(self.config_path), no_update_config=False))
             self.reload()
@@ -277,6 +309,10 @@ class Workflow:
         elif action == "vdist_jobs":
             self._vdist_jobs(step)
         elif action == "collect_vdist":
+            if self.batch_backend():
+                from .vdist.batch_workflow import collect_batches
+                collect_batches(self, step)
+                return "completed"
             from .vdist import collect_vdist_currents, import_vdist_currents
             _, runlist, currents = self.vdist_paths(step.target)
             settings = self.config.get("vdist", {})
@@ -325,6 +361,10 @@ class Workflow:
         field.write(self.field)
 
     def _vdist_jobs(self, step: Step) -> None:
+        if self.batch_backend():
+            from .vdist.batch_workflow import prepare_batches
+            prepare_batches(self, step)
+            return
         from .vdist import build_vdist_jobs, build_vdist_runlist
         from .vdist.settings import resolve_vdist_settings
         settings = resolve_vdist_settings(vdist=self.config.get("vdist", {}),
@@ -333,6 +373,8 @@ class Workflow:
             species_mode=None, max_grid_targets=None, max_surface_targets=None)
         jobs, runlist, _ = self.vdist_paths(step.target)
         directory = self.root / f"prepare/jobs/vdist_{step.target}"
+        for job in jobs_for_steps(self.root, {step.name}):
+            self.archive(Path(job["job_dir"]))
         self.archive(jobs.parent)
         self.archive(directory)
         # Per-target work stays in its established location. Aggregate jobs have one directory per kind.
@@ -469,6 +511,14 @@ def render_status(report: dict) -> str:
             counts = {status: sum(j["status"] == status for j in jobs) for status in
                       ("not submitted", "submitted", "done", "failed", "missing output")}
             lines.append(kind + " jobs: " + ", ".join(f"{name}={count}" for name, count in counts.items()))
+            batches = [j for j in jobs if "chunks_total" in j]
+            if batches:
+                done = sum(j["status"] == "done" for j in batches)
+                submitted = sum(j["status"] == "submitted" for j in batches)
+                lines.append(f"vdist batches: done={done}, submitted={submitted}, pending={len(batches)-done-submitted}")
+                for job in batches:
+                    if job["status"] != "done" and (job["status"] == "submitted" or job["chunks_done"]):
+                        lines.append(f"  {job['name']}: chunks {job['chunks_done']}/{job['chunks_total']}")
             for job in [j for j in jobs if j["status"] in {"failed", "missing output"} or j.get("stale")][:3]:
                 lines.append(f"  {job['name']}: {job['status']}" + (" (stale inputs)" if job.get("stale") else ""))
     for step in report["steps"]:

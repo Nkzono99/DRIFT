@@ -68,6 +68,7 @@ def main(args: Any) -> int:
                     plasma_output=plasma_output,
                     field_output=output,
                     emses_output_directory=output_directory,
+                    emses_timestep=args.timestep,
                     config_base=config.resolve().parent,
                 ),
             )
@@ -99,12 +100,14 @@ def _drift_config_sections(
     field_output: Path,
     emses_output_directory: Path,
     config_base: Path | None = None,
+    emses_timestep: int = -1,
 ) -> dict[str, dict[str, Any]]:
     sections: dict[str, dict[str, Any]] = {
         "fields": {
             "field_snapshot": _path_for_config(field_output, config_base),
             "plasma_toml": _path_for_config(plasma_output, config_base),
             "emses_output_directory": _path_for_config(emses_output_directory, config_base),
+            "emses_timestep": int(emses_timestep),
         },
         "domain": {
             "lower": [float(field.x[0]), float(field.y[0]), float(field.z[0])],

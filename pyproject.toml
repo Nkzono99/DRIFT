@@ -29,6 +29,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+vdist = ["vdist-solver-fortran>=1.8"]
 dev = [
   "build",
   "twine",

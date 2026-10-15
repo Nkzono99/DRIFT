@@ -17,7 +17,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | プロセス | 状況 | 備考 |
 | --- | --- | --- |
 | MPIEMSES3D output -> `field_snapshot.h5` | 実装済み | `drift tool import-mpiemses`。単一 snapshot を SI 単位の canonical product へ変換する。 |
-| vdist-solver input/runlist -> `charging_lut.h5` | 実装済み | DRIFT は job input/runlist 生成、currents 集約、LUT 化を担当。vdist-solver 本体の実行は外部。 |
+| vdist -> `charging_lut.h5` | 実装済み | 既定 batch backend: field bundle、species 別分割、vdsolverf-batch job、SI 電流集約、dense LUT。command backend の runlist/CSV も維持。 |
 | BEACH representative case plan/work | 実装済み | 代表 surface face の plan、非代表 face の assignment、case work directory 生成まで。BEACH 本体の実行は外部。 |
 | BEACH history -> `release_kernels.h5` | 実装済み | `drift tool build-release-kernels --beach ...`。付着・離脱 diagnostics と任意の surface charging gate に対応。 |
 | 設定モデル -> `release_kernels.h5` | 実装済み | `drift tool build-release-kernels` を `--beach` なしで実行。Maxwell/lognormal/exponential/histogram speed、angle model、日照 selector に対応。 |
@@ -153,3 +153,18 @@ prepare は必要な内部処理・job 生成・収集を進め、status は pro
 Python の workflow 検証は小規模 synthetic データで全 level の product schema、2 回目の
 no-op、stale input、dry-run と fake launcher を確認する。実 solver/scheduler 接続と
 Fortran の物理検証は別に行う。
+
+## Phase 4: vdist batch charging
+
+- optional `vdist` extra（vdist-solver-fortran >= 1.8）、lazy import。
+- OML と共有する SI species 解決と dust-origin photoemission。boundary unit-density、
+  explicit emission patch の PDF 内密度、raycast half-Maxwellian の正規化を区別。
+- thermal tier 1 / manual tier 0 の速度 cube、surface outward offset、入力 fingerprint による
+  field bundle 再利用、kind/species/batch_size ごとの external job。
+- summary と全 chunk を検証して q n V_unit F を SI で合算し、既存 feature kNN から grid/surface LUT。
+- status の batch/chunk 進捗、submit --only vdist の各 batch 投入、run_prefix と launcher_template。
+- `tests/test_vdist_batch.py`: solver 不要の数式/状態テスト、vdsolverf import 時の bundle/batch テスト、
+  serial binary があれば in-process API と比較する level-2 submit/build。
+  `validate --case workflow` も依存と binary が揃った場合にこの variant を実行する。
+- 次段階: tier 2 autorange。raycast の shifted/anisotropic density 換算は暫定。
+  同一 species の raycast + explicit patches 混在は正規化が異なるため拒否する。

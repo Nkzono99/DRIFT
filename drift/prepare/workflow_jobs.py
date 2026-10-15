@@ -56,6 +56,14 @@ def jobs_for_steps(root: Path, steps: set[str]) -> list[dict]:
         directory = Path(job["job_dir"])
         submission = read_json(directory / "status.json")
         missing = [p for p in job["expected_outputs"] if not Path(p).is_file()]
+        progress = {}
+        batch = read_json(directory / "input.json")
+        if "target_count" in batch and "chunk_size" in batch:
+            from .vdist.batch_workflow import result_files
+            missing = [str(p) for p in result_files({**batch, "job_dir": str(directory)}) if not p.is_file()]
+            starts = range(0, batch["target_count"], batch["chunk_size"])
+            progress = {"chunks_total": len(starts), "chunks_done": sum(
+                (directory / f"out/chunk_{start:09d}.done").is_file() for start in starts)}
         if not missing:
             status = "done"
         elif submission.get("returncode", 0) != 0:
@@ -66,7 +74,7 @@ def jobs_for_steps(root: Path, steps: set[str]) -> list[dict]:
             status = "submitted"
         else:
             status = "not submitted"
-        jobs.append({**job, "status": status, "missing_outputs": missing, "submission": submission})
+        jobs.append({**job, "status": status, "missing_outputs": missing, "submission": submission, **progress})
     return jobs
 
 

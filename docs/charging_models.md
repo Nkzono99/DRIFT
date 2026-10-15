@@ -286,3 +286,86 @@ OhHelp buffer の領域が加わる。row-block read / species 合算と broadca
 初期化・refresh のピークにはローカル電流配列の一時コピーも必要となる。
 全 rank にグローバル電流を複製しないが、dense `[node, psi]` product のディスク量と
 総メモリ量は依然として node 数と npsi の積に比例する。大格子への対応は未決事項である。
+
+## vdist（batch backend）
+
+`[pipeline] charging = "vdist"` は、既定では vdist-solver-fortran >= 1.8 の
+`vdsolverf-batch` を実行する。`backend = "command"` は従来の wrapper/runlist/CSV 経路。
+batch は背景 EMSES 場を一度 field bundle にし、target と species ごとに VDF を backtrace して
+全 psi の OML flux moment を同時に積分する。ダストは静止系、psi は局所プラズマ電位からの
+差で、実行中のダスト速度に合わせた VDF shift は行わない。
+
+```text
+F_s(psi) = integral p_s(v) |v| max(0, 1 - 2 qm_s psi / |v|^2) d^3v
+j_s,SI   = q_s,SI * n_multiplier,s,SI * V_unit * F_s,EMSES
+I_s      = pi a^2 j_s
+```
+
+F の速度単位を SI に直す因子は **V_unit を 1 回**。psi は入力時に Phi_unit で割る。
+canonical LUT の j は A/m²、psi は V。負電荷 species を j_e、正電荷 species を j_i に合算し、
+solver_status は species 間の最大値、statistical_error は
+`sqrt(sum_s (q_s n_multiplier,s V_unit flux_error_s)^2)` とする。
+vdist の flux_error は terminal box 内のサンプル変動量であり、統計的な信頼区間でも厳密な上限でもない。
+
+### source ごとの密度係数
+
+確認した vdist source は `src/core/probabilities.f90` の
+`new_MaxwellianProbability` / `maxwellianProbability_at` と
+`src/emses/emses_simulator_builder.f90` の source 登録処理。
+
+- **外部境界 Maxwellian**: coefficient=1 の PDF。共有 SI species resolver が
+  `n = epsilon_0 m (wp / t_unit)^2 / q^2`（または SI density override）を求めて掛ける。
+- **明示的な放出 patch (`nepl > 0`, `nflag_emit = 2`)**: PDF は既に
+  `C_patch = curf_or_curfs / H(vth_normal, u_normal)` 倍される。
+  `curfs >= 0` が patch ごとの優先値。vdist の実装する
+  `H(w,u) = u/2 * (1 + erf(u/w)) + w/(2 sqrt(pi)) * exp(-(u/w)^2)`。
+  patch ごとに C が異なるため、DRIFT では F を再正規化しない。
+  `n_multiplier = rho_unit / abs(q_SI)` とし、
+  `j_SI = sign(q_SI) J_unit F_EMSES`（`J_unit = rho_unit V_unit`）とする。
+  curf/curfs の係数を再度掛けず、patch 間の違いも F のまま保つ。
+- **raycast 光電子 (`use_raycast`, `nflag_emit = 2`, `nepl = 0`)**:
+  PDF は外向き・日照 gate のある `2 * Maxwellian`。curf は PDF に入らない。
+  OML と同じ等方化 half-Maxwellian 密度
+  `n_half = J_emit / (abs(q) * v_t / sqrt(pi))`, `v_t = sqrt(2 kT/m)` を掛ける。
+  これはゼロドリフト・等方分布の正規化。ドリフトや異方性が強いときの換算は **暫定**。
+  `density_normalization = raycast_half_maxwellian_provisional` を batch input.json に残す。
+
+`[[vdist.species]] density` は上記 n_multiplier の明示 override とし、正規化 label に
+`:density_override` を付ける。同じ species に raycast と明示 patch が混在すると、一方は密度 1、
+他方は C_patch 倍で単一の係数にできないため prepare は拒否する。source 分離が必要。
+
+上流で残る注意点: patch の H は exp(-(v/w)^2) の幅 w を前提とする一方、
+`new_MaxwellianProbability` は渡された同じ thermal 値を Gaussian sigma と解釈する。
+ゼロドリフトで H は w/(2 sqrt(pi))、PDF の片側 flux は w/sqrt(2 pi) となり、
+指定 curf と実際の flux に sqrt(2) の差が生じる。DRIFT は実装された PDF の moment を
+単位変換し、上流の幅規約を補正して隠すことはしない。放出電流の物理較正は未解決。
+vdist docs/dust_currents.md の「密度 1」は明示 patch にはそのまま当てはまらない。
+
+### target と速度範囲
+
+既存 grid/surface 代表点選択を使い、surface は face centre から outward normal 方向へ
+`surface_offset * length_unit` 移動する。移動後の位置で phi を評価する。位置を domain 内に
+clamp しないため、offset はプラズマ領域内に収まる値を設定する。
+
+thermal tier 1 の SI box は次の cube とする。
+
+```text
+vmax = sqrt(max(0, (abs(u) + coverage_sigma*sigma)^2
+                  + 2*q*(phi_ref - phi_target)/m)) * (1+margin_fraction) + margin_speed
+box  = [-vmax, vmax]^3
+sigma = sqrt(kT/m) = v_t/sqrt(2)
+```
+
+coverage_sigma=5、margin_fraction=0.2、margin_speed=0 が既定。
+異方 EMSES source では最大 principal sigma を用いて全成分を保守的に覆う。
+reference は共有 species resolver の平均電位（外部境界は z_upper、放出種は surface_mean）を
+既定とし、species override で変更できる。manual tier 0 は既存 speed_quantile と
+energy bound を使う。各 target の range_source を input.json に保存する。
+root 自動拡張は safety net であり、tail・時間刻み・細分化予算の収束を別途確認する。
+tier 2 autorange は次段階で、box provider を交換できる構造にしている。
+
+j_photo は共有した dust-origin photoemission helper で `[oml] dust_photoemission` と
+`[photoemission]` の同じ規則を適用する。背景の EMSES 光電子 species は負電荷種として j_e に入る。
+代表点電流は既存 feature kNN で dense grid/surface LUT へ展開する。
+OML の小粒径・無衝突・捕集領域内の弱い背景電位変化の仮定、および source につながらない
+捕捉粒子を含まない制約は vdist でも残る。

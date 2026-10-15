@@ -67,15 +67,26 @@ reference = "z_upper"
 '''
 VDIST = '''
 [vdist]
+backend = "batch"
+species = "auto"
+batch_size = 4096
 psi_grid = [-10.0, -5.0, 0.0, 5.0, 10.0]
 max_grid_targets = 8192
 max_surface_targets = 8192
-# Set your vdist wrapper command; it must write psi,j_e,j_i (or per-species j).
-command_template = ""
+[vdist_velocity_range]
+mode = "thermal"
+coverage_sigma = 5.0
+
+[vdist.solver]
+executable = "vdsolverf-batch"
+method = "octree"
+max_step = 30000
+surface_offset = 0.5
 
 [jobs.vdist]
 # Set a scheduler launcher, e.g. "sbatch {job_sh_q}", or submit --local.
 launcher_template = ""
+run_prefix = ""
 '''
 BEACH = '''
 [beach_cases]

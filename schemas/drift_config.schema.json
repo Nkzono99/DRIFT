@@ -49,6 +49,11 @@
       "description": "Electric and magnetic field input selection.",
       "additionalProperties": false,
       "properties": {
+        "emses_timestep": {
+          "type": "integer",
+          "default": -1,
+          "description": "EMSES output timestep index, shared by field import and vdist field bundle."
+        },
         "field_snapshot": {
           "type": "string",
           "description": "Path to canonical field_snapshot.h5 used directly by drift-sim."
@@ -348,6 +353,213 @@
       "description": "Velocity-distribution and current-table prepare workflow settings.",
       "additionalProperties": false,
       "properties": {
+        "backend": {
+          "type": "string",
+          "enum": [
+            "batch",
+            "command"
+          ],
+          "default": "batch",
+          "description": "Batch executable or legacy command_template wrappers."
+        },
+        "batch_size": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 4096
+        },
+        "species": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "auto"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "species_index": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "charge": {
+                    "type": "number",
+                    "not": {
+                      "const": 0
+                    }
+                  },
+                  "mass": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "density": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "temperature_ev": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "thermal_speed": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "drift_speed": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "reference": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "z_upper",
+                          "z_lower",
+                          "domain",
+                          "surface_mean"
+                        ]
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "species_index"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "description": "Automatic EMSES species or SI overrides selected by name or zero-based species_index. A density override replaces the multiplier applied to the returned flux."
+        },
+        "reference": {
+          "type": "string",
+          "enum": [
+            "z_upper",
+            "z_lower",
+            "domain"
+          ],
+          "default": "z_upper"
+        },
+        "solver": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_step": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 30000
+            },
+            "max_depth": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 6
+            },
+            "max_samples_per_cell": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 50000
+            },
+            "max_leaves_per_cell": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 4096
+            },
+            "max_expansions": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 3
+            },
+            "chunk_size": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 16
+            },
+            "dt": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "refine_threshold_rel": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.0001
+            },
+            "edge_threshold_rel": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.0001
+            },
+            "expand_factor": {
+              "type": "number",
+              "minimum": 1,
+              "default": 1.5
+            },
+            "surface_offset": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.5
+            },
+            "use_adaptive_dt": {
+              "type": "boolean",
+              "default": false
+            },
+            "use_electric_field": {
+              "type": "boolean",
+              "default": true
+            },
+            "use_magnetic_field": {
+              "type": "boolean",
+              "default": true
+            },
+            "method": {
+              "type": "string",
+              "enum": [
+                "octree"
+              ],
+              "default": "octree"
+            },
+            "executable": {
+              "type": "string",
+              "minLength": 1,
+              "default": "vdsolverf-batch"
+            },
+            "scout_bins": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "integer",
+                "minimum": 2
+              },
+              "default": [
+                9,
+                9,
+                9
+              ]
+            }
+          },
+          "description": "Prepare-only batch solver controls; dt defaults to EMSES tmgrid.dt."
+        },
         "psi_grid": {
           "$ref": "#/definitions/numberArray",
           "description": "Dust surface-potential grid in volts for current sampling."
@@ -406,6 +618,19 @@
       "description": "Optional automatic velocity-range hints for vdist jobs.",
       "additionalProperties": false,
       "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "thermal",
+            "manual"
+          ],
+          "default": "thermal"
+        },
+        "coverage_sigma": {
+          "type": "number",
+          "minimum": 0,
+          "default": 5
+        },
         "enabled": {
           "type": "boolean",
           "description": "Enable velocity-range hint generation."
@@ -567,6 +792,11 @@
           "description": "vdist job submission settings.",
           "additionalProperties": false,
           "properties": {
+            "run_prefix": {
+              "type": "string",
+              "default": "",
+              "description": "Shell prefix before the batch executable inside job.sh, e.g. srun. Distinct from the submission launcher."
+            },
             "launcher_template": {
               "type": "string",
               "description": "Shell launcher with {job_sh}, {job_sh_q}, {job_dir}, {job_dir_q}, {name}. Required for submit unless --local."

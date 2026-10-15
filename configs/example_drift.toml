@@ -118,48 +118,61 @@ end_step = -1
 release_kernels = "products/release_kernels.h5"
 
 [vdist]
-# With pipeline.charging = "vdist", drift prepare creates grid/surface
-# aggregate jobs under prepare/jobs/ and per-target jobs.csv/runlist.csv work.
-# After drift submit writes psi,j_e,j_i CSV rows, drift build collects products.
-psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0]
-# Grid charging uses representative vdist targets by default when this is set;
-# build-kernels interpolates representative currents back to dense LUTs.
+# pipeline.charging="vdist": prepare -> submit --only vdist -> build.
+backend = "batch" # "command" keeps custom command_template/runlist wrappers.
+species = "auto" # Omit this scalar when adding [[vdist.species]] overrides.
+batch_size = 4096
+psi_grid = [-5.0, -2.5, 0.0, 2.5, 5.0] # SI volts
 max_grid_targets = 8192
 max_surface_targets = 8192
 grid_selection = "feature_stratified"
 surface_selection = "feature_stratified"
 interpolation_neighbors = 4
+# command backend only:
 # command_template = "python run_vdist_current.py --input {input_json_q} --output {output_csv_q}"
-# workdir is normally omitted; prepare uses prepare/vdist/<target>/work.
-# field_snapshot.h5 is canonical SI. When inputs/plasma.toml is available,
-# prepare defaults vdist job input/output to EMSES units for vdist-solver-fortran.
 # input_unit_system = "emses"
 # output_unit_system = "emses"
-# species_mode = "auto" # auto/per_species/combined. auto expands species entries into per-species jobs.
+# species_mode = "auto" # auto/per_species/combined
+# Batch override example (remove species="auto" above):
+# [[vdist.species]]
+# species_index = 0
+# enabled = true
+# density = 1.0e6 # SI multiplier; emission patches already contain density in F.
+
+[vdist.solver]
+executable = "vdsolverf-batch"
+method = "octree"
+# dt defaults to EMSES tmgrid.dt, in EMSES time units.
+max_step = 30000
+use_adaptive_dt = false
+scout_bins = [9, 9, 9]
+max_depth = 6
+max_samples_per_cell = 50000
+max_leaves_per_cell = 4096
+refine_threshold_rel = 1.0e-4
+edge_threshold_rel = 1.0e-4
+expand_factor = 1.5
+max_expansions = 3
+chunk_size = 16
+surface_offset = 0.5 # EMSES grid units along outward face normal
+use_electric_field = true
+use_magnetic_field = true
 
 [vdist_velocity_range]
-# Optional speed-range hint for vdist input JSON. The target speed bound is
-# propagated from a known boundary-distribution quantile by energy conservation:
-# 0.5*m*v^2 + q*phi = const, then expanded by margin_fraction/margin_speed.
+mode = "thermal" # "manual": existing speed_quantile species tables
+coverage_sigma = 5.0 # sigma = sqrt(kT/m)
+margin_fraction = 0.2
+margin_speed = 0.0 # SI m/s
+# For manual mode, or legacy command backend:
 # enabled = true
 # reference = "z_upper"
 # reference_phi_mode = "accelerating_extreme"
-# margin_fraction = 0.2
-# margin_speed = 0.0
-#
 # [[vdist_velocity_range.species]]
 # name = "electron"
 # species_index = 0
 # charge = -1.602176634e-19
 # mass = 9.1093837015e-31
 # speed_quantile = 2.0e6
-#
-# [[vdist_velocity_range.species]]
-# name = "proton"
-# species_index = 1
-# charge = 1.602176634e-19
-# mass = 1.67262192369e-27
-# speed_quantile = 1.0e5
 
 [beach_cases]
 # Number of expensive BEACH representative surface cases selected by
@@ -211,6 +224,7 @@ ohhelp_min_local_particles = 0
 # External launchers for the state-driven workflow. Set these before submit,
 # or use drift submit --local for small local jobs.
 [jobs.vdist]
+run_prefix = "" # e.g. "srun" inside an appropriate MPI allocation
 # launcher_template = "tssrun -p <partition> -t 1:00:00 --rsc p=1:t=8:c=8 bash {job_sh_q}"
 
 [jobs.beach]

@@ -405,7 +405,8 @@ contains
 
     select case (trim(section)//"."//trim(key))
     case ( &
-        "fields.plasma_toml", "fields.emses_output_directory", "charging.surface_charging_lut", &
+        "fields.plasma_toml", "fields.emses_output_directory", "fields.emses_timestep", &
+        "charging.surface_charging_lut", &
         "photoemission.current_density", "photoemission.decrease_current_according_to_incident_angle", &
         "photoemission.plasma_toml", "photoemission.species_index", "photoemission.ray_zenith_angle_deg", &
         "photoemission.ray_azimuth_angle_deg", "photoemission.periodic_raycast", &

@@ -56,7 +56,7 @@ stochastic には LUT 内の j_e/j_i が必要で、任意の j_photo も使い�
 ```bash
 drift init case2 --level 2
 cd case2
-# drift.toml: emses_output_directory、[vdist] command_template、[jobs.vdist] launcher_template を設定
+# drift.toml: emses_output_directory、[vdist.solver] executable、[jobs.vdist] launcher_template を設定
 drift prepare
 drift status
 drift submit
@@ -66,17 +66,65 @@ drift-sim drift.toml
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
-vdist wrapper は `input.json` を読み、各 target の `currents.csv` を書きます。
-DRIFT は grid/surface 各 1 個の aggregate job を投入します。
-小さなローカル検証では `drift submit --local` で順に実行できます。
+既定の `[vdist] backend = "batch"` は optional extra `pip install 'drift-simulator[vdist]'`
+（vdist-solver-fortran >= 1.8）を使います。`vdsolverf-batch` は別途ビルドして PATH に置くか、
+`[vdist.solver] executable` に指定します。species は plasma.toml から自動解決し、
+SI の `psi_grid` と thermal box を EMSES 単位に変換します。
+
+`prepare` は EMSES field bundle を `prepare/vdist/field_bundle/` に一度書き、
+(kind, species) ごとに `batch_size`（既定 4096）点へ分割します。
+`prepare/jobs/vdist_{kind}_{species_index}_{NNNN}/` に `batch.nml`, `targets.npy`,
+`psi.npy`, `input.json`, `job.sh` を保存します。surface は face 中心から外向き法線へ
+`surface_offset`（既定 0.5 grid）ずらした位置で評価します。bundle 作成前に配列容量を表示し、
+入力が不変なら再利用します。HDF5 読み込みを伴うため、KUDPC では prepare/build も計算ノードで行います。
+
+`drift submit --only vdist` は各 batch を `launcher_template` で投入します。
+`status` は batch の done/submitted/pending 件数と `.done` marker による chunk 進捗を表示します。
+全 batch の `out/summary.json` と chunk が揃ったら `build` が species 電流を SI で合算し、
+既存の feature kNN 補間で grid/surface LUT を生成します。batch は currents.csv を経由しません。
 `build` の代わりに `prepare` を再実行しても収集できます。
+
+KUDPC の小規模 serial/OpenMP 例（資源は実際のケースに合わせる）:
+
+```toml
+[vdist]
+backend = "batch"
+species = "auto"
+batch_size = 4096
+psi_grid = [-10.0, -5.0, 0.0, 5.0, 10.0] # volts
+
+[vdist.solver]
+executable = "/path/to/vdist-solver-fortran/build/batch-serial/bin/vdsolverf-batch"
+chunk_size = 16
+
+[jobs.vdist]
+run_prefix = ""
+launcher_template = "tssrun -p <queue> -t 0:40:00 --rsc p=1:t=8:c=8 bash {job_sh_q}"
+```
+
+```bash
+tssrun -p <queue> -t 0:40:00 --rsc p=1:t=8:c=8 drift prepare
+drift submit --only vdist
+drift status
+tssrun -p <queue> -t 0:40:00 --rsc p=1:t=8:c=8 drift build
+# 既に計算ノードにいる小規模検証では drift submit --only vdist --local
+```
+
+`launcher_template` は scheduler への投入、`run_prefix` は確保した資源内で executable の
+直前に置く command です（例 `srun`、環境によって `mpiexec.hydra -n 16`）。
+MPI 版では rank 数・thread 数に一致する資源を確保し、batch job script から `srun` で実行します。
+上の p=1 の例に複数 rank の mpiexec を追加しないでください。
+
+既存 wrapper を使う場合は `[vdist] backend = "command"` を明示し、`command_template` と
+`[[vdist_velocity_range.species]]` を従来通り設定します。この経路は per-target runlist/CSV と
+grid/surface 各 1 個の aggregate job を維持します。
 
 ## 最短手順: level 3（MPIEMSES3D + vdist + BEACH）
 
 ```bash
 drift init case3 --level 3
 cd case3
-# drift.toml: emses_output_directory、vdist/beach_cases の command_template、jobs.* の launcher_template を設定
+# drift.toml: emses_output_directory、vdist.solver executable、beach_cases command_template、jobs.* launcher_template を設定
 drift prepare
 drift status
 drift submit
@@ -200,3 +248,9 @@ legacy tool が生成する prepare_manifest.json は互換用です。新 workf
 検証は `drift validate --case workflow` で level 0–3 の synthetic flow を実行できます。
 小規模で 60 秒未満のため `--case all` にも含みます。実 solver の精度・scheduler 接続と
 Fortran の軌道計算は、この Python workflow 検証とは別に確認します。
+
+vdist bundle 作成で `data.inp` がない旨のエラーになる場合、古い emout が呼ぶ
+`toml2inp` と plasma.toml の互換性を確認してください。この環境の emout 2.16 の converter は
+`[[species]] label` を受け付けません。合成 batch 検証は省略可能な label を使わず、
+EMSES の診断間隔 ifdiag と熱速度・qm を含めています。元データに必要な field HDF5 がない場合は、
+対応する use_electric_field / use_magnetic_field の設定も確認します。

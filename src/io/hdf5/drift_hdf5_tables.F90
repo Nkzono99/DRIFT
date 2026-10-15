@@ -3,6 +3,7 @@ module drift_hdf5_tables
   use drift_hdf5_common, only: link_exists, read_int32_1d_dataset, read_node_size_dataset, &
     read_node_size_row_blocks_dataset, read_real64_1d_dataset, read_real64_2d_dataset, &
     read_real64_2d_row_blocks_dataset, read_optional_string_attribute, require_ok
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use drift_kinds, only: dp
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_LaunchTable
   implicit none
@@ -66,18 +67,7 @@ contains
   subroutine reset_charging_table(table)
     type(t_ChargingTable), intent(inout) :: table
 
-    table%enabled = .false.
-    table%shape = [0, 0, 0]
-    table%nsize = 0
-    table%lower = 0.0_dp
-    table%spacing = 1.0_dp
-    table%ohhelp_layout = .false.
-    table%ohhelp_lower = [0, 0, 0]
-    table%ohhelp_upper = [-1, -1, -1]
-    table%ohhelp_nspec = 0
-    if (allocated(table%psi_eq)) deallocate (table%psi_eq)
-    if (allocated(table%tau_q)) deallocate (table%tau_q)
-    if (allocated(table%charging_ohhelp)) deallocate (table%charging_ohhelp)
+    table = t_ChargingTable()
   end subroutine reset_charging_table
 
   subroutine read_release_kernel_sampler_hdf5( &
@@ -513,12 +503,16 @@ contains
     end do
   end function find_integer_slot
 
-  subroutine read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table)
+  subroutine read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table, charging_mode)
     use HDF5
     character(len=*), intent(in) :: lut_path
     character(len=*), intent(in) :: release_path
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_ChargingTable), intent(inout) :: table
+    character(len=*), intent(in), optional :: charging_mode
+    character(len=32) :: mode
+    logical :: need_currents
+    real(dp), allocatable :: status(:, :)
     integer(HID_T) :: lut_file
     integer(HID_T) :: release_file
     integer :: hdferr
@@ -526,7 +520,6 @@ contains
     real(dp), allocatable :: j_e(:, :)
     real(dp), allocatable :: j_i(:, :)
     real(dp), allocatable :: j_photo(:, :)
-    real(dp), allocatable :: j_total(:, :)
     real(dp), allocatable :: net_current_density(:, :)
     real(dp), allocatable :: psi_eq(:, :)
     real(dp), allocatable :: tau_q(:, :)
@@ -534,7 +527,11 @@ contains
     integer :: nnode
     integer :: nsize
 
+    mode = "equilibrium"
+    if (present(charging_mode)) mode = charging_mode
+    need_currents = mode == "current_balance" .or. mode == "stochastic"
     call reset_charging_table(table)
+    if (mode == "fixed" .or. mode == "explicit") return
     if (.not. field_grid%enabled) return
     if (len_trim(lut_path) == 0 .or. len_trim(release_path) == 0) return
 
@@ -544,19 +541,6 @@ contains
     call require_ok(hdferr, "h5fopen_f("//trim(lut_path)//")")
     call h5fopen_f(trim(release_path), H5F_ACC_RDONLY_F, release_file, hdferr)
     call require_ok(hdferr, "h5fopen_f("//trim(release_path)//")")
-    call read_real64_1d_dataset(lut_file, "/charging_lut/psi_grid", psi_grid)
-    call read_real64_2d_dataset(lut_file, "/charging_lut/j_e", j_e)
-    call read_real64_2d_dataset(lut_file, "/charging_lut/j_i", j_i)
-    if (link_exists(lut_file, "/charging_lut/j_photo")) then
-      call read_real64_2d_dataset(lut_file, "/charging_lut/j_photo", j_photo)
-    else
-      allocate (j_photo(0, 0))
-    end if
-    if (link_exists(lut_file, "/charging_lut/j_total")) then
-      call read_real64_2d_dataset(lut_file, "/charging_lut/j_total", j_total)
-    else
-      allocate (j_total(0, 0))
-    end if
     if (link_exists(lut_file, "/charging_lut/psi_eq")) then
       call read_node_size_dataset(lut_file, "/charging_lut/psi_eq", psi_eq)
     else
@@ -566,6 +550,31 @@ contains
       call read_node_size_dataset(lut_file, "/charging_lut/tau_Q", tau_q)
     else
       allocate (tau_q(0, 0))
+    end if
+    if (need_currents .or. size(psi_eq, 1) == 0) then
+      call read_real64_1d_dataset(lut_file, "/charging_lut/psi_grid", psi_grid)
+      if (size(psi_grid) < 2) error stop "charging psi_grid needs at least two points"
+      if (any(.not. ieee_is_finite(psi_grid))) error stop "charging psi_grid must be finite"
+      if (any(psi_grid(2:) <= psi_grid(:size(psi_grid)-1))) error stop "charging psi_grid must increase"
+      if (mode /= "stochastic" .and. link_exists(lut_file, "/charging_lut/j_total")) then
+        call read_real64_2d_dataset(lut_file, "/charging_lut/j_total", net_current_density)
+      else
+        call read_real64_2d_dataset(lut_file, "/charging_lut/j_e", j_e)
+        call read_real64_2d_dataset(lut_file, "/charging_lut/j_i", j_i)
+        if (any(shape(j_e) /= shape(j_i))) error stop "charging current shapes differ"
+        net_current_density = j_e + j_i
+        if (link_exists(lut_file, "/charging_lut/j_photo")) then
+          call read_real64_2d_dataset(lut_file, "/charging_lut/j_photo", j_photo)
+          if (any(shape(j_photo) /= shape(j_e))) error stop "charging photo current shape differs"
+          net_current_density = net_current_density + j_photo
+        end if
+      end if
+    else
+      allocate (psi_grid(0), net_current_density(0, 0))
+    end if
+    if (need_currents .and. link_exists(lut_file, "/charging_lut/equilibrium_status")) then
+      call read_node_size_dataset(lut_file, "/charging_lut/equilibrium_status", status)
+      table%equilibrium_status = status(:, 1)
     end if
     call read_real64_1d_dataset(release_file, "/release/radius", radius)
     call h5fclose_f(release_file, hdferr)
@@ -577,27 +586,55 @@ contains
 
     nnode = product(field_grid%shape)
     nsize = size(radius)
-    if (size(j_e, 1) < nnode .or. size(j_i, 1) < nnode) error stop "charging_lut node count is smaller than field grid"
-    allocate (net_current_density(nnode, size(psi_grid)))
-    if (size(j_total, 1) >= nnode) then
-      net_current_density = j_total(1:nnode, :)
-    else
-      net_current_density = j_e(1:nnode, :) + j_i(1:nnode, :)
-      if (size(j_photo, 1) >= nnode) net_current_density = net_current_density + j_photo(1:nnode, :)
-    end if
     call assign_charging_table( &
       psi_grid, net_current_density, psi_eq, tau_q, field_grid%shape, field_grid%lower, field_grid%spacing, nsize, &
       table &
     )
+    if (need_currents) then
+      if (any(.not. ieee_is_finite(net_current_density))) error stop "charging currents must be finite"
+      if (size(net_current_density, 1) /= nnode) error stop "charging current node count mismatch"
+      if (size(net_current_density, 2) /= size(psi_grid)) error stop "charging current psi count mismatch"
+      if (allocated(table%equilibrium_status)) then
+        if (size(table%equilibrium_status) /= nnode) error stop "charging status node count mismatch"
+        if (any(.not. ieee_is_finite(table%equilibrium_status))) error stop "charging status must be finite"
+      end if
+      table%psi_grid = psi_grid
+      if (mode == "stochastic") then
+        if (any(.not. ieee_is_finite(j_e)) .or. any(.not. ieee_is_finite(j_i))) &
+          error stop "stochastic species currents must be finite"
+        if (any(j_e > 0.0_dp) .or. any(j_i < 0.0_dp)) error stop "stochastic currents require j_e<=0, j_i>=0"
+        if (allocated(j_photo)) then
+          if (any(.not. ieee_is_finite(j_photo))) error stop "photo current must be finite"
+          if (any(j_photo < 0.0_dp)) error stop "stochastic requires j_photo>=0"
+          allocate (table%currents(nnode, size(psi_grid), 3))
+          table%currents(:, :, 3) = j_photo
+        else
+          allocate (table%currents(nnode, size(psi_grid), 2))
+        end if
+        table%currents(:, :, 1) = j_e
+        table%currents(:, :, 2) = j_i
+      else
+        allocate (table%currents(nnode, size(psi_grid), 1))
+        table%currents(:, :, 1) = net_current_density
+      end if
+      if (.not. allocated(table%equilibrium_status)) then
+        allocate (table%equilibrium_status(nnode))
+        table%equilibrium_status = 0.0_dp
+      end if
+    end if
   end subroutine read_charging_lut_table_hdf5
 
-  subroutine read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, table, include_ghost)
+  subroutine read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, table, include_ghost, charging_mode)
     use HDF5
     character(len=*), intent(in) :: lut_path
     character(len=*), intent(in) :: release_path
     type(t_FieldGrid), intent(in) :: field_grid
     type(t_SpatialDecomposition), intent(in) :: decomp
     type(t_ChargingTable), intent(inout) :: table
+    character(len=*), intent(in), optional :: charging_mode
+    character(len=32) :: mode
+    logical :: need_currents
+    real(dp), allocatable :: status(:, :)
     logical, intent(in), optional :: include_ghost
     integer(HID_T) :: lut_file
     integer(HID_T) :: release_file
@@ -606,7 +643,6 @@ contains
     real(dp), allocatable :: j_e(:, :)
     real(dp), allocatable :: j_i(:, :)
     real(dp), allocatable :: j_photo(:, :)
-    real(dp), allocatable :: j_total(:, :)
     real(dp), allocatable :: net_current_density(:, :)
     real(dp), allocatable :: psi_eq(:, :)
     real(dp), allocatable :: tau_q(:, :)
@@ -619,7 +655,11 @@ contains
     real(dp) :: local_lower(3)
     logical :: with_ghost
 
+    mode = "equilibrium"
+    if (present(charging_mode)) mode = charging_mode
+    need_currents = mode == "current_balance" .or. mode == "stochastic"
     call reset_charging_table(table)
+    if (mode == "fixed" .or. mode == "explicit") return
     if (.not. field_grid%enabled) return
     if (len_trim(lut_path) == 0 .or. len_trim(release_path) == 0) return
     if (any(decomp%global_shape /= field_grid%shape)) error stop "charging_lut spatial decomposition shape mismatch"
@@ -642,19 +682,6 @@ contains
     call require_ok(hdferr, "h5fopen_f("//trim(lut_path)//")")
     call h5fopen_f(trim(release_path), H5F_ACC_RDONLY_F, release_file, hdferr)
     call require_ok(hdferr, "h5fopen_f("//trim(release_path)//")")
-    call read_real64_1d_dataset(lut_file, "/charging_lut/psi_grid", psi_grid)
-    call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_e", decomp, with_ghost, j_e)
-    call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_i", decomp, with_ghost, j_i)
-    if (link_exists(lut_file, "/charging_lut/j_photo")) then
-      call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_photo", decomp, with_ghost, j_photo)
-    else
-      allocate (j_photo(0, 0))
-    end if
-    if (link_exists(lut_file, "/charging_lut/j_total")) then
-      call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_total", decomp, with_ghost, j_total)
-    else
-      allocate (j_total(0, 0))
-    end if
     if (link_exists(lut_file, "/charging_lut/psi_eq")) then
       call read_spatial_node_size_dataset(lut_file, "/charging_lut/psi_eq", decomp, with_ghost, psi_eq)
     else
@@ -664,6 +691,31 @@ contains
       call read_spatial_node_size_dataset(lut_file, "/charging_lut/tau_Q", decomp, with_ghost, tau_q)
     else
       allocate (tau_q(0, 0))
+    end if
+    if (need_currents .or. size(psi_eq, 1) == 0) then
+      call read_real64_1d_dataset(lut_file, "/charging_lut/psi_grid", psi_grid)
+      if (size(psi_grid) < 2) error stop "charging psi_grid needs at least two points"
+      if (any(.not. ieee_is_finite(psi_grid))) error stop "charging psi_grid must be finite"
+      if (any(psi_grid(2:) <= psi_grid(:size(psi_grid)-1))) error stop "charging psi_grid must increase"
+      if (mode /= "stochastic" .and. link_exists(lut_file, "/charging_lut/j_total")) then
+        call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_total", decomp, with_ghost, net_current_density)
+      else
+        call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_e", decomp, with_ghost, j_e)
+        call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_i", decomp, with_ghost, j_i)
+        if (any(shape(j_e) /= shape(j_i))) error stop "charging current shapes differ"
+        net_current_density = j_e + j_i
+        if (link_exists(lut_file, "/charging_lut/j_photo")) then
+          call read_spatial_node_psi_dataset(lut_file, "/charging_lut/j_photo", decomp, with_ghost, j_photo)
+          if (any(shape(j_photo) /= shape(j_e))) error stop "charging photo current shape differs"
+          net_current_density = net_current_density + j_photo
+        end if
+      end if
+    else
+      allocate (psi_grid(0), net_current_density(0, 0))
+    end if
+    if (need_currents .and. link_exists(lut_file, "/charging_lut/equilibrium_status")) then
+      call read_spatial_node_size_dataset(lut_file, "/charging_lut/equilibrium_status", decomp, with_ghost, status)
+      table%equilibrium_status = status(:, 1)
     end if
     call read_real64_1d_dataset(release_file, "/release/radius", radius)
     call h5fclose_f(release_file, hdferr)
@@ -675,18 +727,42 @@ contains
 
     nnode = product(extent)
     nsize = size(radius)
-    if (size(j_e, 1) /= nnode .or. size(j_i, 1) /= nnode) error stop "charging_lut spatial node count mismatch"
-    allocate (net_current_density(nnode, size(psi_grid)))
-    if (size(j_total, 1) == nnode) then
-      net_current_density = j_total
-    else
-      net_current_density = j_e + j_i
-      if (size(j_photo, 1) == nnode) net_current_density = net_current_density + j_photo
-    end if
     local_lower = field_grid%lower + field_grid%spacing * real(lower - 1, dp)
     call assign_charging_table( &
       psi_grid, net_current_density, psi_eq, tau_q, extent, local_lower, field_grid%spacing, nsize, table &
     )
+    if (need_currents) then
+      if (any(.not. ieee_is_finite(net_current_density))) error stop "charging currents must be finite"
+      if (size(net_current_density, 1) /= nnode) error stop "charging current node count mismatch"
+      if (size(net_current_density, 2) /= size(psi_grid)) error stop "charging current psi count mismatch"
+      if (allocated(table%equilibrium_status)) then
+        if (size(table%equilibrium_status) /= nnode) error stop "charging status node count mismatch"
+        if (any(.not. ieee_is_finite(table%equilibrium_status))) error stop "charging status must be finite"
+      end if
+      table%psi_grid = psi_grid
+      if (mode == "stochastic") then
+        if (any(.not. ieee_is_finite(j_e)) .or. any(.not. ieee_is_finite(j_i))) &
+          error stop "stochastic species currents must be finite"
+        if (any(j_e > 0.0_dp) .or. any(j_i < 0.0_dp)) error stop "stochastic currents require j_e<=0, j_i>=0"
+        if (allocated(j_photo)) then
+          if (any(.not. ieee_is_finite(j_photo))) error stop "photo current must be finite"
+          if (any(j_photo < 0.0_dp)) error stop "stochastic requires j_photo>=0"
+          allocate (table%currents(nnode, size(psi_grid), 3))
+          table%currents(:, :, 3) = j_photo
+        else
+          allocate (table%currents(nnode, size(psi_grid), 2))
+        end if
+        table%currents(:, :, 1) = j_e
+        table%currents(:, :, 2) = j_i
+      else
+        allocate (table%currents(nnode, size(psi_grid), 1))
+        table%currents(:, :, 1) = net_current_density
+      end if
+      if (.not. allocated(table%equilibrium_status)) then
+        allocate (table%equilibrium_status(nnode))
+        table%equilibrium_status = 0.0_dp
+      end if
+    end if
   end subroutine read_charging_lut_table_hdf5_spatial
 
   subroutine read_spatial_node_psi_dataset(file_id, dataset, decomp, include_ghost, data)
@@ -784,8 +860,10 @@ contains
     real(dp) :: psi
 
     nnode = product(shape)
-    if (size(net_current_density, 1) < nnode) error stop "charging_lut node count is smaller than field grid"
-    if (size(net_current_density, 2) /= size(psi_grid)) error stop "charging_lut psi axis mismatch"
+    if (size(psi_eq, 1) < nnode) then
+      if (size(net_current_density, 1) < nnode) error stop "charging_lut node count is smaller than field grid"
+      if (size(net_current_density, 2) /= size(psi_grid)) error stop "charging_lut psi axis mismatch"
+    end if
     allocate (table%psi_eq(nnode * nsize), table%tau_q(nnode * nsize))
     table%shape = shape
     table%nsize = nsize

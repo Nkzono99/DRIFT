@@ -128,6 +128,11 @@ module drift_simulation_types
     integer :: ohhelp_nspec = 0
     real(dp), allocatable :: psi_eq(:)
     real(dp), allocatable :: tau_q(:)
+    ! Currents are SI A/m2 per projected area, independent of size_bin.
+    ! Components: total (current_balance), or electron, ion[, photo] (stochastic).
+    real(dp), allocatable :: psi_grid(:)
+    real(dp), allocatable :: currents(:, :, :)
+    real(dp), allocatable :: equilibrium_status(:)
     real(dp), allocatable :: charging_ohhelp(:, :, :, :)
   end type t_ChargingTable
 

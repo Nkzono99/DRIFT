@@ -199,10 +199,12 @@ contains
     call require_hdf5_ok(hdferr, "h5close_f")
   end subroutine write_minimal_release_kernel
 
-  subroutine write_minimal_charging_lut(path, nnode)
+  subroutine write_minimal_charging_lut(path, nnode, transient)
     use HDF5
     character(len=*), intent(in) :: path
     integer, intent(in) :: nnode
+    logical, intent(in), optional :: transient
+    logical :: use_transient
     integer(HID_T) :: file_id
     integer(HID_T) :: group_id
     integer :: hdferr
@@ -212,6 +214,8 @@ contains
     real(dp), allocatable :: tau_q(:, :)
     integer :: node
 
+    use_transient = .false.
+    if (present(transient)) use_transient = transient
     if (nnode <= 0) error stop "minimal charging_lut nnode must be positive"
     psi_grid = [-1.0_dp, 0.0_dp, 1.0_dp]
     allocate (currents(nnode, 3), psi_eq(nnode, 1), tau_q(nnode, 1))
@@ -231,8 +235,18 @@ contains
     call h5gcreate_f(file_id, "charging_lut", group_id, hdferr)
     call require_hdf5_ok(hdferr, "h5gcreate_f(charging_lut)")
     call write_real64_1d_dataset(group_id, "psi_grid", psi_grid)
-    call write_real64_2d_dataset(group_id, "j_e", -currents)
-    call write_real64_2d_dataset(group_id, "j_i", currents)
+    if (use_transient) then
+      do node = 1, nnode
+        psi_eq(node, 1) = -0.1_dp*real(node, dp)
+        currents(node, :) = 1.0e-6_dp*(psi_eq(node, 1)-psi_grid)
+      end do
+      call write_real64_2d_dataset(group_id, "j_total", currents)
+      call write_real64_2d_dataset(group_id, "j_e", -2.0e-6_dp+0.0_dp*currents)
+      call write_real64_2d_dataset(group_id, "j_i", 2.0e-6_dp+currents)
+    else
+      call write_real64_2d_dataset(group_id, "j_e", -currents)
+      call write_real64_2d_dataset(group_id, "j_i", currents)
+    end if
     call write_real64_2d_dataset(group_id, "psi_eq", psi_eq)
     call write_real64_2d_dataset(group_id, "tau_Q", tau_q)
     call h5gclose_f(group_id, hdferr)

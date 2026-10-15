@@ -1,4 +1,5 @@
 module drift_simulator
+  use drift_charging_transient, only: reset_charging_diagnostics
   use drift_config, only: t_DriftConfig
   use drift_domain_decomposition, only: initialize_spatial_decomposition, t_SpatialDecomposition
   use drift_field, only: t_UniformField
@@ -174,6 +175,7 @@ contains
     if (launch_table%enabled) then
       if (launch_table%total_rate <= 0.0_dp) local_macro_particles_per_step = 0
     end if
+    call reset_charging_diagnostics()
     call validate_charging_lut_if_required(config, field_grid)
     size_bin_count = configured_size_bin_count(launch_table)
     if (config%force_image .or. config%force_near_surface) then
@@ -218,7 +220,8 @@ contains
       ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
       global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
       ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
-      charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
+      charging_mode=trim(config%charging_mode), charging_lut_path=trim(config%charging_lut), &
+      release_kernel_path=trim(config%source_release_kernel), &
       broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
     )
     output_particle_count = 0
@@ -285,7 +288,8 @@ contains
             ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
             global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
             ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
-            charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
+            charging_mode=trim(config%charging_mode), charging_lut_path=trim(config%charging_lut), &
+            release_kernel_path=trim(config%source_release_kernel), &
             broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
           )
           ohhelp_regions%flux(OHHELP_PRIMARY) = flux
@@ -362,7 +366,8 @@ contains
           ohhelp_regions, ownership_field_grid%shape, config%parallel_nodes, ohhelp_state%sdid, ohhelp_state%sdoms, &
           global_field_grid, t_ChargingTable(), flux_template, finbound_geometry, &
           ghost_width=1, include_ghost=.true., field_snapshot_path=trim(config%field_snapshot), &
-          charging_lut_path=trim(config%charging_lut), release_kernel_path=trim(config%source_release_kernel), &
+          charging_mode=trim(config%charging_mode), charging_lut_path=trim(config%charging_lut), &
+          release_kernel_path=trim(config%source_release_kernel), &
           broadcast_secondary=.true., ohhelp_fsizes=ohhelp_state%fsizes, ohhelp_nspec=ohhelp_state%nspec &
         )
         ohhelp_regions%flux(OHHELP_PRIMARY) = flux
@@ -578,10 +583,10 @@ contains
 
     if (.not. charging_mode_requires_lut(config)) return
     if (.not. field_grid%enabled) then
-      error stop "charging.mode equilibrium/relaxation requires charging_lut, release_kernels, and field_snapshot"
+      error stop "selected charging.mode requires charging_lut, release_kernels, and field_snapshot"
     end if
     if (len_trim(config%charging_lut) == 0 .or. len_trim(config%source_release_kernel) == 0) then
-      error stop "charging.mode equilibrium/relaxation requires charging_lut, release_kernels, and field_snapshot"
+      error stop "selected charging.mode requires charging_lut, release_kernels, and field_snapshot"
     end if
     inquire (file=trim(config%charging_lut), exist=lut_exists)
     if (.not. lut_exists) error stop "charging.charging_lut was configured but the file does not exist"
@@ -594,7 +599,8 @@ contains
     character(len=32) :: mode
 
     mode = trim(config%charging_mode)
-    required = mode == "equilibrium" .or. mode == "relaxation"
+    required = mode == "equilibrium" .or. mode == "relaxation" .or. &
+      mode == "current_balance" .or. mode == "stochastic"
   end function charging_mode_requires_lut
 
   subroutine read_surface_mesh_if_available(path, surface_mesh)
@@ -690,6 +696,10 @@ contains
         if (allocated(regions%charging_table(ps)%tau_q)) storage_size(ps) = storage_size(ps) + &
           size(regions%charging_table(ps)%tau_q)
       end if
+      if (allocated(regions%charging_table(ps)%currents)) storage_size(ps) = storage_size(ps) + &
+        size(regions%charging_table(ps)%currents)
+      if (allocated(regions%charging_table(ps)%equilibrium_status)) storage_size(ps) = storage_size(ps) + &
+        size(regions%charging_table(ps)%equilibrium_status)
     end do
   end function ohhelp_charging_storage_size
 

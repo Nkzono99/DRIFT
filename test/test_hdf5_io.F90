@@ -705,6 +705,14 @@ contains
     call assert_close("charging contract tau node2 size2", table%tau_q(4), 5.0_dp)
     call assert_close("charging contract tau node1 size3", table%tau_q(5), 3.0_dp)
     call assert_close("charging contract tau node2 size3", table%tau_q(6), 6.0_dp)
+    call assert_true("full equilibrium retains no currents", .not. allocated(table%currents))
+    call read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table, charging_mode="current_balance")
+    call assert_true("full transient read currents", allocated(table%currents))
+    call assert_equal_int("full transient npsi", size(table%currents, 2), 3)
+    call read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table, charging_mode="stochastic")
+    call assert_equal_int("stochastic missing photo has two components", size(table%currents, 3), 2)
+    call read_charging_lut_table_hdf5(lut_path, release_path, field_grid, table, charging_mode="fixed")
+    call assert_true("fixed reads no currents", .not. allocated(table%currents))
   end subroutine test_python_charging_lut_full_read_contract
 
   character(len=256) function python_executable() result(command)
@@ -733,6 +741,7 @@ contains
     type(t_SpatialDecomposition) :: decomp
     type(t_ChargingTable) :: table
     type(t_ChargingTable) :: partial_table
+    type(t_ChargingTable) :: current_table, stochastic_table
     integer :: unit
     integer :: exitstat
     integer :: nodes(3)
@@ -752,6 +761,8 @@ contains
     write (unit, "(A)") "    c.create_dataset('j_i', data=np.zeros((nnode, 3), dtype=np.float64))"
     write (unit, "(A)") "    c.create_dataset('psi_eq', data=np.stack([node, 1000.0 + node], axis=1))"
     write (unit, "(A)") "    c.create_dataset('tau_Q', data=10.0 + node)"
+    write (unit, "(A)") "    c.create_dataset('j_photo', data=np.full((nnode, 3), 0.25))"
+    write (unit, "(A)") "    c.create_dataset('equilibrium_status', data=(node % 3).astype(np.int32))"
     write (unit, "(A)") "with h5py.File('"//release_path//"', 'w') as f:"
     write (unit, "(A)") "    r = f.create_group('release')"
     write (unit, "(A)") "    r.create_dataset('radius', data=np.array([1.0e-6, 2.0e-6], dtype=np.float64))"
@@ -794,6 +805,36 @@ contains
     call assert_close("partial spatial charging last psi", partial_table%psi_eq(8), 22.0_dp)
     call assert_close("partial spatial charging size 2", partial_table%psi_eq(9), 1005.0_dp)
     call assert_close("partial spatial charging first tau", partial_table%tau_q(1), 15.0_dp)
+    call assert_true("equilibrium retains no current arrays", .not. allocated(table%currents))
+    call read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, current_table, &
+      include_ghost=.false., charging_mode="current_balance")
+    call assert_equal_int("transient local nodes", size(current_table%currents, 1), 8)
+    call assert_equal_int("transient psi dimension", size(current_table%currents, 2), 3)
+    call assert_equal_int("transient only total current", size(current_table%currents, 3), 1)
+    call assert_close("transient current summed species", current_table%currents(1, 1, 1), -0.75_dp)
+    call assert_close("transient local status first", current_table%equilibrium_status(1), 2.0_dp)
+    call assert_close("transient local status last", current_table%equilibrium_status(8), 1.0_dp)
+    call read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, stochastic_table, &
+      include_ghost=.false., charging_mode="stochastic")
+    call assert_equal_int("stochastic three species arrays", size(stochastic_table%currents, 3), 3)
+    call assert_close("stochastic photo current", stochastic_table%currents(1, 3, 3), 0.25_dp)
+    ! j_total takes precedence, and missing species are never opened in this mode.
+    open (newunit=unit, file=script_path, status="replace", action="write")
+    write (unit, "(A)") "import h5py, numpy as np"
+    write (unit, "(A)") "with h5py.File('"//lut_path//"', 'a') as f:"
+    write (unit, "(A)") "    c = f['charging_lut']"
+    write (unit, "(A)") "    del c['j_e']; del c['j_i']; del c['j_photo']"
+    write (unit, "(A)") "    c['j_total'] = np.arange(24.)[:, None] + np.array([-1., 0., 1.])[None, :]"
+    close (unit)
+    call execute_command_line(trim(python_executable())//" "//script_path, exitstat=exitstat)
+    call assert_equal_int("create total-only charging fixture", exitstat, 0)
+    call read_charging_lut_table_hdf5_spatial(lut_path, release_path, field_grid, decomp, current_table, &
+      include_ghost=.false., charging_mode="current_balance")
+    call assert_close("total-only local first current", current_table%currents(1, 1, 1), 4.0_dp)
+    call assert_close("total-only local last current", current_table%currents(8, 3, 1), 23.0_dp)
+    call read_charging_lut_table_hdf5(lut_path, release_path, field_grid, current_table, &
+      charging_mode="current_balance")
+    call assert_close("total-only full node psi orientation", current_table%currents(24, 3, 1), 24.0_dp)
   end subroutine test_spatial_charging_lut_read
 
 end program test_hdf5_io

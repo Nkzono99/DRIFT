@@ -31,12 +31,12 @@ magnetic = [0.0, 0.0, 0.0]
 density = 3000.0
 
 [charging]
-# "equilibrium" sets Q=Q_eq(x) each step. "relaxation" evolves
-# dQ/dt=(Q_eq-Q)/tau_Q when charging_lut.h5 provides tau_Q.
-# "explicit" keeps the release charge fixed and does not add runtime currents.
-# Use "equilibrium" or "relaxation" only when charging_lut, release_kernels,
-# and field_snapshot are available.
+# "current_balance" integrates the LUT currents (backward Euler with a stiff limit).
+# "stochastic" samples electron/ion/photo arrival counts; controls below.
+# "equilibrium" sets Q=Q_eq; "relaxation" retains the legacy exponential model.
+# LUT modes require charging_lut, release_kernels, and field_snapshot.
 mode = "fixed"
+stochastic_max_mean_per_substep = 0.25
 # charging_lut = "inputs/charging_lut.h5"
 # surface_charging_lut = "inputs/surface_charging_lut.h5"
 
@@ -201,7 +201,7 @@ ohhelp_capacity_percent = 10
 # Minimum local pbuf capacity. Leave 0 for automatic sizing.
 ohhelp_min_local_particles = 0
 
-# Level 1: set pipeline.charging="oml_maxwell" and charging.mode="equilibrium",
+# Level 1: set pipeline.charging="oml_maxwell" and charging.mode="current_balance",
 # then point charging_lut at products/charging_lut.h5.
 # [oml]
 # species = "auto"

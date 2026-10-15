@@ -118,7 +118,7 @@ def workspace_templates(level: int) -> tuple[str, str]:
         field_options='' if level == 0 else
         '# Set the finished MPIEMSES3D simulation root before drift prepare.\n'
         'emses_output_directory = ""\nplasma_toml = "inputs/plasma.toml"\n',
-        mode="fixed" if level == 0 else "equilibrium",
+        mode="fixed" if level == 0 else "current_balance",
         charging_paths='' if level == 0 else
         'charging_lut = "products/charging_lut.h5"\n'
         'surface_charging_lut = "products/surface_charging_lut.h5"\n',

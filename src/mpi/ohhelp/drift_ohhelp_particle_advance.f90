@@ -1,4 +1,5 @@
 module drift_ohhelp_particle_advance
+  use drift_charging_transient, only: advance_transient_charge
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: first_finbound_intersection, t_FinboundCollisionGeometry
   use drift_kinds, only: dp
@@ -75,7 +76,8 @@ contains
     velocity = step_velocity_to_si_velocity(units, step_velocity)
     new_coordinate = old_coordinate + step_velocity
 
-    call update_ohhelp_particle_charge(packed_particle, charging_table, charging_mode, ownership_field_grid, new_coordinate, dt)
+    call update_ohhelp_particle_charge(packed_particle, charging_table, charging_mode, ownership_field_grid, new_coordinate, dt, &
+      options%stochastic_max_mean_per_substep)
     electric = electric_at_grid_coordinate(field, field_grid, ownership_field_grid, new_coordinate)
     if (.not. options%electrostatic_enabled) electric = 0.0_dp
 
@@ -211,13 +213,14 @@ contains
     end if
   end subroutine advance_ohhelp_particle_state
 
-  subroutine update_ohhelp_particle_charge(particle, charging_table, charging_mode, reference_grid, coordinate, dt)
+  subroutine update_ohhelp_particle_charge(particle, charging_table, charging_mode, reference_grid, coordinate, dt, max_mean)
     type(oh_particle), intent(inout) :: particle
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
     type(t_FieldGrid), intent(in) :: reference_grid
     real(dp), intent(in) :: coordinate(3)
-    real(dp), intent(in) :: dt
+    real(dp), intent(in) :: dt, max_mean
+    real(dp) :: position(3)
     real(dp) :: psi_eq
     real(dp) :: tau_q
     real(dp) :: q_eq
@@ -227,7 +230,11 @@ contains
     call charging_values_at_grid_coordinate(charging_table, reference_grid, coordinate, particle%size_bin, psi_eq, tau_q)
     q_eq = equilibrium_charge_for_radius(particle%radius, psi_eq)
     mode = trim(charging_mode)
-    if (mode == "equilibrium") then
+    if (mode == "current_balance" .or. mode == "stochastic") then
+      position = reference_grid%lower + reference_grid%spacing*coordinate
+      call advance_transient_charge(particle%charge, particle%radius, charging_table, position, &
+        psi_eq, mode, dt, max_mean)
+    else if (mode == "equilibrium") then
       particle%charge = q_eq
     else if (mode == "relaxation") then
       if (tau_q <= 0.0_dp) then

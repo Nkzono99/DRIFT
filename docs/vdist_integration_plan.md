@@ -420,3 +420,9 @@ level 2 は `[pipeline] charging = "vdist"` に変えて `prepare` / `submit` / 
   `prepare_manifest.json` の形式変更は version を上げる。
 - **メモリ**: octree の sample 配列はコア内で積算して捨てる。`max_samples_per_cell * chunk_size`
   の上限で `chunk_size` を決める。
+
+- **dense charging LUT のスケーリング（Phase 6 の残課題）**: `[node, psi]` 電流配列は
+  row-block local read と OhHelp secondary refresh で rank ごとの複製を避けるが、
+  常駐量は `nodes_local * npsi * 8 bytes * 配列数`、総量は全 node 数に比例する。
+  very large grid ではディスク量・総メモリともスケールしない。代表点/疎表現、
+  圧縮、chunk cache 等の代替表現と reader の設計を今後検討する。

@@ -105,7 +105,7 @@ contains
   subroutine refresh_ohhelp_region_inputs( &
     regions, global_shape, nodes, sdid, sdoms, field_grid, charging_table, flux, finbound_geometry, ghost_width, &
     include_ghost, field_snapshot_path, charging_lut_path, release_kernel_path, broadcast_secondary, ohhelp_fsizes, &
-    ohhelp_nspec &
+    ohhelp_nspec, charging_mode &
   )
     type(t_OhhelpRegionSet), intent(inout) :: regions
     integer, intent(in) :: global_shape(3)
@@ -124,6 +124,7 @@ contains
     logical, intent(in), optional :: broadcast_secondary
     integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
     integer, intent(in), optional :: ohhelp_nspec
+    character(len=*), intent(in), optional :: charging_mode
     logical :: use_broadcast
     integer :: ps
 
@@ -137,13 +138,13 @@ contains
       regions, nodes, sdid, field_grid, charging_table, flux, finbound_geometry, include_ghost=include_ghost, &
       field_snapshot_path=field_snapshot_path, charging_lut_path=charging_lut_path, &
       release_kernel_path=release_kernel_path, broadcast_secondary=use_broadcast, ohhelp_fsizes=ohhelp_fsizes, &
-      ohhelp_nspec=ohhelp_nspec &
+      ohhelp_nspec=ohhelp_nspec, charging_mode=charging_mode &
     )
   end subroutine refresh_ohhelp_region_inputs
 
   subroutine slice_ohhelp_region_inputs( &
     regions, nodes, sdid, field_grid, charging_table, flux, finbound_geometry, include_ghost, field_snapshot_path, &
-    charging_lut_path, release_kernel_path, broadcast_secondary, ohhelp_fsizes, ohhelp_nspec &
+    charging_lut_path, release_kernel_path, broadcast_secondary, ohhelp_fsizes, ohhelp_nspec, charging_mode &
   )
     type(t_OhhelpRegionSet), intent(inout) :: regions
     integer, intent(in) :: nodes(3)
@@ -159,6 +160,7 @@ contains
     logical, intent(in), optional :: broadcast_secondary
     integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
     integer, intent(in), optional :: ohhelp_nspec
+    character(len=*), intent(in), optional :: charging_mode
     logical :: with_ghost
     logical :: use_broadcast
     integer :: ps
@@ -175,7 +177,7 @@ contains
       )
       call load_ohhelp_region_charging_input( &
         ps, regions, field_grid, charging_table, with_ghost, use_broadcast, charging_lut_path, release_kernel_path, &
-        ohhelp_fsizes, ohhelp_nspec &
+        ohhelp_fsizes, ohhelp_nspec, charging_mode &
       )
       if (flux%enabled) call load_ohhelp_region_flux_input(ps, regions, nodes, sdid(ps), flux)
       if (present(finbound_geometry)) call copy_finbound_geometry(finbound_geometry, regions%finbound_geometry(ps))
@@ -228,7 +230,7 @@ contains
 
   subroutine load_ohhelp_region_charging_input( &
     ps, regions, field_grid, charging_table, with_ghost, use_broadcast, charging_lut_path, release_kernel_path, &
-    ohhelp_fsizes, ohhelp_nspec &
+    ohhelp_fsizes, ohhelp_nspec, charging_mode &
   )
     integer, intent(in) :: ps
     type(t_OhhelpRegionSet), intent(inout) :: regions
@@ -240,6 +242,7 @@ contains
     character(len=*), intent(in), optional :: release_kernel_path
     integer, intent(in), optional :: ohhelp_fsizes(:, :, :)
     integer, intent(in), optional :: ohhelp_nspec
+    character(len=*), intent(in), optional :: charging_mode
     integer :: nspec
 
     if (charging_table%enabled) then
@@ -274,7 +277,7 @@ contains
       else
         call read_charging_lut_table_hdf5_spatial( &
           trim(charging_lut_path), trim(release_kernel_path), field_grid, regions%decomp(ps), &
-          regions%charging_table(ps), include_ghost=with_ghost &
+          regions%charging_table(ps), include_ghost=with_ghost, charging_mode=charging_mode &
         )
         if (use_broadcast .and. present(ohhelp_fsizes)) then
           nspec = max(1, regions%charging_table(ps)%nsize)
@@ -358,6 +361,7 @@ contains
 
     if (.not. regions%active(OHHELP_PRIMARY)) return
     if (.not. regions%charging_table(OHHELP_PRIMARY)%enabled) return
+    call broadcast_region_currents(regions)
     if (present(ohhelp_fsizes)) then
       nspec = max(1, regions%charging_table(OHHELP_PRIMARY)%nsize)
       if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
@@ -453,6 +457,13 @@ contains
     target%nsize = source%nsize
     target%lower = source%lower + real(lower - 1, dp) * source%spacing
     target%spacing = source%spacing
+    if (allocated(source%currents)) then
+      target%psi_grid = source%psi_grid
+      allocate (target%currents(product(extent), size(source%currents, 2), size(source%currents, 3)))
+      target%currents = 0.0_dp
+      allocate (target%equilibrium_status(product(extent)))
+      target%equilibrium_status = 0.0_dp
+    end if
     if (present(ohhelp_fsizes)) then
       nspec = max(1, source%nsize)
       if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
@@ -492,6 +503,13 @@ contains
     target%nsize = primary%nsize
     target%lower = field_grid%lower + real(lower - 1, dp) * field_grid%spacing
     target%spacing = field_grid%spacing
+    if (allocated(primary%currents)) then
+      target%psi_grid = primary%psi_grid
+      allocate (target%currents(product(extent), size(primary%currents, 2), size(primary%currents, 3)))
+      target%currents = 0.0_dp
+      allocate (target%equilibrium_status(product(extent)))
+      target%equilibrium_status = 0.0_dp
+    end if
     if (present(ohhelp_fsizes)) then
       nspec = max(1, primary%nsize)
       if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
@@ -806,6 +824,26 @@ contains
     field_grid%electric_z = buffer(2 * ncell + 1:3 * ncell)
   end subroutine unpack_field_grid
 
+  subroutine broadcast_region_currents(regions)
+    type(t_OhhelpRegionSet), intent(inout) :: regions
+    real(dp), allocatable :: primary(:), secondary(:)
+    logical :: active
+    if (.not. allocated(regions%charging_table(OHHELP_PRIMARY)%currents)) return
+    primary = reshape(regions%charging_table(OHHELP_PRIMARY)%currents, &
+      [size(regions%charging_table(OHHELP_PRIMARY)%currents)])
+    active = regions%active(OHHELP_SECONDARY) .and. regions%charging_table(OHHELP_SECONDARY)%enabled
+    if (active) then
+      allocate (secondary(size(regions%charging_table(OHHELP_SECONDARY)%currents)))
+    else
+      allocate (secondary(0))
+    end if
+    call ohhelp_broadcast_real(primary, secondary)
+    if (active) regions%charging_table(OHHELP_SECONDARY)%currents = &
+      reshape(secondary, shape(regions%charging_table(OHHELP_SECONDARY)%currents))
+    call broadcast_charging_component(regions%charging_table(OHHELP_PRIMARY)%equilibrium_status, &
+      regions%charging_table(OHHELP_SECONDARY)%equilibrium_status, active)
+  end subroutine broadcast_region_currents
+
   subroutine broadcast_charging_component(primary, secondary, secondary_active)
     real(dp), allocatable, intent(inout) :: primary(:)
     real(dp), allocatable, intent(inout) :: secondary(:)
@@ -849,18 +887,7 @@ contains
   subroutine reset_charging_table_storage(table)
     type(t_ChargingTable), intent(inout) :: table
 
-    table%enabled = .false.
-    table%shape = [0, 0, 0]
-    table%nsize = 0
-    table%lower = 0.0_dp
-    table%spacing = 1.0_dp
-    table%ohhelp_layout = .false.
-    table%ohhelp_lower = [0, 0, 0]
-    table%ohhelp_upper = [-1, -1, -1]
-    table%ohhelp_nspec = 0
-    if (allocated(table%psi_eq)) deallocate (table%psi_eq)
-    if (allocated(table%tau_q)) deallocate (table%tau_q)
-    if (allocated(table%charging_ohhelp)) deallocate (table%charging_ohhelp)
+    table = t_ChargingTable()
   end subroutine reset_charging_table_storage
 
   subroutine reduce_ohhelp_region_flux(regions, collective)

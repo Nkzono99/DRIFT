@@ -1,4 +1,5 @@
 module drift_simulator_output
+  use drift_charging_transient, only: write_charging_diagnostics
   use drift_config, only: t_DriftConfig
   use drift_hdf5_io, only: flush_dust_record_hdf5, flush_dust_record_hdf5_spatial_mpi, write_dust_output_hdf5, &
     write_dust_output_hdf5_spatial_mpi
@@ -169,6 +170,7 @@ contains
       "runtime_output_seconds=", runtime_output_seconds
     if (present(runtime_final_output_seconds)) write (diagnostics_unit, "(A,ES24.16)") &
       "runtime_final_output_seconds=", runtime_final_output_seconds
+    call write_charging_diagnostics(diagnostics_unit)
     close (diagnostics_unit)
   end subroutine write_text_diagnostics
 

@@ -31,9 +31,25 @@ drift analyze --input output/dust_output.h5 --output analysis/
 
 `plasma.toml` と ex/ey/ez HDF5 が必要です。prepare は SI の field snapshot と plasma.toml を
 `inputs/` に取り込み、Maxwell–OML の grid/surface LUT と model-only release kernel を
-`products/` に生成します。runtime の charging mode は equilibrium、初期電荷は surface
+`products/` に生成します。runtime の charging mode は current_balance（LUT 電流の過渡積分）、初期電荷は surface
 LUT の平衡電位から求めます。import が更新した fields/domain/photoemission、力設定などの
 キーは実行結果に表示します。2 回目の prepare は入力が同じなら `up to date` になります。
+
+level 1–3 の飛翔中は `current_balance` が既定です。初期の表面平衡電荷から出発しても、
+局所電流と飛行時間に応じて Q が変化します。瞬時平衡比較には `[charging] mode="equilibrium"`、
+小粒子の離散到着には次を指定します。
+
+```toml
+[charging]
+mode = "stochastic"
+charging_lut = "products/charging_lut.h5"
+stochastic_max_mean_per_substep = 0.25
+```
+
+stochastic には LUT 内の j_e/j_i が必要で、任意の j_photo も使います。
+各 rank の `drift_diagnostics.txt` で charging の反復、fallback、外挿、substep 数を確認します。
+外挿 warning があれば LUT の psi_grid を見直します。モデルと強剛性時の定常近似は
+[charging_models.md](charging_models.md#飛翔中の過渡帯電phase-6) を参照。
 
 ## 最短手順: level 2（MPIEMSES3D + vdist）
 

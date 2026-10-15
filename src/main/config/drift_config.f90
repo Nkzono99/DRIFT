@@ -40,6 +40,7 @@ module drift_config
     real(dp) :: near_surface_debye_length = 0.0_dp
     real(dp) :: near_surface_cutoff_distance = 0.0_dp
     real(dp) :: dust_density = 0.0_dp
+    real(dp) :: stochastic_max_mean_per_substep = 0.25_dp
     character(len=256) :: charging_mode = "fixed"
     character(len=256) :: charging_lut = ""
     real(dp) :: source_scale = 1.0_dp
@@ -181,6 +182,8 @@ contains
       call parse_real(value, config%near_surface_cutoff_distance)
     case ("dust.density")
       call parse_real(value, config%dust_density)
+    case ("charging.stochastic_max_mean_per_substep")
+      call parse_real(value, config%stochastic_max_mean_per_substep)
     case ("charging.mode")
       call parse_string(value, config%charging_mode)
     case ("charging.charging_lut")
@@ -228,11 +231,14 @@ contains
     end if
     if (.not. config%gravity_enabled) config%gravity = 0.0_dp
     select case (trim(config%charging_mode))
-    case ("fixed", "equilibrium", "relaxation", "explicit")
+    case ("fixed", "equilibrium", "relaxation", "explicit", "current_balance", "stochastic")
       continue
     case default
-      error stop "charging.mode must be fixed, equilibrium, relaxation, or explicit"
+      error stop "charging.mode must be fixed, equilibrium, relaxation, explicit, current_balance, or stochastic"
     end select
+    if (.not. (config%stochastic_max_mean_per_substep > 0.0_dp) .or. &
+        config%stochastic_max_mean_per_substep > huge(1.0_dp)) &
+      error stop "charging.stochastic_max_mean_per_substep must be finite and positive"
     if (trim(config%collision_mode) /= "stick") then
       error stop "collision.mode must be 'stick'"
     end if

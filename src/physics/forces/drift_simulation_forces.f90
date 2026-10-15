@@ -1,4 +1,5 @@
 module drift_simulation_forces
+  use drift_charging_transient, only: advance_transient_charge
   use drift_field, only: t_UniformField
   use drift_integrator, only: boris_leapfrog_velocity_update
   use drift_kinds, only: dp
@@ -13,22 +14,32 @@ module drift_simulation_forces
 contains
 
   subroutine update_particle_charge( &
-      particle, charging_table, charging_mode, dt &
+      particle, charging_table, charging_mode, dt, max_mean &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
     real(dp), intent(in) :: dt
+    real(dp), intent(in), optional :: max_mean
+    real(dp) :: threshold, evaluation_position(3)
     real(dp) :: q_eq
     real(dp) :: psi_eq
     real(dp) :: tau_q
     character(len=32) :: mode
 
+    threshold = 0.25_dp
+    if (present(max_mean)) threshold = max_mean
     mode = trim(charging_mode)
     if (charging_table%enabled) then
-      call charging_values_at(charging_table, particle%position, particle%size_bin, psi_eq, tau_q)
+      evaluation_position = particle%position
+      if (mode == "current_balance" .or. mode == "stochastic") &
+        evaluation_position = particle%position + dt*particle%velocity
+      call charging_values_at(charging_table, evaluation_position, particle%size_bin, psi_eq, tau_q)
       q_eq = equilibrium_charge_for_radius(particle%radius, psi_eq)
-      if (mode == "equilibrium") then
+      if (mode == "current_balance" .or. mode == "stochastic") then
+        call advance_transient_charge(particle%charge, particle%radius, charging_table, evaluation_position, &
+          psi_eq, mode, dt, threshold)
+      else if (mode == "equilibrium") then
         particle%charge = q_eq
       else if (mode == "relaxation") then
         if (tau_q <= 0.0_dp) then

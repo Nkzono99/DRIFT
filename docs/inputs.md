@@ -93,8 +93,9 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
-| `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`。Fortran の equilibrium/relaxation は loadable な `charging_lut`, `release_kernels`, `field_snapshot` が必須。 |
-| `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。Fortran runner はこの明示パスが存在する場合に `psi_eq` と実粒子半径から `Q_eq` を計算する。 |
+| `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`, `"current_balance"`, `"stochastic"`。後者 2 つと equilibrium/relaxation は loadable な `charging_lut`, `release_kernels`, `field_snapshot` が必須。 |
+| `[charging] stochastic_max_mean_per_substep` | real | `0.25` | pipeline / Fortran | 1 | stochastic の substep あたり合計期待到着数。有限かつ正。runtime 上限 1。 |
+| `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。Fortran は psi_eq/tau_Q、新モードでは選択した電流配列も local row-block で読む。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。prepare/release builder で明示指定する。 |
 | `[photoemission] current_density` | real | `0` | prepare/pipeline | A/m2 | current-balance LUT に入れる dust-origin 光電子電流密度。EMSES boundary photoelectron species は vdist wrapper が別 species として解き、`j_e` に合算する。 |
 | `[photoemission] plasma_toml` | path | - | prepare/pipeline | - | raycast 用の MPIEMSES3D geometry。 |
@@ -134,6 +135,12 @@ E_near = f_ns sigma_s exp(-d/lambda_D) n_side / (2 eps0)
 ```
 
 `image_force` と `near_surface` は surface mesh 付きの `fields.field_snapshot` が必須です。必要な mesh や length scale が不足する場合、Fortran runner は設定読込時に error stop します。
+
+current_balance は LUT 電流を陰的に積分し、stochastic は species ごとの離散到着を使う。
+どちらも drift 後の位置で評価する。psi_grid 外は端 segment の線形外挿であり、
+`drift_diagnostics.txt` の `charging_extrapolation_warning` と `charging_extrapolations` を確認する。
+非単調/根なしの fallback、強剛性の定常極限、確率モデルの有効範囲とメモリ量は
+[charging_models.md](charging_models.md#飛翔中の過渡帯電phase-6) を参照。
 
 ## 衝突・出力・並列
 
@@ -332,7 +339,7 @@ array of tables を含めて Fortran が読み飛ばす。runtime section の未
 
 `PipelineDeclaration.from_config(dict, base_dir=...)` は release file の後方互換推定にも
 指定基準を使う。省略時は current directory。prepare は drift.toml の directory を使う。
-明示した `pipeline.charging="fixed"` と mode=equilibrium/relaxation の組合せはエラー。
+明示した `pipeline.charging="fixed"` と mode=equilibrium/relaxation/current_balance/stochastic の組合せはエラー。
 非 fixed 宣言と mode=fixed は product の先行生成用として警告なく許容する。
 
 TOML の同一キー制約により、次のように mode と override を書く。

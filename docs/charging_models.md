@@ -162,3 +162,127 @@ SI species と reference_phi を含む species_json、dust_photoemission、confi
 vdist LUT は実際の背景場で backtrace した VDF の電流 moment を使える。
 本モデルはその方向・軌道情報を等方 Maxwellian と電位差だけに置き換えた level 1 の比較基準である。
 canonical product は同一なので、同じ forward runner に投入してモデル差を比較できる。
+
+## 飛翔中の過渡帯電（Phase 6）
+
+`[charging] mode="current_balance"` を level 1–3 の init 既定値とする。
+level 0 と Fortran parser の未指定時は従来どおり `fixed`。
+この runtime は OML と vdist の同じ canonical LUT を使う。
+
+```text
+C(a) = 4 pi epsilon_0 a
+psi = Q/C                         [V、局所プラズマに対するダスト表面電位]
+dQ/dt = pi a^2 J(x, psi)          [A]
+J = j_total                       [A/m2、投影面積 pi a^2 当たり]
+  = j_e + j_i + j_photo           [j_total が無い場合、j_photo は任意]
+```
+
+面積係数を 4 pi a^2 に変更してはいけない。光電子電流は既に LUT に含まれるので
+runtime で `[photoemission] current_density` を再加算しない。
+粒子の macro weight は電荷更新率にも到着率にも掛けない。Q は実粒子 1 個の電荷である。
+
+### 空間・電位補間と時間積分
+
+runner の drift–kick 更新の drift 後の位置 `x_(n+1)` で評価する。
+`psi_eq` と同じ trilinear node weight で各 psi における電流を合成し、psi 軸は線形補間する。
+空間補間は既存 runner と同じ local-grid/ghost 範囲への clamp を継承する。drift 後の
+位置が担当領域の ghost を越えれば端 node の値を使うため、そのような大きい変位では
+時間刻みや分割を見直す必要がある。このフェーズでは領域移送・ghost 幅の規則を変更しない。
+psi_grid の外側は **端の 2 点を結ぶ直線で外挿** する。外挿はモデルの有効範囲を
+拡張する物理的根拠ではなく数値規則であり、必要なら LUT の範囲を広げる。
+
+```text
+Q_(n+1) = Q_n + dt pi a^2 J(x_(n+1), Q_(n+1)/C)
+h = dt a / (4 epsilon_0)
+F(psi) = (psi - psi_n)/h - J(x_(n+1), psi)
+```
+
+通常は psi_n と安定な電流零点の間で bracket を作る。node の psi_eq の空間平均は
+電流曲線の空間平均の零点と一致するとは限らないため、前者を探索の目安として
+後者の区分線形な零点を求める。近傍の区間が単調非増加なら解は psi_n とこの零点の間に
+あり、過大な時間刻みでも overshoot しない。secant / Illinois 法を使い、4 回ごと、
+または secant が bracket の外へ出た場合は二分法に切り替える。
+
+**強剛性の定常極限**: 安定な単調電流かつ `dt/tau_local >= 1000` の場合は、
+`tau_local = -C/(pi a^2 dJ/dpsi)` を零点の segment 勾配から求め、その零点を直接採用する。
+これは定常極限を round-off 精度で再現するための明示的な近似である。
+厳密な backward Euler だけでは、線形電流でも dt=1000 tau で初期偏差の 1/1001 が残る。
+この分岐以外は backward Euler であり、dt/tau が微小なら explicit Euler と一次まで一致する。
+`tau_Q` dataset はこの新モードには使わない。
+
+非単調、通常の bracket が得られない、または補間に関与する node の
+`equilibrium_status` が 1（零点なし）/ 2（複数交差）の場合は、psi_grid の各 segment で
+F の符号交差を探索する。複数の bracket があれば psi_n に最も近い区間、同距離なら
+低電位側を選ぶ。全区間で bracket がなければ explicit Euler を psi_grid の両端に clip
+した値を採る。これは診断付き fallback であり、物理的に信頼できる定常解を保証しない。
+
+各 rank の `drift_diagnostics.txt` に `charging_updates`, `charging_iterations`,
+`charging_bisections`, `charging_fallbacks`, `charging_no_bracket`,
+`charging_stiff_limits`, `charging_extrapolations` を記録する。
+外挿回数は psi 軸の範囲外での電流評価数であり、粒子数ではない。
+`charging_extrapolation_warning=1` はその rank で一度以上外挿したことを示す。
+粒子ごとの警告は出力しない。OpenMP のカウンタ集約は排他制御する。
+
+### 離散到着による確率的帯電
+
+`mode="stochastic"` は LUT の j_e<=0、j_i>=0 と、存在すれば j_photo>=0 を必要とする。
+`j_total` のみから species 到着率を分離できないため、これを代用してはならない。
+負の electron 捕集、正の ion 捕集、dust-origin photoelectron の離脱を独立な Poisson 到着とする。
+
+```text
+lambda_e  = dt_sub pi a^2 |j_e(psi)| / e
+lambda_i  = dt_sub pi a^2 j_i(psi) / e
+lambda_ph = dt_sub pi a^2 j_photo(psi) / e
+Q <- Q + e (-N_e + N_i + N_ph),  N_s ~ Poisson(lambda_s)
+```
+
+各 substep で現在の Q から psi と到着率を再評価し、期待 **合計到着数** が
+`[charging] stochastic_max_mean_per_substep` 以下となるよう dt_sub を決める。
+既定値は 0.25。有限かつ正の設定を要求し、1 より大きい設定も runtime では 1 に抑える。
+正味到着数が相殺される場合も subcycle を省略しない。
+電位外挿で species の電流符号が反転した場合、到着率はゼロに抑え、外挿回数は記録する。
+既存 PCG64 の rank / thread stream を使い、seed・rank 配置・thread 配置・粒子処理順が
+同じなら再現する。rank 数や thread 数を変えた bit 一致は要求しない。
+`charging_stochastic_substeps` に実行した substep 数を残す。
+粒子 weight に依存しない shot noise であり、個々の macro particle が独立な実粒子の
+電荷履歴を代表する。大粒子、高密度、長い dt では離散到着の計算量が大きくなる。
+
+### 時間尺度、適用範囲、既存モード
+
+計画 section 7 の目安では、太陽風（n~5e6 m^-3、10 eV）における a=1 μm の
+荷電時間は ~100 s、表面光電子鞘（n~1e8–1e9 m^-3）でも秒程度である。
+~1 s の弾道飛行より遅い、または同程度の場合は瞬時平衡近似が適切でなく、
+LUT 電流を積分する `current_balance` を物理計算の基本とする。
+これらはオーダーの目安で、実際の時定数は種組成・温度・光電子・半径・局所電流勾配による。
+|Q|/e が小さい場合（a=0.1 μm、|psi|=3 V なら ~200 個）は確率的モデルも検討する。
+定常近似が妥当なのは荷電時間が飛行・環境変化の時間尺度より十分短い極限である。
+
+- `fixed`: 飛翔中の電荷を固定する。
+- `equilibrium`: 補間した psi_eq から Q=C psi_eq を毎 step 設定する。既存挙動を維持する。
+- `relaxation`: `Q_eq+(Q-Q_eq) exp(-dt/tau_Q)`。tau_Q 不在/非正では平衡へ移る既存挙動。
+  後方互換用として残し、物理計算には電流の非線形性を含む current_balance を優先する。
+- `explicit`: 既存の予約モード。Fortran runner での電荷更新を追加しない。
+
+新モードも静的な背景 LUT の test-particle モデルであり、背景プラズマの時間発展、
+ダストによる場への逆作用、多価粒子・二次電子・相関した到着を新たに解かない。
+Poisson モデルの電荷変化単位は ±e（単価の到着近似）。LUT の物理精度と psi 解像度が
+時間積分の精度の上限になる。
+
+### Reader と rank ごとのメモリ
+
+HDF5 current datasets は Python 契約の `[node, psi]`、node は x 最速。
+primary の所有領域と ghost node の行ブロックだけを読み、secondary 再割当時は
+既存 OhHelp の可変長 broadcast で同じ node 順の電流・status を更新する。
+psi_eq/tau_Q は従来の固定成分数の field broadcast のままとする。
+current_balance は j_total（無ければ species の合計）を 1 配列、stochastic は
+j_e/j_i と任意の j_photo を 2–3 配列保持する。equilibrium/relaxation は psi_eq が
+あれば電流を読まず、psi_eq が無い旧 LUT の場合だけ一時的に読んで平衡値を求める。
+fixed/explicit は電流を読まない。
+
+電流配列の常駐量は **nodes_local * npsi * 8 bytes * 配列数**。
+nodes_local には ghost を含み、secondary が active なら両領域の node 数を足す。
+これに psi_grid（8*npsi）、status（8*nodes_local）、従来の psi_eq/tau_Q と
+OhHelp buffer の領域が加わる。row-block read / species 合算と broadcast のため、
+初期化・refresh のピークにはローカル電流配列の一時コピーも必要となる。
+全 rank にグローバル電流を複製しないが、dense `[node, psi]` product のディスク量と
+総メモリ量は依然として node 数と npsi の積に比例する。大格子への対応は未決事項である。

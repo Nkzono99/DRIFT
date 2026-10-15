@@ -91,12 +91,18 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["fixed", "equilibrium", "relaxation", "explicit"],
+          "enum": ["fixed", "equilibrium", "relaxation", "explicit", "current_balance", "stochastic"],
           "description": "Charging update mode used by prepare and the Fortran runner."
         },
         "charging_lut": {
           "type": "string",
           "description": "Path to canonical charging_lut.h5 for grid charging."
+        },
+        "stochastic_max_mean_per_substep": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.25,
+          "description": "Maximum expected total arrivals per stochastic substep; runtime caps this at 1."
         },
         "surface_charging_lut": {
           "type": "string",

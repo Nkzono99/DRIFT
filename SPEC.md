@@ -283,6 +283,40 @@ I_\mathrm{ph}(\psi;\mathbf{x})
 `node, psi` ごとに保存する optional diagnostic で、octree sampling の capacity 超過や
 収束失敗を DRIFT 側の inspect に残すために使う。
 
+
+#### 飛翔中の `[charging] mode`
+
+mode は `fixed` / `equilibrium` / `relaxation` / `explicit` / `current_balance` /
+`stochastic`。未指定は fixed、`drift init --level 1–3` は current_balance、level 0 は fixed。
+既存 fixed/equilibrium/relaxation/explicit の意味は維持する。relaxation は tau_Q 不在時に
+平衡へ移る互換モデルであり、物理計算は current_balance を基本とする。
+
+current_balance は `C=4 pi epsilon_0 a`、`psi=Q/C`、
+`dQ/dt=pi a^2 J(x,psi)` を LUT の j_total（無ければ j_e+j_i+任意 j_photo）から積分する。
+runner が kick に用いる drift 後の位置で、psi_eq と同じ空間 node weight と psi 軸の
+線形補間を使う。psi_grid 外では端 segment による線形外挿を行い、rank ごとの
+診断カウンタと一度の warning flag に記録する。
+
+時間積分は backward Euler の 1D root solve（secant/Illinois、二分法 fallback）。
+単調な場合は psi_n と局所電流の安定零点の間に bracket を作る。node の psi_eq は零点探索の
+目安とし、空間平均した電流の零点を求める。`dt/tau_local>=1000` の安定単調な極限は
+定常零点を直接採用する近似とし、厳密 BE に残る初期偏差を除く。
+非単調または equilibrium_status=1/2 では全 psi_grid segment の BE bracket を調べ、
+psi_n に最も近い区間を採る。bracket 不在時は explicit step を psi_grid に clip する。
+反復・二分法・fallback・外挿・定常極限の回数を diagnostics に残す。
+
+stochastic は j_e/j_i/任意 j_photo を個別に必要とし、現在の psi での到着率
+`pi a^2 |j_e|/e`, `pi a^2 j_i/e`, `pi a^2 j_photo/e` の Poisson 数から
+`Delta Q=e(-N_e+N_i+N_photo)` を更新する。合計期待到着数を
+`[charging] stochastic_max_mean_per_substep`（既定 0.25、有限かつ正、runtime 上限 1）以下に
+抑えるよう subcycle し、電流を再評価する。既存 PCG の rank/thread stream を使う。
+macro weight は Q 更新に掛けない。これは単価かつ独立到着の近似である。
+
+新モードも field_snapshot、release_kernels、charging_lut を必須とする。
+電流配列は必要なモードだけ、所有・ghost の HDF5 行ブロックから読み込み、OhHelp secondary
+refresh で同期する。常駐電流メモリは `nodes_local*npsi*8*配列数` bytes。
+モデルの条件、時間尺度、fallback の限界は [docs/charging_models.md](docs/charging_models.md)。
+
 ---
 
 ### 5.3 `release_kernels.h5`

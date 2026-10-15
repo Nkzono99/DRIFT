@@ -98,6 +98,19 @@ contains
     local_ncell = product(extent)
     global_ncell = product(source%shape)
     allocate (target%psi_eq(local_ncell * max(1, source%nsize)), target%tau_q(local_ncell * max(1, source%nsize)))
+    if (allocated(source%currents)) then
+      target%psi_grid = source%psi_grid
+      allocate (target%currents(local_ncell, size(source%currents, 2), size(source%currents, 3)))
+      allocate (target%equilibrium_status(local_ncell))
+      target%equilibrium_status = 0.0_dp
+      do local_cell = 1, local_ncell
+        global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
+        global_slot = linear_cell_index(global_cell, source%shape)
+        target%currents(local_cell, :, :) = source%currents(global_slot, :, :)
+        if (allocated(source%equilibrium_status)) &
+          target%equilibrium_status(local_cell) = source%equilibrium_status(global_slot)
+      end do
+    end if
     do isize = 1, max(1, source%nsize)
       do local_cell = 1, local_ncell
         global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
@@ -211,17 +224,6 @@ contains
   subroutine reset_charging_table(table)
     type(t_ChargingTable), intent(inout) :: table
 
-    table%enabled = .false.
-    table%shape = [0, 0, 0]
-    table%nsize = 0
-    table%lower = 0.0_dp
-    table%spacing = 1.0_dp
-    table%ohhelp_layout = .false.
-    table%ohhelp_lower = [0, 0, 0]
-    table%ohhelp_upper = [-1, -1, -1]
-    table%ohhelp_nspec = 0
-    if (allocated(table%psi_eq)) deallocate (table%psi_eq)
-    if (allocated(table%tau_q)) deallocate (table%tau_q)
-    if (allocated(table%charging_ohhelp)) deallocate (table%charging_ohhelp)
+    table = t_ChargingTable()
   end subroutine reset_charging_table
 end module drift_spatial_grid_slices

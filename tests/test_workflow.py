@@ -284,6 +284,7 @@ class WorkflowTests(unittest.TestCase):
             init_workspace(root=self.base / str(level), level=level)
             config = load_toml(str(self.base / str(level) / "drift.toml"))
             validate_prepare_config(config)
+            self.assertEqual(config["charging"]["mode"], "fixed" if level == 0 else "current_balance")
             for section, values in config.items():
                 self.assertFalse(values.keys() - schema["properties"][section]["properties"].keys())
         repo = Path(__file__).resolve().parents[1]

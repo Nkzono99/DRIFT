@@ -5,7 +5,8 @@ program test_config
   implicit none
 
   type(t_DriftConfig) :: config
-  integer :: unit, exitstat, ios
+  integer :: unit, exitstat, ios, imode
+  character(len=15), parameter :: transient_modes(2) = [character(len=15) :: "current_balance", "stochastic"]
   character(len=512) :: executable
   character(len=512) :: error_line
   character(len=64) :: argument
@@ -114,6 +115,7 @@ program test_config
   call assert_true("field snapshot path resolved", trim(config%field_snapshot) == "build/inputs/field_snapshot.h5")
   call assert_true("charging mode parsed", trim(config%charging_mode) == "relaxation")
   call assert_true("charging lut path resolved", trim(config%charging_lut) == "build/charging_lut.h5")
+  call assert_close("stochastic default threshold", config%stochastic_max_mean_per_substep, 0.25_dp)
   call assert_close("source scale", config%source_scale, 8.0_dp)
   call assert_equal_int("macro particles", config%macro_particles_per_step, 4)
   call assert_true("release kernel path resolved", trim(config%source_release_kernel) == "build/release_kernels.h5")
@@ -155,6 +157,17 @@ program test_config
   call assert_equal_int("OhHelp maxfrac parsed", config%ohhelp_maxfrac, 75)
   call assert_equal_int("OhHelp capacity percent parsed", config%ohhelp_capacity_percent, 250)
   call assert_equal_int("OhHelp min local particles parsed", config%ohhelp_min_local_particles, 1234)
+
+  do imode = 1, 2
+    open (newunit=unit, file="build/test_charging_config.toml", status="replace", action="write")
+    write (unit, "(A)") "[charging]"
+    write (unit, "(A)") 'mode = "'//trim(transient_modes(imode))//'"'
+    write (unit, "(A)") "stochastic_max_mean_per_substep = 0.125"
+    close (unit)
+    call read_drift_config("build/test_charging_config.toml", config)
+    call assert_true("transient mode parsed", trim(config%charging_mode) == trim(transient_modes(imode)))
+    call assert_close("stochastic threshold parsed", config%stochastic_max_mean_per_substep, 0.125_dp)
+  end do
 
   open (newunit=unit, file=no_gravity_path, status="replace", action="write")
   write (unit, "(A)") "[forces]"

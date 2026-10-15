@@ -27,6 +27,7 @@ program test_mpi_spatial_runner
   integer :: max_field_storage
   integer :: local_charging_storage
   integer :: max_charging_storage
+  integer :: charging_updates, total_charging_updates
   logical :: mpi_active
   real(dp) :: source_position(3)
   real(dp) :: source_normal(3)
@@ -59,7 +60,7 @@ program test_mpi_spatial_runner
     call write_minimal_release_kernel( &
       "build/test-mpi-spatial-runner/release_kernels.h5", source_position, source_normal, 1.0_dp, 0.0_dp &
     )
-    call write_minimal_charging_lut("build/test-mpi-spatial-runner/charging_lut.h5", 4)
+    call write_minimal_charging_lut("build/test-mpi-spatial-runner/charging_lut.h5", 4, transient=.true.)
     call write_config("build/test-mpi-spatial-runner/drift.toml")
   end if
   call MPI_Barrier(MPI_COMM_WORLD, ierr)
@@ -69,6 +70,12 @@ program test_mpi_spatial_runner
   call run_configured_simulation(config)
 
   failures = diagnostics_failures(rank)
+  failures = failures + transient_charge_failures(rank)
+  charging_updates = diagnostic_integer(rank, "charging_updates=", -1)
+  if (charging_updates < 0) failures = failures + 1
+  call MPI_Allreduce(max(0, charging_updates), total_charging_updates, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
+  if (ierr /= MPI_SUCCESS) error stop "MPI_Allreduce charging updates failed"
+  if (rank == 0 .and. total_charging_updates <= 0) failures = failures + 1
   local_peak_secondary = diagnostic_integer(rank, "ohhelp_peak_secondary_count=", -1)
   local_peak_total = diagnostic_integer(rank, "ohhelp_peak_total_count=", -1)
   local_refresh_count = diagnostic_integer(rank, "ohhelp_refresh_count=", -1)
@@ -127,7 +134,7 @@ contains
     write (unit, "(A)") "[dust]"
     write (unit, "(A)") "density = 3000.0"
     write (unit, "(A)") "[charging]"
-    write (unit, "(A)") "mode = ""equilibrium"""
+    write (unit, "(A)") "mode = ""current_balance"""
     write (unit, "(A)") "charging_lut = ""charging_lut.h5"""
     write (unit, "(A)") "[source]"
     write (unit, "(A)") "scale = 1.0"
@@ -236,6 +243,54 @@ contains
     end do
     close (unit)
   end function diagnostic_integer
+
+  integer function transient_charge_failures(rank_id) result(count)
+    integer, intent(in) :: rank_id
+    real(dp) :: expected, psi, beta, cap, local_moments(2), moments(2)
+    integer :: cohort, k, ierr
+    count = 0
+    local_moments(2) = diagnostic_real(rank_id, "active_rate=")
+    local_moments(1) = diagnostic_real(rank_id, "mean_charge=")*local_moments(2)
+    call MPI_Allreduce(local_moments, moments, 2, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
+    if (ierr /= MPI_SUCCESS) error stop "reduce transient charge moments"
+    cap = 4.0_dp*acos(-1.0_dp)*8.8541878128e-12_dp*1.0e-6_dp
+    beta = 0.6_dp*1.0e-6_dp*1.0e-6_dp/(4.0_dp*8.8541878128e-12_dp)
+    expected = 0.0_dp
+    do cohort = 0, 4
+      psi = 0.0_dp
+      do k = 1, cohort
+        ! The old owner (rank 0, including its secondary workers) has nodes
+        ! x=0..2 until transbound. Like equilibrium, drifted x=2.4 clamps to 2.
+        psi = (psi-beta*0.1_dp*(1.0_dp+min(2.0_dp,0.6_dp*k)))/(1.0_dp+beta)
+      end do
+      expected = expected+psi/5.0_dp
+    end do
+    if (moments(2) <= 0.0_dp) then
+      count = count+1
+    else if (abs(moments(1)/moments(2)/cap-expected) > 1.0e-12_dp) then
+      count = count+1
+      print *, "transient runner expected/actual mean psi:", expected, moments(1)/moments(2)/cap
+    end if
+  end function transient_charge_failures
+
+  real(dp) function diagnostic_real(rank_id, key) result(value)
+    integer, intent(in) :: rank_id
+    character(len=*), intent(in) :: key
+    character(len=512) :: path, line
+    integer :: unit, ios
+    value = 0.0_dp
+    write(path, '("build/test-mpi-spatial-runner/output/rank_", I6.6, "/drift_diagnostics.txt")') rank_id
+    open(newunit=unit, file=trim(path), status="old", action="read")
+    do
+      read(unit, '(A)', iostat=ios) line
+      if (ios /= 0) exit
+      if (index(line, trim(key)) /= 1) cycle
+      read(line(len_trim(key)+1:), *, iostat=ios) value
+      if (ios /= 0) error stop "invalid charging diagnostic"
+      exit
+    end do
+    close(unit)
+  end function diagnostic_real
 
   integer function shared_record_failures() result(count)
     integer(HID_T) :: file_id

@@ -93,7 +93,7 @@ class PipelineTests(unittest.TestCase):
                            ("level", True), ("level", 4), ("level", 1.0), ("unknown", 1)]:
             with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "pipeline"):
                 PipelineDeclaration.from_config({"pipeline": {key: value}})
-        for mode in ("equilibrium", "relaxation"):
+        for mode in ("equilibrium", "relaxation", "current_balance", "stochastic"):
             with self.assertRaisesRegex(ValueError, "conflicts"):
                 PipelineDeclaration.from_config({"pipeline": {"charging": "fixed"}, "charging": {"mode": mode}})
 

@@ -1,6 +1,6 @@
 # 実装状況
 
-最終更新: 2026-10-15
+最終更新: 2026-10-16
 
 ## 結論
 
@@ -29,7 +29,9 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | model-only 日照依存 release rate | 実装済み | uniform / cos_incidence / illuminated。flux の面積・時間当たりの規約を保持。 |
 | prepare-only section の Fortran 読み飛ばし | 実装済み | dotted table、array of tables を含む。runtime の未知キーは拒否。 |
 | 状態駆動 prepare / status / submit / build | 実装済み | level 0–3 preset、冪等な内部処理、vdist/BEACH job 共通化、launcher 投入と収集。 |
-| CLI の整理 | 実装済み | 通常 9 command と drift tool。旧名は警告付き非表示 alias。 |
+| model-only parameter sweep | 実装済み | `drift sweep prepare/submit/status/analyze`、grid/zip、共有 product の鮮度確認、case 再利用、CSV/図の横断集計。 |
+| base simulation 投入 | 実装済み | `drift run` と `[jobs.sim]`。status が実行・待機・解析を案内。 |
+| CLI の整理 | 実装済み | 通常 command と drift tool。旧名は警告付き非表示 alias。 |
 | production campaign orchestration | 設計中 | 大規模 batch 分割、scheduler polling/dependency、restart/checkpoint は対象外。 |
 
 ## 実装済み
@@ -168,3 +170,17 @@ Fortran の物理検証は別に行う。
   `validate --case workflow` も依存と binary が揃った場合にこの variant を実行する。
 - 次段階: tier 2 autorange。raycast の shifted/anisotropic density 換算は暫定。
   同一 species の raycast + explicit patches 混在は正規化が異なるため拒否する。
+
+## Phase 7: model-only parameter sweep（2026-10-16）
+
+- drift.toml の `[sweep]` から grid/zip を展開し、field/charging を共有した case を生成する。
+  fingerprint と永続 case 番号により、リストの追加・並べ替えでは既存 case を再利用する。
+- `[jobs.sim]` を `drift run` と sweep で共用し、終了記録・出力欠損・失敗を判定する。
+  local job は外側の PMI descriptor を引き継ぐ。空の output.hdf5 は Fortran の既定に合わせる。
+- `Drift` の既存 diagnostics / flux / grid accumulation から summary.csv と数値 parameter の図を生成する。
+- Python unittest 178 件（2 skip）、全 7 validation case、非 MPI Fortran 回帰、MPI build を確認。
+  SysB <queue> の 1-rank batch allocation で level-0 の Maxwell speed × cosine-power angle の
+  2×1 sweep を submit --local → analyze まで実行し、2 case の完了、図 2 枚、prepare の no-op を確認した。
+- KUDPC では batch shell から case ごとに `srun --mpi=pmi2` を起動する。
+  単一 tssrun PMI step の再利用では 2 case 目が失敗したため、この検証は batch に切り替えた。
+  実地形・BEACH の物理検証と大規模 campaign は Phase 7 全体の残課題。

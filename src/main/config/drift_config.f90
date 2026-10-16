@@ -392,7 +392,7 @@ contains
     dot = index(root, ".")
     if (dot > 0) root = root(:dot - 1)
     select case (trim(root))
-    case ("pipeline", "oml", "vdist", "vdist_velocity_range", "beach_cases", "jobs")
+    case ("pipeline", "oml", "vdist", "vdist_velocity_range", "beach_cases", "jobs", "sweep")
       prepare_only = .true.
     case default
       prepare_only = .false.

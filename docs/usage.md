@@ -7,7 +7,7 @@ drift init case0 --level 0
 cd case0
 drift prepare
 drift status
-drift-sim drift.toml
+drift run             # [jobs.sim] を設定。計算ノード内では --local も可
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
@@ -25,7 +25,7 @@ cd case1
 # drift.toml の [fields] emses_output_directory に計算済み MPIEMSES3D root を設定
 drift prepare
 drift status
-drift-sim drift.toml
+drift run             # [jobs.sim] を設定。計算ノード内では --local も可
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
@@ -51,6 +51,92 @@ stochastic には LUT 内の j_e/j_i が必要で、任意の j_photo も使い�
 外挿 warning があれば LUT の psi_grid を見直します。モデルと強剛性時の定常近似は
 [charging_models.md](charging_models.md#飛翔中の過渡帯電phase-6) を参照。
 
+## パラメータスイープ
+
+BEACH を実行する前に、level 0–2 の model-only release を格子上で比較できます。
+base の `drift prepare`（level 2 は submit/build も）を完了し、field と charging product を
+fresh にしてください。sweep は共有 product を再計算せず、case ごとの release kernel を
+Python 内で生成します。`release_kernel.toml` には比較する分布を先に設定します。
+
+```toml
+# release_kernel.toml に追加（既存 [launch] speed/charge は保持可能）
+[launch.default.speed]
+distribution = "maxwell_speed"
+mean_speed = 0.1
+[launch.default.angle]
+distribution = "cosine_power"
+power = 1.0
+```
+
+設定の入口は `drift.toml` です。
+
+```toml
+[sweep]
+name = "launch_speed"
+mode = "grid"
+[sweep.parameters]
+"release.launch.default.speed.mean_speed" = [0.05, 0.1, 0.2]
+"release.launch.default.angle.power" = [1.0, 4.0]
+"drift.source.scale" = [1.0]
+
+[jobs.sim]
+executable = "drift-sim" # PATH または base drift.toml からの相対 path
+launcher_template = "sbatch {job_sh_q}"
+run_prefix = "srun --mpi=pmi2"
+```
+
+`sbatch` は利用先の partition/time/--rsc 指定を含む wrapper に置き換えてください。
+KUDPC の短い 1-rank run なら、例えば `[jobs.sim]` に次の launcher を設定できます。
+`parallel.nodes` の積と MPI rank 数は一致させ、`executable` は MPI/OhHelp 有効の build を指します。
+
+```toml
+launcher_template = "SLURM_CONF=/etc/slurm/sysB/slurm.conf tssrun -p <queue> -t 0:10:0 --rsc p=1:t=1:c=1 -sopt srun --mpi=pmi2 bash {job_sh_q}"
+run_prefix = ""
+```
+
+SysA の login node から SysB の `<queue>` を使う例です。別 system/partition を使う場合は
+`sinfo -h -o %P` で確認して変更してください。ここでは外側の tssrun/srun が MPI 環境を
+用意するため run_prefix は空にします。内部に srun を重ねると controller の step と競合して
+待機する場合があります。batch shell からの実行では上の `run_prefix="srun --mpi=pmi2"` を使います。
+
+```bash
+drift sweep prepare
+drift sweep status
+drift sweep submit --dry-run
+drift sweep submit
+# 完了後。計算ノード上なら submit --local で順次実行も可能
+drift sweep analyze
+```
+
+`grid` は直積、`zip` は同じ長さのリストを位置ごとに組み合わせます。同一組み合わせの重複は
+1 case にまとめます。`release.` は release 設定、`drift.` は runtime 設定を指します。
+未知の key はその key 名を示して拒否します。共有 product を変える section と管理用 path の
+制約は [inputs.md](inputs.md#sweep-と-jobssim) を参照してください。
+
+生成先は `sweeps/launch_speed/case_NNNN/` です。各 case に `drift.toml`,
+`release_kernel.toml`, `products/release_kernels.h5`, `job.sh`, `case.json` と job 状態を置きます。
+field/charging/plasma の参照は base の絶対 path、release と output は case 固有です。
+`cases.csv` は現在の組み合わせの一覧です。組み合わせに対する番号を保存するため、リストの追加・
+並べ替えで既存 case を再生成しません。リストから外した case は保存したまま集計対象から除外します。
+設定・共有 product・生成物が変わった case だけ再生成し、旧 directory は `archive/` に保存します。
+投入中の case の再生成は拒否するため、完了後に prepare を再実行してください。
+
+`status` は pending/submitted/done/failed と次の command を表示します。終了 code が 0 かつ
+出力がある case が done です。`analyze` は現在の fresh な完了 case のみを読み、未完了数も表示します。
+`summary.csv` に emission/impact/escape/active rate、平均飛行時間・距離・電荷、grid accumulation と
+flux の合計、平均 impact speed/charge を出します。既存 diagnostics の定義・単位を引き継ぎ、
+無粒子時などの未定義平均は NaN とします。各数値 scalar parameter に対する散布図を
+`figures/` に保存します。他の parameter が異なる点も表示し、統計的有意性の判定や平均化は行いません。
+
+base 単独実行も同じ `[jobs.sim]` で `drift run`（または計算ノード内で `drift run --local`）を
+使えます。`drift status` は準備完了時に `drift run`、投入中に `drift status`、実行完了時に
+`drift analyze` を案内します。`--dry-run` は投入・実行状態・出力を変更しません。
+
+KUDPC で sweep 全体を `--local` で順次実行する場合は、batch shell から
+`run_prefix="srun --mpi=pmi2"` で case ごとに独立した MPI step を作ります。
+tssrun の 1 つの PMI step を複数の MPI 実行で再利用すると、2 case 目が失敗する場合があります。
+通常の `sweep submit` では上の launcher_template が case ごとに allocation を作ります。
+
 ## 最短手順: level 2（MPIEMSES3D + vdist）
 
 ```bash
@@ -62,7 +148,7 @@ drift status
 drift submit
 # 外部計算完了後
 drift build
-drift-sim drift.toml
+drift run             # [jobs.sim] を設定。計算ノード内では --local も可
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
@@ -130,7 +216,7 @@ drift status
 drift submit
 # vdist と BEACH の両方が完了後
 drift build
-drift-sim drift.toml
+drift run             # [jobs.sim] を設定。計算ノード内では --local も可
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
@@ -155,8 +241,10 @@ release 設定の場所は `[pipeline] release_config`（既定 `release_kernel.
 | `status [--json]` | 宣言、product の存在と鮮度、job 状態、次の command。読み取りのみ。 |
 | `submit [--only vdist\|beach] [--local] [--dry-run]` | 未投入・失敗・出力欠損 job を投入。submitted/done は再投入しない。 |
 | `build [--only charging\|release] [--allow-missing]` | product 構築・収集のみ。import/job 生成は行わない。 |
+| `run [--local] [--dry-run]` | 準備済み base の drift-sim job を jobs.sim で投入。 |
+| `sweep prepare\|submit\|status\|analyze` | model-only release の parameter sweep。 |
 
-上の init 以外の 4 コマンドは `--config` を受け付けます。`--only` は依存 step を暗黙実行せず、
+上の init 以外のコマンド（sweep は各 subcommand）は `--config` を受け付けます。`--only` は依存 step を暗黙実行せず、
 指定カテゴリだけを処理します。入力不足は status に残ります。build は欠損 path を列挙して
 失敗します。`--allow-missing` は未完了 step を残し、完成済みの入力だけで実行可能な step を
 進めます。欠損 target を補間して不完全な product を作ることはしません。

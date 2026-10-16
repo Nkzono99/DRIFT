@@ -37,6 +37,12 @@ program test_config
   write (unit, "(A)") 'name = "ion"'
   write (unit, "(A)") "[jobs.vdist]"
   write (unit, "(A)") 'ntasks = 8'
+  write (unit, "(A)") "[jobs.sim]"
+  write (unit, "(A)") 'executable = "drift-sim"'
+  write (unit, "(A)") "[sweep]"
+  write (unit, "(A)") 'name = "launch_speed"'
+  write (unit, "(A)") "[sweep.parameters]"
+  write (unit, "(A)") '"release.launch.speed" = [0.05, 0.1]'
   write (unit, "(A)") "[run]"
   write (unit, "(A)") "random_seed = 42"
   write (unit, "(A)") "[time]"

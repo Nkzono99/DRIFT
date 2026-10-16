@@ -229,3 +229,20 @@ run_prefix = "" # e.g. "srun" inside an appropriate MPI allocation
 
 [jobs.beach]
 # launcher_template = "sbatch {job_sh_q}"
+
+[jobs.sim]
+executable = "drift-sim" # PATH, absolute path, or relative to this drift.toml
+run_prefix = "" # e.g. "srun --mpi=pmi2" inside a compute allocation
+# launcher_template = "sbatch {job_sh_q}" # include site partition/time/resources
+
+# Model-only release sweep, after drift prepare / build has finished.
+# In release_kernel.toml first set [launch.default.speed] distribution="maxwell_speed"
+# and [launch.default.angle] distribution="cosine_power".
+# [sweep]
+# name = "launch_speed"
+# mode = "grid" # "zip" pairs equal-length lists
+# [sweep.parameters]
+# "release.launch.default.speed.mean_speed" = [0.05, 0.1, 0.2]
+# "release.launch.default.angle.power" = [1.0, 4.0]
+# "drift.source.scale" = [1.0]
+# drift sweep prepare -> drift sweep submit -> drift sweep analyze

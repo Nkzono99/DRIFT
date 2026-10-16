@@ -235,7 +235,7 @@ def _legacy_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_PUBLIC = ("init", "prepare", "status", "submit", "build", "analyze", "plot-surface", "validate", "tool")
+_PUBLIC = ("init", "prepare", "status", "submit", "build", "run", "sweep", "analyze", "plot-surface", "validate", "tool")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -253,6 +253,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("status", "show products, freshness, jobs, and the next command", None),
         ("submit", "submit pending external jobs", ["vdist", "beach"]),
         ("build", "collect external outputs and build products", ["charging", "release"]),
+        ("run", "submit the prepared dust simulation", None),
     ):
         command = subparsers.add_parser(name, help=help_text)
         command.add_argument("--config", default="drift.toml")
@@ -260,11 +261,19 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--only", choices=choices)
         if name == "status":
             command.add_argument("--json", action="store_true")
-        if name == "submit":
+        if name in {"submit", "run"}:
             command.add_argument("--local", action="store_true")
             command.add_argument("--dry-run", action="store_true")
         if name == "build":
             command.add_argument("--allow-missing", action="store_true")
+    sweep = subparsers.add_parser("sweep", help="prepare, submit, and analyze model parameter sweeps")
+    sweep_commands = sweep.add_subparsers(dest="sweep_command", required=True)
+    for name in ("prepare", "submit", "status", "analyze"):
+        command = sweep_commands.add_parser(name)
+        command.add_argument("--config", default="drift.toml")
+        if name == "submit":
+            command.add_argument("--local", action="store_true")
+            command.add_argument("--dry-run", action="store_true")
     for name in ("analyze", "plot-surface", "validate"):
         subparsers.add_parser(name, parents=[legacy_commands[name]], add_help=False, help=legacy_commands[name].description or name)
     tool = subparsers.add_parser("tool", help="advanced low-level commands")
@@ -352,7 +361,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "tool":
         args.command = args.tool_command
     try:
-        if args.command in {"prepare", "status", "submit", "build"} and not hasattr(args, "tool_command"):
+        if args.command == "sweep":
+            from drift.prepare.sweep import main as command_main
+        elif args.command in {"prepare", "status", "submit", "build", "run"} and not hasattr(args, "tool_command"):
             from drift.prepare.state_workflow import main as command_main
         else:
             command_main = _load_command_main(args.command)

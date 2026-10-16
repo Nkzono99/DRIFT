@@ -43,3 +43,6 @@ include-package-data = true
 
 [tool.setuptools.packages.find]
 include = ["drift", "drift.*"]
+
+[tool.setuptools.data-files]
+"share/drift/schemas" = ["schemas/drift_config.schema.json"]

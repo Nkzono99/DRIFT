@@ -487,7 +487,17 @@ class Workflow:
         incomplete = [r for r in self.records.values() if r["status"] != "done"]
         command = f" --config {shlex.quote(str(self.config_path))}" if self.config_path != Path.cwd() / "drift.toml" else ""
         if not incomplete:
-            next_command = "drift-sim " + shlex.quote(str(self.config_path))
+            from .simulation import output_path, simulation_status
+            sim = simulation_status(self, {"products": products})
+            if sim:
+                jobs.append(sim)
+            if sim and not sim["stale"] and sim["status"] == "done":
+                next_command = ("drift analyze --input " + shlex.quote(str(output_path(self.config, self.root))) +
+                                " --output " + shlex.quote(str(self.root / "analysis")))
+            elif sim and sim["status"] == "submitted":
+                next_command = "drift status" + command
+            else:
+                next_command = "drift run" + command
         elif any(j.get("stale") for j in jobs):
             next_command = "drift prepare" + command
         elif any(j["status"] in {"not submitted", "failed", "missing output"} for j in jobs):
@@ -505,7 +515,7 @@ def render_status(report: dict) -> str:
     lines = [f"pipeline: fields={pipeline['fields']} charging={pipeline['charging']} release={pipeline['release']} (level {pipeline['level']})"]
     for product in report["products"]:
         lines.append(f"{product['freshness']:7} {product['path']} (exists={str(product['exists']).lower()})")
-    for kind in ("vdist", "beach"):
+    for kind in ("vdist", "beach", "sim"):
         jobs = [job for job in report["jobs"] if job["kind"] == kind]
         if jobs:
             counts = {status: sum(j["status"] == status for j in jobs) for status in
@@ -536,9 +546,14 @@ def main(args) -> int:
     workflow = Workflow(args.config)
     if args.command == "status":
         report = workflow.report()
+    elif args.command == "run":
+        from .simulation import run_simulation
+        for message in run_simulation(workflow, local=args.local, dry_run=args.dry_run):
+            print(message)
+        report = workflow.report()
     elif args.command == "submit":
         report = workflow.report()
-        selected = [job for job in report["jobs"] if args.only is None or job["kind"] == args.only]
+        selected = [job for job in report["jobs"] if job["kind"] != "sim" and (args.only is None or job["kind"] == args.only)]
         if any(job.get("stale") for job in selected):
             raise ValueError("external job inputs are stale; run drift prepare before submitting")
         for message in submit_jobs(selected, settings=workflow.config.get("jobs", {}), local=args.local, dry_run=args.dry_run):

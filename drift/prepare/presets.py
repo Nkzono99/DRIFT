@@ -58,6 +58,13 @@ directory = "output"
 [parallel]
 particle_parallel = true
 nodes = [1, 1, 1]
+
+[jobs.sim]
+# Set a scheduler launcher (e.g. "sbatch {{job_sh_q}}") before drift run.
+launcher_template = ""
+# MPI launch inside the allocation, e.g. "srun --mpi=pmi2" on KUDPC.
+run_prefix = ""
+executable = "drift-sim"
 '''
 
 OML = '''

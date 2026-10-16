@@ -813,6 +813,63 @@
               "description": "Shell launcher with {job_sh}, {job_sh_q}, {job_dir}, {job_dir_q}, {name}. Required for submit unless --local."
             }
           }
+        },
+        "sim": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Prepare-only dust simulation launch settings for drift run and drift sweep submit.",
+          "properties": {
+            "launcher_template": {
+              "type": "string",
+              "description": "Submission shell command with {job_sh_q}, {job_dir_q}, {name}; required unless --local."
+            },
+            "run_prefix": {
+              "type": "string",
+              "default": "",
+              "description": "Shell prefix inside job.sh before drift-sim, e.g. srun --mpi=pmi2."
+            },
+            "executable": {
+              "type": "string",
+              "minLength": 1,
+              "default": "drift-sim",
+              "description": "Executable on PATH or a path relative to the base drift.toml."
+            }
+          }
+        }
+      }
+    },
+    "sweep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "parameters"
+      ],
+      "description": "Prepare-only model release sweep sharing fresh base field and charging products.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "grid",
+            "zip"
+          ],
+          "default": "grid"
+        },
+        "parameters": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^(release|drift)\\.[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)+$"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1
+          },
+          "description": "Quoted dotted keys and value lists. drift fields/charging/pipeline/oml/vdist*/jobs*/sweep/domain/photoemission/beach_cases and managed I/O paths are forbidden. zip lists must have equal lengths."
         }
       }
     },

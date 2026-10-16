@@ -350,7 +350,7 @@ Python は import、scaffold、pre-simulation、解析、可視化を担当し�
 
 `[pipeline]` は prepare 専用宣言で、Fortran runtime の設定を置き換えない。
 prepare/status/submit/build は宣言から DAG を導き、prepare/state.json に鮮度を記録する。
-`pipeline`, `oml`, `vdist`, `vdist_velocity_range`, `beach_cases`, `jobs` は dotted sub-table と
+`pipeline`, `oml`, `vdist`, `vdist_velocity_range`, `beach_cases`, `jobs`, `sweep` は dotted sub-table と
 array of tables を含めて Fortran が読み飛ばす。runtime section の未知キーは従来どおりエラー。
 
 | 設定 | 型・既定 | 意味 |
@@ -362,6 +362,9 @@ array of tables を含めて Fortran が読み飛ばす。runtime section の未
 | `[pipeline] release_config` | string、既定 `"release_kernel.toml"` | config-relative な release builder 設定 path。 |
 | `[jobs.vdist] launcher_template` | string、既定なし | vdist batch または command aggregate job の投入 command。submit --local 以外では必須。 |
 | `[jobs.beach] launcher_template` | string、既定なし | BEACH case job の投入 command。submit --local 以外では必須。 |
+| `[jobs.sim] launcher_template` | string、既定なし | base/case の drift-sim job の投入 command。run / sweep submit の --local 以外では必須。 |
+| `[jobs.sim] run_prefix` | string、既定 `""` | job.sh 内で実行する MPI launcher。例: `srun --mpi=pmi2`。 |
+| `[jobs.sim] executable` | string、既定 `"drift-sim"` | PATH 上の名前、絶対 path、または base drift.toml からの相対 path。 |
 | `[oml] species` | `"auto"`（既定）/ `"manual"` または species table 配列 | auto は plasma.toml から全 species を導出。 |
 | `[oml] species_mode` | `"auto"` / `"manual"` | `[[oml.species]]` と mode を併記するための別名。manual は指定テーブルだけを使う。 |
 | `[oml] reference` | `"z_upper"`（既定）/ `"z_lower"` / `"domain"` | ambient species の phi_ref を求める面・領域の算術平均。 |
@@ -458,3 +461,40 @@ command_template は job 内の solver command、launcher_template はその job
 
 level 0 の uniform/model は builder の surface 入力として小さな平面 snapshot を生成する。
 宣言、鮮度、job directory の詳細は [pipeline.md](pipeline.md)、通常手順は [usage.md](usage.md)。
+
+## sweep と jobs.sim
+
+`[sweep]` は prepare 専用です。`pipeline.release="model"` の base workspace を先に
+prepare/build し、field と charging product を fresh にしてから使います。
+
+| 設定 | 型・既定 | 意味 |
+|---|---|---|
+| `[sweep] name` | 必須 string | `sweeps/<name>` の名前。英数字で始まり、英数字・`_`・`-` のみ。 |
+| `[sweep] mode` | `"grid"`（既定）/ `"zip"` | 直積、または等長リストの位置ごとの組み合わせ。 |
+| `[sweep.parameters] "release.<path>"` | 非空の値リスト | release_kernel.toml の既存キーまたは builder が認識するキー。 |
+| `[sweep.parameters] "drift.<path>"` | 非空の値リスト | drift.toml の既存キーまたは runtime schema の既知キー。 |
+
+parameter 名は dotted key 全体を引用します。値の代わりに table を置くことはできません。
+未知キー、型・schema 範囲の誤り、zip の長さ不一致はキー名とともに拒否します。
+同一の組み合わせは 1 case にまとめます。リストの追加・並べ替えでは既存 case の番号と
+生成物を再利用し、削除した組み合わせは保存したまま現在の一覧から外します。
+
+共有 product と workflow を保つため、`drift.fields`, `drift.charging`, `drift.pipeline`,
+`drift.oml`, `drift.vdist*`, `drift.jobs*`, `drift.sweep`, `drift.domain`,
+`drift.photoemission`, `drift.beach_cases` 以下は指定できません。
+`drift.source.release_kernels`, `drift.output.directory`, `drift.output.hdf5` も case ごとに
+管理するため指定できません。release 設定が追加の surface LUT を必要とする場合は、
+base の release 設定でその LUT を有効にして prepare/build を完了してください。
+
+case の field/charging/plasma path は共有 product の絶対 path、release kernel と output は
+case 固有です。`jobs.sim` の launcher は `{job_sh}`, `{job_sh_q}`, `{job_dir}`,
+`{job_dir_q}`, `{name}` を展開できます。空白を含む path には `_q` 付き placeholder を使います。
+`run_prefix` は確保済み資源内の実行、`launcher_template` はその job の投入に使います。
+`--local` は launcher_template を省略して job.sh を直接実行するため、MPI/OhHelp build は
+計算ノードの allocation 内で使ってください。`parallel.nodes` の積を MPI rank 数に合わせます。
+tssrun/srun が起動した controller 内に srun を重ねると step の資源待ちになる場合があります。
+外側で PMI2 環境を用意し run_prefix を空にする 1-rank 検証例は usage.md を参照してください。
+job launcher は外側から受け取った有効な `PMI_FD` を子プロセスへ引き継ぎます。
+
+base は `drift run`、case は `drift sweep submit` で投入します。`--dry-run` は投入せず
+command を表示します。解析項目と生成物は [usage.md](usage.md#パラメータスイープ) を参照。

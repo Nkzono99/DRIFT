@@ -28,6 +28,7 @@ DRIFT_CONFIG_SECTIONS = frozenset(
         "beach_cases",
         "output",
         "parallel",
+        "sweep",
     }
 )
 
@@ -58,14 +59,23 @@ def validate_prepare_config(config: dict[str, Any]) -> None:
     PipelineDeclaration.from_config(config)
     jobs = section(config, "jobs")
     for kind, values in jobs.items():
-        if kind not in {"vdist", "beach"}:
+        if kind not in {"vdist", "beach", "sim"}:
             raise ValueError(f"[jobs] unsupported kind: {kind}")
-        allowed = {"launcher_template", "run_prefix"} if kind == "vdist" else {"launcher_template"}
+        allowed = {"launcher_template"}
+        if kind in {"vdist", "sim"}:
+            allowed.add("run_prefix")
+        if kind == "sim":
+            allowed.add("executable")
         if not isinstance(values, dict) or values.keys() - allowed:
             raise ValueError(f"[jobs.{kind}] accepts only {', '.join(sorted(allowed))}")
         for key in allowed & values.keys():
             if not isinstance(values[key], str):
                 raise ValueError(f"[jobs.{kind}] {key} must be a string")
+        if kind == "sim" and not values.get("executable", "drift-sim").strip():
+            raise ValueError("[jobs.sim] executable must be nonempty")
+    if "sweep" in config:
+        from drift.prepare.sweep_config import sweep_settings
+        sweep_settings(config)
     from drift.prepare.vdist.batch_workflow import backend
     backend(config)
     fields = section(config, "fields")

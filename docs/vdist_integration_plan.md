@@ -341,7 +341,7 @@ speed、cosine-power / cone angle、日照 selector）で与え、放出後の�
 | launch model（speed / angle / selector）と Fortran runtime sampling | 実装済み | そのまま |
 | 初期電荷 `q0` | `[launch] charge` / `charge_distribution`、BEACH があれば `Q_crit_mean` | model-only 用に `charge_model = "surface_equilibrium"` を追加し、surface LUT または `oml_maxwell` の `psi_eq` から `Q0 = 4 pi eps0 a psi_eq(face)` を作る。離脱直後の帯電状態の仮定として自然 |
 | release rate | `[source] flux` の全体 scale のみ | model-only では face ごとの rate を `illumination` / `solar_incidence_angle` / `surface_charge_density` の関数として与える `rate_model` を追加（`uniform`, `cos_incidence`, `table`） |
-| parameter sweep | なし | `drift sweep` または `release_kernel.toml` の `[[sweep]]` で launch model のパラメータ格子を展開し、`output/sweep_*/` に並べる。`analyze` が横断集計する |
+| parameter sweep | 実装済み（Phase 7 の model-only 部分） | drift.toml の `[sweep]` から grid/zip を `sweeps/<name>/case_NNNN/` へ展開。`drift sweep prepare/submit/status/analyze` で共有 product の鮮度確認、case 実行、CSV/図の横断集計 |
 | 検証の錨 | `docs/VALIDATION.md` に一部 | level 0 で一様重力・一様電場の弾道解析解、level 1 で単一粒子の軌道を Python 参照積分と比較 |
 | 文書 | `usage.md` に散在 | level ごとの「最短手順」を `usage.md` 冒頭に置き、BEACH は最後の章にする |
 
@@ -352,7 +352,7 @@ drift init case --level 1
 cd case
 # drift.toml の [fields] emses_output_directory を書く
 drift prepare          # field_snapshot.h5, oml_maxwell charging_lut.h5, release_kernels.h5
-drift-sim drift.toml
+drift run              # [jobs.sim] で executable / launcher / run_prefix を設定
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
@@ -399,7 +399,7 @@ level 2 は `[pipeline] charging = "vdist"` に変えて `prepare` / `submit` / 
 | 4 | `vdsolverf-batch`（serial -> MPI）、`--resume`、`--estimate-range`、DRIFT 側 batch 入力生成と tier 1 速度範囲、species 自動導出 | vdist `app/`, DRIFT `drift/prepare/vdist/batches.py`, `species.py`, `velocity_range.py` | level 2 が end-to-end で通り、8192 target 規模を 1 job で完走 |
 | 5 | tier 2 autorange 接続、surface fallback、診断 | DRIFT `drift/prepare/vdist/autorange.py`, `status` | tier 1 比較で合格基準 |
 | 6 | 過渡帯電モデル（LUT 直接積分、stiff 対応、optional 確率的帯電） | `src/physics/charging/`, `docs/physics.md`, SPEC | 一様プラズマで `tau_Q` と解析解一致 |
-| 7 | parameter sweep、実 case での検証、BEACH 経路の level 3 preset、docs 総仕上げ | `drift sweep`, `docs/*` | 検証表 8 を埋める |
+| 7 | model-only parameter sweep と base の `drift run` 実装済み。level-0 compute-node smoke と単体検証。実 case の物理検証・BEACH 全体検証は継続 | `drift sweep`, `[jobs.sim]`, `docs/*` | 検証表 8 の実 case / BEACH 項目は未完 |
 
 依存関係: 1 と 3 は独立で並行可能。2 は 1 の後。4 は 2 と 3 の後。5 は 4 の後。
 6 は 1 の後いつでも。7 は最後。

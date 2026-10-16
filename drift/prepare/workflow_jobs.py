@@ -39,11 +39,12 @@ def update_status(directory: Path, values: dict, *, reset: bool = False) -> dict
     return record
 
 
-def register_job(directory: Path, *, kind: str, step: str, expected: list[Path]) -> None:
+def register_job(directory: Path, *, kind: str, step: str, expected: list[Path], require_completion: bool = False) -> None:
     (directory / "log").mkdir(parents=True, exist_ok=True)
     write_json(directory / "job.json", {
         "name": directory.name, "kind": kind, "step": step,
         "job_dir": str(directory), "expected_outputs": [str(p) for p in expected],
+        "require_completion": require_completion,
     })
 
 
@@ -53,29 +54,37 @@ def jobs_for_steps(root: Path, steps: set[str]) -> list[dict]:
         job = read_json(path)
         if job["step"] not in steps:
             continue
-        directory = Path(job["job_dir"])
-        submission = read_json(directory / "status.json")
-        missing = [p for p in job["expected_outputs"] if not Path(p).is_file()]
-        progress = {}
-        batch = read_json(directory / "input.json")
-        if "target_count" in batch and "chunk_size" in batch:
-            from .vdist.batch_workflow import result_files
-            missing = [str(p) for p in result_files({**batch, "job_dir": str(directory)}) if not p.is_file()]
-            starts = range(0, batch["target_count"], batch["chunk_size"])
-            progress = {"chunks_total": len(starts), "chunks_done": sum(
-                (directory / f"out/chunk_{start:09d}.done").is_file() for start in starts)}
-        if not missing:
-            status = "done"
-        elif submission.get("returncode", 0) != 0:
-            status = "failed"
-        elif submission.get("finished_at") or submission.get("status") == "done":
-            status = "missing output"
-        elif submission.get("submitted_at"):
-            status = "submitted"
-        else:
-            status = "not submitted"
-        jobs.append({**job, "status": status, "missing_outputs": missing, "submission": submission, **progress})
+        jobs.append(job_record(Path(job["job_dir"])))
     return jobs
+
+
+def job_record(directory: Path) -> dict:
+    """Read one common job, including jobs outside prepare/jobs/."""
+    job = read_json(directory / "job.json")
+    submission = read_json(directory / "status.json")
+    missing = [p for p in job["expected_outputs"] if not Path(p).is_file()]
+    progress = {}
+    batch = read_json(directory / "input.json")
+    if "target_count" in batch and "chunk_size" in batch:
+        from .vdist.batch_workflow import result_files
+        missing = [str(p) for p in result_files({**batch, "job_dir": str(directory)}) if not p.is_file()]
+        starts = range(0, batch["target_count"], batch["chunk_size"])
+        progress = {"chunks_total": len(starts), "chunks_done": sum(
+            (directory / f"out/chunk_{start:09d}.done").is_file() for start in starts)}
+    completed = bool(submission.get("finished_at") or submission.get("status") == "done")
+    if job.get("require_completion") and submission.get("returncode", 0) != 0:
+        status = "failed"
+    elif not missing and (not job.get("require_completion") or completed):
+        status = "done"
+    elif submission.get("returncode", 0) != 0:
+        status = "failed"
+    elif submission.get("finished_at") or submission.get("status") == "done":
+        status = "missing output"
+    elif submission.get("submitted_at"):
+        status = "submitted"
+    else:
+        status = "not submitted"
+    return {**job, "status": status, "missing_outputs": missing, "submission": submission, **progress}
 
 
 def launcher_command(job: dict, template: str | None, local: bool) -> str:
@@ -95,6 +104,18 @@ def launcher_command(job: dict, template: str | None, local: bool) -> str:
         raise ValueError(f"invalid [jobs.{job['kind']}] launcher_template: {exc}") from exc
 
 
+def inherited_pmi_fds() -> tuple[int, ...]:
+    """Keep Slurm's PMI channel open when a local job inherits its MPI step."""
+    if os.name == "posix" and "PMI_FD" in os.environ:
+        try:
+            descriptor = int(os.environ["PMI_FD"])
+            os.fstat(descriptor)
+            return (descriptor,)
+        except (ValueError, OSError):
+            pass
+    return ()
+
+
 def submit_jobs(jobs: list[dict], *, settings: dict, local: bool, dry_run: bool) -> list[str]:
     pending = [job for job in jobs if job["status"] in {"not submitted", "failed", "missing output"}]
     # Validate every launcher before starting any job.
@@ -109,7 +130,7 @@ def submit_jobs(jobs: list[dict], *, settings: dict, local: bool, dry_run: bool)
         record = {"status": "submitted", "submitted_at": timestamp(), "command": command, "local": local}
         update_status(directory, record, reset=True)
         result = subprocess.run(command, shell=True, executable="/bin/bash", cwd=directory,
-                                text=True, capture_output=True)
+                                text=True, capture_output=True, pass_fds=inherited_pmi_fds())
         record = dict(launcher_returncode=result.returncode, stdout=result.stdout, stderr=result.stderr,
                       scheduler_output=result.stdout + result.stderr)
         if local or result.returncode:

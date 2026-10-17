@@ -11,11 +11,14 @@ from pathlib import Path
 from .state import read_json, timestamp, write_json
 
 
-def write_job_script(directory: Path, command: str) -> None:
+def write_job_script(directory: Path, command: str, *, python_free: bool = False) -> None:
     """Record execution completion even for asynchronously launched jobs."""
     directory.mkdir(parents=True, exist_ok=True)
     finish = (f'code=$?; {shlex.quote(sys.executable)} -m drift.prepare.workflow_jobs finish '
               f'{shlex.quote(str(directory))} "$code"; exit "$code"')
+    if python_free:
+        marker = shlex.quote(str(directory / "exit_code"))
+        finish = f'code=$?; printf "%s\\n" "$code" > {marker}.tmp; mv {marker}.tmp {marker}; exit "$code"'
     script = directory / "job.sh"
     script.write_text("#!/usr/bin/env bash\nset -euo pipefail\ntrap " + shlex.quote(finish) +
                       " EXIT\n" + command + "\n", encoding="utf-8")
@@ -62,6 +65,8 @@ def job_record(directory: Path) -> dict:
     """Read one common job, including jobs outside prepare/jobs/."""
     job = read_json(directory / "job.json")
     submission = read_json(directory / "status.json")
+    if (directory / "exit_code").is_file():
+        submission.update(returncode=int((directory / "exit_code").read_text().strip()), status="done")
     missing = [p for p in job["expected_outputs"] if not Path(p).is_file()]
     progress = {}
     batch = read_json(directory / "input.json")
@@ -127,6 +132,10 @@ def submit_jobs(jobs: list[dict], *, settings: dict, local: bool, dry_run: bool)
         if dry_run:
             messages.append(f"dry-run {job['name']}: {command}")
             continue
+        # A previous Python-free attempt must not mask an asynchronous retry
+        # as failed/missing-output while the new scheduler job is running.
+        (directory / "exit_code").unlink(missing_ok=True)
+        (directory / "exit_code.tmp").unlink(missing_ok=True)
         record = {"status": "submitted", "submitted_at": timestamp(), "command": command, "local": local}
         update_status(directory, record, reset=True)
         result = subprocess.run(command, shell=True, executable="/bin/bash", cwd=directory,

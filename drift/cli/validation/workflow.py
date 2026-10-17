@@ -116,3 +116,4 @@ def validate_workflow() -> None:
                 from .vdist_batch import batch_executable, workflow_batch
                 if batch_executable():
                     workflow_batch(Path(directory) / "level2_batch")
+                    workflow_batch(Path(directory) / "level2_autorange", autorange=True)

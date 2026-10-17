@@ -53,11 +53,14 @@ def thermal_boxes(species, potential, *, coverage_sigma=5.0, margin_fraction=0.2
 
 @dataclass
 class VelocityBoxProvider:
-    """Tier 2 can replace this provider without changing the batch file layout."""
+    """SI boxes from manual, thermal, or EMSES-normalized range maps."""
     mapping: dict
     field: object
+    range_maps: dict | None = None
+    units: object = None
+    covered: dict | None = None
 
-    def boxes(self, species, potential):
+    def boxes(self, species, potential, *, positions=None, kind="grid"):
         mode = self.mapping.get("mode", "thermal")
         if mode == "thermal":
             values = thermal_boxes(species, potential, **{key: self.mapping[key] for key in
@@ -75,8 +78,28 @@ class VelocityBoxProvider:
                 speeds.append(matches[0]["speed_max"])
             vmax = np.asarray(speeds)
             values = np.column_stack([-vmax, vmax] * 3)
+        elif mode == "autorange":
+            from .autorange import lookup_boxes, range_settings
+            _, radius = range_settings(self.mapping)
+            values = thermal_boxes(species, potential, **{key: self.mapping[key] for key in
+                ("coverage_sigma", "margin_fraction", "margin_speed") if key in self.mapping})
+            sources = ["autorange_fallback"] * len(potential)
+            range_map = (self.range_maps or {}).get(species.species_index)
+            if range_map is not None and (self.covered or {}).get(species.species_index, True):
+                if positions is None or self.units is None:
+                    raise ValueError("autorange box lookup requires positions and EMSES units")
+                bounds, valid = lookup_boxes(range_map, np.asarray(positions) / self.units.length,
+                                              kind=kind, radius=radius)
+                bounds *= self.units.velocity
+                centre = (bounds[:, 0::2] + bounds[:, 1::2]) / 2.
+                half = (bounds[:, 1::2] - bounds[:, 0::2]) / 2.
+                half = half * (1. + self.mapping.get("margin_fraction", .2)) + self.mapping.get("margin_speed", 0.)
+                bounds[:, 0::2], bounds[:, 1::2] = centre - half, centre + half
+                values[valid] = bounds[valid]
+                sources = ["autorange" if ok else "autorange_fallback" for ok in valid]
+            return values, sources
         else:
-            raise ValueError('[vdist_velocity_range] mode must be "thermal" or "manual" (tier 2 is not implemented)')
+            raise ValueError('[vdist_velocity_range] mode must be "thermal", "manual", or "autorange"')
         return values, [mode] * len(potential)
 
 

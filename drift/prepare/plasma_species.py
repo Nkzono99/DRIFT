@@ -142,7 +142,7 @@ def _auto_rows(path: Path, overrides: list[dict]) -> list[dict]:
             drift = abs(float(drift)) * scales().velocity
         else:
             drift = float(np.linalg.norm(phys.get("drift_velocity_m_s", physical.get("drift_velocity_m_s", 0.0))))
-        emitting = int(_value(data, species, index, "emissn", "nflag_emit", 0)) == 2
+        emitting = int(_value(data, species, index, "emissn", "nflag_emit", 0)) != 0
         if "density" in override:
             density = float(override["density"])
         elif emitting:

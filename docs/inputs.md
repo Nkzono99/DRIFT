@@ -167,7 +167,7 @@ current_balance は LUT 電流を陰的に積分し、stochastic は species ご
 | `[vdist] reference` | `"z_upper"` | thermal bound の参照電位。放出種の既定は surface_mean。 |
 | `[vdist] batch_size` | `4096` | (kind, species) ごとの 1 job あたり target 上限。 |
 | `[vdist] psi_grid` | species の最大温度の ±12 倍、257 点 | 厳密増加の SI 電位差 V。batch 入力のみ EMSES 単位へ変換。 |
-| `[vdist_velocity_range] mode` | `"thermal"` | `thermal`（tier 1）/ `manual`（tier 0、既存 speed_quantile tables）。autorange は未実装。 |
+| `[vdist_velocity_range] mode` | `"thermal"` | `thermal`（tier 1）/ `manual`（tier 0、既存 speed_quantile tables）/ `autorange`（tier 2、batch backend のみ）。 |
 | `[vdist_velocity_range] coverage_sigma` | `5` | sigma=sqrt(kT/m)。異方 source は最大 principal sigma を保守的に使う。 |
 | `[vdist_velocity_range] margin_fraction`, `margin_speed` | `0.2`, `0` | 相対 margin と SI speed margin m/s。thermal では共通値、manual では種ごとの既存値も利用。 |
 | `[jobs.vdist] run_prefix` | `""` | 確保した資源内で executable の直前に挿入する shell command。 |
@@ -198,6 +198,46 @@ surface の offset 位置を input.json に SI で記録する。法線方向は
 output_unit_system は固定 EMSES で、LUT は固定 SI。これら 2 キーは command backend のみで使用する。
 bundle は入力 HDF5、plasma.toml、timestep、enabled species、field flags を fingerprint し、
 速度 box、batch_size、target 選択、run_prefix の変更だけでは書き直さない。
+
+### Tier 2: `[vdist_velocity_range.autorange]`
+
+vdist-solver-fortran 1.8（range batch と放出 patch 正規化修正を含む次リリース）が必要。
+開発版では upstream `16d341b` 以降を使用する。各 enabled species に
+`prepare/jobs/vdist_range_{species_index}/` を作り、共通 bundle から
+`write_range_batch` の `mode="velocity_range"` を実行する。range job は Python 不要。
+全 range 配列と summary が揃うまで、その species の電流 batch は生成しない。
+
+| キー | 既定 | 内容 |
+|---|---|---|
+| `dt` | `0.25` | EMSES 時間単位。adaptive 時は 1 step の格子移動量の目安。電流 solver の dt とは独立。 |
+| `max_step` | `30000` | source からの forward trace 最大 step。 |
+| `use_adaptive_dt` | `true` | セル飛びを抑える可変刻み。 |
+| `coverage_sigma` | `5` | source Gaussian の support 半径（標準偏差単位）。 |
+| `coverage_mode`, `eps_rel` | `"sigma"`, relative_density 時 `1e-6` | `coverage_mode="relative_density"` と `eps_rel` は `coverage_sigma` の代わりに指定。`sqrt(-2 log eps_rel)` に変換。`0 < eps_rel < 1`。 |
+| `safety_factor` | `1.25` | range 推定内の min/max 拡張。1 以上。 |
+| `source_samples_per_cell` | `1` | source 面の接線方向サンプル数。 |
+| `minimum_count` | `4` | status OK に必要な hit 数。 |
+| `accumulator_cache_size` | `20000` | OpenMP thread ごとの hit-cell cache 上限。 |
+| `fallback_radius` | `2` | 無効 surface セルの周囲を探す Chebyshev 距離（非負のセル数）。 |
+| `validate` | `false` | `true` は明示エラー。`validate_and_expand_velocity_range_map` は Python+vdist を要する別の計算ノード stage が必要なため今回は実装しない。 |
+
+range は EMSES cell 配列 `[z,y,x]`、field/LUT は node。grid target は各軸の
+`[edge_i, edge_(i+1))` の包含セルを使う。内部 node は正方向側、最上端 node は最終セル。
+領域外 grid target は fallback。surface は outward offset 後の最近傍 cell centre を使い、
+等距離なら正方向側、領域外なら端セルを使う。status 0 かつ有限・正幅の box のみ有効。
+surface セルが無効なら半径内の有効 box を成分ごとに union し、周期 wrap はしない。
+なお無効、または raycast 光電子・その他の非対応 source なら tier 1 を使い、
+`range_source="autorange_fallback"` を記録する（有効なら `"autorange"`）。
+SI へ変換後、各 box の半幅を `half_width*(1+margin_fraction)+margin_speed` とする。
+thermal fallback にも同じ margin を一度適用する。
+
+range job は bundle 入力と autorange 設定、電流 batch は range 結果を fingerprint する。
+`fallback_radius` や margin だけの変更では range を再計算せず電流 batch を更新する。
+`status` は species 別 range 状態・summary の status 分布・target の autorange/fallback 率を表示。
+`build` 後は species/target kind 別の octree status 3 率も表示し、LUT root attribute
+`vdist_root_expansion`（JSON、件数と割合）へ保存する。これは代表 target の割合で、
+補間後の dense node 数を分母にしない。容量制限 status 2/4 は status 3 より優先するため、
+拡張を伴う全 target の割合ではない。
 
 ## Prepare phase・vdist・BEACH 代表 case
 

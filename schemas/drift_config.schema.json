@@ -622,7 +622,8 @@
           "type": "string",
           "enum": [
             "thermal",
-            "manual"
+            "manual",
+            "autorange"
           ],
           "default": "thermal"
         },
@@ -630,6 +631,30 @@
           "type": "number",
           "minimum": 0,
           "default": 5
+        },
+        "autorange": {
+          "type": "object",
+          "description": "Tier-2 forward source trace via Python-free range jobs (vdist >= 1.8, batch backend only).",
+          "additionalProperties": false,
+          "properties": {
+            "dt": {"type": "number", "exclusiveMinimum": 0, "default": 0.25, "description": "EMSES time; adaptive mode uses approximate grid distance per step."},
+            "max_step": {"type": "integer", "minimum": 1, "maximum": 2147483646, "default": 30000},
+            "use_adaptive_dt": {"type": "boolean", "default": true},
+            "coverage_sigma": {"type": "number", "exclusiveMinimum": 0, "default": 5},
+            "coverage_mode": {"type": "string", "enum": ["sigma", "relative_density"], "default": "sigma"},
+            "eps_rel": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.000001},
+            "safety_factor": {"type": "number", "minimum": 1, "default": 1.25},
+            "source_samples_per_cell": {"type": "integer", "minimum": 1, "maximum": 2147483646, "default": 1},
+            "minimum_count": {"type": "integer", "minimum": 1, "maximum": 2147483646, "default": 4},
+            "accumulator_cache_size": {"type": "integer", "minimum": 1, "maximum": 2147483646, "default": 20000},
+            "fallback_radius": {"type": "integer", "minimum": 0, "default": 2, "description": "Chebyshev cell radius for invalid surface cells; no periodic wrap."},
+            "validate": {"type": "boolean", "const": false, "default": false, "description": "true is unsupported: validation requires an additional Python+vdist compute-node stage."}
+          },
+          "allOf": [{
+            "if": {"properties": {"coverage_mode": {"const": "relative_density"}}, "required": ["coverage_mode"]},
+            "then": {"not": {"required": ["coverage_sigma"]}},
+            "else": {"not": {"required": ["eps_rel"]}}
+          }]
         },
         "enabled": {
           "type": "boolean",

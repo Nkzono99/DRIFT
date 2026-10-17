@@ -168,8 +168,26 @@ Fortran の物理検証は別に行う。
 - `tests/test_vdist_batch.py`: solver 不要の数式/状態テスト、vdsolverf import 時の bundle/batch テスト、
   serial binary があれば in-process API と比較する level-2 submit/build。
   `validate --case workflow` も依存と binary が揃った場合にこの variant を実行する。
-- 次段階: tier 2 autorange。raycast の shifted/anisotropic density 換算は暫定。
+- raycast の shifted/anisotropic density 換算は暫定。
   同一 species の raycast + explicit patches 混在は正規化が異なるため拒否する。
+
+## Phase 5: tier 2 autorange
+
+- vdist 1.8（次リリース、開発版 `16d341b` 以降）の range batch に接続。
+  enabled species ごとに Python 不要の `vdist_range_*` job を生成し、結果完成まで電流 batch を保留。
+- node/cell 規約を固定し、surface offset 後の最近傍・半径 2 セルの有効 box union・
+  非対応 source の labelled thermal fallback・SI margin を実装。
+- range は bundle/source/trace 設定、電流 batch は range 結果を fingerprint。
+  一種の完了・変更で他種の電流 batch を無用に再生成しない。
+- status に種別 range 状態・summary status 分布・autorange/fallback target 率。
+  build 後の octree status 3 率を種別に表示し、LUT の `vdist_root_expansion` JSON attribute に保存。
+- upstream patch 正規化修正を確認。密度係数 `rho_unit/abs(q)` を保持し、
+  `path` normal / `peth` tangential の Gaussian と curf/curfs の電流規約を文書化。
+- `tests/test_vdist_autorange.py` の fabricated/native map、dependency gate、鮮度、status、LUT 診断。
+  vdsolverf と serial binary があれば level-2 の二段階 submit/build を実行し、
+  `validate --case workflow` も autorange variant を含む。
+- `validate=true` は未実装として明示エラー。Python+vdist を必要とする追加 stage は残課題。
+  本実装の synthetic 検証は物理 case の tier-1 比較や root 拡張率 <5% を保証しない。
 
 ## Phase 7: model-only parameter sweep（2026-10-16）
 

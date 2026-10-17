@@ -30,7 +30,7 @@ def batch_executable():
     return None
 
 
-def prepare_batch_case(root: Path, executable="vdsolverf-batch"):
+def prepare_batch_case(root: Path, executable="vdsolverf-batch", *, autorange=False):
     init_workspace(root=root, level=2)
     source = synthetic_mpiemses(root.parent / (root.name + "_emses"))
     plasma = source / "plasma.toml"
@@ -54,14 +54,18 @@ def prepare_batch_case(root: Path, executable="vdsolverf-batch"):
                          "max_depth": 1, "max_samples_per_cell": 1024, "max_leaves_per_cell": 64,
                          "max_expansions": 0, "chunk_size": 1},
         "jobs.vdist": {"run_prefix": ""}})
+    if autorange:
+        _update_drift_config(config, {"vdist_velocity_range": {"mode": "autorange"},
+            "vdist_velocity_range.autorange": {"dt": .25, "max_step": 32, "use_adaptive_dt": True,
+                "minimum_count": 1, "validate": False}})
     return config
 
 
-def workflow_batch(root: Path, *, executable=None):
+def workflow_batch(root: Path, *, executable=None, autorange=False):
     """Compare the in-process API and serial chunks, then build both dense LUTs.
 
-    vdist currently has no public batch result writer, so the serial executable
-    creates the documented output layout. Invoke this only on a compute node.
+    Invoke only on a compute node. Autorange adds a Python-free range-job wave
+    before preparing/submitting the dependent current batches.
     """
     import f90nml
     from vdsolverf.emses import get_dust_currents
@@ -72,15 +76,25 @@ def workflow_batch(root: Path, *, executable=None):
     executable = executable or batch_executable()
     if executable is None:
         raise ValueError("optional batch validation needs a built vdsolverf-batch executable")
-    config = prepare_batch_case(root, executable)
+    config = prepare_batch_case(root, executable, autorange=autorange)
     report = Workflow(config).run()
+    if autorange:
+        if len(report["jobs"]) != 2 or any("vdist_range_" not in j["name"] for j in report["jobs"]):
+            raise AssertionError("current batches escaped the range dependency gate")
+        if main(["submit", "--only", "vdist", "--local", "--config", str(config)]) != 0:
+            raise AssertionError("drift range submit --local failed")
+        report = Workflow(config).run()
+        if any(read_json(root / f"prepare/vdist/{kind}/batches.json")["pending_species"] for kind in ("grid", "surface")):
+            raise AssertionError("complete range results did not unlock current batches")
     references = {}
     bundle = read_field_bundle(root / "prepare/vdist/field_bundle")
     for job in report["jobs"]:
+        if "vdist_range_" in job["name"]:
+            continue
         directory = Path(job["job_dir"])
         targets = np.load(directory / "targets.npy")
         options = dict(f90nml.read(directory / "batch.nml")["vdsolverf_batch"])
-        for key in ("bundle_dir", "chunk_size", "output_dir"):
+        for key in ("mode", "bundle_dir", "chunk_size", "output_dir"):
             options.pop(key)
         references[str(directory)] = get_dust_currents(bundle.metadata["directory"],
             istep=bundle.metadata["istep"], positions=targets[:, :3], velocity_bounds=targets[:, 3:],
@@ -104,4 +118,12 @@ def workflow_batch(root: Path, *, executable=None):
     report = Workflow(config).run()
     if report["pending"] or report["changed_steps"]:
         raise AssertionError("batch workflow is not up to date after build")
+    if autorange:
+        diagnostics = report["vdist_diagnostics"]
+        if len(diagnostics["ranges"]) != 2 or len(diagnostics["targets"]) != 4:
+            raise AssertionError("missing per-species range diagnostics")
+        if not any(r["autorange_fraction"] > 0 for r in diagnostics["targets"]):
+            raise AssertionError("synthetic autorange workflow only exercised thermal fallback")
+        if any("root_expanded_fraction" not in r for r in diagnostics["targets"]):
+            raise AssertionError("missing per-species octree expansion diagnostics")
     return report

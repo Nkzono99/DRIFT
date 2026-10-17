@@ -61,8 +61,8 @@ class BatchLogicTests(unittest.TestCase):
         boxes, sources = VelocityBoxProvider(mapping, field_fixture()).boxes(row, [0., 0.])
         self.assertEqual(sources, ["manual", "manual"])
         self.assertEqual(boxes.shape, (2, 6))
-        with self.assertRaisesRegex(ValueError, "tier 2"):
-            VelocityBoxProvider({"mode": "autorange"}, field_fixture()).boxes(row, [0.])
+        _, sources = VelocityBoxProvider({"mode": "autorange"}, field_fixture()).boxes(row, [0.])
+        self.assertEqual(sources, ["autorange_fallback"])
 
     def test_surface_offset_and_units(self):
         field = SimpleNamespace(surface=SimpleNamespace(face_center=np.array([[1., 2., 3.], [0., 0., 0.]]),
@@ -208,6 +208,39 @@ curf=0.001
             self.assertEqual(rows[0].density, oml.density)
             self.assertIn("provisional", labels[0])
 
+    def test_corrected_patch_moment_preserves_physical_current_units(self):
+        from test_level1 import field_fixture
+        # For an isotropic zero-drift source the emitted half-space speed
+        # moment is twice its one-sided planar flux, independent of sigma.
+        # curfs is already inside the upstream moment; DRIFT must not apply
+        # curf, a boundary density, or another sqrt(2) factor to it.
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plasma.toml"
+            for flag, qm, sigma in ((1, -1., .1), (2, 1., .3)):
+                with self.subTest(flag=flag):
+                    path.write_text(f'''[meta.unit_conversion]
+dx=1.0
+to_c=1000.0
+[emissn]
+curfs=[0.002]
+[[species]]
+qm={qm}
+path={sigma}
+peth={sigma}
+nflag_emit={flag}
+nepl=1
+curf=0.001
+''')
+                    units = EmsesUnitSystem.from_toml_file(path)
+                    row = resolve_vdist_species({}, path, field_fixture())[0][0]
+                    je, ji, error = (np.zeros((1, 1)) for _ in range(3))
+                    status = np.zeros((1, 1), dtype=np.int32)
+                    result = SimpleNamespace(flux=np.array([[2. * .002]]),
+                        flux_error=np.zeros((1, 1)), status=np.zeros(1, dtype=np.int32))
+                    accumulate_result(je, ji, error, status, [0], result, charge=row.charge,
+                                      density=row.density, velocity_scale=units.velocity)
+                    np.testing.assert_allclose(je + ji, np.sign(qm) * 2. * .002 * units.current_density)
+
 
 @unittest.skipUnless(importlib.util.find_spec("vdsolverf") is not None, "optional vdsolverf is not importable")
 class VdistIntegrationTests(unittest.TestCase):
@@ -259,7 +292,7 @@ class VdistIntegrationTests(unittest.TestCase):
         from drift.cli.validation.vdist_batch import batch_executable, workflow_batch
         executable = batch_executable()
         if executable is None:
-            self.skipTest("vdsolverf has no public result writer and serial executable is not built")
+            self.skipTest("serial vdsolverf-batch executable is not built")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             report = workflow_batch(self.root, executable=executable)
         self.assertEqual(report["pending"], 0)

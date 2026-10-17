@@ -185,7 +185,7 @@ override 用に残す。`nflag_emit = 2` の boundary photoelectron は負電荷
 |---|---|---|---|---|
 | 0 | `"manual"` | `speed_quantile` 手入力 | 等方 speed 上限（既存） | 互換維持 |
 | 1 | `"thermal"`（新既定） | `plasma.toml` の `vth`, `vdri`, `vdthz/vdthxy`, `qm` | `speed_quantile = |v_drift| + coverage_sigma * vth` を既存のエネルギー保存式で target phi へ伝搬 | 追加依存なし。autorange 非対応 species の fallback |
-| 2 | `"autorange"` | vdist `estimate_velocity_range_map` の `npz` | セルごとの異方 box | source envelope を実際に trace する本命 |
+| 2 | `"autorange"` | 共通 bundle から vdist range batch の `.npy` + `summary.json` | セルごとの異方 box | source envelope を実際に trace する本命（Phase 5 実装済み） |
 
 batch 入力の `box` には tier に関わらず 6 成分 box を書き、`range_source`
 （`manual` / `thermal` / `autorange` / `autorange_fallback`）を併記する。
@@ -195,24 +195,35 @@ octree の root box 自動拡張が最後の安全網になる。
 
 ```text
 drift prepare                            # [vdist_velocity_range] mode = "autorange" なら
-  -> prepare/vdist/velocity_range/ispec{N}.npz   を external job として登録
-     (vdsolverf-batch --estimate-range で Fortran 側で実行。Python API でも可)
-  -> summary.json（status 分布、無効セル率、設定）
-drift prepare（再実行）                   # npz があれば batch 入力の box に反映
-  grid target   : (i, j, k) のセル box
+  -> prepare/jobs/vdist_range_{N}/batch.nml を external job として登録
+     (write_range_batch、vdsolverf-batch mode="velocity_range"、Python 不要)
+drift submit --only vdist                 # range 完了を待つ
+  -> out/velocity_range/{vx_min,...,status}.npy と summary.json
+drift prepare（再実行）                   # read_range_batch_results から電流 batch を生成
+  grid target   : node を含む [lo,hi) セル。内部 node は正方向側、最上端は最終セル
   surface target: offset 後の最近傍セル。status != OK なら半径 r 以内の有効セルの union
-  無効セル      : tier 1 へ fallback し range_source = autorange_fallback
-  いずれも safety_factor で拡張
+  無効/非対応源 : tier 1 へ fallback し range_source = autorange_fallback
+  SI 変換後、いずれも margin_fraction / margin_speed で半幅を拡張
+drift submit --only vdist                 # 電流 batch 完了を待つ
+drift build
 ```
 
 `[vdist_velocity_range.autorange]` に `dt`, `max_step`, `use_adaptive_dt`, `coverage_sigma`,
-`coverage_mode`, `eps_rel`, `safety_factor`, `source_samples_per_cell`, `validate` を置く。
+`coverage_mode`, `eps_rel`, `safety_factor`, `source_samples_per_cell`, `minimum_count`,
+`accumulator_cache_size`, `fallback_radius`（既定 2）, `validate` を置く。
+coverage_sigma または relative_density + eps_rel を選ぶ。status 0 かつ有限・正幅のみ採用し、
+surface union は Chebyshev 半径、周期 wrap なし。raycast 等の非対応 source は thermal 固定。
+`validate=true` は Python+vdist の追加 compute stage が必要なため今回は実装せず、明示エラー。
+range は bundle/source/trace 設定、電流 batch は range 結果の fingerprint に依存する。
+最低 vdist は 1.8（次リリース。開発版 `16d341b` 以降とその native build）。
 
 ### 3.3 診断
 
-- `drift status` に range npz の `status` 分布と tier 1 比を出す。
-- `build` 後に `solver_status = 3`（octree 拡張あり）の target 率を出し、閾値超過なら
-  `safety_factor` を上げる判断材料にする。
+- `drift status` に種別 range job 状態、summary の status 分布、grid/surface の autorange/fallback 比を出す。
+- `build` 後に種別の octree `status = 3`（root 拡張あり）の代表 target 率を出し、
+  LUT metadata `vdist_root_expansion` に件数・割合を保存する。種間最大 status からは計算しない。
+  容量制限 status 2/4 が優先されるため、すべての root 拡張を数える指標ではない。
+  coverage、trace 長、`safety_factor` や margin を調整する判断材料にする。
 
 ## 4. G3: 大規模実行
 
@@ -397,7 +408,7 @@ level 2 は `[pipeline] charging = "vdist"` に変えて `prepare` / `submit` / 
 | 2 | prepare 整理。状態駆動 `prepare`、`status`、`submit`、`build`、`prepare/jobs/` 統一、`drift tool` 降格、manifest の鮮度判定 | `drift/prepare/workflow.py` 再構成, `drift/cli/`, `docs/usage.md`, `docs/pipeline.md` | level 1 と level 3（BEACH 部分は mock）が新コマンドで通る |
 | 3 | vdist コア。`evaluate_dust_currents`, terminal box, bundle writer/reader, ctypes 公開 | vdist-solver-fortran `src/emses/`, `vdsolverf/io/`, `vdsolverf/emses/wrapper.py` | OML 単体テストと bundle 往復テスト |
 | 4 | `vdsolverf-batch`（serial -> MPI）、`--resume`、`--estimate-range`、DRIFT 側 batch 入力生成と tier 1 速度範囲、species 自動導出 | vdist `app/`, DRIFT `drift/prepare/vdist/batches.py`, `species.py`, `velocity_range.py` | level 2 が end-to-end で通り、8192 target 規模を 1 job で完走 |
-| 5 | tier 2 autorange 接続、surface fallback、診断 | DRIFT `drift/prepare/vdist/autorange.py`, `status` | tier 1 比較で合格基準 |
+| 5 | tier 2 autorange 接続、surface fallback、診断を実装。二段階 prepare/submit/build を synthetic 検証。追加 Python validation stage と実 case の tier 1 比較は残課題 | DRIFT `drift/prepare/vdist/autorange.py`, `status` | synthetic 回帰。実 case の物理精度・root 拡張率の合格基準は引き続き評価 |
 | 6 | 過渡帯電モデル（LUT 直接積分、stiff 対応、optional 確率的帯電） | `src/physics/charging/`, `docs/physics.md`, SPEC | 一様プラズマで `tau_Q` と解析解一致 |
 | 7 | model-only parameter sweep と base の `drift run` 実装済み。level-0 compute-node smoke と単体検証。実 case の物理検証・BEACH 全体検証は継続 | `drift sweep`, `[jobs.sim]`, `docs/*` | 検証表 8 の実 case / BEACH 項目は未完 |
 

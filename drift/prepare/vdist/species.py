@@ -14,7 +14,7 @@ def resolve_vdist_species(mapping: dict, plasma_path: Path, field):
     """Return (SI species, normalization labels), with zero-based EMSES indices.
 
     Boundary and raycast sources return unit-density PDFs. Explicit emission
-    patches already include C=curf/H(vth,u) in their Maxwellian coefficient;
+    patches already include C=curf/I(u,sigma_normal) as charge-equivalent density;
     their density multiplier is therefore rho_unit/abs(q), NOT the physical
     half-Maxwellian density used by analytical OML. Thus q*n*V_unit*F equals
     sign(q)*J_unit*F. Patch-specific curfs remain inside F.
@@ -49,11 +49,12 @@ def resolve_vdist_species(mapping: dict, plasma_path: Path, field):
         for item in overrides:
             if (item.get("species_index") == index if "species_index" in item else item.get("name") == row.name):
                 override.update(item)
-        emitting = int(_value(data, source, index, "emissn", "nflag_emit", 0)) == 2
+        emission_flag = int(_value(data, source, index, "emissn", "nflag_emit", 0))
+        emitting = emission_flag != 0
         patches = int(_value(data, source, index, "emissn", "nepl", 0))
-        raycast = data.get("emissn", {}).get("use_raycast", False)
-        if emitting and patches and raycast:
-            raise ValueError(f"vdist species {index}: mixed raycast and explicit emission patches have "
+        raycast = data.get("emissn", {}).get("use_raycast", False) and emission_flag == 2
+        if patches and (raycast or not emitting):
+            raise ValueError(f"vdist species {index}: mixed boundary/raycast and explicit emission patches have "
                              "incompatible density normalizations; disable one source")
         label = "boundary_unit_density"
         if emitting and patches:

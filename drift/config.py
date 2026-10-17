@@ -77,7 +77,12 @@ def validate_prepare_config(config: dict[str, Any]) -> None:
         from drift.prepare.sweep_config import sweep_settings
         sweep_settings(config)
     from drift.prepare.vdist.batch_workflow import backend
-    backend(config)
+    selected_backend = backend(config)
+    from drift.prepare.vdist.autorange import enabled, range_settings
+    if enabled(config):
+        if selected_backend != "batch":
+            raise ValueError('mode="autorange" requires [vdist] backend="batch"')
+        range_settings(config["vdist_velocity_range"])
     fields = section(config, "fields")
     if "emses_timestep" in fields and type(fields["emses_timestep"]) is not int:
         raise ValueError("[fields] emses_timestep must be an integer timestep index")

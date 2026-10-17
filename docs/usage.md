@@ -156,6 +156,8 @@ drift analyze --input output/dust_output.h5 --output analysis/
 （vdist-solver-fortran >= 1.8）を使います。`vdsolverf-batch` は別途ビルドして PATH に置くか、
 `[vdist.solver] executable` に指定します。species は plasma.toml から自動解決し、
 SI の `psi_grid` と thermal box を EMSES 単位に変換します。
+1.8 は range batch と emission-patch 正規化修正を含む次の upstream リリースです。
+開発版は `16d341b` 以降のソースと、そのソースからビルドした共有ライブラリ・batch を使います。
 
 `prepare` は EMSES field bundle を `prepare/vdist/field_bundle/` に一度書き、
 (kind, species) ごとに `batch_size`（既定 4096）点へ分割します。
@@ -204,6 +206,38 @@ MPI 版では rank 数・thread 数に一致する資源を確保し、batch job
 既存 wrapper を使う場合は `[vdist] backend = "command"` を明示し、`command_template` と
 `[[vdist_velocity_range.species]]` を従来通り設定します。この経路は per-target runlist/CSV と
 grid/surface 各 1 個の aggregate job を維持します。
+
+### Level 2 の autorange（tier 2）
+
+`[vdist_velocity_range] mode="autorange"` とし、
+`[vdist_velocity_range.autorange]` に forward trace 設定を置きます
+（全キー・既定値は [入力仕様](inputs.md#tier-2-vdist_velocity_rangeautorange)）。
+共通 bundle から species ごとの範囲を先に求め、その結果から電流 batch を作ります。
+
+```bash
+# prepare/build は計算ノードで実行。submit は設定した launcher を使う。
+drift prepare                  # vdist_range_{species_index} を登録
+drift submit --only vdist      # range job 完了を待つ
+drift status
+drift prepare                  # 完了した species の電流 batch を生成
+drift submit --only vdist      # 電流 batch 完了を待つ
+drift build
+drift status
+```
+
+計算ノード内の小規模検証では両 submit に `--local` を付けます。
+range job の `batch.nml` は `mode="velocity_range"` で、Python 不要です。
+`out/velocity_range/summary.json` と全配列が揃うまで電流計算を保留します。
+species ごとに完了次第 prepare でき、他種の待機で既存 batch を作り直しません。
+status は range の状態・status-code 分布、grid/surface の autorange と thermal fallback の割合を表示。
+build 後は octree status 3（root 拡張）の割合を species ごとに表示し、LUT metadata にも残します。
+割合が高ければ range の coverage・safety_factor・trace 長や margin を確認します。
+
+grid node は包含セル（内部境界は正方向側、最上端だけ最終セル）、surface は outward offset 後の
+最近傍セルを参照します。無効 surface セルは既定半径 2 セル内の有効 box の union、
+残る無効セルや raycast 光電子などの非対応 source は thermal fallback を使います。
+すべての box に共通 margin を適用します。range は厳密な envelope ではありません。
+`validate=true` の追加 Python+vdist stage は今回は未実装で、指定すると明示エラーになります。
 
 ## 最短手順: level 3（MPIEMSES3D + vdist + BEACH）
 

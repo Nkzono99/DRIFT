@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shlex
+import json
 from pathlib import Path
 
 import h5py
@@ -121,7 +122,19 @@ def result_files(record):
     return paths
 
 
+def batch_command(workflow):
+    solver = workflow.config.get("vdist", {}).get("solver", {})
+    executable = solver.get("executable", "vdsolverf-batch")
+    if not isinstance(executable, str) or not executable.strip():
+        raise ValueError("[vdist.solver] executable must name an executable")
+    if "/" in executable:
+        executable = str(workflow.path(executable))
+    prefix = workflow.config.get("jobs", {}).get("vdist", {}).get("run_prefix", "").strip()
+    return f"{prefix} {shlex.quote(executable)} batch.nml".strip()
+
+
 def prepare_batches(workflow, step):
+    from .autorange import enabled, load_ranges, range_directory, range_result_files
     api = vdist_module("io.batch")
     settings = workflow.config.get("vdist", {})
     solver = settings.get("solver", {})
@@ -141,23 +154,29 @@ def prepare_batches(workflow, step):
     if psi.ndim != 1 or len(psi) < 2 or not np.isfinite(psi).all() or np.any(np.diff(psi) <= 0):
         raise ValueError("[vdist] psi_grid requires at least two finite, strictly increasing SI voltages")
     slices = split_batches(len(ids), settings.get("batch_size", 4096))
-    provider = VelocityBoxProvider(workflow.config.get("vdist_velocity_range", {}), field)
+    maps, covered = load_ranges(workflow) if enabled(workflow.config) else ({}, {})
+    pending = [row.metadata() for row in species if enabled(workflow.config) and row.species_index not in maps]
+    ready = [(row, label) for row, label in zip(species, normalization) if row.metadata() not in pending]
+    provider = VelocityBoxProvider(workflow.config.get("vdist_velocity_range", {}), field, maps, units, covered)
     # Validate bounds and configuration before archiving any existing jobs.
-    boxes = [provider.boxes(row, potential) for row in species]
+    boxes = [provider.boxes(row, potential, positions=positions, kind=step.target) for row, _ in ready]
     kwargs = {key: value for key, value in solver.items() if key not in {"method", "surface_offset", "executable"}}
-    executable = solver.get("executable", "vdsolverf-batch")
-    if not isinstance(executable, str) or not executable.strip():
-        raise ValueError("[vdist.solver] executable must name an executable")
-    # Executable paths are config-relative; bare names are resolved by PATH.
-    if "/" in executable:
-        executable = str(workflow.path(executable))
-    prefix = workflow.config.get("jobs", {}).get("vdist", {}).get("run_prefix", "").strip()
+    command = batch_command(workflow)
     bundle = ensure_bundle(workflow, species)
-    for job in jobs_for_steps(workflow.root, {step.name}):
-        workflow.archive(Path(job["job_dir"]))
-    workflow.archive(manifest_path(workflow, step.target).parent)
+    old = batch_records(workflow, step.target)
     records = []
-    for row, label, (bounds, sources) in zip(species, normalization, boxes):
+    for (row, label), (bounds, sources) in zip(ready, boxes):
+        range_inputs = range_result_files(range_directory(workflow, row.species_index)) if enabled(workflow.config) else []
+        signature = config_fingerprint(dict(species=row.metadata(), normalization=label,
+            ids=ids.tolist(), positions=positions.tolist(), bounds=bounds.tolist(), sources=sources,
+            psi=psi.tolist(), solver=kwargs, command=command,
+            batch_size=settings.get("batch_size", 4096),
+            inputs={str(p): file_fingerprint(p) for p in [*bundle_outputs(workflow.root), *range_inputs]}))
+        reusable = [r for r in old if r.get("signature") == signature]
+        if len(reusable) == len(slices) and all((Path(r["job_dir"]) / name).is_file()
+                for r in reusable for name in ("batch.nml", "targets.npy", "psi.npy", "input.json", "job.sh", "job.json")):
+            records.extend(reusable)
+            continue
         for number, chunk in enumerate(slices):
             directory = workflow.root / f"prepare/jobs/vdist_{step.target}_{row.species_index}_{number:04d}"
             # Also archive jobs left by a previous backend/plan if not registered.
@@ -167,15 +186,22 @@ def prepare_batches(workflow, step):
             record = dict(job_dir=str(directory), target_ids=ids[chunk].tolist(), species=row.metadata(),
                           density_normalization=label, positions_si=positions[chunk].tolist(),
                           range_source=sources[chunk], chunk_size=kwargs.get("chunk_size", 16),
-                          target_count=len(ids[chunk]))
+                          target_count=len(ids[chunk]), signature=signature,
+                          range_dependencies=[str(p) for p in range_inputs])
             write_json(directory / "input.json", record)
-            command = f"{prefix} {shlex.quote(executable)} batch.nml".strip()
-            write_job_script(directory, f"cd {shlex.quote(str(directory))}\n{command}")
+            write_job_script(directory, f"cd {shlex.quote(str(directory))}\n{command}", python_free=True)
             register_job(directory, kind="vdist", step=step.name, expected=[directory / "out/summary.json"])
             records.append(record)
+    keep = {r["job_dir"] for r in records}
+    for job in jobs_for_steps(workflow.root, {step.name}):
+        if job["job_dir"] not in keep:
+            workflow.archive(Path(job["job_dir"]))
+    workflow.archive(manifest_path(workflow, step.target))
     write_json(manifest_path(workflow, step.target), dict(schema="drift.vdist_batches", version=1,
         target_kind=step.target, target_ids=ids.tolist(), psi_grid_si=psi.tolist(),
-        velocity_scale=units.velocity, potential_scale=units.potential, batches=records))
+        velocity_scale=units.velocity, potential_scale=units.potential, batches=records, pending_species=pending))
+    return ("waiting for range results: " + ", ".join(f"vdist_range_{r['species_index']} ({r['name']})" for r in pending)
+            if pending else "completed")
 
 
 def accumulate_result(je, ji, error_squared, status, slots, result, *, charge, density, velocity_scale):
@@ -204,11 +230,17 @@ def collect_batches(workflow, step):
     shape = (len(ids), len(psi))
     je, ji, errors = (np.zeros(shape) for _ in range(3))
     status = np.zeros(shape, dtype=np.int32)
+    diagnostics = {}
     for record in manifest["batches"]:
         result = api.read_batch_results(record["job_dir"])
         if not np.allclose(result.psi_grid, psi / manifest["potential_scale"], rtol=1e-13, atol=0):
             raise ValueError("vdist result psi grid differs from batch plan")
         row = record["species"]
+        key = str(row.get("species_index", record["job_dir"]))
+        diagnostic = diagnostics.setdefault(key, dict(species_index=row.get("species_index"),
+            name=row.get("name", key), target_count=0, root_expanded_count=0))
+        diagnostic["target_count"] += len(result.status)
+        diagnostic["root_expanded_count"] += int(np.count_nonzero(result.status == 3))
         accumulate_result(je, ji, errors, status, [slots[t] for t in record["target_ids"]], result,
                           charge=row["charge"], density=row["density"], velocity_scale=manifest["velocity_scale"])
     field = FieldSnapshot.read(workflow.field)
@@ -231,3 +263,47 @@ def collect_batches(workflow, step):
         handle.attrs["vdist_backend"] = "batch"
         handle.attrs["dust_photoemission"] = illumination
         handle.attrs["error_estimate"] = "RSS of scaled flux_error; not a statistical confidence interval"
+        for row in diagnostics.values():
+            row["root_expanded_fraction"] = row["root_expanded_count"] / row["target_count"]
+        handle.attrs["vdist_root_expansion"] = json.dumps(list(diagnostics.values()), sort_keys=True)
+
+
+def batch_diagnostics(workflow):
+    """Read small manifests/summaries/LUT attributes only; no range arrays on status."""
+    from .autorange import range_manifest
+    from drift.prepare.workflow_jobs import job_record
+
+    ranges, targets = [], []
+    for record in read_json(range_manifest(workflow)).get("jobs", []):
+        job = job_record(Path(record["job_dir"]))
+        item = dict(species_index=record["species"]["species_index"], name=record["species"]["name"],
+                    status=job["status"], source_covered=record["source_covered"])
+        if workflow.records.get("vdist_ranges", {}).get("status") != "done":
+            item["status"] += " (stale inputs)"
+        summary = read_json(Path(record["job_dir"]) / "out/velocity_range/summary.json")
+        if summary:
+            item["status_counts"] = summary.get("status_counts", {})
+        ranges.append(item)
+    for kind in ("grid", "surface"):
+        rows = {}
+        fresh = workflow.records.get(f"vdist_{kind}", {}).get("status") == "done"
+        for record in batch_records(workflow, kind):
+            species = record["species"]
+            i = species["species_index"]
+            item = rows.setdefault(i, dict(target_kind=kind, species_index=i, name=species["name"],
+                        target_count=0, autorange_count=0, fallback_count=0, stale=not fresh))
+            item["target_count"] += record["target_count"]
+            item["autorange_count"] += record["range_source"].count("autorange")
+            item["fallback_count"] += record["range_source"].count("autorange_fallback")
+        for item in rows.values():
+            item["autorange_fraction"] = item["autorange_count"] / item["target_count"]
+            item["fallback_fraction"] = item["fallback_count"] / item["target_count"]
+        lut = workflow.lut(kind)
+        if lut.is_file() and workflow.records.get(f"charging_{kind}", {}).get("status") == "done":
+            with h5py.File(lut) as handle:
+                for item in json.loads(handle.attrs.get("vdist_root_expansion", "[]")):
+                    if item["species_index"] in rows:
+                        rows[item["species_index"]].update(root_expanded_count=item["root_expanded_count"],
+                            root_expanded_fraction=item["root_expanded_fraction"])
+        targets.extend(rows.values())
+    return dict(ranges=ranges, targets=targets)

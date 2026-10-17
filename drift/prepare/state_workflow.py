@@ -27,7 +27,7 @@ class Workflow:
         self.saved = read_json(self.state_path).get("steps", {})
         self.records: dict[str, dict] = {}
         self.reload()
-        self.steps = derive_steps(self.pipeline, self.release_config)
+        self.steps = derive_steps(self.pipeline, self.release_config, self.config)
         self._check_product_paths()
 
     def reload(self) -> None:
@@ -155,6 +155,20 @@ class Workflow:
             cfg["fields"] = {"field_snapshot": fields.get("field_snapshot")}
             files.append(self.field)
             outputs = [self.field]
+        elif action == "vdist_range_jobs":
+            from .vdist.autorange import range_manifest, range_settings
+            from .vdist.batch_workflow import bundle_outputs, source_files
+            cfg["autorange"] = range_settings(self.config.get("vdist_velocity_range", {}))[0]
+            cfg["species"] = self.config.get("vdist", {}).get("species", "auto")
+            cfg["solver"] = {k: v for k, v in self.config.get("vdist", {}).get("solver", {}).items()
+                             if k in {"executable", "use_electric_field", "use_magnetic_field"}}
+            cfg["source"] = {k: fields.get(k) for k in ("emses_output_directory", "emses_timestep")}
+            cfg["run_prefix"] = self.config.get("jobs", {}).get("vdist", {}).get("run_prefix", "")
+            files = [self.field, self.plasma, *source_files(self.root, self.config)]
+            outputs = [range_manifest(self), *bundle_outputs(self.root)]
+            for job in read_json(range_manifest(self)).get("jobs", []):
+                outputs += [Path(job["job_dir"]) / name for name in
+                            ("batch.nml", "input.json", "job.sh", "job.json")]
         elif action in {"oml", "vdist_jobs", "collect_vdist", "validate_charging"}:
             cfg["target"] = step.target
             cfg["paths"] = self.config.get("charging", {}) | {"mode": None}
@@ -177,6 +191,9 @@ class Workflow:
                             files.append(self.plasma)
                         manifest = manifest_path(self, step.target)
                         if action == "vdist_jobs":
+                            from .vdist.autorange import enabled, result_fingerprints
+                            if enabled(self.config):
+                                cfg["range_results"] = result_fingerprints(self)
                             cfg["source"] = {key: fields.get(key) for key in ("emses_output_directory", "emses_timestep")}
                             cfg["run_prefix"] = self.config.get("jobs", {}).get("vdist", {}).get("run_prefix", "")
                             files += source_files(self.root, self.config)
@@ -245,6 +262,11 @@ class Workflow:
                 missing_external.append(str(manifest_path(self, step.target)) + " (batch outputs not prepared)")
             else:
                 missing_external.append(str(self.vdist_paths(step.target)[1]) + " (runlist outputs not prepared)")
+        if step.action == "collect_vdist" and self.batch_backend():
+            from .vdist.batch_workflow import manifest_path
+            pending = read_json(manifest_path(self, step.target)).get("pending_species", [])
+            missing_external += [f"vdist_range_{row['species_index']} ({row['name']}): waiting for complete range results"
+                                 for row in pending]
         if step.action == "release_beach" and not external:
             missing_external.append("BEACH jobs not prepared; run drift prepare")
         complete = bool(outputs) and all(path.is_file() for path in outputs)
@@ -306,8 +328,11 @@ class Workflow:
         elif action == "oml":
             from .oml_maxwell import build_oml_maxwell_luts
             build_oml_maxwell_luts(self.config_path, targets=step.target, output_dir="products")
+        elif action == "vdist_range_jobs":
+            from .vdist.autorange import prepare_ranges
+            prepare_ranges(self, step)
         elif action == "vdist_jobs":
-            self._vdist_jobs(step)
+            return self._vdist_jobs(step) or "completed"
         elif action == "collect_vdist":
             if self.batch_backend():
                 from .vdist.batch_workflow import collect_batches
@@ -360,11 +385,10 @@ class Workflow:
         self.field.parent.mkdir(parents=True, exist_ok=True)
         field.write(self.field)
 
-    def _vdist_jobs(self, step: Step) -> None:
+    def _vdist_jobs(self, step: Step) -> str | None:
         if self.batch_backend():
             from .vdist.batch_workflow import prepare_batches
-            prepare_batches(self, step)
-            return
+            return prepare_batches(self, step)
         from .vdist import build_vdist_jobs, build_vdist_runlist
         from .vdist.settings import resolve_vdist_settings
         settings = resolve_vdist_settings(vdist=self.config.get("vdist", {}),
@@ -475,7 +499,7 @@ class Workflow:
                 job["stale"] = True
         products = []
         for step in self.steps:
-            if step.action in {"vdist_jobs", "beach_jobs"}:
+            if step.action in {"vdist_jobs", "vdist_range_jobs", "beach_jobs"}:
                 continue
             for path in self.records[step.name]["outputs"]:
                 if path.endswith("currents.csv"):
@@ -506,8 +530,12 @@ class Workflow:
             next_command = "drift status" + command
         else:
             next_command = "drift prepare" + command
-        return {"pipeline": asdict(self.pipeline), "products": products, "steps": list(self.records.values()),
-                "jobs": jobs, "next_command": next_command, "pending": len(incomplete)}
+        report = {"pipeline": asdict(self.pipeline), "products": products, "steps": list(self.records.values()),
+                  "jobs": jobs, "next_command": next_command, "pending": len(incomplete)}
+        if self.pipeline.charging == "vdist" and self.batch_backend():
+            from .vdist.batch_workflow import batch_diagnostics
+            report["vdist_diagnostics"] = batch_diagnostics(self)
+        return report
 
 
 def render_status(report: dict) -> str:
@@ -537,6 +565,18 @@ def render_status(report: dict) -> str:
             if len(message) > 200:
                 message = message[:197] + "..."
             lines.append(f"{step['name']}: {step['status']} — {message}")
+    for row in report.get("vdist_diagnostics", {}).get("ranges", []):
+        lines.append(f"vdist range {row['species_index']} ({row['name']}): {row['status']}" +
+                     (f"; status codes={row['status_counts']}" if "status_counts" in row else ""))
+    for row in report.get("vdist_diagnostics", {}).get("targets", []):
+        line = f"vdist {row['target_kind']} species {row['species_index']} ({row['name']}): "
+        line += (f"autorange={row['autorange_fraction']:.1%}, fallback={row['fallback_fraction']:.1%} "
+                 f"of {row['target_count']} targets")
+        if "root_expanded_fraction" in row:
+            line += f"; octree status 3={row['root_expanded_fraction']:.1%}"
+        if row.get("stale"):
+            line += " (stale)"
+        lines.append(line)
     lines.append("up to date" if not report["pending"] else f"pending steps: {report['pending']}")
     lines.append("next: " + report["next_command"])
     return "\n".join(lines)

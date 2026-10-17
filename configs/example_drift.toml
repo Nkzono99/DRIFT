@@ -159,7 +159,7 @@ use_electric_field = true
 use_magnetic_field = true
 
 [vdist_velocity_range]
-mode = "thermal" # "manual": existing speed_quantile species tables
+mode = "thermal" # "autorange": range jobs first; "manual": speed_quantile tables
 coverage_sigma = 5.0 # sigma = sqrt(kT/m)
 margin_fraction = 0.2
 margin_speed = 0.0 # SI m/s
@@ -173,6 +173,23 @@ margin_speed = 0.0 # SI m/s
 # charge = -1.602176634e-19
 # mass = 9.1093837015e-31
 # speed_quantile = 2.0e6
+
+[vdist_velocity_range.autorange]
+# Used only with mode="autorange" and backend="batch" (vdist >= 1.8).
+# prepare -> submit --only vdist -> prepare -> submit --only vdist -> build
+dt = 0.25 # EMSES time; with adaptive dt, approximate grid distance per step
+max_step = 30000
+use_adaptive_dt = true
+coverage_sigma = 5.0
+# Alternative to coverage_sigma (remove it above):
+# coverage_mode = "relative_density"
+# eps_rel = 1.0e-6
+safety_factor = 1.25
+source_samples_per_cell = 1
+minimum_count = 4
+accumulator_cache_size = 20000
+fallback_radius = 2 # Chebyshev cell radius for invalid surface cells
+validate = false # true requires a separate Python+vdist stage, not implemented
 
 [beach_cases]
 # Number of expensive BEACH representative surface cases selected by

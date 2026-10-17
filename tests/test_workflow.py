@@ -226,6 +226,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(record["status"], "failed")
         self.assertIn("finished_at", record)
 
+    def test_python_free_completion_and_retry(self):
+        import subprocess
+        from drift.prepare.workflow_jobs import job_record, register_job, write_job_script
+        directory = self.root / "prepare/jobs/vdist_range_0"
+        write_job_script(directory, "exit 3", python_free=True)
+        register_job(directory, kind="vdist", step="vdist_ranges", expected=[directory / "out/summary.json"])
+        self.assertNotIn("python", (directory / "job.sh").read_text())
+        result = subprocess.run(["bash", str(directory / "job.sh")], capture_output=True)
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(job_record(directory)["status"], "failed")
+        settings = {"vdist": {"launcher_template": "echo Submitted batch job 12345"}}
+        submit_jobs([job_record(directory)], settings=settings, local=False, dry_run=False)
+        self.assertFalse((directory / "exit_code").exists())
+        self.assertEqual(job_record(directory)["status"], "submitted")
+
     def test_stale_external_results_are_archived(self):
         self.init(2)
         report = Workflow(self.config).run()

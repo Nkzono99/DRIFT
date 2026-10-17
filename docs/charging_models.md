@@ -81,7 +81,7 @@ temperature_ev = k_B T_s / e
 `density_m3`、`temperature_eV`、`drift_velocity_m_s` を使う。共通 density と drift は
 physical 親テーブルからも継承する。根拠のない温度・密度は補わずエラーとする。
 
-`nflag_emit=2` の境界光電子には `wp` 由来の密度を使わない。放出電流密度の正の大きさ
+`nflag_emit != 0` の放出種（境界光電子を含む）には `wp` 由来の密度を使わない。放出電流密度の正の大きさ
 J は physical species の `emission_current_density_A_m2`、なければ `curf U_current_density`
 から求め、半 Maxwellian の等方化として、
 
@@ -315,10 +315,13 @@ vdist の flux_error は terminal box 内のサンプル変動量であり、統
 
 - **外部境界 Maxwellian**: coefficient=1 の PDF。共有 SI species resolver が
   `n = epsilon_0 m (wp / t_unit)^2 / q^2`（または SI density override）を求めて掛ける。
-- **明示的な放出 patch (`nepl > 0`, `nflag_emit = 2`)**: PDF は既に
-  `C_patch = curf_or_curfs / H(vth_normal, u_normal)` 倍される。
+- **明示的な放出 patch (`nepl > 0`, `nflag_emit != 0`)**: PDF は既に
+  `C_patch = curf_or_curfs / I(u_normal, sigma_normal)` 倍される。
   `curfs >= 0` が patch ごとの優先値。vdist の実装する
-  `H(w,u) = u/2 * (1 + erf(u/w)) + w/(2 sqrt(pi)) * exp(-(u/w)^2)`。
+  `I(u,sigma) = u/2 * (1 + erf(u/(sqrt(2)*sigma))) + sigma/sqrt(2*pi) * exp(-u^2/(2*sigma^2))`
+  は単位密度 Gaussian の外向き片側 flux。`u_normal` は放出向きへの drift 射影、
+  `sigma_normal = path`、接線方向の sigma は `peth`（いずれも EMSES 速度単位）。
+  C は curf/curfs に対応する物理的な電荷等価密度で、macro 粒子数ではない。
   patch ごとに C が異なるため、DRIFT では F を再正規化しない。
   `n_multiplier = rho_unit / abs(q_SI)` とし、
   `j_SI = sign(q_SI) J_unit F_EMSES`（`J_unit = rho_unit V_unit`）とする。
@@ -334,12 +337,10 @@ vdist の flux_error は terminal box 内のサンプル変動量であり、統
 `:density_override` を付ける。同じ species に raycast と明示 patch が混在すると、一方は密度 1、
 他方は C_patch 倍で単一の係数にできないため prepare は拒否する。source 分離が必要。
 
-上流で残る注意点: patch の H は exp(-(v/w)^2) の幅 w を前提とする一方、
-`new_MaxwellianProbability` は渡された同じ thermal 値を Gaussian sigma と解釈する。
-ゼロドリフトで H は w/(2 sqrt(pi))、PDF の片側 flux は w/sqrt(2 pi) となり、
-指定 curf と実際の flux に sqrt(2) の差が生じる。DRIFT は実装された PDF の moment を
-単位変換し、上流の幅規約を補正して隠すことはしない。放出電流の物理較正は未解決。
-vdist docs/dust_currents.md の「密度 1」は明示 patch にはそのまま当てはまらない。
+この patch 正規化は upstream `16d341b` で修正済み（次リリース vdist 1.8 が最低要件）。
+erf helper に `sqrt(2)*sigma_normal` と放出向き drift を名前付き引数で渡すため、
+旧実装の幅・引数順の不整合はない。DRIFT の `rho_unit/abs(q_SI)` 係数はそのまま正しく、
+余分な sqrt(2) 補正や curf の再乗算はしない。
 
 ### target と速度範囲
 
@@ -362,7 +363,11 @@ reference は共有 species resolver の平均電位（外部境界は z_upper�
 既定とし、species override で変更できる。manual tier 0 は既存 speed_quantile と
 energy bound を使う。各 target の range_source を input.json に保存する。
 root 自動拡張は safety net であり、tail・時間刻み・細分化予算の収束を別途確認する。
-tier 2 autorange は次段階で、box provider を交換できる構造にしている。
+tier 2 `mode="autorange"` は別の forward-trace range job を先に実行し、
+包含 grid cell / offset 後の最近傍 surface cell の異方 box を使う。
+無効 surface cell は近傍 union、なお無効または非対応 source は上の tier 1 へ戻す。
+いずれも共通 margin を一度適用する。設定・node/cell 規約・二段階投入は
+[入力仕様](inputs.md#tier-2-vdist_velocity_rangeautorange) と [usage](usage.md#level-2-の-autorangetier-2) を参照。
 
 j_photo は共有した dust-origin photoemission helper で `[oml] dust_photoemission` と
 `[photoemission]` の同じ規則を適用する。背景の EMSES 光電子 species は負電荷種として j_e に入る。

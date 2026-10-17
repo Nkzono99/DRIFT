@@ -21,7 +21,7 @@ class Step:
     collection: bool = False
 
 
-def derive_steps(pipeline: PipelineDeclaration, release_config: dict) -> list[Step]:
+def derive_steps(pipeline: PipelineDeclaration, release_config: dict, config: dict | None = None) -> list[Step]:
     steps = []
     field = ()
     if pipeline.fields != "uniform":
@@ -33,6 +33,10 @@ def derive_steps(pipeline: PipelineDeclaration, release_config: dict) -> list[St
         field = ("uniform_surface",)
     surface = needs_surface_lut(release_config) and pipeline.release != "file"
     if pipeline.charging == "vdist":
+        from .vdist.autorange import enabled
+        if enabled(config or {}):
+            steps.append(Step("vdist_ranges", "charging", "vdist_range_jobs", field))
+            field = (*field, "vdist_ranges")
         # vdist retains both products, also supplying surface currents to BEACH.
         for target in ("grid", "surface"):
             name = f"vdist_{target}"

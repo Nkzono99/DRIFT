@@ -19,9 +19,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gfortran libopenmpi-dev libhdf5-dev python3-h5py
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
       - uses: fortran-lang/setup-fpm@v10
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+      # test_hdf5_io runs Python contract scripts through .venv/bin/python.
+      - name: Create Python environment for contract tests
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install numpy h5py scipy matplotlib emout
+          .venv/bin/python -m pip install --no-deps -e .
       - run: make test
 
   python:
@@ -45,7 +55,9 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - run: python -m pip install --upgrade pip setuptools wheel
-      - run: python -m pip install numpy h5py scipy
+      - run: python -m pip install numpy h5py scipy matplotlib emout
+      # Job scripts spawned by workflow tests import drift from other directories.
+      - run: python -m pip install --no-deps -e .
       - run: make
       - run: python -m unittest discover -s tests -v
       - run: python -m drift.cli validate --case all

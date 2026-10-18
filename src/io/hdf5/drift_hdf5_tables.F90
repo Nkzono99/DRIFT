@@ -388,9 +388,12 @@ contains
       if (starts(slot) /= expected_start) error stop "release launch histogram ranges must be contiguous"
       last_bin = starts(slot) + counts(slot)
       if (last_bin > total_count) error stop "release launch histogram bounds exceed table"
-      if (counts(slot) > 0 .and. cdf(last_bin) <= 0.0_dp) then
-        write (0, "(A,A)") "invalid release launch histogram cdf for ", trim(label)
-        error stop "release launch histogram cdf must be positive"
+      ! Fortran .and. does not short-circuit: guard the cdf access separately.
+      if (counts(slot) > 0) then
+        if (cdf(last_bin) <= 0.0_dp) then
+          write (0, "(A,A)") "invalid release launch histogram cdf for ", trim(label)
+          error stop "release launch histogram cdf must be positive"
+        end if
       end if
       expected_start = last_bin
     end do

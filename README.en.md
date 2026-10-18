@@ -5,32 +5,30 @@
 > Lang: [日本語](README.md) | **English**
 
 DRIFT is a forward test-particle simulator for charged dust release, flight, and
-impact tracking. The current specification draft lives in [SPEC.md](SPEC.md).
-The intended split is a Fortran simulator from `drift.toml` through output, with
-Python used for external-data preparation, visualization, and run management.
+impact tracking. The specification draft lives in [SPEC.md](SPEC.md). The
+simulator `drift-sim` is written in Fortran; the Python CLI `drift` prepares
+inputs, manages runs, and analyses and visualises results.
 
 ## Current Scope
 
-- Fortran core/runner: dust injection, time advance, charging, forces,
-  collision, and raw CSV/text output
-- Fortran runner: `drift-sim`, an MPI/OhHelp-only configured runner that reads
-  `drift.toml`, injects dust continuously, advances particles in a
-  particle-parallel loop, and writes combined `dust_output.h5` plus text
-  diagnostics. It reads `field_snapshot.h5`, `charging_lut.h5`, and
-  `release_kernels.h5` directly.
-- fpm / Makefile / setuptools: Fortran tests, runner build, and Python-package skeleton
-- Python workflow layer for canonical HDF5 readers, release sampling,
-  BEACH charge-history reading / target-charge calculation, MPIEMSES3D field
-  and finbound boundary import to SI canonical products, raycast
-  photoelectron metadata, split prepare-phase vdist LUT generation for
-  MPIEMSES3D grid targets and BEACH surface release gates, plus
-  `drift init` / `drift scaffold` / `drift build-kernels` /
-  `drift build-charging-kernels` / `drift build-release-kernels` / `drift pre-sim` /
-  `drift build-beach-case-work` / `drift build-vdist-jobs` /
-  `drift build-vdist-runlist` / `drift collect-vdist-currents` /
-  `drift run-vdist-runlist` /
-  `drift import-mpiemses` / `drift validate`
-- docs / AGENTS.md / `.agents/skills`: development guidance for future specs
+- **Fortran runner `drift-sim`**: reads `drift.toml`, injects dust continuously,
+  advances it in time with MPI/OhHelp spatial decomposition, and writes a combined
+  `dust_output.h5` plus text diagnostics. It reads `field_snapshot.h5`,
+  `charging_lut.h5`, and `release_kernels.h5` directly.
+- **Charging**: `equilibrium` uses the LUT equilibrium potential; the transient
+  `current_balance` mode integrates the LUT currents implicitly, and `stochastic`
+  adds discrete charging.
+- **Forces and collisions**: Lorentz force, gravity, polarization, image force,
+  ion drag, near-surface correction, and finbound boundary collisions.
+- **Python workflow `drift`**: declare how fields, charging, and release are
+  produced in `[pipeline]`; `drift prepare` derives the required steps and
+  external jobs.
+  - Fields: uniform fields, or `field_snapshot.h5` imported from MPIEMSES3D output
+  - Charging LUT: fixed charge, analytic Maxwell OML (`oml_maxwell`), or OML
+    currents from local velocity distributions computed with vdist-solver-fortran (`vdist`)
+  - Release kernels: numerical models such as Maxwell or lognormal (`model`), or BEACH (`beach`)
+  - Parameter sweeps over release models (`drift sweep`), analysis and plots
+    (`drift analyze`, `Drift(path)`)
 
 ## Requirements
 
@@ -38,16 +36,45 @@ Python used for external-data preparation, visualization, and run management.
 - `make`
 - `fpm`
 - Python 3.11 or newer
+- For vdist charging: `pip install "drift-simulator[vdist]"`
+  (vdist-solver-fortran 1.8 or newer) and the `vdsolverf-batch` executable on compute nodes
 
 ## Quick Start
 
 ```bash
+python -m pip install -e .
+drift init case --level 1
+cd case
+# set [fields] emses_output_directory in drift.toml to the MPIEMSES3D output
+drift prepare
+drift run            # submits drift-sim via [jobs.sim]; or run drift-sim drift.toml directly
+drift analyze --input output/dust_output.h5 --output analysis/
+```
+
+`drift init --level` selects the fidelity. The `drift.toml` files of different
+levels differ only in a few `[pipeline]` lines.
+
+| level | fields | charging | release | external computation |
+|---|---|---|---|---|
+| 0 | uniform | fixed | numerical model | none |
+| 1 | MPIEMSES3D | analytic OML | numerical model | EMSES only |
+| 2 | MPIEMSES3D | vdist | numerical model | EMSES + vdist |
+| 3 | MPIEMSES3D | vdist | BEACH | EMSES + vdist + BEACH |
+
+Levels 2 and 3 need external jobs: run `drift submit` after `drift prepare`, then
+`drift build` (or `drift prepare` again) once the jobs finish. `drift status`
+shows the state and the next command. Low-level steps live under
+`drift tool <name>`.
+
+Developer checks:
+
+```bash
 fpm test
-ENABLE_MPI_RUNTIME=1 fpm run drift-sim -- configs/example_drift.toml
+python -m unittest discover -s tests
 python -m drift.cli validate --case all
 ```
 
-See [docs/development.md](docs/development.md) for the current development flow.
-Input parameters are summarized in [docs/inputs.md](docs/inputs.md), and the
-physics models including BEACH adhesion are summarized in
-[docs/physics.md](docs/physics.md).
+See [docs/usage.md](docs/usage.md) for the workflow (Japanese),
+[docs/inputs.md](docs/inputs.md) for input parameters,
+[docs/charging_models.md](docs/charging_models.md) for the charging models, and
+[docs/physics.md](docs/physics.md) for the physics models.

@@ -5,42 +5,26 @@
 > Lang: **日本語** | [English](README.en.md)
 
 DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追跡するための
-テスト粒子シミュレーターです。現在の仕様ドラフトは [SPEC.md](SPEC.md) に
-置き、シミュレーター本体は Fortran、外部データ準備・可視化・管理は Python
-に寄せる構成の初期骨格を置いています。
+テスト粒子シミュレーターです。仕様ドラフトは [SPEC.md](SPEC.md) にあります。
+シミュレーター本体 `drift-sim` は Fortran、外部データの準備・実行管理・解析・
+可視化は Python CLI `drift` が担当します。
 
 ## 現在の範囲
 
-- Fortran core/runner: ダスト注入、時間発展、帯電、力、衝突、HDF5 output、text diagnostics
-- Fortran runner: `drift.toml` のサブセットを読み、ダストを連続注入して
-  粒子並列ループで時間発展し、combined `dust_output.h5` と text diagnostics を出力する `drift-sim`。
-  configured runner は MPI/OhHelp-only で、`field_snapshot.h5`, `charging_lut.h5`,
-  `release_kernels.h5` を直接読む。
-- fpm / Makefile / setuptools: Fortran テスト、runner build、Python package の骨格
-- Python workflow layer:
-  - `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` の読み書き
-  - BEACH 由来または設定モデル由来の release kernel 生成と sampling
-  - `dust_output.h5` 優先の解析、可視化、text diagnostics の補助
-  - `beach_charge_history.h5` の読み込みと target 総電荷計算
-  - MPIEMSES3D の `ex/ey/ez/phisp/rho/rhobkac*` と `plasma.toml` の
-    finbound 境界から、SI 単位の `field_snapshot.h5` を作る
-    `drift import-mpiemses`
-  - prepare phase で MPIEMSES3D grid 用と BEACH surface 用の vdist current-phi
-    LUT を分けて生成し、BEACH release kernel の charge gate へ接続
-  - raycast 光電子設定による地形遮蔽・入射角つきの photoemission current 設定
-  - Fortran runner での polarization / image force / ion drag / near-surface correction
-  - `drift init`, `drift scaffold`, `drift build-kernels`,
-    `drift build-charging-kernels`, `drift build-release-kernels`, `drift pre-sim`,
-    `drift build-vdist-jobs`, `drift build-beach-case-work`,
-    `drift build-vdist-runlist`, `drift collect-vdist-currents`,
-    `drift run-vdist-runlist`,
-    `drift import-mpiemses`, `drift inspect-field`, `drift import-vdist-currents`,
-    `drift inspect-charging-lut`, `drift inspect-release-kernels`, `drift inspect-beach`,
-    `drift inspect-prepare`, `drift inspect-output`, `drift plot-surface`,
-    `drift validate`
-  - `Drift(path)` による combined HDF5 output と source scaling の Python 解析 accessor
-  - `drift analyze --source-scale` による source strength 線形スケーリング CSV
-- docs / schemas / configs / AGENTS.md / `.agents/skills`: 仕様追加時の開発ガイド
+- **Fortran runner `drift-sim`**: `drift.toml` を読み、ダストを連続注入して時間発展し、
+  combined `dust_output.h5` と text diagnostics を出力します。MPI/OhHelp 空間分割で動き、
+  `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読みます。
+- **帯電**: LUT の平衡電位を使う `equilibrium` に加え、LUT の電流を陰解法で積分する
+  過渡モデル `current_balance` と、離散的な `stochastic` 帯電に対応します。
+- **力・衝突**: Lorentz 力、重力、polarization、image force、ion drag、near-surface 補正、
+  finbound による境界衝突。
+- **Python workflow `drift`**: 場・帯電・放出の作り方を `[pipeline]` で宣言し、
+  `drift prepare` が必要な処理と外部ジョブを自動で組み立てます。
+  - 場: 一様場、または MPIEMSES3D 出力からの `field_snapshot.h5` 取り込み
+  - 帯電 LUT: 固定電荷、解析的な Maxwell OML (`oml_maxwell`)、
+    vdist-solver-fortran による局所速度分布からの OML 電流 (`vdist`)
+  - 放出カーネル: Maxwell / lognormal などの数値モデル (`model`)、または BEACH 由来 (`beach`)
+  - 放出モデルのパラメータスイープ (`drift sweep`)、解析・可視化 (`drift analyze`, `Drift(path)`)
 
 ## 必要環境
 
@@ -48,6 +32,8 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - `make`
 - `fpm`
 - Python 3.11 以上
+- 帯電に vdist を使う場合: `pip install "drift-simulator[vdist]"`
+  (vdist-solver-fortran 1.8 以上) と、計算ノード用の `vdsolverf-batch`
 
 camphor/gardenia では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2-impi`
 を読み、Fortran HDF5 I/O を自動有効化します。
@@ -55,8 +41,35 @@ camphor/gardenia では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2
 ## クイックスタート
 
 ```bash
+python -m pip install -e .
+drift init case --level 1
+cd case
+# drift.toml の [fields] emses_output_directory に MPIEMSES3D の出力を指定する
+drift prepare
+drift run            # [jobs.sim] の設定で drift-sim を投入。直接なら drift-sim drift.toml
+drift analyze --input output/dust_output.h5 --output analysis/
+```
+
+`drift init --level` で計算の段階を選びます。各 level の `drift.toml` の違いは
+`[pipeline]` の数行だけです。
+
+| level | 場 | 帯電 | 放出 | 外部計算 |
+|---|---|---|---|---|
+| 0 | 一様場 | 固定 | 数値モデル | なし |
+| 1 | MPIEMSES3D | 解析 OML | 数値モデル | EMSES のみ |
+| 2 | MPIEMSES3D | vdist | 数値モデル | EMSES + vdist |
+| 3 | MPIEMSES3D | vdist | BEACH | EMSES + vdist + BEACH |
+
+外部計算が必要な level 2 と 3 では、`drift prepare` のあとに `drift submit` で
+ジョブを投入し、完了後に `drift build`（または再度 `drift prepare`）で product を作ります。
+状態と次に打つコマンドは `drift status` で確認できます。個別の低レベル処理は
+`drift tool <name>` にまとめています。
+
+開発者向けの確認は次のとおりです。
+
+```bash
 fpm test
-ENABLE_MPI_RUNTIME=1 fpm run drift-sim -- configs/example_drift.toml
+python -m unittest discover -s tests
 python -m drift.cli validate --case all
 ```
 
@@ -64,11 +77,14 @@ python -m drift.cli validate --case all
 
 | ドキュメント | 概要 |
 |---|---|
-| [使用方法](docs/usage.md) | 現在の最小 API と将来の実行フロー |
+| [使用方法](docs/usage.md) | level 別の最短手順、submit / build、スイープ、解析 |
+| [入力・パラメータ仕様](docs/inputs.md) | `drift.toml`、`release_kernel.toml`、canonical HDF5 入力のキー仕様 |
+| [Pipeline 設計](docs/pipeline.md) | `[pipeline]` から導く処理の DAG、`state.json` と鮮度判定、ジョブ配置 |
+| [帯電モデル](docs/charging_models.md) | 解析 OML、vdist 電流、過渡・確率的帯電 |
+| [物理モデル](docs/physics.md) | テスト粒子法、境界、衝突、力、BEACH 付着モデル |
 | [実装状況](docs/implementation_status.md) | 実装済み、未実装、検証済みコマンドの一覧 |
+| [vdist 連携と prepare 整理の設計計画](docs/vdist_integration_plan.md) | 設計判断、フェーズ、未決事項 |
 | [仕様ドラフト](SPEC.md) | DRIFT の目的、入出力、物理モデル、CLI、検証項目 |
-| [入力・パラメータ仕様](docs/inputs.md) | `drift.toml`、prepare、BEACH / 設定モデル release kernel、canonical HDF5 入力のキー仕様 |
-| [物理モデル](docs/physics.md) | テスト粒子法、帯電、境界、衝突、BEACH 付着モデル、実装済みモデル |
 | [アーキテクチャ](docs/architecture.md) | Fortran / Python レイアウトと拡張ポイント |
 | [開発ガイド](docs/development.md) | ビルド、テスト、貢献手順 |
 

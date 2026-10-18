@@ -156,7 +156,7 @@ drift analyze --input output/dust_output.h5 --output analysis/
 （vdist-solver-fortran >= 1.8）を使います。`vdsolverf-batch` は別途ビルドして PATH に置くか、
 `[vdist.solver] executable` に指定します。species は plasma.toml から自動解決し、
 SI の `psi_grid` と thermal box を EMSES 単位に変換します。
-1.8 は range batch と emission-patch 正規化修正を含む次の upstream リリースです。
+1.8 は range batch と emission-patch 正規化修正を含む upstream リリースです。
 開発版は `16d341b` 以降のソースと、そのソースからビルドした共有ライブラリ・batch を使います。
 
 `prepare` は EMSES field bundle を `prepare/vdist/field_bundle/` に一度書き、

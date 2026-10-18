@@ -337,7 +337,7 @@ vdist の flux_error は terminal box 内のサンプル変動量であり、統
 `:density_override` を付ける。同じ species に raycast と明示 patch が混在すると、一方は密度 1、
 他方は C_patch 倍で単一の係数にできないため prepare は拒否する。source 分離が必要。
 
-この patch 正規化は upstream `16d341b` で修正済み（次リリース vdist 1.8 が最低要件）。
+この patch 正規化は vdist 1.8 で修正済みで、1.8 が最低要件。
 erf helper に `sqrt(2)*sigma_normal` と放出向き drift を名前付き引数で渡すため、
 旧実装の幅・引数順の不整合はない。DRIFT の `rho_unit/abs(q_SI)` 係数はそのまま正しく、
 余分な sqrt(2) 補正や curf の再乗算はしない。

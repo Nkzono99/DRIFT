@@ -173,7 +173,7 @@ Fortran の物理検証は別に行う。
 
 ## Phase 5: tier 2 autorange
 
-- vdist 1.8（次リリース、開発版 `16d341b` 以降）の range batch に接続。
+- vdist 1.8（2026-10-19 リリース）の range batch に接続。
   enabled species ごとに Python 不要の `vdist_range_*` job を生成し、結果完成まで電流 batch を保留。
 - node/cell 規約を固定し、surface offset 後の最近傍・半径 2 セルの有効 box union・
   非対応 source の labelled thermal fallback・SI margin を実装。

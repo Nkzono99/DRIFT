@@ -201,7 +201,7 @@ bundle は入力 HDF5、plasma.toml、timestep、enabled species、field flags �
 
 ### Tier 2: `[vdist_velocity_range.autorange]`
 
-vdist-solver-fortran 1.8（range batch と放出 patch 正規化修正を含む次リリース）が必要。
+vdist-solver-fortran 1.8 以上（range batch と放出 patch 正規化修正を含む）が必要。
 開発版では upstream `16d341b` 以降を使用する。各 enabled species に
 `prepare/jobs/vdist_range_{species_index}/` を作り、共通 bundle から
 `write_range_batch` の `mode="velocity_range"` を実行する。range job は Python 不要。

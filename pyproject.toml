@@ -29,7 +29,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-# 1.8 is the next upstream release with range batches and corrected patch normalization.
+# 1.8 adds dust-current batches, range batches and the corrected emission-patch normalisation.
 vdist = ["vdist-solver-fortran>=1.8"]
 dev = [
   "build",

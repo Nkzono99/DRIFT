@@ -215,7 +215,7 @@ coverage_sigma または relative_density + eps_rel を選ぶ。status 0 かつ�
 surface union は Chebyshev 半径、周期 wrap なし。raycast 等の非対応 source は thermal 固定。
 `validate=true` は Python+vdist の追加 compute stage が必要なため今回は実装せず、明示エラー。
 range は bundle/source/trace 設定、電流 batch は range 結果の fingerprint に依存する。
-最低 vdist は 1.8（次リリース。開発版 `16d341b` 以降とその native build）。
+最低 vdist は 1.8（2026-10-19 リリース）。
 
 ### 3.3 診断
 

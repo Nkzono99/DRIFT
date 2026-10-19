@@ -38,6 +38,9 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 camphor/gardenia では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2-impi`
 を読み、Fortran HDF5 I/O を自動有効化します。
 
+衝突判定には finbound v0.7.1 を使い、`fpm.toml` でコミットを固定しています。
+有限円柱・双曲面・短い線分と球の交差判定、および境界の優先順位の修正を含みます。
+
 ## クイックスタート
 
 ```bash

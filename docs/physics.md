@@ -141,6 +141,11 @@ MPIEMSES3D 本体は `finbound` の `check_collision(p_cur,p_end)` を各 bounda
 で再計算します。impact / sticking は field grid 上へ CIC で蓄積し、可視化時に必要なら
 surface mesh へ補間します。
 
+finbound v0.7.1 を使い、衝突位置が同じ（`t` が等しい）場合は primitive の
+登録順で後のものを優先します。material tag は DRIFT の内部 hit tag へ `max(1, tag + 1)`
+で変換し、`t <= 1e-10` の開始点接触は衝突として採用しません。
+探索には `t_BoundaryList` を使い、finbound の任意機能である BVH は使用していません。
+
 `drift import-mpiemses` の surface mesh は既定で `--surface-mesh-target-length 1.0`
 grid unit の分割密度を使います。`--surface-mesh-target-length 0` 以下では
 coarse face-level mesh を使います。face 数が多い場合、photoelectron raycast の照明判定は

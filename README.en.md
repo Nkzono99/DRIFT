@@ -39,6 +39,10 @@ inputs, manages runs, and analyses and visualises results.
 - For vdist charging: `pip install "drift-simulator[vdist]"`
   (vdist-solver-fortran 1.8 or newer) and the `vdsolverf-batch` executable on compute nodes
 
+Collision queries use finbound v0.7.1, pinned by commit in `fpm.toml`, including
+fixes for finite cylinders, hyperboloids, short sphere-crossing segments, and
+boundary priorities.
+
 ## Quick Start
 
 ```bash

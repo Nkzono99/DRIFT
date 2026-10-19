@@ -10,6 +10,11 @@ Initial targets:
 - Release-kernel face, velocity, direction, and charge sampling probabilities.
 - Fortran flux, grid accumulation, and diagnostics consistency
   through the Fortran test suite and HDF5 input smoke tests.
+- finbound v0.7.1 integration (`test_finbound_collision`): all 22 canonical
+  primitive codes, stationary segments, finite-cylinder second roots,
+  near-linear hyperboloid intersections, short sphere-crossing segments,
+  tangency, endpoint/release contacts, nearest-hit selection, material tags,
+  equal-distance priorities, and independent geometry copies.
 - BEACH charge-history postprocess into a release kernel with charging-time weights
   and Monte Carlo velocity diagnostics.
 - Prepare-phase smoke test covering split grid/surface vdist LUTs and BEACH

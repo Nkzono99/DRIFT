@@ -29,6 +29,8 @@ make check BUILD_ENV=camphor   # IPO を切った確認 build
 make build BUILD_ENV=gardenia OPENMP=1
 ```
 
+fpm は、依存先が同じ実行内で再コンパイルされない限り、ソースが変わっていない対象を再コンパイルしません。そのため途中で失敗・中断したビルドの後は、更新済み module に依存する対象が古い型レイアウトのまま残ることがあります。`scripts/fpm-env.sh`（`make build` / `make test` などの経路） は実行中に `build/.fpm-run-unfinished` を置き、前回分が残っていればそれ以降に書かれた `*.digest` を消してから fpm を呼ぶので、次のビルドで該当対象と依存先が再コンパイルされます。直接 `fpm` を実行した場合はこの保護の対象外です。
+
 camphor/gardenia 以外で明示的に同じ設定を試す場合は `BUILD_ENV=camphor` または
 `BUILD_ENV=gardenia` を指定します。
 module 環境が無い場合は失敗します。

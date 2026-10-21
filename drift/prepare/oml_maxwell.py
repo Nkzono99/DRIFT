@@ -8,7 +8,7 @@ from collections.abc import Callable
 import h5py
 import numpy as np
 
-from drift.charging.current_balance import equilibrium_from_current_density
+from drift.charging.current_balance import auto_psi_grid, equilibrium_from_current_density
 from drift.charging.oml import maxwell_oml_current_density
 from drift.config import DRIFT_CONFIG_SECTIONS, load_toml, require_known_sections, section
 from drift.io.charging_lut import ChargingLUT
@@ -64,8 +64,8 @@ def build_oml_maxwell_luts(config_path, *, targets="both", output_dir=None,
     plasma = fields.get("plasma_toml")
     plasma_path = None if not plasma else base / plasma
     species = resolve_plasma_species(oml, plasma_path, field)
-    extent = 12.0 * max(row.temperature_ev for row in species)
-    psi = np.asarray(oml.get("psi_grid", np.linspace(-extent, extent, 257)), dtype=float)
+    psi = np.asarray(oml["psi_grid"] if "psi_grid" in oml else auto_psi_grid(row.temperature_ev for row in species),
+                     dtype=float)
     if psi.ndim != 1 or psi.size < 2 or np.any(~np.isfinite(psi)) or np.any(np.diff(psi) <= 0):
         raise ValueError("[oml] psi_grid must have at least two finite, strictly increasing voltages")
     if targets in {"surface", "both"} and not field.surface.nfaces:

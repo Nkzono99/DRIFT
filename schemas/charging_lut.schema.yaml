@@ -49,3 +49,14 @@ optional_root_attrs:
   - species_json
   - dust_photoemission
   - config_path
+
+# equilibrium_status codes (int32 per node):
+#   0 root inside psi_grid, 1 above_grid (j_total > 0 everywhere), 2 multiple crossings,
+#   3 below_grid (j_total < 0 everywhere), 4 no_current (j_total == 0 everywhere).
+# /charging_lut attr equilibrium_summary_json stores node counts per status name.
+equilibrium_status_codes:
+  root: 0
+  above_grid: 1
+  multiple: 2
+  below_grid: 3
+  no_current: 4

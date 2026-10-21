@@ -172,10 +172,12 @@ Q_eq = 4 pi eps0 a psi_eq
 どちらも dust へ入射する負電荷粒子として `j_e` に足します。これは EMSES boundary
 由来の光電子であり、dust 表面から新たに出る光電子ではありません。
 
-符号が反転する区間があれば線形補間し、完全な 0 があればその点を使います。反転が
-無い場合は `|I|` が最小の grid 点を使い、`equilibrium_status = 1` として記録します。
-一意な根が得られた場合は `equilibrium_status = 0`、複数根がある場合は負の slope の
-根を優先して `equilibrium_status = 2` とします。`solver_status(node, psi)` は
+符号が反転する区間があれば線形補間し、完全な 0 があればその点を使います。
+根が `psi_grid` 内に無い node は、電流の符号に応じて `equilibrium_status = 1`
+（全域で正、根は上側）、`3`（全域で負、根は下側）、`4`（電流が恒等的に 0）として記録し、
+`|I|` が最小の grid 点（status 4 は 0 V）を `psi_eq` にします。複数根は `2` です。
+OML の電流は ψ について単調なので、根は高々一つです。詳しくは
+[帯電モデル](charging_models.md) を参照してください。`solver_status(node, psi)` は
 vdist wrapper 側の計算状態です。octree probability solver を使う wrapper は、
 capacity 超過、収束失敗、sample 不足などをここに残せます。
 
@@ -207,8 +209,10 @@ photoemission だけを指します。EMSES boundary photoelectron species は v
 電子捕集電流として `j_e` に含めます。dust-origin 光電子電流は prepare/vdist 段階で
 `j_photo` または `j_total` に含め、`psi_eq` を作り直してから Fortran runner に渡します。
 runner は `dQ = I_photo dt` のような explicit 後足しをしません。
-`equilibrium_status` と `solver_status` は現在は Python 側の inspect / diagnostics 用で、
-Fortran runner は `psi_eq` と `tau_Q` だけを使います。
+`solver_status` は Python 側の inspect / diagnostics 用です。Fortran runner は `psi_eq` と
+`tau_Q` に加え、`equilibrium_status` も読みます。`equilibrium` / `relaxation` モードでは、
+補間に使う node に根の無いもの（status が 0 以外）が含まれた更新回数を
+`charging_no_equilibrium_lookups` として rank ごとの `drift_diagnostics.txt` に出します。
 
 主要パラメータ:
 

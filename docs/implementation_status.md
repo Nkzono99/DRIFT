@@ -48,6 +48,7 @@ SPEC v0.1 MVP として必要な本線は実装済みです。
 | BEACH representative case work scaffold | 実装済み | `drift tool scaffold`, `drift tool build-beach-case-work` |
 | vdist velocity range hint / species jobs | 実装済み | `[vdist_velocity_range]` から energy bound + quantile margin を target JSON に追加。`[vdist] species_mode = auto/per_species` で species ごとの job に展開し、`psi,j` を `j_e/j_i` へ合算 |
 | photoelectron current in charging LUT | 実装済み | vdist output の `j_photo` / `j_total` を import し、`psi_eq` と `equilibrium_status` を生成。`solver_status` も per `node, psi` diagnostic として保存 |
+| 平衡電位の存在判定 | 実装済み | `equilibrium_status` を root / above_grid / multiple / below_grid / no_current に分類。dense LUT は補間後の `j_total` から根を再計算。`drift status` と inspect が件数と対処を表示し、runner は `equilibrium` / `relaxation` で根の無い node を使った更新を `charging_no_equilibrium_lookups` に数える。vdist batch の `psi_grid` 既定は species 温度からの自動格子。 |
 | BEACH charge-history postprocess | 実装済み | `drift tool build-release-kernels --beach` |
 | 設定モデル release kernel | 実装済み | `drift tool build-release-kernels` を `--beach` なしで実行。`release_kernel.toml` の analytic / histogram speed・angle model と local selector から `/launch_models` を書く。 |
 | BEACH release kernel charging gate | 実装済み | `drift tool build-release-kernels --charging-lut ...` で明示した LUT を使う |

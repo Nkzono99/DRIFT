@@ -101,15 +101,22 @@ contains
     if (allocated(source%currents)) then
       target%psi_grid = source%psi_grid
       allocate (target%currents(local_ncell, size(source%currents, 2), size(source%currents, 3)))
-      allocate (target%equilibrium_status(local_ncell))
-      target%equilibrium_status = 0.0_dp
       do local_cell = 1, local_ncell
         global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
         global_slot = linear_cell_index(global_cell, source%shape)
         target%currents(local_cell, :, :) = source%currents(global_slot, :, :)
-        if (allocated(source%equilibrium_status)) &
-          target%equilibrium_status(local_cell) = source%equilibrium_status(global_slot)
       end do
+    end if
+    if (allocated(source%equilibrium_status) .or. allocated(source%currents)) then
+      allocate (target%equilibrium_status(local_ncell))
+      target%equilibrium_status = 0.0_dp
+      if (allocated(source%equilibrium_status)) then
+        do local_cell = 1, local_ncell
+          global_cell = global_cell_from_local_index(local_cell, decomp, include_ghost=with_ghost)
+          global_slot = linear_cell_index(global_cell, source%shape)
+          target%equilibrium_status(local_cell) = source%equilibrium_status(global_slot)
+        end do
+      end if
     end if
     do isize = 1, max(1, source%nsize)
       do local_cell = 1, local_ncell

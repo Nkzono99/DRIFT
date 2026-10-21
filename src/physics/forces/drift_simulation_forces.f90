@@ -1,10 +1,10 @@
 module drift_simulation_forces
-  use drift_charging_transient, only: advance_transient_charge
+  use drift_charging_transient, only: advance_transient_charge, record_equilibrium_status
   use drift_field, only: t_UniformField
   use drift_integrator, only: boris_leapfrog_velocity_update
   use drift_kinds, only: dp
   use drift_particle, only: t_DustParticle
-  use drift_simulation_fields, only: charging_values_at, electric_at
+  use drift_simulation_fields, only: charging_status_at, charging_values_at, electric_at
   use drift_simulation_geometry, only: nearest_surface_point, vector_norm
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_SurfaceMesh
   implicit none
@@ -40,8 +40,10 @@ contains
         call advance_transient_charge(particle%charge, particle%radius, charging_table, evaluation_position, &
           psi_eq, mode, dt, threshold)
       else if (mode == "equilibrium") then
+        call record_equilibrium_status(charging_status_at(charging_table, evaluation_position))
         particle%charge = q_eq
       else if (mode == "relaxation") then
+        call record_equilibrium_status(charging_status_at(charging_table, evaluation_position))
         if (tau_q <= 0.0_dp) then
           particle%charge = q_eq
         else

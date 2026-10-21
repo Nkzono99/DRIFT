@@ -138,8 +138,28 @@ Delta 補間の解像度も誤差要因となる。大規模 HDF5 生成は計�
 `max(k_B T_s/e)` の -12 倍から +12 倍までの等間隔 257 点。
 平衡探索は vdist と共有する。最初の厳密ゼロ、なければ最初の負勾配の符号交差
 （なければ最初の交差）を線形補間する。交差なしは |j_total| 最小点を採る。
-`equilibrium_status` は 0=根あり、1=区間内に根なし、2=複数交差。
-厳密ゼロがあれば既存規則どおり status=0。status=1 は psi_grid の見直しを要する。
+`equilibrium_status` は次の値をとる。
+
+| 値 | 名前 | 意味 | `psi_eq` |
+|---:|---|---|---|
+| 0 | root | `psi_grid` 内に根がある（厳密ゼロ、または符号交差の線形補間） | 根 |
+| 1 | above_grid | 全域で `j_total > 0`。根は `psi_max` より上にあるか、存在しない | `|j_total|` 最小の格子点（単調なら `psi_max`） |
+| 2 | multiple | 符号交差が複数ある（非単調な外部表やノイズ） | 負勾配の最初の交差 |
+| 3 | below_grid | 全域で `j_total < 0`。根は `psi_min` より下にあるか、存在しない | `|j_total|` 最小の格子点（単調なら `psi_min`） |
+| 4 | no_current | 全域で `j_total = 0`。粒子も日照も届かず電荷が決まらない | 0 V を `psi_grid` に clip |
+
+OML 捕集電流は速度分布の形によらず ψ について単調で、脱出確率つきの光電子電流も単調なので、
+`j_total(psi)` は単調非増加になり、根は高々一つである。複数平衡は二次電子放出のような
+非単調な項がある場合に限られ、現在のモデルには含まれない。根が存在しないのは、電子しか届かない
+影・wake（status 3 の側）、イオンや光電子しか届かない領域（status 1 の側）、何も届かない領域
+（status 4）である。こうした node は `equilibrium` / `relaxation` モードでは格子端の電位を
+平衡とみなしてしまうため、`current_balance` を使うか `psi_grid` を広げる。
+
+`drift status` と `drift tool inspect-charging-lut` は status ごとの node 数を表示し、
+根の無い node があれば警告と対処（`psi_grid` を広げる、`current_balance` を使う）を出す。
+件数は LUT の `/charging_lut` 属性 `equilibrium_summary_json` にも保存する。
+代表点 vdist から dense LUT へ kNN 補間する場合、`psi_eq` と status は補間後の `j_total` から
+計算し直す。補間に使う重み付き平均は単調性を保つので、補間後も根は高々一つである。
 
 既定の出力は drift.toml からの相対パスで、
 `prepare/charging/oml_maxwell/charging_lut.h5` と `surface_charging_lut.h5`。
@@ -211,7 +231,7 @@ F(psi) = (psi - psi_n)/h - J(x_(n+1), psi)
 `tau_Q` dataset はこの新モードには使わない。
 
 非単調、通常の bracket が得られない、または補間に関与する node の
-`equilibrium_status` が 1（零点なし）/ 2（複数交差）の場合は、psi_grid の各 segment で
+`equilibrium_status` が 0 以外（根なし・複数交差・電流なし）の場合は、psi_grid の各 segment で
 F の符号交差を探索する。複数の bracket があれば psi_n に最も近い区間、同距離なら
 低電位側を選ぶ。全区間で bracket がなければ explicit Euler を psi_grid の両端に clip
 した値を採る。これは診断付き fallback であり、物理的に信頼できる定常解を保証しない。
@@ -374,3 +394,18 @@ j_photo は共有した dust-origin photoemission helper で `[oml] dust_photoem
 代表点電流は既存 feature kNN で dense grid/surface LUT へ展開する。
 OML の小粒径・無衝突・捕集領域内の弱い背景電位変化の仮定、および source につながらない
 捕捉粒子を含まない制約は vdist でも残る。
+
+## Fortran runner の診断（平衡が無い node）
+
+`equilibrium` / `relaxation` モードでも runner は `equilibrium_status` を読み、粒子位置の
+補間 stencil（重みのある node）の最大 status が 0 以外なら件数を数える。rank ごとの
+`drift_diagnostics.txt` に次を出す。
+
+| key | 意味 |
+|---|---|
+| `charging_no_equilibrium_lookups` | 根の無い node を含む帯電更新の回数 |
+| `charging_no_equilibrium_by_status` | status 1,2,3,4,その他 の内訳 |
+| `charging_no_equilibrium_warning` | 1 なら上記が 1 回以上ある |
+
+`current_balance` / `stochastic` モードは平衡が無くても電流に従って電荷を時間発展させるため、
+この件数は数えない（`charging_fallbacks` などの既存診断を見る）。

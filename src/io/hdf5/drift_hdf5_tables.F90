@@ -575,7 +575,8 @@ contains
     else
       allocate (psi_grid(0), net_current_density(0, 0))
     end if
-    if (need_currents .and. link_exists(lut_file, "/charging_lut/equilibrium_status")) then
+    ! Status is read for every LUT-driven mode: equilibrium modes count lookups of nodes without a root.
+    if (link_exists(lut_file, "/charging_lut/equilibrium_status")) then
       call read_node_size_dataset(lut_file, "/charging_lut/equilibrium_status", status)
       table%equilibrium_status = status(:, 1)
     end if
@@ -593,14 +594,14 @@ contains
       psi_grid, net_current_density, psi_eq, tau_q, field_grid%shape, field_grid%lower, field_grid%spacing, nsize, &
       table &
     )
+    if (allocated(table%equilibrium_status)) then
+      if (size(table%equilibrium_status) /= nnode) error stop "charging status node count mismatch"
+      if (any(.not. ieee_is_finite(table%equilibrium_status))) error stop "charging status must be finite"
+    end if
     if (need_currents) then
       if (any(.not. ieee_is_finite(net_current_density))) error stop "charging currents must be finite"
       if (size(net_current_density, 1) /= nnode) error stop "charging current node count mismatch"
       if (size(net_current_density, 2) /= size(psi_grid)) error stop "charging current psi count mismatch"
-      if (allocated(table%equilibrium_status)) then
-        if (size(table%equilibrium_status) /= nnode) error stop "charging status node count mismatch"
-        if (any(.not. ieee_is_finite(table%equilibrium_status))) error stop "charging status must be finite"
-      end if
       table%psi_grid = psi_grid
       if (mode == "stochastic") then
         if (any(.not. ieee_is_finite(j_e)) .or. any(.not. ieee_is_finite(j_i))) &
@@ -716,7 +717,8 @@ contains
     else
       allocate (psi_grid(0), net_current_density(0, 0))
     end if
-    if (need_currents .and. link_exists(lut_file, "/charging_lut/equilibrium_status")) then
+    ! Status is read for every LUT-driven mode: equilibrium modes count lookups of nodes without a root.
+    if (link_exists(lut_file, "/charging_lut/equilibrium_status")) then
       call read_spatial_node_size_dataset(lut_file, "/charging_lut/equilibrium_status", decomp, with_ghost, status)
       table%equilibrium_status = status(:, 1)
     end if
@@ -734,14 +736,14 @@ contains
     call assign_charging_table( &
       psi_grid, net_current_density, psi_eq, tau_q, extent, local_lower, field_grid%spacing, nsize, table &
     )
+    if (allocated(table%equilibrium_status)) then
+      if (size(table%equilibrium_status) /= nnode) error stop "charging status node count mismatch"
+      if (any(.not. ieee_is_finite(table%equilibrium_status))) error stop "charging status must be finite"
+    end if
     if (need_currents) then
       if (any(.not. ieee_is_finite(net_current_density))) error stop "charging currents must be finite"
       if (size(net_current_density, 1) /= nnode) error stop "charging current node count mismatch"
       if (size(net_current_density, 2) /= size(psi_grid)) error stop "charging current psi count mismatch"
-      if (allocated(table%equilibrium_status)) then
-        if (size(table%equilibrium_status) /= nnode) error stop "charging status node count mismatch"
-        if (any(.not. ieee_is_finite(table%equilibrium_status))) error stop "charging status must be finite"
-      end if
       table%psi_grid = psi_grid
       if (mode == "stochastic") then
         if (any(.not. ieee_is_finite(j_e)) .or. any(.not. ieee_is_finite(j_i))) &

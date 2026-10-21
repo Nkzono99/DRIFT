@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
+from drift.charging.current_balance import equilibrium_from_current_density
 from drift.io.charging_lut import ChargingLUT
 from drift.io.field_snapshot import FieldSnapshot
 from drift.prepare.representatives import FeatureNormalizer, inverse_distance_weights, weighted_rows
@@ -159,6 +160,12 @@ def _fill_lut_chunk(
 
 
 def _lut_from_interpolated_arrays(sparse_lut: ChargingLUT, arrays: _LutInterpolationArrays) -> ChargingLUT:
+    # Size-independent equilibria are recomputed from the interpolated current so that psi_eq is
+    # the root of the J(psi) the runner integrates (averaging neighbour roots is not equivalent).
+    if arrays.psi_eq is not None and arrays.psi_eq.ndim == 1:
+        arrays.psi_eq, status = equilibrium_from_current_density(sparse_lut.psi_grid, arrays.j_total)
+        if arrays.equilibrium_status is not None:
+            arrays.equilibrium_status = status
     return ChargingLUT.from_arrays(
         psi_grid=sparse_lut.psi_grid,
         j_e=arrays.j_e,

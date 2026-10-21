@@ -77,7 +77,7 @@ VDIST = '''
 backend = "batch"
 species = "auto"
 batch_size = 4096
-psi_grid = [-10.0, -5.0, 0.0, 5.0, 10.0]
+# psi_grid omitted: automatic +/-12 kT/e of the hottest species, 257 points.
 max_grid_targets = 8192
 max_surface_targets = 8192
 [vdist_velocity_range]

@@ -1,5 +1,5 @@
 module drift_ohhelp_particle_advance
-  use drift_charging_transient, only: advance_transient_charge
+  use drift_charging_transient, only: advance_transient_charge, record_equilibrium_status
   use drift_field, only: t_UniformField
   use drift_finbound_collision, only: first_finbound_intersection, t_FinboundCollisionGeometry
   use drift_kinds, only: dp
@@ -11,7 +11,7 @@ module drift_ohhelp_particle_advance
   use drift_integrator, only: boris_leapfrog_velocity_update
   use drift_simulation_accumulators, only: accumulate_flux_segment_values, accumulate_grid_impact_values, &
     particle_solid_volume
-  use drift_simulation_fields, only: charging_values_at_grid_coordinate, electric_at_grid_coordinate
+  use drift_simulation_fields, only: charging_status_at, charging_values_at_grid_coordinate, electric_at_grid_coordinate
   use drift_simulation_geometry, only: nearest_surface_point, vector_norm
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
@@ -234,7 +234,13 @@ contains
       position = reference_grid%lower + reference_grid%spacing*coordinate
       call advance_transient_charge(particle%charge, particle%radius, charging_table, position, &
         psi_eq, mode, dt, max_mean)
-    else if (mode == "equilibrium") then
+    else if (mode == "equilibrium" .or. mode == "relaxation") then
+      if (allocated(charging_table%equilibrium_status)) then
+        position = reference_grid%lower + reference_grid%spacing*coordinate
+        call record_equilibrium_status(charging_status_at(charging_table, position))
+      end if
+    end if
+    if (mode == "equilibrium") then
       particle%charge = q_eq
     else if (mode == "relaxation") then
       if (tau_q <= 0.0_dp) then

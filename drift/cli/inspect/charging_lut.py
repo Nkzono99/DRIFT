@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 
 from drift.cli.inspect.utils import numeric_range, print_summary, write_summary_if_requested
+from drift.charging.current_balance import equilibrium_summary, equilibrium_warning
 from drift.io.charging_lut import ChargingLUT
 
 
@@ -44,10 +45,13 @@ def inspect_charging_lut(*, input_path: str, output_path: str | None = None) -> 
         "equilibrium_status_counts": None
         if lut.equilibrium_status is None
         else _integer_counts(lut.equilibrium_status),
+        "equilibrium_summary": None if lut.equilibrium_status is None else equilibrium_summary(lut.equilibrium_status),
         "solver_status": None if lut.solver_status is None else numeric_range(lut.solver_status),
         "solver_status_counts": None if lut.solver_status is None else _integer_counts(lut.solver_status),
         "statistical_error": None if lut.statistical_error is None else numeric_range(lut.statistical_error),
     }
+    if summary["equilibrium_summary"] is not None:
+        summary["equilibrium_warning"] = equilibrium_warning(summary["equilibrium_summary"], label=str(input_path))
     write_summary_if_requested(summary, output_path)
     return summary
 

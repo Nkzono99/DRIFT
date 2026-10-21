@@ -461,6 +461,8 @@ contains
       target%psi_grid = source%psi_grid
       allocate (target%currents(product(extent), size(source%currents, 2), size(source%currents, 3)))
       target%currents = 0.0_dp
+    end if
+    if (allocated(source%equilibrium_status)) then
       allocate (target%equilibrium_status(product(extent)))
       target%equilibrium_status = 0.0_dp
     end if
@@ -507,6 +509,8 @@ contains
       target%psi_grid = primary%psi_grid
       allocate (target%currents(product(extent), size(primary%currents, 2), size(primary%currents, 3)))
       target%currents = 0.0_dp
+    end if
+    if (allocated(primary%equilibrium_status)) then
       allocate (target%equilibrium_status(product(extent)))
       target%equilibrium_status = 0.0_dp
     end if
@@ -828,6 +832,11 @@ contains
     type(t_OhhelpRegionSet), intent(inout) :: regions
     real(dp), allocatable :: primary(:), secondary(:)
     logical :: active
+    ! equilibrium_status is needed by every LUT-driven mode, currents only by transient ones.
+    call broadcast_charging_component(regions%charging_table(OHHELP_PRIMARY)%equilibrium_status, &
+      regions%charging_table(OHHELP_SECONDARY)%equilibrium_status, &
+      regions%active(OHHELP_SECONDARY) .and. regions%charging_table(OHHELP_SECONDARY)%enabled .and. &
+      allocated(regions%charging_table(OHHELP_SECONDARY)%equilibrium_status))
     if (.not. allocated(regions%charging_table(OHHELP_PRIMARY)%currents)) return
     primary = reshape(regions%charging_table(OHHELP_PRIMARY)%currents, &
       [size(regions%charging_table(OHHELP_PRIMARY)%currents)])
@@ -840,8 +849,6 @@ contains
     call ohhelp_broadcast_real(primary, secondary)
     if (active) regions%charging_table(OHHELP_SECONDARY)%currents = &
       reshape(secondary, shape(regions%charging_table(OHHELP_SECONDARY)%currents))
-    call broadcast_charging_component(regions%charging_table(OHHELP_PRIMARY)%equilibrium_status, &
-      regions%charging_table(OHHELP_SECONDARY)%equilibrium_status, active)
   end subroutine broadcast_region_currents
 
   subroutine broadcast_charging_component(primary, secondary, secondary_active)

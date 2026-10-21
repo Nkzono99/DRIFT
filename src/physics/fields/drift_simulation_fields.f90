@@ -6,7 +6,7 @@ module drift_simulation_fields
   private
   public :: electric_at, electric_at_grid_coordinate, electric_at_ohhelp_grid_coordinate
   public :: charging_values_at, charging_values_at_grid_coordinate, charging_values_at_ohhelp_grid_coordinate
-  public :: charging_current_curve_at
+  public :: charging_current_curve_at, charging_status_at
 
 contains
 
@@ -34,6 +34,28 @@ contains
       end do
     end do
   end subroutine charging_current_curve_at
+
+  !> Largest equilibrium_status among the interpolation nodes that carry weight (0 when absent).
+  real(dp) function charging_status_at(table, position) result(status)
+    type(t_ChargingTable), intent(in) :: table
+    real(dp), intent(in) :: position(3)
+    integer :: i0(3), i1(3), index3(3), ix, iy, iz
+    real(dp) :: frac(3)
+    status = 0.0_dp
+    if (.not. allocated(table%equilibrium_status)) return
+    call interpolation_bounds(table%shape, table%lower, table%spacing, position, i0, i1, frac)
+    do iz = 0, 1
+      index3(3) = merge(i1(3), i0(3), iz == 1)
+      do iy = 0, 1
+        index3(2) = merge(i1(2), i0(2), iy == 1)
+        do ix = 0, 1
+          index3(1) = merge(i1(1), i0(1), ix == 1)
+          if (interpolation_weight(frac, ix, iy, iz) <= 0.0_dp) cycle
+          status = max(status, table%equilibrium_status(linear_cell(table%shape, index3)))
+        end do
+      end do
+    end do
+  end function charging_status_at
 
   subroutine charging_values_at(charging_table, position, size_bin, psi_eq, tau_q)
     type(t_ChargingTable), intent(in) :: charging_table

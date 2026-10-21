@@ -488,6 +488,20 @@ class Workflow:
             "config": str(self.config_path), "updated_at": timestamp(), "pipeline": asdict(self.pipeline),
             "steps": self.records})
 
+    def _equilibrium_report(self, path: str) -> dict:
+        from drift.charging.current_balance import equilibrium_warning
+        from drift.io.charging_lut import read_equilibrium_summary
+
+        try:
+            summary = read_equilibrium_summary(path)
+        except (OSError, KeyError, ValueError):
+            return {}
+        if summary is None:
+            return {}
+        mode = str(self.config.get("charging", {}).get("mode", "fixed"))
+        warning = equilibrium_warning(summary, label=Path(path).name, charging_mode=mode)
+        return {"equilibrium": summary, **({"equilibrium_warning": warning} if warning else {})}
+
     def report(self) -> dict:
         if not self.records:
             for step in self.steps:
@@ -505,9 +519,12 @@ class Workflow:
                 if path.endswith("currents.csv"):
                     continue
                 exists = Path(path).is_file()
-                products.append({"path": path, "exists": exists, "step": step.name,
-                                 "freshness": "missing" if not exists else
-                                 "fresh" if self.records[step.name]["status"] == "done" else "stale"})
+                product = {"path": path, "exists": exists, "step": step.name,
+                           "freshness": "missing" if not exists else
+                           "fresh" if self.records[step.name]["status"] == "done" else "stale"}
+                if exists and step.category == "charging" and path.endswith(".h5"):
+                    product.update(self._equilibrium_report(path))
+                products.append(product)
         incomplete = [r for r in self.records.values() if r["status"] != "done"]
         command = f" --config {shlex.quote(str(self.config_path))}" if self.config_path != Path.cwd() / "drift.toml" else ""
         if not incomplete:
@@ -543,6 +560,11 @@ def render_status(report: dict) -> str:
     lines = [f"pipeline: fields={pipeline['fields']} charging={pipeline['charging']} release={pipeline['release']} (level {pipeline['level']})"]
     for product in report["products"]:
         lines.append(f"{product['freshness']:7} {product['path']} (exists={str(product['exists']).lower()})")
+        if "equilibrium" in product:
+            counts = product["equilibrium"]
+            lines.append("        equilibrium: " + ", ".join(f"{k}={v}" for k, v in counts.items() if v or k == "root"))
+        if "equilibrium_warning" in product:
+            lines.append("        warning: " + product["equilibrium_warning"])
     for kind in ("vdist", "beach", "sim"):
         jobs = [job for job in report["jobs"] if job["kind"] == kind]
         if jobs:

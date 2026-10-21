@@ -276,10 +276,24 @@ I_\mathrm{ph}(\psi;\mathbf{x})
 `P_escape(psi)` または同等の return/escape モデルを掛けた値を入れる。
 
 `psi_eq` は `j_total(psi)=0` の根を `psi_grid` 上で線形補間して求める。
-根が無い場合は `|j_total|` が最小の grid 点を暫定値にし、
-`equilibrium_status = 1` で記録する。複数根がある場合は負の slope を持つ根を優先し、
-`equilibrium_status = 2` で記録する。通常に一意な根が得られた場合は
-`equilibrium_status = 0` とする。`solver_status` は vdist wrapper 側の計算状態を
+`equilibrium_status` は次の値をとる。
+
+| 値 | 名前 | 意味 | `psi_eq` |
+|---:|---|---|---|
+| 0 | root | `psi_grid` 内に根がある（厳密ゼロ、または符号交差の線形補間） | 根 |
+| 1 | above_grid | 全域で `j_total > 0`。根は `psi_max` より上にあるか、存在しない | `|j_total|` 最小の格子点（単調なら `psi_max`） |
+| 2 | multiple | 符号交差が複数ある（非単調な外部表やノイズ） | 負勾配の最初の交差 |
+| 3 | below_grid | 全域で `j_total < 0`。根は `psi_min` より下にあるか、存在しない | `|j_total|` 最小の格子点（単調なら `psi_min`） |
+| 4 | no_current | 全域で `j_total = 0`。粒子も日照も届かず電荷が決まらない | 0 V を `psi_grid` に clip |
+
+OML 捕集電流は速度分布の形によらず ψ について単調で、脱出確率つきの光電子電流も単調なので、
+`j_total(psi)` は単調非増加になり、根は高々一つである。複数平衡は二次電子放出のような
+非単調な項がある場合に限られ、現在のモデルには含まれない。根が存在しないのは、電子しか届かない
+影・wake（status 3 の側）、イオンや光電子しか届かない領域（status 1 の側）、何も届かない領域
+（status 4）である。こうした node は `equilibrium` / `relaxation` モードでは格子端の電位を
+平衡とみなしてしまうため、`current_balance` を使うか `psi_grid` を広げる。
+代表点から dense LUT へ補間する場合、ψ に依存しない `psi_eq` と `equilibrium_status` は
+補間後の `j_total` から計算し直す（隣接点の根の平均は補間後の電流の根と一致しないため）。`solver_status` は vdist wrapper 側の計算状態を
 `node, psi` ごとに保存する optional diagnostic で、octree sampling の capacity 超過や
 収束失敗を DRIFT 側の inspect に残すために使う。
 

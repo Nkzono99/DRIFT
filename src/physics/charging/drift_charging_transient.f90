@@ -9,11 +9,15 @@ module drift_charging_transient
   private
   public :: advance_transient_charge, integrate_current_balance, integrate_stochastic_charge
   public :: t_ChargingDiagnostics, reset_charging_diagnostics, write_charging_diagnostics
+  public :: record_equilibrium_status
   real(dp), parameter :: eps0 = 8.8541878128e-12_dp, electron_charge = 1.602176634e-19_dp
   real(dp), parameter :: pi = acos(-1.0_dp)
   type :: t_ChargingDiagnostics
     integer(int64) :: updates = 0, iterations = 0, bisections = 0, fallbacks = 0, no_bracket = 0
     integer(int64) :: extrapolations = 0, stiff_limits = 0, stochastic_substeps = 0
+    ! equilibrium/relaxation lookups whose stencil touches a node without a root in psi_grid,
+    ! by equilibrium_status: 1 above_grid, 2 multiple, 3 below_grid, 4 no_current (other codes -> 5).
+    integer(int64) :: no_equilibrium(5) = 0
   end type
   type(t_ChargingDiagnostics), save :: diagnostics
 contains
@@ -32,6 +36,20 @@ contains
     write(unit, '(A,I0)') 'charging_extrapolation_warning=', min(1_int64, diagnostics%extrapolations)
     write(unit, '(A,I0)') 'charging_stiff_limits=', diagnostics%stiff_limits
     write(unit, '(A,I0)') 'charging_stochastic_substeps=', diagnostics%stochastic_substeps
+    write(unit, '(A,I0)') 'charging_no_equilibrium_lookups=', sum(diagnostics%no_equilibrium)
+    write(unit, '(A,5(I0,:,","))') 'charging_no_equilibrium_by_status=', diagnostics%no_equilibrium
+    write(unit, '(A,I0)') 'charging_no_equilibrium_warning=', min(1_int64, sum(diagnostics%no_equilibrium))
+  end subroutine
+
+  !> Count an equilibrium/relaxation charge update that used a node without a root in psi_grid.
+  subroutine record_equilibrium_status(status)
+    real(dp), intent(in) :: status
+    integer :: slot
+    if (status <= 0.0_dp) return
+    slot = nint(status)
+    if (slot < 1 .or. slot > 4) slot = 5
+    !$omp atomic
+    diagnostics%no_equilibrium(slot) = diagnostics%no_equilibrium(slot) + 1_int64
   end subroutine
 
   subroutine advance_transient_charge(charge, radius, table, position, psi_eq, mode, dt, max_mean)

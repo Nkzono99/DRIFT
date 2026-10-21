@@ -8,7 +8,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from drift.charging.current_balance import equilibrium_from_current_density
+from drift.charging.current_balance import auto_psi_grid, equilibrium_from_current_density
 from drift.config import load_toml
 from drift.io.charging_lut import ChargingLUT
 from drift.io.emses_units import EmsesUnitSystem
@@ -149,8 +149,8 @@ def prepare_batches(workflow, step):
     units = EmsesUnitSystem.from_toml_file(workflow.plasma)
     ids, positions = target_positions(field, step.target, settings, units)
     potential = field.phi_at_many(positions)
-    extent = 12. * max(s.temperature_ev for s in species)
-    psi = np.asarray(settings.get("psi_grid", np.linspace(-extent, extent, 257)), dtype=float)
+    psi = np.asarray(settings["psi_grid"] if "psi_grid" in settings
+                     else auto_psi_grid(s.temperature_ev for s in species), dtype=float)
     if psi.ndim != 1 or len(psi) < 2 or not np.isfinite(psi).all() or np.any(np.diff(psi) <= 0):
         raise ValueError("[vdist] psi_grid requires at least two finite, strictly increasing SI voltages")
     slices = split_batches(len(ids), settings.get("batch_size", 4096))

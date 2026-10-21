@@ -243,7 +243,7 @@ range job は bundle 入力と autorange 設定、電流 batch は range 結果�
 
 | Key | 型 | 既定値 | 説明 |
 |---|---|---:|---|
-| `[vdist] psi_grid` | real[] | - | potential sweep grid。 |
+| `[vdist] psi_grid` | real[] | batch backend は自動（species 最大温度の ±12 倍、257 点） | potential sweep grid [V]。`j_total=0` の根がこの範囲に入る必要がある。command backend は指定値をそのまま wrapper に渡す。 |
 | `[vdist] command_template` | string | - | 外部 vdist/current wrapper 実行コマンド。 |
 | `[vdist] workdir` | path | `prepare/vdist/<target>/work` | legacy tool 用の workdir。新 workflow は prepare/vdist/<target>/work に統一する。 |
 | `[vdist] input_unit_system` | string | `emses` if `plasma.toml` exists, else `si` | `jobs.csv` と `input.json` を vdist に渡す単位系。`drift.toml` の `psi_grid` と `field_snapshot.h5` は SI のまま、生成時に EMSES 単位へ変換する。 |

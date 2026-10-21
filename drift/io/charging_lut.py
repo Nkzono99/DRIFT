@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Union
@@ -169,6 +170,9 @@ class ChargingLUT:
                 group.create_dataset("psi_eq", data=self.psi_eq)
             if self.equilibrium_status is not None:
                 group.create_dataset("equilibrium_status", data=self.equilibrium_status)
+                from drift.charging.current_balance import equilibrium_summary
+
+                group.attrs["equilibrium_summary_json"] = json.dumps(equilibrium_summary(self.equilibrium_status))
             if self.solver_status is not None:
                 group.create_dataset("solver_status", data=self.solver_status)
             if self.statistical_error is not None:
@@ -284,4 +288,20 @@ class ChargingLUT:
         return _weighted_node_size_value(self.tau_q, nodes, normalized, size_bin)
 
 
-__all__ = ["ChargingLUT", "EPSILON_0"]
+__all__ = ["ChargingLUT", "EPSILON_0", "read_equilibrium_summary"]
+
+
+def read_equilibrium_summary(path: Union[str, Path]) -> Optional[dict[str, int]]:
+    """Node counts per equilibrium status from a charging LUT without loading the current arrays."""
+    with h5py.File(path, "r") as handle:
+        group = handle.get("charging_lut")
+        if group is None:
+            return None
+        text = group.attrs.get("equilibrium_summary_json")
+        if text is not None:
+            return json.loads(text if isinstance(text, str) else text.decode())
+        if "equilibrium_status" not in group:
+            return None
+        from drift.charging.current_balance import equilibrium_summary
+
+        return equilibrium_summary(np.asarray(group["equilibrium_status"]))

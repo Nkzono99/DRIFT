@@ -1,6 +1,23 @@
 # Changelog
 
+## [0.1.0] - 2026-10-21
+
+First tagged release. See `.release-notes/v0.1.0.md` for highlights.
+
+### Added
+
+- Fortran runner `drift-sim` with MPI/OhHelp spatial decomposition, HDF5 inputs/outputs,
+  Lorentz/gravity/polarization/image/ion-drag/near-surface forces and finbound v0.7.1 collisions.
+- `[pipeline]` declarations and the `drift init --level / prepare / status / submit / build / run`
+  workflow; low-level commands under `drift tool`.
+- Analytic Maxwell OML charging LUTs and the vdist-solver-fortran batch backend with thermal and
+  autorange velocity boxes.
+- `current_balance` and `stochastic` transient charging modes.
+- `equilibrium_status` codes (root, above_grid, multiple, below_grid, no_current), their summary
+  in `drift status` / `inspect-charging-lut`, and the runner counter `charging_no_equilibrium_lookups`.
+- Analytic release launch models, `charge_model`, `rate_model`, BEACH-derived release kernels.
+- `drift sweep` parameter studies and `drift analyze` / `Drift(path)` analysis.
+
 ## 0.1.0.dev0
 
 - Initial DRIFT scaffold for a forward charged dust test-particle simulator.
-

@@ -22,7 +22,7 @@
 ## Plugin とスキルの使い分け
 
 - `$kudpc-hpc-safe-workflows`, `$kudpc-host-role-routing`:
-  京大スパコン上での host 判定、ログインノード回避、ストレージ方針などの
+  京大スパコン上での host 判定、ログインノードと計算ノードの使い分け、ストレージ方針などの
   一般運用に使う。
 - `$kudpc-slurm-jobs`: `tssrun`/`sbatch`、`--rsc`、MPI direct-launch の
   PMI エラーの扱いなど、計算ノード実行の一般手順に使う。
@@ -64,9 +64,6 @@
   ```bash
   python -m drift.cli validate --case all
   ```
-- スパコン上でコンパイル、Fortran test、大きな HDF5 入出力、`drift-sim` を
-  実行する場合はログインノードを避け、KUDPC plugin の手順で `tssrun`
-  または batch を使う。
 
 ## 変更時のルール
 
@@ -87,7 +84,7 @@
 ## 推奨チェック
 
 - Fortran のみ:
-  - `fpm test`。KUDPC ログインノード上では KUDPC plugin に従い計算ノードで実行する。
+  - `fpm test`
 - Fortran または Python/Fortran HDF5 interface の変更:
   - `fpm test`
   - `python -m drift.cli validate --case all`

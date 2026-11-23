@@ -256,7 +256,8 @@ def _release_equilibrium_charge(
         target = handle.attrs.get("target_kind")
     if require_surface and target in {"grid", b"grid"}:
         raise ValueError("release charging requires a surface charging LUT, not a grid LUT")
-    if require_surface or target in {"surface", b"surface"}:
+    legacy_surface = target is None and lut.node_count == field.surface.nfaces
+    if require_surface or target in {"surface", b"surface"} or legacy_surface:
         if lut.node_count != field.surface.nfaces:
             raise ValueError("surface charging LUT node count must match the field surface face count")
         return np.asarray([

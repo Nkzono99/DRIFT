@@ -3052,22 +3052,23 @@ peel_factor = 0.25
             actual_psi = kernel.diagnostics["Q_eq_release"][:, 0] / (4.0 * np.pi * EPSILON_0 * radius)
             np.testing.assert_allclose(actual_psi, expected_psi[kernel.face_id])
 
-            # Older surface LUTs have no target metadata. The explicit gate
-            # still identifies their rows as surface face IDs.
+            # Legacy surface LUTs lack target metadata, including when grids
+            # and surfaces happen to have the same number of rows.
             with h5py.File(lut_path, "r+") as handle:
                 handle.attrs.pop("target_kind", None)
-            config_path.write_text(
-                "[dust]\nsize_bins = [1.0e-6]\n"
-                "[source]\nuse_charging_lut_release_gate = true\n",
-                encoding="utf-8",
-            )
-            build_simple_release_kernel(
-                field_path=str(field_path), config_path=str(config_path),
-                output_path=str(output_path), charging_lut_path=str(lut_path),
-            )
-            kernel = ReleaseKernels.read(output_path)
-            actual_psi = kernel.diagnostics["Q_eq_release"][:, 0] / (4.0 * np.pi * EPSILON_0 * radius)
-            np.testing.assert_allclose(actual_psi, expected_psi[kernel.face_id])
+            for use_gate in ("false", "true"):
+                config_path.write_text(
+                    "[dust]\nsize_bins = [1.0e-6]\n"
+                    f"[source]\nuse_charging_lut_release_gate = {use_gate}\n",
+                    encoding="utf-8",
+                )
+                build_simple_release_kernel(
+                    field_path=str(field_path), config_path=str(config_path),
+                    output_path=str(output_path), charging_lut_path=str(lut_path),
+                )
+                kernel = ReleaseKernels.read(output_path)
+                actual_psi = kernel.diagnostics["Q_eq_release"][:, 0] / (4.0 * np.pi * EPSILON_0 * radius)
+                np.testing.assert_allclose(actual_psi, expected_psi[kernel.face_id])
 
             with h5py.File(lut_path, "r+") as handle:
                 handle.attrs["target_kind"] = "grid"

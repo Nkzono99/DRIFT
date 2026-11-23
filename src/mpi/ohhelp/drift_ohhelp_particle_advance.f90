@@ -1,7 +1,8 @@
 module drift_ohhelp_particle_advance
   use drift_charging_transient, only: advance_transient_charge, record_equilibrium_status
   use drift_field, only: t_UniformField
-  use drift_finbound_collision, only: first_finbound_intersection, t_FinboundCollisionGeometry
+  use drift_finbound_collision, only: first_finbound_intersection, first_periodic_finbound_intersection, &
+    t_FinboundCollisionGeometry
   use drift_kinds, only: dp
   use drift_ohhelp, only: oh_particle
   use drift_ohhelp_particle_codec, only: ohhelp_owner_rank_for_coordinate
@@ -53,7 +54,7 @@ contains
     real(dp) :: old_position_si(3)
     real(dp) :: new_position_si(3)
     real(dp) :: hit_position(3)
-    real(dp) :: hit_coordinate(3)
+    real(dp) :: evaluation_coordinate(3)
     real(dp) :: step_velocity(3)
     real(dp) :: velocity(3)
     real(dp) :: electric(3)
@@ -63,8 +64,9 @@ contains
     real(dp) :: displacement_si(3)
     real(dp) :: domain_lower_coordinate(3)
     real(dp) :: domain_upper_coordinate(3)
+    real(dp) :: domain_end_coordinate(3)
     real(dp) :: segment_dt
-    real(dp) :: hit_fraction
+    real(dp) :: step_fraction, finbound_fraction
     integer :: boundary
     integer :: finbound_tag
 
@@ -76,20 +78,59 @@ contains
     velocity = step_velocity_to_si_velocity(units, step_velocity)
     new_coordinate = old_coordinate + step_velocity
 
-    call update_ohhelp_particle_charge(packed_particle, charging_table, charging_mode, ownership_field_grid, new_coordinate, dt, &
-      options%stochastic_max_mean_per_substep)
-    electric = electric_at_grid_coordinate(field, field_grid, ownership_field_grid, new_coordinate)
+    ! The drift uses the incoming half-step velocity. Find its first stopping point before charging or kicking.
+    old_position_si = grid_coordinate_to_si_position(units, old_coordinate)
+    step_fraction = 1.0_dp
+    boundary = 0
+    finbound_tag = 0
+    if (options%domain_configured) then
+      domain_lower_coordinate = si_position_to_grid_coordinate(units, options%domain_lower)
+      domain_upper_coordinate = si_position_to_grid_coordinate(units, options%domain_upper)
+      call first_domain_boundary_intersection( &
+        old_coordinate, new_coordinate, domain_lower_coordinate, domain_upper_coordinate, options%periodic_axes, &
+        boundary, domain_end_coordinate, step_fraction &
+      )
+      new_coordinate = domain_end_coordinate
+    end if
+    new_position_si = grid_coordinate_to_si_position(units, new_coordinate)
+    evaluation_coordinate = new_coordinate
+    if (finbound_geometry%enabled) then
+      if (options%domain_configured .and. any(options%periodic_axes)) then
+        call first_periodic_finbound_intersection( &
+          finbound_geometry, old_position_si, new_position_si, options%domain_lower, options%domain_upper, &
+          options%periodic_axes, finbound_tag, hit_position, finbound_fraction &
+        )
+      else
+        call first_finbound_intersection( &
+          finbound_geometry, old_position_si, new_position_si, finbound_tag, hit_position, finbound_fraction &
+        )
+      end if
+      if (finbound_tag > 0) then
+        step_fraction = step_fraction * finbound_fraction
+        new_coordinate = old_coordinate + step_fraction * step_velocity
+        new_position_si = grid_coordinate_to_si_position(units, new_coordinate)
+        evaluation_coordinate = si_position_to_grid_coordinate(units, hit_position)
+        boundary = 0
+      end if
+    end if
+    segment_dt = step_fraction * dt
+
+    call update_ohhelp_particle_charge( &
+      packed_particle, charging_table, charging_mode, ownership_field_grid, evaluation_coordinate, segment_dt, &
+      options%stochastic_max_mean_per_substep &
+    )
+    electric = electric_at_grid_coordinate(field, field_grid, ownership_field_grid, evaluation_coordinate)
     if (.not. options%electrostatic_enabled) electric = 0.0_dp
 
     acceleration = options%gravity
     if (options%polarization_enabled) then
       acceleration = acceleration + polarization_acceleration_values( &
-        ownership_field_grid, new_coordinate, packed_particle%radius, packed_particle%mass, field, field_grid, &
+        ownership_field_grid, evaluation_coordinate, packed_particle%radius, packed_particle%mass, field, field_grid, &
         options%polarization_factor, options%polarization_step &
       )
     end if
     if (surface_mesh%enabled .and. (options%image_enabled .or. options%near_surface_enabled)) then
-      surface_position_si = grid_coordinate_to_si_position(units, new_coordinate)
+      surface_position_si = grid_coordinate_to_si_position(units, evaluation_coordinate)
       if (options%image_enabled) then
         acceleration = acceleration + image_force_acceleration_values( &
           surface_mesh, surface_position_si, packed_particle%charge, packed_particle%mass, options%image_factor, &
@@ -110,97 +151,45 @@ contains
       )
     end if
     if (packed_particle%mass <= 0.0_dp) then
-      velocity = velocity + dt * acceleration
+      velocity = velocity + segment_dt * acceleration
     else
       velocity = boris_leapfrog_velocity_update( &
-        velocity, packed_particle%charge, packed_particle%mass, electric, field%magnetic, acceleration, dt &
+        velocity, packed_particle%charge, packed_particle%mass, electric, field%magnetic, acceleration, segment_dt &
       )
     end if
     step_velocity = si_velocity_to_step_velocity(units, velocity)
 
-    if (finbound_geometry%enabled) then
-      old_position_si = grid_coordinate_to_si_position(units, old_coordinate)
-      new_position_si = grid_coordinate_to_si_position(units, new_coordinate)
-      call first_finbound_intersection( &
-        finbound_geometry, old_position_si, new_position_si, finbound_tag, hit_position, hit_fraction &
-      )
-      if (finbound_tag > 0) then
-        hit_coordinate = si_position_to_grid_coordinate(units, hit_position)
-        displacement = hit_coordinate - old_coordinate
-        displacement_si = grid_displacement_to_si_displacement(units, displacement)
-        segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * dt
-        packed_particle%x = hit_coordinate(1)
-        packed_particle%y = hit_coordinate(2)
-        packed_particle%z = hit_coordinate(3)
-        packed_particle%vx = step_velocity(1)
-        packed_particle%vy = step_velocity(2)
-        packed_particle%vz = step_velocity(3)
-        packed_particle%flight_time = packed_particle%flight_time + segment_dt
-        packed_particle%flight_distance = packed_particle%flight_distance + vector_norm(displacement_si)
-        call accumulate_flux_segment_values( &
-          flux, old_position_si, hit_position, packed_particle%radius, packed_particle%charge, packed_particle%weight, &
-          packed_particle%size_bin, segment_dt, options%periodic_axes &
-        )
-        packed_particle%nid = -1
-        packed_particle%status = 2
-        call accumulate_grid_impact_values( &
-          flux, hit_position, velocity, packed_particle%radius, packed_particle%charge, packed_particle%weight, &
-          packed_particle%size_bin, total_impact_weight &
-        )
-        return
-      end if
-    end if
-    if (options%domain_configured) then
-      domain_lower_coordinate = si_position_to_grid_coordinate(units, options%domain_lower)
-      domain_upper_coordinate = si_position_to_grid_coordinate(units, options%domain_upper)
-      call first_domain_boundary_intersection( &
-        old_coordinate, new_coordinate, domain_lower_coordinate, domain_upper_coordinate, options%periodic_axes, &
-        boundary, hit_position, hit_fraction &
-      )
-      if (boundary > 0) then
-        hit_coordinate = hit_position
-        old_position_si = grid_coordinate_to_si_position(units, old_coordinate)
-        hit_position = grid_coordinate_to_si_position(units, hit_coordinate)
-        displacement = hit_coordinate - old_coordinate
-        displacement_si = grid_displacement_to_si_displacement(units, displacement)
-        segment_dt = max(0.0_dp, min(1.0_dp, hit_fraction)) * dt
-        packed_particle%x = hit_coordinate(1)
-        packed_particle%y = hit_coordinate(2)
-        packed_particle%z = hit_coordinate(3)
-        packed_particle%vx = step_velocity(1)
-        packed_particle%vy = step_velocity(2)
-        packed_particle%vz = step_velocity(3)
-        packed_particle%flight_time = packed_particle%flight_time + segment_dt
-        packed_particle%flight_distance = packed_particle%flight_distance + vector_norm(displacement_si)
-        call accumulate_flux_segment_values( &
-          flux, old_position_si, hit_position, packed_particle%radius, packed_particle%charge, packed_particle%weight, &
-          packed_particle%size_bin, segment_dt, options%periodic_axes &
-        )
-        call record_domain_boundary_event( &
-          packed_particle, hit_position, velocity, boundary, options%collision_mode, escape_boundary_count, &
-          escape_boundary_charge, total_escape_weight, impact_boundary_count, impact_boundary_charge, &
-          impact_boundary_volume, total_impact_weight, flux &
-        )
-        return
-      end if
-    end if
-
     displacement = new_coordinate - old_coordinate
     displacement_si = grid_displacement_to_si_displacement(units, displacement)
-    packed_particle%x = new_coordinate(1)
-    packed_particle%y = new_coordinate(2)
-    packed_particle%z = new_coordinate(3)
+    packed_particle%x = evaluation_coordinate(1)
+    packed_particle%y = evaluation_coordinate(2)
+    packed_particle%z = evaluation_coordinate(3)
     packed_particle%vx = step_velocity(1)
     packed_particle%vy = step_velocity(2)
     packed_particle%vz = step_velocity(3)
-    packed_particle%flight_time = packed_particle%flight_time + dt
+    packed_particle%flight_time = packed_particle%flight_time + segment_dt
     packed_particle%flight_distance = packed_particle%flight_distance + vector_norm(displacement_si)
-    old_position_si = grid_coordinate_to_si_position(units, old_coordinate)
-    new_position_si = grid_coordinate_to_si_position(units, new_coordinate)
     call accumulate_flux_segment_values( &
       flux, old_position_si, new_position_si, packed_particle%radius, packed_particle%charge, packed_particle%weight, &
-      packed_particle%size_bin, dt, options%periodic_axes &
+      packed_particle%size_bin, segment_dt, options%periodic_axes &
     )
+    if (finbound_tag > 0) then
+      packed_particle%nid = -1
+      packed_particle%status = 2
+      call accumulate_grid_impact_values( &
+        flux, hit_position, velocity, packed_particle%radius, packed_particle%charge, packed_particle%weight, &
+        packed_particle%size_bin, total_impact_weight &
+      )
+      return
+    end if
+    if (boundary > 0) then
+      call record_domain_boundary_event( &
+        packed_particle, new_position_si, velocity, boundary, options%collision_mode, escape_boundary_count, &
+        escape_boundary_charge, total_escape_weight, impact_boundary_count, impact_boundary_charge, &
+        impact_boundary_volume, total_impact_weight, flux &
+      )
+      return
+    end if
     if (options%domain_configured) then
       call apply_domain_boundary_to_ohhelp( &
         packed_particle, ownership_field_grid, nodes, units, options%domain_lower, options%domain_upper, &

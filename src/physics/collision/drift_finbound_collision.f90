@@ -15,7 +15,7 @@ module drift_finbound_collision
   public :: configure_finbound_geometry
   public :: copy_finbound_geometry
   public :: destroy_finbound_geometry
-  public :: first_finbound_intersection
+  public :: first_finbound_intersection, first_periodic_finbound_intersection
 
   type :: t_FinboundCollisionGeometry
     logical :: enabled = .false.
@@ -102,6 +102,62 @@ contains
       hit_tag = max(1, record%material%tag + 1)
     end if
   end subroutine first_finbound_intersection
+
+  !> Check each physical segment of a straight trajectory between periodic face crossings.
+  subroutine first_periodic_finbound_intersection( &
+    geometry, start, finish, lower, upper, periodic, hit_tag, hit_position, hit_fraction &
+  )
+    type(t_FinboundCollisionGeometry), intent(in) :: geometry
+    real(dp), intent(in) :: start(3), finish(3), lower(3), upper(3)
+    logical, intent(in) :: periodic(3)
+    integer, intent(out) :: hit_tag
+    real(dp), intent(out) :: hit_position(3), hit_fraction
+    real(dp) :: displacement(3), segment_start(3), segment_end(3), face_fraction(3)
+    real(dp) :: elapsed, duration, fraction, tolerance
+    integer :: axis
+
+    displacement = finish - start
+    segment_start = start
+    elapsed = 0.0_dp
+    hit_tag = 0
+    hit_position = finish
+    hit_fraction = 1.0_dp
+    do
+      face_fraction = huge(1.0_dp)
+      do axis = 1, 3
+        if (.not. periodic(axis) .or. upper(axis) <= lower(axis)) cycle
+        if (displacement(axis) > 0.0_dp) then
+          face_fraction(axis) = max(0.0_dp, (upper(axis) - segment_start(axis)) / displacement(axis))
+        else if (displacement(axis) < 0.0_dp) then
+          face_fraction(axis) = max(0.0_dp, (lower(axis) - segment_start(axis)) / displacement(axis))
+        end if
+      end do
+      duration = min(1.0_dp - elapsed, minval(face_fraction))
+      segment_end = segment_start + duration * displacement
+      if (duration > 0.0_dp) then
+        call first_finbound_intersection(geometry, segment_start, segment_end, hit_tag, hit_position, fraction)
+        if (hit_tag > 0) then
+          hit_fraction = elapsed + duration * fraction
+          return
+        end if
+      end if
+      if (duration >= 1.0_dp - elapsed) exit
+
+      elapsed = elapsed + duration
+      segment_start = segment_end
+      ! Treat simultaneous face crossings as a single wrap at the edge or corner.
+      tolerance = 8.0_dp * epsilon(1.0_dp) * max(duration, elapsed)
+      do axis = 1, 3
+        if (face_fraction(axis) > duration + tolerance) cycle
+        if (displacement(axis) > 0.0_dp) then
+          segment_start(axis) = lower(axis)
+        else
+          segment_start(axis) = upper(axis)
+        end if
+      end do
+    end do
+    hit_position = finish
+  end subroutine first_periodic_finbound_intersection
 
   subroutine add_finbound_primitive(geometry, primitive_id, kind_code, tag, params)
     type(t_FinboundCollisionGeometry), intent(inout) :: geometry

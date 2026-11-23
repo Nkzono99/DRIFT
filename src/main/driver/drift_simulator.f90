@@ -183,7 +183,9 @@ contains
     end if
     call read_finbound_primitives_if_available(trim(config%field_snapshot), finbound_geometry)
     call initialize_flux_accumulator(flux, config, size_bin_count, field_grid)
-    if (flux%enabled .and. trim(config%charging_mode) == "equilibrium" .and. allocated(launch_table%radius)) then
+    ! A single equilibrium charge per bin requires all particles in that bin to have the same radius.
+    if (flux%enabled .and. trim(config%charging_mode) == "equilibrium" .and. allocated(launch_table%radius) &
+        .and. trim(launch_table%radius_sampling) == "bin_center") then
       call configure_flux_equilibrium_charge(flux, size_radius=launch_table%radius)
     end if
     if (flux%enabled) flux_template = flux

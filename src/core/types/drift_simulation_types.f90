@@ -108,6 +108,7 @@ module drift_simulation_types
     real(dp) :: electric_y_offset(3) = 0.0_dp
     real(dp) :: electric_z_offset(3) = 0.0_dp
     logical :: ohhelp_layout = .false.
+    ! Data indices in the OhHelp buffer, which can have extra halo padding.
     integer :: ohhelp_lower(3) = [0, 0, 0]
     integer :: ohhelp_upper(3) = [-1, -1, -1]
     real(dp), allocatable :: electric_x(:)
@@ -123,6 +124,7 @@ module drift_simulation_types
     real(dp) :: lower(3) = 0.0_dp
     real(dp) :: spacing(3) = 1.0_dp
     logical :: ohhelp_layout = .false.
+    ! Data indices in the OhHelp buffer, which can have extra halo padding.
     integer :: ohhelp_lower(3) = [0, 0, 0]
     integer :: ohhelp_upper(3) = [-1, -1, -1]
     integer :: ohhelp_nspec = 0

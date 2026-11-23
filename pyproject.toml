@@ -7,7 +7,7 @@ requires = [
 
 [project]
 name = "drift-simulator"
-version = "0.1.0"
+version = "0.1.1"
 requires-python = ">=3.11"
 description = "DRIFT: Dust Release, Impact, and Flight Tracker"
 readme = "README.md"

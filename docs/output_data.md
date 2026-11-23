@@ -17,6 +17,9 @@ run/raw/dust_output.h5
 
 ## 座標・shape の約束
 
+`equilibrium` 帯電で粒径を `uniform` または `log_uniform` からサンプリングする場合、
+電荷密度と電荷フラックスには各粒子の電荷を加算します。
+
 grid dataset は Fortran 内部では `(size_bin, z, y, x)` の順に書き込みますが、
 `h5py` などから読む時は `(x, y, z, size_bin)` として見えます。時系列 record は
 `/records/record_######/` 配下に同じ shape で逐次保存されます。

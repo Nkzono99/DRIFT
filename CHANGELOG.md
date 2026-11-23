@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.1] - 2026-11-23
+
+### Fixed
+
+- Use surface face IDs to look up equilibrium charge for release kernels.
+- Align OhHelp field and charging lookups with the grid data at clipped boundaries.
+- Use the actual sampled radii when accumulating particle charge on the output grid.
+- Check collisions along periodic trajectories and advance charging only to the first impact or escape.
+
 ## [0.1.0] - 2026-10-21
 
 First tagged release. See `.release-notes/v0.1.0.md` for highlights.

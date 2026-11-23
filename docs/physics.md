@@ -140,6 +140,8 @@ MPIEMSES3D 本体は `finbound` の `check_collision(p_cur,p_end)` を各 bounda
 `t_BoundaryList%check_collision` を直接呼びます。hit 位置は `start + t*(finish-start)`
 で再計算します。impact / sticking は field grid 上へ CIC で蓄積し、可視化時に必要なら
 surface mesh へ補間します。
+周期境界を横切る軌道は境界面で分割し、wrap 後の残りの区間でも finbound 衝突を調べます。
+衝突・流出が step 途中にある場合、帯電と速度更新には最初のイベントまでの経過時間を使います。
 
 finbound v0.7.1 を使い、衝突位置が同じ（`t` が等しい）場合は primitive の
 登録順で後のものを優先します。material tag は DRIFT の内部 hit tag へ `max(1, tag + 1)`

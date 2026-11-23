@@ -18,8 +18,9 @@ inputs, manages runs, and analyses and visualises results.
 - **Charging**: `equilibrium` uses the LUT equilibrium potential; the transient
   `current_balance` mode integrates the LUT currents implicitly, and `stochastic`
   adds discrete charging.
+  Grid outputs account for each particle’s charge when radii are sampled within a size bin.
 - **Forces and collisions**: Lorentz force, gravity, polarization, image force,
-  ion drag, near-surface correction, and finbound boundary collisions.
+  ion drag, near-surface correction, and finbound collisions along wrapped trajectories.
 - **Python workflow `drift`**: declare how fields, charging, and release are
   produced in `[pipeline]`; `drift prepare` derives the required steps and
   external jobs.

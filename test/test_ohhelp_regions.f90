@@ -4,12 +4,17 @@ program test_ohhelp_regions
     first_finbound_intersection, &
     t_FinboundCollisionGeometry
   use drift_kinds, only: dp
+  use drift_mpi_runtime, only: finalize_mpi_runtime, start_mpi_runtime
   use drift_ohhelp, only: oh_particle
   use drift_ohhelp_regions, only: configure_ohhelp_region_particle_ranges, copy_ohhelp_primary_diagnostics_to_local, &
     copy_ohhelp_primary_flux_to_local, merge_ohhelp_region_diagnostics, reduce_ohhelp_region_flux, &
     refresh_ohhelp_region_inputs, t_OhhelpRegionSet
+  use drift_ohhelp_runtime, only: clear_ohhelp_runtime_state, configure_ohhelp_runtime_state, &
+    initialize_ohhelp_runtime_state, t_OhhelpRuntimeState
   use drift_ohhelp_spatial, only: sync_particles_to_ohhelp_buffer_by_region_ranges
   use drift_particle, only: t_DustParticle
+  use drift_simulation_fields, only: charging_values_at, charging_values_at_ohhelp_grid_coordinate, &
+    electric_at, electric_at_ohhelp_grid_coordinate
   use drift_simulation_particles, only: advance_active_particles_for_regions, t_ParticleAdvanceOptions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   use test_helpers, only: assert_close, assert_close_vec, assert_equal_int, assert_true
@@ -72,6 +77,7 @@ program test_ohhelp_regions
   call test_region_particle_buffer_pack(field_grid)
   call test_region_particle_advancement(regions)
   call test_region_boundary_diagnostics(regions)
+  call test_promoted_grid_interpolation(field_grid, charging_table)
 
   call destroy_finbound_geometry(regions%finbound_geometry(1))
   call destroy_finbound_geometry(regions%finbound_geometry(2))
@@ -80,6 +86,44 @@ program test_ohhelp_regions
   print *, "test_ohhelp_regions: all tests passed."
 
 contains
+
+  subroutine test_promoted_grid_interpolation(field, charging_table)
+    type(t_FieldGrid), intent(in) :: field
+    type(t_ChargingTable), intent(in) :: charging_table
+    type(t_UniformField) :: uniform_field
+    type(t_OhhelpRuntimeState) :: state
+    type(t_OhhelpRegionSet) :: promoted
+    type(t_FluxAccumulator) :: disabled_flux
+    integer :: rank, world_size, layout(3)
+    logical :: active
+    real(dp) :: coordinate(3), position(3), expected_psi, expected_tau, psi, tau
+
+    rank = 0
+    world_size = 1
+    call start_mpi_runtime(.true., rank, world_size, active)
+    if (.not. active) return
+    if (world_size <= 2) then
+      layout = [world_size, 1, 1]
+      call configure_ohhelp_runtime_state(state, field%shape, layout, [.false., .false., .false.], 8)
+      call initialize_ohhelp_runtime_state(state)
+      call refresh_ohhelp_region_inputs( &
+        promoted, global_shape=field%shape, nodes=layout, sdid=state%sdid, sdoms=state%sdoms, field_grid=field, &
+        charging_table=charging_table, flux=disabled_flux, ghost_width=1, include_ghost=.true., &
+        broadcast_secondary=.true., ohhelp_fsizes=state%fsizes, ohhelp_nspec=state%nspec &
+      )
+      coordinate = real(promoted%decomp(1)%lower - 1, dp) + 0.5_dp
+      position = field%lower + field%spacing * coordinate
+      call assert_close_vec("promoted electric equals flat", &
+        electric_at_ohhelp_grid_coordinate(uniform_field, promoted%field_grid(1), field, coordinate), &
+        electric_at(uniform_field, field, position))
+      call charging_values_at(charging_table, position, 0, expected_psi, expected_tau)
+      call charging_values_at_ohhelp_grid_coordinate(promoted%charging_table(1), field, coordinate, 0, psi, tau)
+      call assert_close("promoted equilibrium potential equals flat", psi, expected_psi)
+      call assert_close("promoted charging time equals flat", tau, expected_tau)
+      call clear_ohhelp_runtime_state(state)
+    end if
+    call finalize_mpi_runtime()
+  end subroutine test_promoted_grid_interpolation
 
   subroutine initialize_ohhelp_sdoms(sdoms)
     integer, intent(out) :: sdoms(2, 3, 4)

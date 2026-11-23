@@ -325,7 +325,8 @@ contains
       )
       if (regions%active(OHHELP_SECONDARY) .and. regions%field_grid(OHHELP_SECONDARY)%enabled) then
         call ensure_field_grid_ohhelp_storage( &
-          regions%field_grid(OHHELP_SECONDARY), ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3 &
+          regions%field_grid(OHHELP_SECONDARY), regions%decomp(OHHELP_SECONDARY), &
+          ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3 &
         )
         call ohhelp_bcast_field( &
           regions%field_grid(OHHELP_PRIMARY)%electric_ohhelp(1, 0, 0, 0), &
@@ -379,7 +380,8 @@ contains
       )
       if (regions%active(OHHELP_SECONDARY) .and. regions%charging_table(OHHELP_SECONDARY)%enabled) then
         call ensure_charging_table_ohhelp_storage( &
-          regions%charging_table(OHHELP_SECONDARY), ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec &
+          regions%charging_table(OHHELP_SECONDARY), regions%decomp(OHHELP_SECONDARY), &
+          ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec &
         )
         call ohhelp_bcast_field( &
           regions%charging_table(OHHELP_PRIMARY)%charging_ohhelp(1, 0, 0, 0), &
@@ -425,7 +427,7 @@ contains
     target%electric_y_offset = source%electric_y_offset
     target%electric_z_offset = source%electric_z_offset
     if (present(ohhelp_fsizes)) then
-      call ensure_field_grid_ohhelp_storage(target, ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3)
+      call ensure_field_grid_ohhelp_storage(target, decomp, ohhelp_fsizes(:, :, OHHELP_FIELD_ELECTRIC), 3)
       return
     end if
     allocate (target%electric_x(product(extent)), target%electric_y(product(extent)), target%electric_z(product(extent)))
@@ -470,7 +472,9 @@ contains
       nspec = max(1, source%nsize)
       if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
       if (source%nsize > nspec) error stop "charging table nsize exceeds OhHelp species count"
-      call ensure_charging_table_ohhelp_storage(target, ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec)
+      call ensure_charging_table_ohhelp_storage( &
+        target, decomp, ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec &
+      )
       return
     end if
     ncell = product(extent)
@@ -518,7 +522,9 @@ contains
       nspec = max(1, primary%nsize)
       if (present(ohhelp_nspec)) nspec = max(1, ohhelp_nspec)
       if (primary%nsize > nspec) error stop "primary charging table nsize exceeds OhHelp species count"
-      call ensure_charging_table_ohhelp_storage(target, ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec)
+      call ensure_charging_table_ohhelp_storage( &
+        target, decomp, ohhelp_fsizes(:, :, OHHELP_FIELD_CHARGING), 2 * nspec, nspec &
+      )
       return
     end if
     ncell = product(extent)
@@ -559,8 +565,9 @@ contains
     buffer = 0.0_dp
   end subroutine allocate_ohhelp_field_buffer
 
-  subroutine ensure_field_grid_ohhelp_storage(field_grid, fsizes, component_count)
+  subroutine ensure_field_grid_ohhelp_storage(field_grid, decomp, fsizes, component_count)
     type(t_FieldGrid), intent(inout) :: field_grid
+    type(t_SpatialDecomposition), intent(in) :: decomp
     integer, intent(in) :: fsizes(:, :)
     integer, intent(in) :: component_count
 
@@ -581,12 +588,14 @@ contains
       call allocate_ohhelp_field_buffer(fsizes, component_count, field_grid%electric_ohhelp)
     end if
     field_grid%ohhelp_layout = .true.
-    field_grid%ohhelp_lower = fsizes(1, 1:3)
-    field_grid%ohhelp_upper = fsizes(2, 1:3)
+    call local_grid_lower(field_grid%shape, decomp, field_grid%ohhelp_lower)
+    field_grid%ohhelp_lower = field_grid%ohhelp_lower - decomp%lower
+    field_grid%ohhelp_upper = field_grid%ohhelp_lower + field_grid%shape - 1
   end subroutine ensure_field_grid_ohhelp_storage
 
-  subroutine ensure_charging_table_ohhelp_storage(table, fsizes, component_count, nspec)
+  subroutine ensure_charging_table_ohhelp_storage(table, decomp, fsizes, component_count, nspec)
     type(t_ChargingTable), intent(inout) :: table
+    type(t_SpatialDecomposition), intent(in) :: decomp
     integer, intent(in) :: fsizes(:, :)
     integer, intent(in) :: component_count
     integer, intent(in) :: nspec
@@ -608,8 +617,9 @@ contains
       call allocate_ohhelp_field_buffer(fsizes, component_count, table%charging_ohhelp)
     end if
     table%ohhelp_layout = .true.
-    table%ohhelp_lower = fsizes(1, 1:3)
-    table%ohhelp_upper = fsizes(2, 1:3)
+    call local_grid_lower(table%shape, decomp, table%ohhelp_lower)
+    table%ohhelp_lower = table%ohhelp_lower - decomp%lower
+    table%ohhelp_upper = table%ohhelp_lower + table%shape - 1
     table%ohhelp_nspec = nspec
   end subroutine ensure_charging_table_ohhelp_storage
 
@@ -620,9 +630,9 @@ contains
 
     if (.not. field_grid%enabled) return
     if (allocated(field_grid%electric_ohhelp) .and. .not. allocated(field_grid%electric_x)) return
-    call ensure_field_grid_ohhelp_storage(field_grid, fsizes, 3)
+    call ensure_field_grid_ohhelp_storage(field_grid, decomp, fsizes, 3)
     field_grid%electric_ohhelp = 0.0_dp
-    call pack_field_grid_to_ohhelp_buffer(field_grid, decomp, field_grid%electric_ohhelp)
+    call pack_field_grid_to_ohhelp_buffer(field_grid, field_grid%electric_ohhelp)
     call drop_field_grid_flat_storage(field_grid)
   end subroutine promote_field_grid_to_ohhelp_storage
 
@@ -635,9 +645,9 @@ contains
     if (.not. table%enabled) return
     if (table%nsize > nspec) error stop "charging table nsize exceeds OhHelp species count"
     if (allocated(table%charging_ohhelp) .and. .not. allocated(table%psi_eq)) return
-    call ensure_charging_table_ohhelp_storage(table, fsizes, 2 * nspec, nspec)
+    call ensure_charging_table_ohhelp_storage(table, decomp, fsizes, 2 * nspec, nspec)
     table%charging_ohhelp = 0.0_dp
-    call pack_charging_table_to_ohhelp_buffer(table, decomp, nspec, table%charging_ohhelp)
+    call pack_charging_table_to_ohhelp_buffer(table, nspec, table%charging_ohhelp)
     call drop_charging_table_flat_storage(table)
   end subroutine promote_charging_table_to_ohhelp_storage
 
@@ -656,9 +666,8 @@ contains
     if (allocated(table%tau_q)) deallocate (table%tau_q)
   end subroutine drop_charging_table_flat_storage
 
-  subroutine pack_field_grid_to_ohhelp_buffer(field_grid, decomp, buffer)
+  subroutine pack_field_grid_to_ohhelp_buffer(field_grid, buffer)
     type(t_FieldGrid), intent(in) :: field_grid
-    type(t_SpatialDecomposition), intent(in) :: decomp
     real(dp), allocatable, intent(inout) :: buffer(:, :, :, :)
     integer :: lower(3)
     integer :: ix
@@ -671,13 +680,13 @@ contains
 
     if (.not. field_grid%enabled) return
     call require_field_grid_storage(field_grid)
-    call local_grid_lower(field_grid%shape, decomp, lower)
+    lower = field_grid%ohhelp_lower
     do iz = 1, field_grid%shape(3)
-      ohz = lower(3) + iz - 1 - decomp%lower(3)
+      ohz = lower(3) + iz - 1
       do iy = 1, field_grid%shape(2)
-        ohy = lower(2) + iy - 1 - decomp%lower(2)
+        ohy = lower(2) + iy - 1
         do ix = 1, field_grid%shape(1)
-          ohx = lower(1) + ix - 1 - decomp%lower(1)
+          ohx = lower(1) + ix - 1
           call require_ohhelp_buffer_index(buffer, ohx, ohy, ohz)
           cell = ix + (iy - 1) * field_grid%shape(1) + (iz - 1) * field_grid%shape(1) * field_grid%shape(2)
           buffer(1, ohx, ohy, ohz) = field_grid%electric_x(cell)
@@ -688,9 +697,8 @@ contains
     end do
   end subroutine pack_field_grid_to_ohhelp_buffer
 
-  subroutine pack_charging_table_to_ohhelp_buffer(table, decomp, nspec, buffer)
+  subroutine pack_charging_table_to_ohhelp_buffer(table, nspec, buffer)
     type(t_ChargingTable), intent(in) :: table
-    type(t_SpatialDecomposition), intent(in) :: decomp
     integer, intent(in) :: nspec
     real(dp), allocatable, intent(inout) :: buffer(:, :, :, :)
     integer :: lower(3)
@@ -707,14 +715,14 @@ contains
 
     if (.not. table%enabled) return
     call require_charging_table_storage(table)
-    call local_grid_lower(table%shape, decomp, lower)
+    lower = table%ohhelp_lower
     ncell = product(table%shape)
     do iz = 1, table%shape(3)
-      ohz = lower(3) + iz - 1 - decomp%lower(3)
+      ohz = lower(3) + iz - 1
       do iy = 1, table%shape(2)
-        ohy = lower(2) + iy - 1 - decomp%lower(2)
+        ohy = lower(2) + iy - 1
         do ix = 1, table%shape(1)
-          ohx = lower(1) + ix - 1 - decomp%lower(1)
+          ohx = lower(1) + ix - 1
           call require_ohhelp_buffer_index(buffer, ohx, ohy, ohz)
           cell = ix + (iy - 1) * table%shape(1) + (iz - 1) * table%shape(1) * table%shape(2)
           do isize = 1, table%nsize

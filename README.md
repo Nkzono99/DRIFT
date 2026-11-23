@@ -16,8 +16,9 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   `field_snapshot.h5`, `charging_lut.h5`, `release_kernels.h5` を直接読みます。
 - **帯電**: LUT の平衡電位を使う `equilibrium` に加え、LUT の電流を陰解法で積分する
   過渡モデル `current_balance` と、離散的な `stochastic` 帯電に対応します。
+  粒径区間内で半径をサンプリングする場合も、各粒子の電荷を出力格子に集計します。
 - **力・衝突**: Lorentz 力、重力、polarization、image force、ion drag、near-surface 補正、
-  finbound による境界衝突。
+  finbound による境界衝突。周期境界を越えた後の軌道も衝突判定します。
 - **Python workflow `drift`**: 場・帯電・放出の作り方を `[pipeline]` で宣言し、
   `drift prepare` が必要な処理と外部ジョブを自動で組み立てます。
   - 場: 一様場、または MPIEMSES3D 出力からの `field_snapshot.h5` 取り込み

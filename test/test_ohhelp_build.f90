@@ -1,8 +1,10 @@
 program test_ohhelp_build
   use drift_field, only: t_UniformField
-  use drift_finbound_collision, only: t_FinboundCollisionGeometry
+  use drift_finbound_collision, only: configure_finbound_geometry, destroy_finbound_geometry, t_FinboundCollisionGeometry
+  use drift_flux_accumulator_ops, only: allocate_flux_storage
   use drift_kinds, only: dp
   use drift_ohhelp, only: OH_PCL_ALIVE, oh_particle
+  use drift_ohhelp_particle_advance, only: advance_ohhelp_particle_state
   use drift_ohhelp_runtime, only: clear_ohhelp_runtime_state, configure_ohhelp_runtime_state, t_OhhelpRuntimeState
   use drift_ohhelp_spatial, only: append_ohhelp_particle_to_primary, dust_particle_to_ohhelp, ohhelp_grid_coordinate, &
     ohhelp_owner_rank_for_position, restore_dust_particle_payload_from_ohhelp, &
@@ -19,10 +21,110 @@ program test_ohhelp_build
   call test_ohhelp_single_primary_append()
   call test_ohhelp_buffer_sync()
   call test_ohhelp_buffer_advance()
+  call test_collision_timing_and_periodicity()
 
   print *, "test_ohhelp_build: all tests passed."
 
 contains
+
+  subroutine test_collision_timing_and_periodicity()
+    type(t_DustParticle) :: particle
+    type(oh_particle) :: mapped
+    type(t_UniformField) :: field
+    type(t_FieldGrid) :: ownership_grid, field_grid
+    type(t_ChargingTable) :: table
+    type(t_SurfaceMesh) :: surface
+    type(t_FinboundCollisionGeometry) :: geometry
+    type(t_ParticleAdvanceOptions) :: options
+    type(t_FluxAccumulator) :: flux
+    real(dp), parameter :: dt = 0.1_dp, radius = 1.0e-6_dp, eps0 = 8.8541878128e-12_dp
+    real(dp), parameter :: capacitance = 4.0_dp * acos(-1.0_dp) * eps0 * radius
+    real(dp) :: params(1, 12), centers(3, 4), starts(3, 4), velocities(3, 4), hit_x(4), elapsed(4)
+    real(dp) :: escape_count(6), escape_charge(6), impact_count(6), impact_charge(6), impact_volume(6)
+    real(dp) :: escape_weight, impact_weight, expected_psi
+    integer :: i, nodes(3)
+
+    nodes = 1
+    ownership_grid%enabled = .true.
+    ownership_grid%shape = [3, 3, 3]
+    ownership_grid%spacing = 0.5_dp
+    options%domain_configured = .true.
+    options%domain_upper = 1.0_dp
+    options%electrostatic_enabled = .false.
+    flux%enabled = .true.
+    flux%grid_shape = [2, 2, 2]
+    flux%nsize = 1
+    flux%upper = 1.0_dp
+    flux%spacing = 0.5_dp
+    flux%cell_volume = product(flux%spacing)
+    call allocate_flux_storage(flux, 8)
+
+    starts(:, 1) = [0.9_dp, 0.5_dp, 0.5_dp]
+    starts(:, 2) = [0.9_dp, 0.7_dp, 0.5_dp]
+    starts(:, 3) = starts(:, 1)
+    starts(:, 4) = [0.9_dp, 0.9_dp, 0.5_dp]
+    centers(:, 1) = [0.1_dp, 0.5_dp, 0.5_dp]
+    centers(:, 2) = centers(:, 1)
+    centers(:, 3) = [0.97_dp, 0.5_dp, 0.5_dp]
+    centers(:, 4) = [0.1_dp, 0.1_dp, 0.5_dp]
+    velocities = 0.0_dp
+    velocities(1, :) = 3.0_dp
+    velocities(2, 4) = 3.0_dp
+    hit_x = [0.05_dp, 0.2_dp, 0.92_dp, 0.1_dp - 0.05_dp / sqrt(2.0_dp)]
+    elapsed = [0.05_dp, dt, (hit_x(3) - 0.9_dp) / 3.0_dp, (hit_x(4) + 0.1_dp) / 3.0_dp]
+    options%periodic_axes = [.true., .true., .false.]
+    escape_count = 0.0_dp
+    escape_charge = 0.0_dp
+    impact_count = 0.0_dp
+    impact_charge = 0.0_dp
+    impact_volume = 0.0_dp
+    escape_weight = 0.0_dp
+    impact_weight = 0.0_dp
+
+    do i = 1, size(elapsed)
+      params = 0.0_dp
+      params(1, 1:3) = centers(:, i)
+      params(1, 4) = 0.05_dp
+      call configure_finbound_geometry(geometry, [19], [0], params)
+      particle%position = starts(:, i)
+      particle%velocity = velocities(:, i)
+      particle%radius = radius
+      call dust_particle_to_ohhelp(particle, ownership_grid, nodes, mapped, dt=dt)
+      call advance_ohhelp_particle_state(mapped, ownership_grid, nodes, dt, field, options, field_grid, table, &
+        "fixed", surface, geometry, escape_count, escape_charge, escape_weight, impact_count, impact_charge, &
+        impact_volume, impact_weight, flux)
+      call assert_equal_int("first periodic collision status", mapped%status, merge(0, 2, i == 2))
+      call assert_close("first periodic collision position", mapped%x * ownership_grid%spacing(1), hit_x(i))
+      call assert_close("first periodic collision time", mapped%flight_time, elapsed(i))
+      call assert_close("first periodic collision distance", mapped%flight_distance, &
+        elapsed(i) * norm2(velocities(:, i)))
+    end do
+    call assert_close("periodic impacts deposited", sum(flux%impact_count), 3.0_dp)
+    call destroy_finbound_geometry(geometry)
+
+    options%periodic_axes = .false.
+    table%enabled = .true.
+    table%shape = ownership_grid%shape
+    table%spacing = ownership_grid%spacing
+    table%nsize = 1
+    allocate (table%psi_eq(27), table%tau_q(27), table%currents(27, 3, 1))
+    table%psi_eq = -3.0_dp
+    table%tau_q = 1.0_dp
+    table%psi_grid = [-6.0_dp, -3.0_dp, 0.0_dp]
+    do i = 1, size(table%psi_grid)
+      table%currents(:, i, 1) = -(4.0_dp * eps0 / radius) * (table%psi_grid(i) + 3.0_dp)
+    end do
+    particle%position = [0.5_dp, 0.5_dp, 0.0001_dp]
+    particle%velocity = [0.0_dp, 0.0_dp, -0.1_dp]
+    call dust_particle_to_ohhelp(particle, ownership_grid, nodes, mapped, dt=dt)
+    call advance_ohhelp_particle_state(mapped, ownership_grid, nodes, dt, field, options, field_grid, table, &
+      "current_balance", surface, geometry, escape_count, escape_charge, escape_weight, impact_count, impact_charge, &
+      impact_volume, impact_weight, flux)
+    expected_psi = -3.0_dp * 0.001_dp / 1.001_dp
+    call assert_equal_int("partial-step boundary impact", mapped%status, 2)
+    call assert_close("partial-step flight time", mapped%flight_time, 0.001_dp)
+    call assert_close("partial-step impact charge in capacitance units", impact_charge(5) / capacitance, expected_psi)
+  end subroutine test_collision_timing_and_periodicity
 
   subroutine test_ohhelp_particle_adapter()
     type(t_FieldGrid) :: field_grid

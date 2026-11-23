@@ -27,6 +27,7 @@ inputs, manages runs, and analyses and visualises results.
   - Charging LUT: fixed charge, analytic Maxwell OML (`oml_maxwell`), or OML
     currents from local velocity distributions computed with vdist-solver-fortran (`vdist`)
   - Release kernels: numerical models such as Maxwell or lognormal (`model`), or BEACH (`beach`)
+    The release gate reads surface charging LUT rows by surface face ID.
   - Parameter sweeps over release models (`drift sweep`), analysis and plots
     (`drift analyze`, `Drift(path)`)
 

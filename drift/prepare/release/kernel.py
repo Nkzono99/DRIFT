@@ -140,13 +140,16 @@ def build_simple_release_kernel(
             nsize=size_bin.size,
         )
     if charging_lut_path is not None:
-        q_eq_release = _release_equilibrium_charge(field, charging_lut_path, face_id, radii, size_bin,
-                                                    require_surface=charge_model == "surface_equilibrium")
+        use_release_gate = _use_charging_lut_release_gate(source)
+        q_eq_release = _release_equilibrium_charge(
+            field, charging_lut_path, face_id, radii, size_bin,
+            require_surface=charge_model == "surface_equilibrium" or use_release_gate,
+        )
         diagnostics["Q_eq_release"] = q_eq_release
         if "Q_crit_mean" in diagnostics:
             release_allowed = _release_allowed_by_charging(q_eq_release, diagnostics["Q_crit_mean"])
             diagnostics["release_allowed_by_charging_lut"] = release_allowed.astype(np.float64)
-            if _use_charging_lut_release_gate(source):
+            if use_release_gate:
                 j_emit *= release_allowed
     use_beach_velocity_samples = (
         beach_result.velocity_samples.size
@@ -249,15 +252,19 @@ def _release_equilibrium_charge(
     *, require_surface: bool = False,
 ) -> np.ndarray:
     lut = ChargingLUT.read(charging_lut_path)
-    if require_surface and lut.node_count != field.surface.nfaces:
-        raise ValueError("surface_equilibrium requires one charging LUT row per surface face")
-    if require_surface:
-        with h5py.File(charging_lut_path, "r") as handle:
-            target = handle.attrs.get("target_kind", "surface")
-            if target in {"grid", b"grid"}:
-                raise ValueError("surface_equilibrium requires a surface charging LUT, not a grid LUT")
-        return np.asarray([[lut.equilibrium_charge(int(face), float(radius), size_bin=int(size))[0]
-                            for radius, size in zip(radii, size_bin)] for face in face_id])
+    with h5py.File(charging_lut_path, "r") as handle:
+        target = handle.attrs.get("target_kind")
+    if require_surface and target in {"grid", b"grid"}:
+        raise ValueError("release charging requires a surface charging LUT, not a grid LUT")
+    legacy_surface = target is None and lut.node_count == field.surface.nfaces
+    if require_surface or target in {"surface", b"surface"} or legacy_surface:
+        if lut.node_count != field.surface.nfaces:
+            raise ValueError("surface charging LUT node count must match the field surface face count")
+        return np.asarray([
+            [lut.equilibrium_charge(int(face), float(radius), size_bin=int(size))[0]
+             for radius, size in zip(radii, size_bin)]
+            for face in face_id
+        ])
     model = EquilibriumChargingModel(lut=lut, field=field, use_photoemission=False)
     q_eq = np.zeros((face_id.size, size_bin.size), dtype=np.float64)
     for face_slot, face in enumerate(face_id):

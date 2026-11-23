@@ -58,6 +58,7 @@ from drift.prepare.vdist import run_vdist_runlist
 from drift.prepare.workflow import prepare_phase
 from drift.release.adhesion import AdhesionModel
 from drift.surface.geometry import SurfaceMesh
+from drift.surface.mesh_primitives import rectangle_plane
 from drift.surface.signed_distance import first_surface_intersection
 
 
@@ -3013,6 +3014,81 @@ peel_factor = 0.25
         self.assertEqual(kernel.diagnostics["W_adh_mean"].shape, (2, 1))
         self.assertEqual(kernel.diagnostics["W_elec_time"].shape, (2, 1))
         np.testing.assert_allclose(kernel.representative_charge[0], kernel.diagnostics["Q_crit_mean"][0])
+
+    def test_build_release_kernel_preserves_surface_lut_indexing_when_counts_match(self) -> None:
+        surface = rectangle_plane([0.0, 2.0, 0.0, 2.0, 0.0, 0.0], target_length=1.0)
+        shape = (2, 2, 2)
+        field = FieldSnapshot.from_arrays(
+            x=[0.0, 2.0], y=[0.0, 2.0], z=[0.0, 2.0],
+            phi=np.zeros(shape), electric_x=np.zeros(shape),
+            electric_y=np.zeros(shape), electric_z=np.zeros(shape), surface=surface,
+        )
+        self.assertEqual(surface.nfaces, int(np.prod(field.shape)))
+        expected_psi = np.where(surface.face_center[:, 0] < 1.0, 1.0, -1.0)
+        radius = 1.0e-6
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            field_path = root / "field_snapshot.h5"
+            currents_path = root / "currents.csv"
+            lut_path = root / "surface_charging_lut.h5"
+            config_path = root / "release.toml"
+            output_path = root / "release_kernels.h5"
+            field.write(field_path)
+            rows = ["node,target_kind,target_id,psi,j_e,j_i\n"]
+            for face, equilibrium in enumerate(expected_psi):
+                for psi in [-2.0, 0.0, 2.0]:
+                    electron_current = (equilibrium - psi - 4.0) * 1.0e-6
+                    rows.append(f"{face},surface,{face},{psi},{electron_current},4.0e-6\n")
+            currents_path.write_text("".join(rows), encoding="utf-8")
+            import_vdist_currents(
+                input_path=str(currents_path), output_path=str(lut_path), field_path=str(field_path),
+            )
+            config_path.write_text("[dust]\nsize_bins = [1.0e-6]\n", encoding="utf-8")
+            build_simple_release_kernel(
+                field_path=str(field_path), config_path=str(config_path),
+                output_path=str(output_path), charging_lut_path=str(lut_path),
+            )
+            kernel = ReleaseKernels.read(output_path)
+            actual_psi = kernel.diagnostics["Q_eq_release"][:, 0] / (4.0 * np.pi * EPSILON_0 * radius)
+            np.testing.assert_allclose(actual_psi, expected_psi[kernel.face_id])
+
+            # Legacy surface LUTs lack target metadata, including when grids
+            # and surfaces happen to have the same number of rows.
+            with h5py.File(lut_path, "r+") as handle:
+                handle.attrs.pop("target_kind", None)
+            for use_gate in ("false", "true"):
+                config_path.write_text(
+                    "[dust]\nsize_bins = [1.0e-6]\n"
+                    f"[source]\nuse_charging_lut_release_gate = {use_gate}\n",
+                    encoding="utf-8",
+                )
+                build_simple_release_kernel(
+                    field_path=str(field_path), config_path=str(config_path),
+                    output_path=str(output_path), charging_lut_path=str(lut_path),
+                )
+                kernel = ReleaseKernels.read(output_path)
+                actual_psi = kernel.diagnostics["Q_eq_release"][:, 0] / (4.0 * np.pi * EPSILON_0 * radius)
+                np.testing.assert_allclose(actual_psi, expected_psi[kernel.face_id])
+
+            with h5py.File(lut_path, "r+") as handle:
+                handle.attrs["target_kind"] = "grid"
+            with self.assertRaisesRegex(ValueError, "requires a surface charging LUT"):
+                build_simple_release_kernel(
+                    field_path=str(field_path), config_path=str(config_path),
+                    output_path=str(output_path), charging_lut_path=str(lut_path),
+                )
+
+            # A surface LUT must cover every mesh face, even if sources are coarsened.
+            incomplete = ChargingLUT.from_arrays(
+                psi_grid=[-2.0, 2.0], j_e=np.zeros((surface.nfaces - 1, 2)),
+                j_i=np.zeros((surface.nfaces - 1, 2)), psi_eq=expected_psi[:-1],
+            )
+            incomplete.write(lut_path)
+            with self.assertRaisesRegex(ValueError, "surface charging LUT node count"):
+                build_simple_release_kernel(
+                    field_path=str(field_path), config_path=str(config_path),
+                    output_path=str(output_path), charging_lut_path=str(lut_path),
+                )
 
     def test_build_release_kernel_uses_charging_lut_release_gate(self) -> None:
         field = make_field()

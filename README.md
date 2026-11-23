@@ -24,6 +24,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
   - 帯電 LUT: 固定電荷、解析的な Maxwell OML (`oml_maxwell`)、
     vdist-solver-fortran による局所速度分布からの OML 電流 (`vdist`)
   - 放出カーネル: Maxwell / lognormal などの数値モデル (`model`)、または BEACH 由来 (`beach`)
+    surface charging LUT を使う放出判定では、LUT の行を surface face ID で参照します。
   - 放出モデルのパラメータスイープ (`drift sweep`)、解析・可視化 (`drift analyze`, `Drift(path)`)
 
 ## 必要環境

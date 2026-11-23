@@ -317,7 +317,7 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[dust] radius_sampling`, `radius_edges` | string / real[] | `"bin_center"` / - | -, m | release kernel の半径 sampling。 |
 | `[source] flux` | real | `1` | relative or 1/s | release rate の全体 scale。 |
 | `[source] use_beach_charging_time` | logical | `true` | - | BEACH history から charging time / release probability を使う。 |
-| `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を tool の `--charging-lut` または `[charging] surface_charging_lut` で明示したときに、`Q_eq_release > Q_crit_mean` の bin だけを許可する。 |
+| `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を tool の `--charging-lut` または `[charging] surface_charging_lut` で明示したときに、surface face ID で `Q_eq_release` を引き、`Q_eq_release > Q_crit_mean` の bin だけを許可する。LUT には全 surface face の行が必要。 |
 | `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。面積重みの代表点に粗視化する。 |
 | `[source_geometry] max_sources` | integer | `8192` | count | release source 上限。正の整数が必要。surface face 数がこの値以下なら全 face をそのまま使う。 |
 | `[launch] speed` | real | `0` | m/s | 簡易 release speed。 |

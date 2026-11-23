@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import h5py
 import numpy as np
 
 from drift.charging.current_balance import equilibrium_from_current_density as _equilibrium_from_current_density
@@ -150,6 +151,10 @@ def import_vdist_currents(
                 neighbors=interpolation_neighbors,
             )
     lut.write(output_path)
+    target_kinds = {row["target_kind"] for row in rows}
+    if len(target_kinds) == 1:
+        with h5py.File(output_path, "r+") as handle:
+            handle.attrs["target_kind"] = target_kinds.pop()
 
 
 def _read_rows(path: Path) -> list[dict[str, object]]:

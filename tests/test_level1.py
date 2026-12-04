@@ -183,6 +183,11 @@ curf=0.001
             rows = resolve_oml_species({}, path, field)
             units = EmsesUnitSystem.from_toml_file(path)
             self.assertEqual(len(rows), 3)
+            selected = resolve_oml_species({"species": [{"species_index": 2, "enabled": False}]}, path, field)
+            self.assertEqual([row.name for row in selected], ["electron", "ion"])
+            with self.assertRaisesRegex(ValueError, "unknown EMSES species_index"):
+                resolve_oml_species({"species": [{"species_index": 9, "enabled": False}]}, path, field)
+            self.assertFalse(path.with_suffix(".inp").exists())
             self.assertEqual(rows[0].charge, -E)
             self.assertAlmostEqual(rows[1].mass / rows[0].mass, 1000.)
             self.assertAlmostEqual(rows[0].density / (EPSILON_0 * rows[0].mass * (.1 / units.time)**2 / E**2), 1.)

@@ -959,6 +959,13 @@
       "type": "object",
       "additionalProperties": false,
       "description": "Analytical isotropised drifting-Maxwellian OML; all overrides are SI. With species tables use species_mode for auto/manual.",
+      "if": {
+        "required": ["species_mode"],
+        "properties": { "species_mode": { "const": "manual" } }
+      },
+      "then": {
+        "properties": { "species": { "items": { "required": ["name"] } } }
+      },
       "properties": {
         "species": {
           "oneOf": [
@@ -974,8 +981,9 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "name"
+                "anyOf": [
+                  { "required": ["name"] },
+                  { "required": ["species_index"] }
                 ],
                 "properties": {
                   "name": {

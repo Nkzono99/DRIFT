@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import shlex
 import json
+import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import h5py
@@ -57,6 +61,31 @@ def bundle_outputs(root: Path):
         directory / f"ebvalues_ispec{s}.npy" for s in metadata.get("ispecs", [])]
 
 
+def stage_plasma_for_vdist(plasma: Path, view: Path):
+    """Prepare the single-directory input expected by emout and vdsolverf."""
+    converter = shutil.which("toml2inp")
+    if converter is None:
+        sibling = Path(sys.executable).with_name("toml2inp")
+        if sibling.is_file():
+            converter = str(sibling)
+    if converter is None:
+        (view / "plasma.toml").symlink_to(plasma.resolve())
+        return
+    inp = view / "plasma.inp"
+    converted = subprocess.run([converter, str(plasma), "-o", str(inp)], capture_output=True, text=True)
+    if converted.returncode or not inp.is_file():
+        detail = converted.stderr.strip() or converted.stdout.strip()
+        raise ValueError(f"toml2inp could not convert {plasma} for vdist: {detail}")
+    # emout reads ifdiag when opening any grid. vdsolverf copies npbnd
+    # into its native solver namelist. Keep Fortran subscripts and unit header.
+    aliases = {"field_output_interval": "ifdiag", "particle_boundary_mode": "npbnd",
+               "potential_boundary_mode": "mtd_vbnd", "field_boundary_mode": "nfbnd"}
+    contents = re.sub(r"^(\s*)(\w+)(?=\s*[(=])",
+                      lambda m: m[1] + aliases.get(m[2].lower(), m[2]),
+                      inp.read_text(), flags=re.MULTILINE)
+    inp.write_text(contents)
+
+
 def ensure_bundle(workflow, species):
     api = vdist_module("io.field_bundle")
     fields = workflow.config.get("fields", {})
@@ -67,7 +96,7 @@ def ensure_bundle(workflow, species):
     indices = [s.species_index for s in species]
     inputs = source_files(workflow.root, workflow.config) + [workflow.plasma]
     signature = config_fingerprint(dict(files={str(p): file_fingerprint(p) for p in inputs},
-        timestep=timestep, species=indices, **flags))
+        timestep=timestep, species=indices, input_view_version=2, **flags))
     directory_out = workflow.root / "prepare/vdist/field_bundle"
     state_path = workflow.root / "prepare/vdist/field_bundle_state.json"
     state = read_json(state_path)
@@ -81,7 +110,7 @@ def ensure_bundle(workflow, species):
     view = workflow.root / "prepare/vdist/source"
     workflow.archive(view)
     view.mkdir(parents=True)
-    (view / "plasma.toml").symlink_to(workflow.plasma)
+    stage_plasma_for_vdist(workflow.plasma, view)
     for path in inputs[:-1]:
         (view / path.name).symlink_to(path)
     data = load_toml(str(workflow.plasma))

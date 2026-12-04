@@ -208,6 +208,11 @@ drift analyze --input output/dust_output.h5 --output analysis/
 （vdist-solver-fortran >= 1.8）を使います。`vdsolverf-batch` は別途ビルドして PATH に置くか、
 `[vdist.solver] executable` に指定します。species は plasma.toml から自動解決し、
 SI の `psi_grid` と thermal box を EMSES 単位に変換します。
+現行の MPIEMSES3D と旧名を読む emout/vdist を組み合わせる場合、DRIFT は
+`toml2inp` を使い、帯電計算用の namelist を `prepare/vdist/source/` に生成します。
+元の run の HDF5 と入力はそのまま参照できます。解析 OML と vdist で同じ
+太陽風粒子種を選ぶには、auto モードの各 species 表にゼロ始まりの
+`species_index` と `enabled = false` を指定して対象外の種を除けます。
 1.8 は range batch と emission-patch 正規化修正を含む upstream リリースです。
 開発版は `16d341b` 以降のソースと、そのソースからビルドした共有ライブラリ・batch を使います。
 

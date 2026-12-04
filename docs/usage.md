@@ -73,9 +73,8 @@ power = 1.0
 ## 最短手順: level 1（MPIEMSES3D + 解析 OML）
 
 ```bash
-drift init case1 --level 1
+drift init case1 --level 1 --emses-dir /path/to/emses
 cd case1
-# drift.toml の [fields] emses_output_directory に計算済み MPIEMSES3D root を設定
 drift prepare
 drift status
 drift run             # [jobs.sim] を設定。計算ノード内では --local も可
@@ -193,9 +192,9 @@ tssrun の 1 つの PMI step を複数の MPI 実行で再利用すると、2 ca
 ## 最短手順: level 2（MPIEMSES3D + vdist）
 
 ```bash
-drift init case2 --level 2
+drift init case2 --level 2 --emses-dir /path/to/emses
 cd case2
-# drift.toml: emses_output_directory、[vdist.solver] executable、[jobs.vdist] launcher_template を設定
+# drift.toml の [vdist.solver] executable と [jobs.vdist] launcher_template を設定
 drift prepare
 drift status
 drift submit
@@ -323,7 +322,7 @@ release 設定の場所は `[pipeline] release_config`（既定 `release_kernel.
 
 | command | 用途 |
 |---|---|
-| `init [root] --level 0..3 [--force]` | preset と標準 directory を生成。既存設定は force 指定時だけ上書き。 |
+| `init [root] --level 0..3 [--emses-dir PATH] [--force]` | preset と標準 directory を生成。level 1–3 は MPIEMSES3D の root/output または runops の run を相対・絶対パスで指定できる。runops では `work/latest/` の場と同一 run の `input/plasma.toml` を追跡する。既存設定は force 指定時だけ上書き。 |
 | `prepare [--only fields\|charging\|release]` | 準備できる step を実行、job を生成、完了結果を収集。 |
 | `status [--json]` | 宣言、product の存在と鮮度、job 状態、次の command。読み取りのみ。 |
 | `submit [--only vdist\|beach] [--local] [--dry-run]` | 未投入・失敗・出力欠損 job を投入。submitted/done は再投入しない。 |

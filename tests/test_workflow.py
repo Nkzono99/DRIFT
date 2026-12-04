@@ -139,6 +139,29 @@ class WorkflowTests(unittest.TestCase):
         pipeline = PipelineDeclaration("uniform", "fixed", "file", uniform_grid_shape=(4, 5, 2))
         self.assertIn("uniform_surface", [step.name for step in derive_steps(pipeline, {})])
 
+    def test_cli_init_with_emses_directory(self):
+        source = synthetic_mpiemses(self.base / 'case "input"')
+        relative = os.path.relpath(source)
+        self.assertEqual(main(["init", str(self.root), "--level", "1", "--emses-dir", relative]), 0)
+        self.assertEqual(load_toml(str(self.config))["fields"]["emses_output_directory"], str(source))
+        self.assertEqual(Workflow(self.config).run()["pending"], 0)
+        with self.assertRaisesRegex(ValueError, "level"):
+            init_workspace(root=self.root, level=0, emses_directory=source)
+
+    def test_runops_archived_field_source(self):
+        run = synthetic_mpiemses(self.base / "archived run")
+        (run / "manifest.toml").touch()
+        (run / "input").mkdir()
+        (run / "work").mkdir()
+        plasma = run / "input/plasma.toml"
+        (run / "plasma.toml").rename(plasma)
+        (run / "output").rename(run / "work/latest")
+        init_workspace(root=self.root, level=1, emses_directory=run)
+        Workflow(self.config).run()
+        self.assertEqual(Workflow(self.config).run()["changed_steps"], [])
+        plasma.write_text(plasma.read_text() + "\n# revised source\n")
+        self.assertIn("fields", Workflow(self.config).run()["changed_steps"])
+
     def test_level_three_cli_flow_and_job_filters(self):
         self.init(3)
         self.assertEqual(main(["prepare", "--config", str(self.config)]), 0)

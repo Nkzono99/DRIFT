@@ -48,14 +48,15 @@ camphor/gardenia では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2
 
 ```bash
 python -m pip install -e .
-drift init case --level 1
+drift init case --level 1 --emses-dir /path/to/emses
 cd case
-# drift.toml の [fields] emses_output_directory に MPIEMSES3D の出力を指定する
 drift prepare
 drift run            # [jobs.sim] の設定で drift-sim を投入。直接なら drift-sim drift.toml
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
+`--emses-dir` には runops の run ディレクトリも指定できます。DRIFT は
+`input/plasma.toml` と `work/latest/` の保存場を見つけます。
 `drift init --level` で計算の段階を選びます。各 level の `drift.toml` の違いは
 `[pipeline]` の数行だけです。
 

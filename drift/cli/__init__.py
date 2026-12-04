@@ -247,6 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
     init = subparsers.add_parser("init", help="create a workspace for fidelity level 0–3")
     init.add_argument("root", nargs="?", default=".")
     init.add_argument("--level", type=int, choices=range(4), default=1)
+    init.add_argument("--emses-dir", help="MPIEMSES3D run or output directory for a new level 1–3 preset")
     init.add_argument("--force", action="store_true")
     for name, help_text, choices in (
         ("prepare", "prepare all ready steps and external jobs", ["fields", "charging", "release"]),

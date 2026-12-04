@@ -49,14 +49,15 @@ boundary priorities.
 
 ```bash
 python -m pip install -e .
-drift init case --level 1
+drift init case --level 1 --emses-dir /path/to/emses
 cd case
-# set [fields] emses_output_directory in drift.toml to the MPIEMSES3D output
 drift prepare
 drift run            # submits drift-sim via [jobs.sim]; or run drift-sim drift.toml directly
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
+`--emses-dir` also accepts a runops run directory containing `input/plasma.toml` and
+field diagnostics under `work/latest/`.
 `drift init --level` selects the fidelity. The `drift.toml` files of different
 levels differ only in a few `[pipeline]` lines.
 

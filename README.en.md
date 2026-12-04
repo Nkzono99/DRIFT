@@ -17,7 +17,7 @@ inputs, manages runs, and analyses and visualises results.
   `charging_lut.h5`, and `release_kernels.h5` directly.
 - **Charging**: `equilibrium` uses the LUT equilibrium potential; the transient
   `current_balance` mode integrates the LUT currents implicitly, and `stochastic`
-  adds discrete charging.
+  adds discrete charging. With `[charging] mode = "relaxation"`, set `relaxation_time_s` in seconds to model the charging lag in flight.
   Grid outputs account for each particle’s charge when radii are sampled within a size bin.
 - **Forces and collisions**: Lorentz force, gravity, polarization, image force,
   ion drag, near-surface correction, and finbound collisions along wrapped trajectories.

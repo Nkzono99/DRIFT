@@ -95,6 +95,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 |---|---|---:|---|---|---|
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`, `"current_balance"`, `"stochastic"`。後者 2 つと equilibrium/relaxation は loadable な `charging_lut`, `release_kernels`, `field_snapshot` が必須。 |
 | `[charging] stochastic_max_mean_per_substep` | real | `0.25` | pipeline / Fortran | 1 | stochastic の substep あたり合計期待到着数。有限かつ正。runtime 上限 1。 |
+| `[charging] relaxation_time_s` | float | LUT の `tau_Q` | prepare / Fortran | s | `mode="relaxation"` 専用。有限の正値を指定すると、全位置・全粒径でこの時定数を使う。 |
 | `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。Fortran は psi_eq/tau_Q、新モードでは選択した電流配列も local row-block で読む。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。prepare/release builder で明示指定する。 |
 | `[photoemission] current_density` | real | `0` | prepare/pipeline | A/m2 | current-balance LUT に入れる dust-origin 光電子電流密度。EMSES boundary photoelectron species は vdist wrapper が別 species として解き、`j_e` に合算する。 |

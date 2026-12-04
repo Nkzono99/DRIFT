@@ -14,6 +14,7 @@ module drift_ohhelp_particle_advance
     particle_solid_volume
   use drift_simulation_fields, only: charging_status_at, charging_values_at_grid_coordinate, electric_at_grid_coordinate
   use drift_simulation_geometry, only: nearest_surface_point, vector_norm
+  use drift_simulation_forces, only: relaxed_charge
   use drift_simulation_particles, only: t_ParticleAdvanceOptions
   use drift_simulation_types, only: t_ChargingTable, t_FieldGrid, t_FluxAccumulator, t_SurfaceMesh
   implicit none
@@ -117,7 +118,7 @@ contains
 
     call update_ohhelp_particle_charge( &
       packed_particle, charging_table, charging_mode, ownership_field_grid, evaluation_coordinate, segment_dt, &
-      options%stochastic_max_mean_per_substep &
+      options%stochastic_max_mean_per_substep, options%relaxation_time_s &
     )
     electric = electric_at_grid_coordinate(field, field_grid, ownership_field_grid, evaluation_coordinate)
     if (.not. options%electrostatic_enabled) electric = 0.0_dp
@@ -202,13 +203,14 @@ contains
     end if
   end subroutine advance_ohhelp_particle_state
 
-  subroutine update_ohhelp_particle_charge(particle, charging_table, charging_mode, reference_grid, coordinate, dt, max_mean)
+  subroutine update_ohhelp_particle_charge(particle, charging_table, charging_mode, reference_grid, coordinate, dt, &
+      max_mean, relaxation_time_s)
     type(oh_particle), intent(inout) :: particle
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
     type(t_FieldGrid), intent(in) :: reference_grid
     real(dp), intent(in) :: coordinate(3)
-    real(dp), intent(in) :: dt, max_mean
+    real(dp), intent(in) :: dt, max_mean, relaxation_time_s
     real(dp) :: position(3)
     real(dp) :: psi_eq
     real(dp) :: tau_q
@@ -232,11 +234,7 @@ contains
     if (mode == "equilibrium") then
       particle%charge = q_eq
     else if (mode == "relaxation") then
-      if (tau_q <= 0.0_dp) then
-        particle%charge = q_eq
-      else
-        particle%charge = q_eq + (particle%charge - q_eq) * exp(-max(0.0_dp, dt) / tau_q)
-      end if
+      particle%charge = relaxed_charge(particle%charge, q_eq, dt, tau_q, relaxation_time_s)
     end if
   end subroutine update_ohhelp_particle_charge
 

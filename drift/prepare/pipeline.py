@@ -23,6 +23,12 @@ class PipelineDeclaration:
         if mode not in {"fixed", "equilibrium", "relaxation", "explicit", "current_balance", "stochastic"}:
             raise ValueError(f"[charging] unsupported mode: {mode!r}")
         threshold = charging.get("stochastic_max_mean_per_substep", 0.25)
+        if "relaxation_time_s" in charging:
+            tau = charging["relaxation_time_s"]
+            if mode != "relaxation":
+                raise ValueError("[charging] relaxation_time_s requires mode=relaxation")
+            if isinstance(tau, bool) or not isinstance(tau, (int, float)) or not math.isfinite(tau) or tau <= 0:
+                raise ValueError("[charging] relaxation_time_s must be finite and positive")
         if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
                 or not math.isfinite(threshold) or threshold <= 0):
             raise ValueError("[charging] stochastic_max_mean_per_substep must be finite and positive")

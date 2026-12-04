@@ -302,8 +302,7 @@ OML 捕集電流は速度分布の形によらず ψ について単調で、脱
 
 mode は `fixed` / `equilibrium` / `relaxation` / `explicit` / `current_balance` /
 `stochastic`。未指定は fixed、`drift init --level 1–3` は current_balance、level 0 は fixed。
-既存 fixed/equilibrium/relaxation/explicit の意味は維持する。relaxation は tau_Q 不在時に
-平衡へ移る互換モデルであり、物理計算は current_balance を基本とする。
+relaxation の時定数は LUT の tau_Q を補間する。`[charging] relaxation_time_s` に有限の正値を指定すると、全位置・全粒径でその秒数を使う。いずれからも正の時定数を得られない場合は平衡へ移る。
 
 current_balance は `C=4 pi epsilon_0 a`、`psi=Q/C`、
 `dQ/dt=pi a^2 J(x,psi)` を LUT の j_total（無ければ j_e+j_i+任意 j_photo）から積分する。

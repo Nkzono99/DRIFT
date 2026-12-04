@@ -192,7 +192,7 @@ capacity 超過、収束失敗、sample 不足などをここに残せます。
 | `relaxation` | `Q(t+dt) = Q_eq + (Q(t)-Q_eq) exp(-dt/tau_Q)`。 |
 | `explicit` | Fortran runner で初期電荷を保つ。runtime current は足さない。 |
 
-`tau_Q <= 0` または未指定の場合、relaxation は equilibrium にフォールバックします。
+`[charging] relaxation_time_s` を指定すると、全位置・全粒径で設定した秒数を使います。局所の平衡電荷が一定なら、1 時定数後に初期電荷との差の約 63.2% が埋まります。設定を省略すると LUT の時定数を使い、`tau_Q <= 0` または未指定の場合は平衡電荷へ移ります。
 Fortran runner では HDF5 LUT から得た `psi_eq` を使い、
 各粒子の実半径 `a` で `Q_eq = 4 pi eps0 a psi_eq` を再計算します。これにより、
 size bin 内で半径をサンプリングする場合も代表半径の `Q_eq` に固定されません。

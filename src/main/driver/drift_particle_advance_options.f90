@@ -15,6 +15,7 @@ contains
     options%gravity = config%gravity
     options%dt = config%dt
     options%stochastic_max_mean_per_substep = config%stochastic_max_mean_per_substep
+    options%relaxation_time_s = config%relaxation_time_s
     options%particle_parallel = config%particle_parallel
     options%electrostatic_enabled = config%force_electrostatic
     options%polarization_enabled = config%force_polarization

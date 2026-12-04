@@ -99,6 +99,11 @@ class PipelineTests(unittest.TestCase):
 
 
 class OmlPhysicsTests(unittest.TestCase):
+    def test_photoelectron_escape_at_large_negative_potential(self):
+        with np.errstate(over="raise"):
+            actual = escape_probability(np.array([-1600., 0., 2.2]), 2.2)
+        np.testing.assert_allclose(actual, [1., 1., np.exp(-1.)])
+
     def test_isotropic_analytic_both_signs(self):
         chi = np.array([-12., -2., -0.1, 0., 0.1, 2., 12.])
         for charge, mass in [(-E, ME), (E, MI)]:

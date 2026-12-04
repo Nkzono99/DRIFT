@@ -148,6 +148,8 @@ class Workflow:
         elif action == "uniform_surface":
             cfg.update(fields={k: fields.get(k) for k in ("electric", "magnetic", "field_snapshot")},
                        domain=self.config.get("domain", {}))
+            if self.pipeline.uniform_grid_shape is not None:
+                cfg["uniform_grid_shape"] = self.pipeline.uniform_grid_shape
             outputs = [self.field]
         elif action == "validate_field":
             if not fields.get("field_snapshot"):
@@ -364,22 +366,30 @@ class Workflow:
         import numpy as np
         from drift.io.field_snapshot import FieldSnapshot
         from drift.surface.geometry import SurfaceMesh
+        from drift.surface.mesh_primitives import axis_rectangle_grid
         domain = self.config.get("domain", {})
         lower = np.asarray(domain.get("lower", [-1., -1., 0.]), dtype=float)
         upper = np.asarray(domain.get("upper", [1., 1., 2.]), dtype=float)
         if lower.shape != (3,) or upper.shape != (3,) or not np.all(np.isfinite([lower, upper])) or np.any(upper <= lower):
             raise ValueError("uniform surface requires finite domain lower < upper")
-        axes = [np.linspace(a, b, 2) for a, b in zip(lower, upper)]
-        vertices = [[lower[0], lower[1], lower[2]], [upper[0], lower[1], lower[2]],
-                    [upper[0], upper[1], lower[2]], [lower[0], upper[1], lower[2]]]
-        surface = SurfaceMesh.from_arrays(vertices=vertices, faces=[[0, 1, 2], [0, 2, 3]])
+        shape = self.pipeline.uniform_grid_shape
+        if shape is None:
+            axes = [np.linspace(a, b, 2) for a, b in zip(lower, upper)]
+            vertices = [[lower[0], lower[1], lower[2]], [upper[0], lower[1], lower[2]],
+                        [upper[0], upper[1], lower[2]], [lower[0], upper[1], lower[2]]]
+            surface = SurfaceMesh.from_arrays(vertices=vertices, faces=[[0, 1, 2], [0, 2, 3]])
+        else:
+            # The accumulator spans [first node, first node + n * spacing).
+            axes = [np.linspace(a, b, n, endpoint=False) for a, b, n in zip(lower, upper, shape)]
+            width, depth, _ = upper - lower
+            surface = axis_rectangle_grid("z", lower, width, depth, None, segments=shape[:2])
         fields = self.config.get("fields", {})
-        electric, magnetic = (fields.get(key, [0., 0., 0.]) for key in ("electric", "magnetic"))
-        x, y, z = np.meshgrid(*axes, indexing="ij")
+        electric = fields.get("electric", [0., 0., 0.])
+        x, y, z = np.meshgrid(*axes, indexing="ij", sparse=True)
         phi = -(electric[0] * x + electric[1] * y + electric[2] * z)
         # Runtime adds [fields] uniform E/B to the snapshot; store zero grid E/B.
-        values = {f"{name}_{axis}": np.zeros((2, 2, 2)) for name, vector in
-                  (("electric", electric), ("magnetic", magnetic)) for axis, value in zip("xyz", vector)}
+        zeros = np.zeros_like(phi)
+        values = {f"{name}_{axis}": zeros for name in ("electric", "magnetic") for axis in "xyz"}
         field = FieldSnapshot.from_arrays(x=axes[0], y=axes[1], z=axes[2], phi=phi, surface=surface,
                                           periodic_axes=domain.get("periodic_axes", [False]*3), **values)
         self.field.parent.mkdir(parents=True, exist_ok=True)

@@ -910,6 +910,13 @@
       "additionalProperties": false,
       "description": "Prepare source declarations; level is informational.",
       "properties": {
+        "uniform_grid_shape": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"type": "integer", "minimum": 2},
+          "description": "Cell counts of the uniform-field domain. The lower surface has two triangles per horizontal cell."
+        },
         "release_config": {
           "type": "string",
           "minLength": 1,

@@ -66,6 +66,10 @@ drift analyze --input output/dust_output.h5 --output analysis/
 | 2 | MPIEMSES3D | vdist | 数値モデル | EMSES + vdist |
 | 3 | MPIEMSES3D | vdist | BEACH | EMSES + vdist + BEACH |
 
+局所的な放出域からダストがどこへ戻るかを調べるには、level 0–2 の
+`release_kernel.toml` で `rate_model = "gaussian_xy"` を選び、中心と幅を m で与えます。
+月重力下の平面で放出分布と再着地分布を比較する例を[使用方法](docs/usage.md#局所放出から再着地分布を求める)に示します。
+
 外部計算が必要な level 2 と 3 では、`drift prepare` のあとに `drift submit` で
 ジョブを投入し、完了後に `drift build`（または再度 `drift prepare`）で product を作ります。
 状態と次に打つコマンドは `drift status` で確認できます。個別の低レベル処理は

@@ -15,6 +15,7 @@ class PipelineDeclaration:
     release: str
     level: int | None = None
     release_config: str = "release_kernel.toml"
+    uniform_grid_shape: tuple[int, int, int] | None = None
 
     @classmethod
     def from_config(cls, config: dict, *, base_dir: Path | None = None) -> "PipelineDeclaration":
@@ -41,7 +42,7 @@ class PipelineDeclaration:
             "release": "file" if path and ((base_dir or Path.cwd()) / path).is_file() else "model",
         }
         declaration = section(config, "pipeline")
-        unknown = declaration.keys() - {"level", "fields", "charging", "release", "release_config"}
+        unknown = declaration.keys() - {"level", "fields", "charging", "release", "release_config", "uniform_grid_shape"}
         if unknown:
             raise ValueError(f"[pipeline] unsupported key(s): {', '.join(sorted(unknown))}")
         allowed = {"fields": {"uniform", "mpiemses", "file"},
@@ -60,4 +61,11 @@ class PipelineDeclaration:
         release_config = declaration.get("release_config", "release_kernel.toml")
         if not isinstance(release_config, str) or not release_config.strip():
             raise ValueError("[pipeline] release_config must be a nonempty path string")
-        return cls(**inferred, level=level, release_config=release_config)
+        shape = declaration.get("uniform_grid_shape")
+        if shape is not None:
+            if inferred["fields"] != "uniform":
+                raise ValueError("[pipeline] uniform_grid_shape requires uniform fields")
+            if not isinstance(shape, list) or len(shape) != 3 or any(type(n) is not int or n < 2 for n in shape):
+                raise ValueError("[pipeline] uniform_grid_shape needs three integer cell counts >= 2")
+        return cls(**inferred, level=level, release_config=release_config,
+                   uniform_grid_shape=tuple(shape) if shape is not None else None)

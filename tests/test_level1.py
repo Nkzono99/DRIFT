@@ -345,7 +345,7 @@ class RaycastBatchTests(unittest.TestCase):
 
 
 class ReleaseExtensionTests(unittest.TestCase):
-    def _build(self, root, *, charge_model='surface_equilibrium', rate_model="uniform", lut=True):
+    def _build(self, root, *, charge_model='surface_equilibrium', rate_model="uniform", source_options="", lut=True):
         field = field_fixture()
         field.write(root / "field.h5")
         ChargingLUT.from_arrays(psi_grid=[-5, 0, 5], j_e=[[-1, -2, -3]] * 2,
@@ -358,6 +358,7 @@ radius_sampling="log_uniform"
 [source]
 flux=7.0
 rate_model="{rate_model}"
+{source_options}
 [source_geometry]
 method="area_stratified"
 [launch]
@@ -420,6 +421,20 @@ charge_std=0.0
                 self.assertAlmostEqual(kernel.total_source_rate(), expected)
             with self.assertRaisesRegex(ValueError, "rate_model"):
                 self._build(Path(directory), rate_model="bad")
+
+    def test_gaussian_peak_widths_and_area_integral(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel = self._build(root, rate_model="gaussian_xy",
+                source_options="center_xy=[1.3333333333333333,0.6666666666666666]\nsigma_xy=[0.5,0.25]")
+            # First face is at the peak. The second is 2/3 m away on each axis.
+            factors = np.array([1., np.exp(-0.5 * ((2/3/.5)**2 + (2/3/.25)**2))])
+            np.testing.assert_allclose(kernel.j_emit, np.repeat((7 * factors)[:, None], 2, axis=1))
+            self.assertAlmostEqual(kernel.total_source_rate(), 7 * factors.sum() * 2 * 2)
+            for options, key in [("", "center_xy"), ("center_xy=[0,0]", "sigma_xy"),
+                                 ("center_xy=[0,0]\nsigma_xy=[0,1]", "sigma_xy")]:
+                with self.subTest(options=options), self.assertRaisesRegex(ValueError, key):
+                    self._build(root, rate_model="gaussian_xy", source_options=options)
 
 
 if __name__ == "__main__":

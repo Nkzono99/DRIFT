@@ -337,6 +337,9 @@ refresh で同期する。常駐電流メモリは `nodes_local*npsi*8*配列数
 DRIFT の `build-release-kernels` で生成される。
 入力は BEACH charge history でも、`release_kernel.toml` の analytic / histogram
 launch model だけでもよい。
+model-only の `gaussian_xy` は代表面中心の大域 x/y 座標で、指定した中心と標準偏差に
+従うガウス型のフラックスを与える。`flux` は各粒径ビンのピーク値で、各面の放出率は
+この局所フラックスと代表面積の積とする。
 または外部で生成して DRIFT に渡してもよい。
 
 表面セル・粒径ビンごとの source condition を持つ。

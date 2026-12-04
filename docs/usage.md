@@ -17,6 +17,59 @@ configured runner が snapshot を必要とするため、prepare は domain 下
 2×2×2 grid を持つ `inputs/field_snapshot.h5` を生成します。snapshot の格子 E/B はゼロで、
 runtime は `[fields] electric/magnetic` を加算します。電位は一様 E に対応する線形電位です。
 
+## 局所放出から再着地分布を求める
+
+月重力下の平面で、半径 1 µm の粒子を局所的に一度放出する例です。
+`drift init case0 --level 0` で作った 2 ファイルの該当する表に次のキーを設定します。
+放出後も 0.8 s まで追跡します。初速 0.55 m/s で鉛直に投げたときの往復時間は約 0.68 s です。
+
+```toml
+# drift.toml
+[pipeline]
+uniform_grid_shape = [40, 40, 4]
+
+[time]
+dt = 0.004
+max_time = 0.8
+max_steps = 200
+output_interval = 200
+
+[source]
+start_step = 1
+end_step = 1
+macro_particles_per_step = 4096
+```
+
+```toml
+# release_kernel.toml
+[source]
+rate_model = "gaussian_xy"
+flux = 100.0
+center_xy = [-0.20, 0.0]
+sigma_xy = [0.08, 0.12]
+
+[launch]
+speed = 0.55
+
+[launch.default.angle]
+distribution = "cosine_power"
+power = 1.0
+```
+
+`drift prepare`、`drift run`、`drift analyze --input output/dust_output.h5 --output analysis` を
+順に実行します。`analysis/generated_grid.csv` と `analysis/impact_grid.csv` の
+`generated_count` と `impact_count` をそれぞれ `(i,j)` ごとに合計すると、放出位置と
+着地位置の重み付き水平分布が得られます。物理座標は出力 HDF5 の `/grid/x,y` にあります。
+`summary.txt` の `total_emission_rate`、`total_impact_rate`、`total_escape_rate` と
+`active_rate` で粒子の収支を確認できます。
+上の条件で seed 12345、1 MPI rank の例では、セル中心で測った水平標準偏差
+`(σx, σy)` は放出時の (0.082, 0.120) m から再着地時の (0.138, 0.163) m に広がり、
+全放出粒子が下端に戻りました。
+
+同じ `[source]` と速度・角度分布を level 1、2 の `release_kernel.toml` でも使えます。
+その場合は preset の `[launch] charge_model = "surface_equilibrium"` を保持すると、
+初期電荷は表面 LUT、飛翔中の帯電は格子 LUT から計算します。
+
 ## 最短手順: level 1（MPIEMSES3D + 解析 OML）
 
 ```bash

@@ -67,6 +67,11 @@ levels differ only in a few `[pipeline]` lines.
 | 2 | MPIEMSES3D | vdist | numerical model | EMSES + vdist |
 | 3 | MPIEMSES3D | vdist | BEACH | EMSES + vdist + BEACH |
 
+To trace dust from a localized source, select `rate_model = "gaussian_xy"` in
+`release_kernel.toml` and specify its center and widths in metres. Levels 0–2
+use the same source model. A [worked example](docs/usage.md#局所放出から再着地分布を求める)
+compares the release and landing footprints under lunar gravity.
+
 Levels 2 and 3 need external jobs: run `drift submit` after `drift prepare`, then
 `drift build` (or `drift prepare` again) once the jobs finish. `drift status`
 shows the state and the next command. Low-level steps live under

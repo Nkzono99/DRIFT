@@ -116,6 +116,29 @@ class WorkflowTests(unittest.TestCase):
         np.testing.assert_array_equal(field.magnetic_y, 0.)
         np.testing.assert_allclose(field.phi[:, :, 1] - field.phi[:, :, 0], -2.)
 
+    def test_resolved_uniform_grid_covers_domain_and_refreshes_release(self):
+        import numpy as np
+        from drift.io.field_snapshot import FieldSnapshot
+        from drift.io.release_kernel import ReleaseKernels
+        self.init()
+        Workflow(self.config).run()
+        _update_drift_config(self.config, {"pipeline": {"uniform_grid_shape": [4, 5, 2]}})
+        self.assertEqual(Workflow(self.config).run()["changed_steps"], ["uniform_surface", "release"])
+        field = FieldSnapshot.read(self.root / "inputs/field_snapshot.h5")
+        self.assertEqual(field.phi.shape, (4, 5, 2))
+        for axis, lower, upper in zip((field.x, field.y, field.z), [-1, -1, 0], [1, 1, 2]):
+            np.testing.assert_allclose(axis, np.linspace(lower, upper, axis.size, endpoint=False), atol=1e-12)
+        kernel = ReleaseKernels.read(self.root / "products/release_kernels.h5")
+        self.assertEqual(len(kernel.face_id), 40)
+        np.testing.assert_allclose(kernel.source_normal[:, 2], 1.)
+        self.assertAlmostEqual(kernel.total_source_rate(), 4.)
+        self.assertEqual(Workflow(self.config).run()["changed_steps"], [])
+        for shape in ([1, 2, 2], [4.5, 5, 2], [2, 3]):
+            with self.subTest(shape=shape), self.assertRaisesRegex(ValueError, "uniform_grid_shape"):
+                PipelineDeclaration.from_config({"pipeline": {"uniform_grid_shape": shape}})
+        pipeline = PipelineDeclaration("uniform", "fixed", "file", uniform_grid_shape=(4, 5, 2))
+        self.assertIn("uniform_surface", [step.name for step in derive_steps(pipeline, {})])
+
     def test_level_three_cli_flow_and_job_filters(self):
         self.init(3)
         self.assertEqual(main(["prepare", "--config", str(self.config)]), 0)

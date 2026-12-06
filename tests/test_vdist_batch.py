@@ -129,7 +129,7 @@ class BatchLogicTests(unittest.TestCase):
 
     def test_lazy_extra_error_and_backend(self):
         with patch("drift.prepare.vdist.dependency.import_module", side_effect=ModuleNotFoundError):
-            with self.assertRaisesRegex(ImportError, r"drift-simulator\[vdist\]"):
+            with self.assertRaisesRegex(ImportError, r"vdist-solver-fortran>=1\.8"):
                 vdist_module("io.batch")
         self.assertEqual(backend({}), "batch")
         self.assertEqual(backend({"vdist": {"backend": "command"}}), "command")

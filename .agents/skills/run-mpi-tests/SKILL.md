@@ -83,8 +83,8 @@ Compile the MPI-enabled target inside a `tssrun` allocation. The direct
 execution may fail after the compile step; inspect whether the target was built.
 
 ```bash
-tssrun -p "${DRIFT_TSSRUN_QUEUE:-<queue>}" -t 0:25:0 --rsc p=1:t=4:c=4:m=8G \
-  bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
+tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:25:0 --rsc p=1:t=4:c=4:m=8G \
+  bash -lc 'cd /path/to/DRIFT && source env/camphor.env && \
   ENABLE_MPI_RUNTIME=1 PROFILE=debug NOIPO=1 ./scripts/fpm-env.sh test --target '"$target"''
 ```
 
@@ -111,8 +111,8 @@ fi
 Run the executable with the MPI launcher inside a fresh `tssrun` allocation:
 
 ```bash
-tssrun -p "${DRIFT_TSSRUN_QUEUE:-<queue>}" -t 0:10:0 --rsc p="${ranks}":t=1:c=1:m=4G \
-  -sopt srun --mpi=pmi2 bash -lc 'cd <work>/Github/DRIFT && source env/camphor.env && \
+tssrun -p "$DRIFT_TSSRUN_QUEUE" -t 0:10:0 --rsc p="${ranks}":t=1:c=1:m=4G \
+  -sopt srun --mpi=pmi2 bash -lc 'cd /path/to/DRIFT && source env/camphor.env && \
   '"$exe"''
 ```
 

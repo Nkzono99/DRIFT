@@ -1,6 +1,6 @@
 name = "drift"
 version = "0.1.1"
-license = "UNLICENSED"
+license = "Apache-2.0"
 author = "DRIFT developers"
 maintainer = "DRIFT developers"
 copyright = "Copyright 2026, DRIFT developers"

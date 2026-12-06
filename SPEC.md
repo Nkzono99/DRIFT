@@ -971,7 +971,7 @@ W_g
 
 である。
 
-MVP の付着モデルは `_handoff/adh.md` の整理に従い、van der Waals 近距離付着を
+MVP の付着モデルは van der Waals 近距離付着を
 pull-off force と付着仕事に分ける。接触 (i) について、
 
 [

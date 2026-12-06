@@ -198,7 +198,7 @@ Fortran の物理検証は別に行う。
   local job は外側の PMI descriptor を引き継ぐ。空の output.hdf5 は Fortran の既定に合わせる。
 - `Drift` の既存 diagnostics / flux / grid accumulation から summary.csv と数値 parameter の図を生成する。
 - Python unittest 178 件（2 skip）、全 7 validation case、非 MPI Fortran 回帰、MPI build を確認。
-  SysB <queue> の 1-rank batch allocation で level-0 の Maxwell speed × cosine-power angle の
+  SysB の 1-rank batch allocation で level-0 の Maxwell speed × cosine-power angle の
   2×1 sweep を submit --local → analyze まで実行し、2 case の完了、図 2 枚、prepare の no-op を確認した。
 - KUDPC では batch shell から case ごとに `srun --mpi=pmi2` を起動する。
   単一 tssrun PMI step の再利用では 2 case 目が失敗したため、この検証は batch に切り替えた。

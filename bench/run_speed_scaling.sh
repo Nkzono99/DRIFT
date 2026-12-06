@@ -4,7 +4,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stamp="$(date +%Y%m%d-%H%M%S)"
 bench_root="${DRIFT_BENCH_ROOT:-$repo/working/bench_speed/$stamp}"
-queue="${DRIFT_TSSRUN_QUEUE:-<queue>}"
+queue="${DRIFT_TSSRUN_QUEUE:?set DRIFT_TSSRUN_QUEUE to a Slurm partition}"
 compile_rsc="${DRIFT_BENCH_COMPILE_RSC:-p=1:t=8:c=8:m=16G}"
 run_time="${DRIFT_BENCH_RUN_TIME:-0:20:0}"
 profile="${DRIFT_BENCH_PROFILE:-release}"

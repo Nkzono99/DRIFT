@@ -90,7 +90,7 @@ use_beach_q_crit_charge = true
 # model = "shadow"
 
 [adhesion]
-# MVP model from _handoff/adh.md:
+# MVP van der Waals work model:
 # pull-off force F_adh = eta A_H R* / (6 z0^2)
 # release barrier W_adh = chi_peel N_contact eta A_H R* / 6 * (1/z0 - 1/s_c)
 model = "vdw_work"

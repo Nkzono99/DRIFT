@@ -10,7 +10,7 @@ newest built executable with mpiexec inside a fresh tssrun allocation.
 
 Environment:
   DRIFT_REPO_ROOT        Repository root. Defaults to git top-level.
-  DRIFT_TSSRUN_QUEUE    Queue/partition. Defaults to <queue>.
+  DRIFT_TSSRUN_QUEUE    Queue/partition. Required.
   DRIFT_MPI_COMPILE_TIME  Compile allocation time. Defaults to 0:25:0.
   DRIFT_MPI_COMPILE_RSC   Compile resources. Defaults to p=1:t=4:c=4:m=8G.
   DRIFT_MPI_RUN_TIME      Runtime allocation time. Defaults to 0:10:0.
@@ -43,7 +43,7 @@ if ! command -v tssrun >/dev/null 2>&1; then
 fi
 
 repo="${DRIFT_REPO_ROOT:-$(git rev-parse --show-toplevel)}"
-queue="${DRIFT_TSSRUN_QUEUE:-<queue>}"
+queue="${DRIFT_TSSRUN_QUEUE:?set DRIFT_TSSRUN_QUEUE to a Slurm partition}"
 compile_time="${DRIFT_MPI_COMPILE_TIME:-0:25:0}"
 compile_rsc="${DRIFT_MPI_COMPILE_RSC:-p=1:t=4:c=4:m=8G}"
 run_time="${DRIFT_MPI_RUN_TIME:-0:10:0}"

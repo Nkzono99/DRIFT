@@ -1,7 +1,7 @@
 [build-system]
 build-backend = "setuptools.build_meta"
 requires = [
-  "setuptools>=68",
+  "setuptools>=77",
   "wheel",
 ]
 
@@ -11,6 +11,8 @@ version = "0.1.1"
 requires-python = ">=3.11"
 description = "DRIFT: Dust Release, Impact, and Flight Tracker"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = [
   "beach-bem",
   "emout",

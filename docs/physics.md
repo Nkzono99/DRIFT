@@ -325,7 +325,7 @@ face normal です。`sigma_s == 0`, bad normal, surface なし、`Q == 0`,
 を作り、`release_kernels.h5` に埋め込みます。BEACH path が directory の場合は
 `case_*` work directory 内の `beach_charge_history.h5` を読みます。
 
-付着は `_handoff/adh.md` に基づく van der Waals work model です。
+付着は van der Waals work model です。
 
 ```text
 R* = a/2   (sphere_sphere)

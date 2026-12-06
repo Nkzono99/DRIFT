@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- DRIFT is distributed under the Apache License 2.0 (`LICENSE`); the README notes the OhHelp
+  non-commercial terms that apply to the required `ohhelp2` dependency.
+- The vdist extra is installed from the checkout (`pip install -e ".[vdist]"`); DRIFT is not on PyPI.
+- The MPI test and benchmark scripts require `DRIFT_TSSRUN_QUEUE` instead of defaulting to a site partition.
+
 ## [0.1.1] - 2026-11-23
 
 ### Fixed

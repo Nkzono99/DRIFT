@@ -34,7 +34,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - `make`
 - `fpm`
 - Python 3.11 以上
-- 帯電に vdist を使う場合: `pip install "drift-simulator[vdist]"`
+- 帯電に vdist を使う場合: `pip install -e ".[vdist]"`
   (vdist-solver-fortran 1.8 以上) と、計算ノード用の `vdsolverf-batch`
 
 camphor/gardenia では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2-impi`
@@ -95,5 +95,8 @@ python -m drift.cli validate --case all
 
 ## ライセンス
 
-未定です。公開・配布前に `LICENSE` と `pyproject.toml` のライセンス表記を
-確定してください。
+DRIFT は [Apache License 2.0](LICENSE) で配布します。
+
+必須の Fortran 依存 [ohhelp2](https://github.com/Nkzono99/ohhelp2)（`fpm` が取得）は
+元の OhHelp に由来するコードを含み、その部分には非営利利用に限る OhHelp の条件が適用されます。
+`drift-sim` のビルドや配布では、この条件も確認してください（ohhelp2 の `NOTICE.md`）。

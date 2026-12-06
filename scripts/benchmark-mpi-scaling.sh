@@ -24,7 +24,7 @@ Environment:
   DRIFT_SCALING_OHHELP_CAPACITY_PERCENT
                                       OhHelp local particle capacity headroom. Defaults to maxfrac.
   DRIFT_SCALING_OHHELP_MIN_LOCAL      Minimum local particle capacity. Defaults to 0.
-  DRIFT_TSSRUN_QUEUE                  Queue/partition. Defaults to <queue>.
+  DRIFT_TSSRUN_QUEUE                  Queue/partition. Required.
   DRIFT_MPI_COMPILE_RSC               Compile resources. Defaults to p=1:t=4:c=4:m=8G.
   DRIFT_MPI_RUN_RSC_PREFIX            Optional run resources prefix without p/t/c.
   DRIFT_MPI_RUN_TIME                  Runtime allocation time. Defaults to 0:10:0.
@@ -58,7 +58,7 @@ source_count="${DRIFT_SCALING_SOURCE_COUNT:-1}"
 ohhelp_maxfrac="${DRIFT_SCALING_OHHELP_MAXFRAC:-10}"
 ohhelp_capacity_percent="${DRIFT_SCALING_OHHELP_CAPACITY_PERCENT:-$ohhelp_maxfrac}"
 ohhelp_min_local="${DRIFT_SCALING_OHHELP_MIN_LOCAL:-0}"
-queue="${DRIFT_TSSRUN_QUEUE:-<queue>}"
+queue="${DRIFT_TSSRUN_QUEUE:?set DRIFT_TSSRUN_QUEUE to a Slurm partition}"
 compile_rsc="${DRIFT_MPI_COMPILE_RSC:-p=1:t=4:c=4:m=8G}"
 run_time="${DRIFT_MPI_RUN_TIME:-0:10:0}"
 build_env="${BUILD_ENV:-auto}"

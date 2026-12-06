@@ -94,7 +94,7 @@ launcher_template = "SLURM_CONF=/etc/slurm/sysB/slurm.conf tssrun -p <queue> -t 
 run_prefix = ""
 ```
 
-SysA の login node から SysB の `<queue>` を使う例です。別 system/partition を使う場合は
+SysA の login node から SysB の partition `<queue>` を使う例です。別 system/partition を使う場合は
 `sinfo -h -o %P` で確認して変更してください。ここでは外側の tssrun/srun が MPI 環境を
 用意するため run_prefix は空にします。内部に srun を重ねると controller の step と競合して
 待機する場合があります。batch shell からの実行では上の `run_prefix="srun --mpi=pmi2"` を使います。
@@ -152,7 +152,7 @@ drift run             # [jobs.sim] を設定。計算ノード内では --local 
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
-既定の `[vdist] backend = "batch"` は optional extra `pip install 'drift-simulator[vdist]'`
+既定の `[vdist] backend = "batch"` は optional extra `pip install -e '.[vdist]'`
 （vdist-solver-fortran >= 1.8）を使います。`vdsolverf-batch` は別途ビルドして PATH に置くか、
 `[vdist.solver] executable` に指定します。species は plasma.toml から自動解決し、
 SI の `psi_grid` と thermal box を EMSES 単位に変換します。

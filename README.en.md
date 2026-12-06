@@ -38,7 +38,7 @@ inputs, manages runs, and analyses and visualises results.
 - `make`
 - `fpm`
 - Python 3.11 or newer
-- For vdist charging: `pip install "drift-simulator[vdist]"`
+- For vdist charging: `pip install -e ".[vdist]"`
   (vdist-solver-fortran 1.8 or newer) and the `vdsolverf-batch` executable on compute nodes
 
 Collision queries use finbound v0.7.1, pinned by commit in `fpm.toml`, including
@@ -84,3 +84,12 @@ See [docs/usage.md](docs/usage.md) for the workflow (Japanese),
 [docs/inputs.md](docs/inputs.md) for input parameters,
 [docs/charging_models.md](docs/charging_models.md) for the charging models, and
 [docs/physics.md](docs/physics.md) for the physics models.
+
+## License
+
+DRIFT is distributed under the [Apache License 2.0](LICENSE).
+
+The required Fortran dependency [ohhelp2](https://github.com/Nkzono99/ohhelp2), fetched by `fpm`,
+contains code derived from the original OhHelp, and that code is subject to OhHelp's
+non-commercial-use terms. Check those terms (ohhelp2's `NOTICE.md`) when building or
+distributing `drift-sim`.

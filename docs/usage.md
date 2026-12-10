@@ -330,6 +330,53 @@ configured runner は MPI/OhHelp を使い、`[parallel] nodes` の積と MPI wo
 particle は `/particles`、生成・衝突量は `/grid_accumulation` と `/diagnostics` へ保存されます。
 finbound primitives を含む snapshot では runtime の衝突判定にそれを使います。
 
+## runops で実行する
+
+[runops](https://github.com/Nkzono99/runops) 2.13 以上では、DRIFT の adapter
+（`drift/runops_adapter.py`、entry point 名 `drift`）が run の入力、job の command、完了判定を
+受け持ちます。1 run は `drift-sim input/drift.toml` の 1 回の実行で、product は作りません。
+
+1. project の `.venv` に Python 側を入れます。`runo init "drift=drift-simulator @ git+https://github.com/Nkzono99/DRIFT@v0.2.0"`
+   で `runops.toml` に書かれます。
+2. drift-sim を build し、`runops.toml` で指定します。`runo init drift` が書く
+   `executable = "drift"` は Python CLI を指すので、書き換えてください。
+
+   ```bash
+   PROFILE=release scripts/fpm-env.sh install --prefix "$HOME/opt/drift"   # DRIFT の checkout で
+   ```
+
+   ```toml
+   [simulators.drift]
+   adapter = "drift"
+   package = "drift-simulator @ git+https://github.com/Nkzono99/DRIFT@v0.2.0"
+   resolver_mode = "local_executable"
+   executable = "/home/<user>/opt/drift/bin/drift-sim"
+   ```
+
+3. DRIFT の workspace で product を作ります（`drift init ws --level 0`、`cd ws`、`drift prepare`）。
+4. `runo case new flat -s drift` が level 0 の `drift.toml` を置きます。`fields.field_snapshot`、
+   `source.release_kernels`（と `charging.charging_lut`）を workspace の product の絶対 path に
+   します。level 1–3 では `drift prepare` 後の workspace の `drift.toml` を写してもかまいません。
+   `[pipeline]`、`[jobs]`、`[sweep]` は drift-sim が読まないので残してよいです。product を
+   case の `input/` に置けば `drift.toml` からの相対 path で参照できますが、run ごとに複製されます。
+5. `case.toml` の `[job]` の rank 数（`ntasks` または `processes`）を `[parallel] nodes` の積に
+   合わせ、`runo new flat --set time.max_steps=5000` と `runo submit` で実行します。
+
+| hook | 動作 |
+|---|---|
+| `render_inputs` | params を `input/drift.toml` に適用し、`[output] directory` を `../work/latest`（`drift.toml` からの相対）にする。`[output] hdf5` は file 名だけ残す。drift-sim は 1 行ずつ読むため、配列を 1 行に書いた形で書き戻す。product が無いとき、path が 256 文字を超えるときは run を作らない |
+| `build_command` | `<executable> input/drift.toml`。MPI rank は runops の launcher が起動する |
+| `detect_status` | 全 rank が `drift_diagnostics.txt`（1 rank は `work/latest/`、複数 rank は `work/latest/rank_NNNNNN/`）を書いていれば completed。`work/` に job log などがあれば failed、空なら unknown |
+| `validate_params` | schema に無い key、`[output]` の key、prepare 専用 section の key、product の元になる `[fields]`/`[charging]`/`[domain]`/`[photoemission]` の key（`charging.mode` と product の path を除く）を run ごとに変えると警告する |
+| `check_inputs` | executable が Python CLI の `drift` のとき、`[parallel] nodes` の積が job の rank 数と違うときに `runo submit` を止める |
+| `keep_patterns` | `runo tidy --purge-work` で `drift_diagnostics.txt` と job log を残す |
+| `case_template` | level 0 の runtime 設定（`[pipeline]`、`[jobs]` なし） |
+| `agent_context_dir` | project に skill `drift-runops` を置く |
+
+drift-sim は再開できないので `extend_inputs` は無く、`runo new --from RUN --continue` は拒否されます。
+出力は `work/latest/dust_output.h5` で、`drift analyze --input work/latest/dust_output.h5 --output analysis/`
+で解析します。
+
 ## 解析
 
 ```bash

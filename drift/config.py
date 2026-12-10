@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
+import re
 import tomllib
+from pathlib import Path
 from typing import Any
 
 DRIFT_CONFIG_SECTIONS = frozenset(
@@ -88,4 +91,43 @@ def validate_prepare_config(config: dict[str, Any]) -> None:
         raise ValueError("[fields] emses_timestep must be an integer timestep index")
 
 
-__all__ = ["DRIFT_CONFIG_SECTIONS", "load_toml", "require_known_sections", "section", "validate_prepare_config"]
+def write_toml(path: str | Path, config: dict[str, Any]) -> None:
+    """Serialize TOML tables, quoted dotted parameter names, and array tables.
+
+    Every value stays on its key's line: drift-sim reads drift.toml one ``key = value``
+    line at a time, so arrays and inline tables are never split across lines.
+    """
+    lines = []
+
+    def quote(key):
+        return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
+
+    def scalar(value):
+        if isinstance(value, list):
+            return "[" + ", ".join(scalar(item) for item in value) + "]"
+        if isinstance(value, dict):
+            return "{ " + ", ".join(quote(k) + " = " + scalar(v) for k, v in value.items()) + " }"
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+    def table(values, parts):
+        for key, value in values.items():
+            if not isinstance(value, dict):
+                lines.append(quote(key) + " = " + scalar(value))
+        for key, value in values.items():
+            if isinstance(value, dict):
+                child = [*parts, key]
+                lines.extend(["", "[" + ".".join(quote(part) for part in child) + "]"])
+                table(value, child)
+
+    table(config, [])
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+__all__ = [
+    "DRIFT_CONFIG_SECTIONS",
+    "load_toml",
+    "require_known_sections",
+    "section",
+    "validate_prepare_config",
+    "write_toml",
+]

@@ -46,6 +46,9 @@
   - SPEC の canonical HDF5 product を読む。
 - `app/drift_sim.f90`, `src/main/driver/drift_simulator.f90`
   - Fortran runner の入口と公開 façade。dust simulation は `drift-sim drift.toml` で直接実行する。
+- `drift/runops_adapter.py`, `drift/agent_context/skills/`
+  - runops の adapter と、runops が project に配る skill。drift-sim の入力・出力・完了の
+    約束（行単位の TOML、`drift_diagnostics.txt`、`[parallel] nodes`）を変えたら合わせて直す。
 - `docs/architecture.md`, `docs/physics.md`, `docs/inputs.md`
   - 仕様確定後に更新する設計文書。
 - `SPEC.md`

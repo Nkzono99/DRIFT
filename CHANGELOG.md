@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- runops adapter `drift.runops_adapter:Adapter` (entry point `drift` in `runops.adapters`, runops 2.13
+  or later): applies run parameters to `input/drift.toml`, writes output to `work/latest`, refuses
+  missing products, judges completion from every rank's `drift_diagnostics.txt`, warns about
+  per-run changes to product sections, and makes `runo submit` refuse runs that would start the
+  `drift` Python CLI or a rank count that differs from `[parallel] nodes`. The wheel ships the
+  agent skill `drift-runops`.
+
 ### Changed
 
 - DRIFT is distributed under the Apache License 2.0 (`LICENSE`); the README notes the OhHelp

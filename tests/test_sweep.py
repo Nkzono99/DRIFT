@@ -17,12 +17,12 @@ from drift.cli.init import init_workspace
 from drift.cli.validation.fixtures import write_synthetic_dust_output
 from drift.cli.validation.workflow import synthetic_mpiemses
 from drift.cli.import_mpiemses import _update_drift_config
-from drift.config import load_toml, validate_prepare_config
+from drift.config import load_toml, validate_prepare_config, write_toml
 from drift.prepare.simulation import output_path, run_simulation
 from drift.prepare.state import file_fingerprint, read_json
 from drift.prepare.state_workflow import Workflow
 from drift.prepare.sweep import Sweep
-from drift.prepare.sweep_config import expand_parameters, validate_key, write_toml
+from drift.prepare.sweep_config import expand_parameters, validate_key
 from drift.prepare.workflow_jobs import finish_job, job_record, update_status
 
 

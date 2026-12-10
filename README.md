@@ -78,6 +78,28 @@ python -m unittest discover -s tests
 python -m drift.cli validate --case all
 ```
 
+## runops で実行する
+
+[runops](https://github.com/Nkzono99/runops) 2.13 以上の project では、`runops.adapters`
+entry point から DRIFT の adapter（`drift/runops_adapter.py`）が見つかります。1 run は
+`drift-sim input/drift.toml` の 1 回の実行です。product は DRIFT の workspace で
+`drift prepare` して作り、case の `drift.toml` から絶対 path で参照します。
+`pip install` は drift-sim を build しないので、build した binary を指定します。
+
+```toml
+# runops.toml
+[simulators.drift]
+adapter = "drift"
+package = "drift-simulator @ git+https://github.com/Nkzono99/DRIFT@v0.2.0"
+resolver_mode = "local_executable"
+executable = "/path/to/drift-sim"
+```
+
+`runo submit` は、executable が Python CLI の `drift` のとき（`runo init drift` の既定）と、
+`[parallel] nodes` の積が job の MPI rank 数と違うときに投入を拒否します。drift-sim は再開
+できないため `runo new --continue` は使えません。手順と adapter の動作は
+[docs/usage.md](docs/usage.md#runops-で実行する) にあります。
+
 ## ドキュメント
 
 | ドキュメント | 概要 |

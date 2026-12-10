@@ -4,5 +4,6 @@ recursive-include test *.f90 *.F90
 recursive-include docs *.md
 recursive-include sample *.py
 recursive-include drift *.py
+recursive-include drift/agent_context *.md
 recursive-include schemas *.yaml *.yml *.json
 recursive-include configs *.toml

@@ -85,6 +85,29 @@ See [docs/usage.md](docs/usage.md) for the workflow (Japanese),
 [docs/charging_models.md](docs/charging_models.md) for the charging models, and
 [docs/physics.md](docs/physics.md) for the physics models.
 
+## Running under runops
+
+In a [runops](https://github.com/Nkzono99/runops) 2.13+ project, the DRIFT adapter
+(`drift/runops_adapter.py`) is found through the `runops.adapters` entry point. One run is
+one `drift-sim input/drift.toml`. Make the products with `drift prepare` in a DRIFT
+workspace and refer to them by absolute path from the case's `drift.toml`. `pip install`
+does not build drift-sim, so point runops at a built binary:
+
+```toml
+# runops.toml
+[simulators.drift]
+adapter = "drift"
+package = "drift-simulator @ git+https://github.com/Nkzono99/DRIFT@v0.2.0"
+resolver_mode = "local_executable"
+executable = "/path/to/drift-sim"
+```
+
+`runo submit` refuses a run whose executable is the `drift` Python CLI (what `runo init drift`
+writes) or whose MPI ranks differ from the product of `[parallel] nodes`. drift-sim cannot
+restart, so `runo new --continue` is not available. See
+[docs/usage.md](docs/usage.md#runops-で実行する) (Japanese) for the steps and what each
+adapter hook does.
+
 ## License
 
 DRIFT is distributed under the [Apache License 2.0](LICENSE).

@@ -183,31 +183,3 @@ def _validate_value(value, node: dict, schema: dict, key: str) -> None:
             raise ValueError(f"sweep key {key}: invalid array length")
         for item in value:
             _validate_value(item, node.get("items", {}), schema, key)
-
-
-def write_toml(path: Path, config: dict) -> None:
-    """Serialize TOML tables, quoted dotted parameter names, and array tables."""
-    lines = []
-
-    def quote(key):
-        return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
-
-    def scalar(value):
-        if isinstance(value, list):
-            return "[" + ", ".join(scalar(item) for item in value) + "]"
-        if isinstance(value, dict):
-            return "{ " + ", ".join(quote(k) + " = " + scalar(v) for k, v in value.items()) + " }"
-        return json.dumps(value, ensure_ascii=False, allow_nan=False)
-
-    def table(values, parts):
-        for key, value in values.items():
-            if not isinstance(value, dict):
-                lines.append(quote(key) + " = " + scalar(value))
-        for key, value in values.items():
-            if isinstance(value, dict):
-                child = [*parts, key]
-                lines.extend(["", "[" + ".".join(quote(part) for part in child) + "]"])
-                table(value, child)
-
-    table(config, [])
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")

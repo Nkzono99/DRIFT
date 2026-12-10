@@ -7,7 +7,7 @@ requires = [
 
 [project]
 name = "drift-simulator"
-version = "0.1.1"
+version = "0.2.0"
 requires-python = ">=3.11"
 description = "DRIFT: Dust Release, Impact, and Flight Tracker"
 readme = "README.md"
@@ -41,11 +41,19 @@ dev = [
 [project.scripts]
 drift = "drift.cli:main"
 
+# runops (>= 2.13) finds the DRIFT adapter here; see drift/runops_adapter.py.
+[project.entry-points."runops.adapters"]
+drift = "drift.runops_adapter:Adapter"
+
 [tool.setuptools]
 include-package-data = true
 
 [tool.setuptools.packages.find]
 include = ["drift", "drift.*"]
+
+[tool.setuptools.package-data]
+# Agent skills that runops deploys into a project (Adapter.agent_context_dir).
+drift = ["agent_context/skills/*/*.md"]
 
 [tool.setuptools.data-files]
 "share/drift/schemas" = ["schemas/drift_config.schema.json"]

@@ -55,7 +55,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - run: python -m pip install --upgrade pip setuptools wheel
-      - run: python -m pip install numpy h5py scipy matplotlib emout
+      - run: python -m pip install numpy h5py scipy matplotlib emout "runops>=2.13"
       # Job scripts spawned by workflow tests import drift from other directories.
       - run: python -m pip install --no-deps -e .
       - run: make

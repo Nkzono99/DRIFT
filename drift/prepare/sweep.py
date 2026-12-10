@@ -8,11 +8,12 @@ from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 
+from drift.config import write_toml
 from drift.io.hdf5_schema import validate_charging_lut_schema, validate_field_snapshot_schema
 from .simulation import sim_command
 from .state import config_fingerprint, file_fingerprint, read_json, timestamp, write_json
 from .state_workflow import Workflow
-from .sweep_config import expand_parameters, set_path, sweep_settings, validate_key, write_toml
+from .sweep_config import expand_parameters, set_path, sweep_settings, validate_key
 from .workflow_dag import needs_surface_lut
 from .workflow_jobs import job_record, register_job, submit_jobs, write_job_script
 

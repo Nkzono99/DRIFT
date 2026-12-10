@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import tomllib
 from typing import Union
 
 
@@ -25,6 +26,10 @@ class EmsesUnitSystem:
         import emout
 
         toml_path = Path(path)
+        with toml_path.open("rb") as stream:
+            conversion = tomllib.load(stream).get("meta", {}).get("unit_conversion", {})
+        if "dx" in conversion and "to_c" in conversion and hasattr(emout, "Units"):
+            return cls.from_emout_unit(emout.Units(dx=float(conversion["dx"]), to_c=float(conversion["to_c"])))
         data = emout.Emout(
             toml_path.parent,
             input_path=toml_path,

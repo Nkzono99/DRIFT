@@ -3,17 +3,43 @@ program test_accumulators
   use drift_particle, only: t_DustParticle
   use drift_flux_accumulator_ops, only: allocate_flux_storage
   use drift_simulation_accumulators, only: accumulate_flux_segment, accumulate_grid_generation_cic, &
-    configure_flux_equilibrium_charge
+    accumulate_grid_impact_cic, configure_flux_equilibrium_charge
   use drift_simulation_types, only: t_ChargingTable, t_FluxAccumulator
   use test_helpers, only: assert_close
   implicit none
 
   call test_flux_segment_cic_midpoint()
+  call test_impact_on_grid_boundary()
   call test_equilibrium_charge_flux_skips_particle_charge_deposit()
 
   print *, "test_accumulators: all tests passed."
 
 contains
+
+  subroutine test_impact_on_grid_boundary()
+    type(t_FluxAccumulator) :: flux
+    type(t_DustParticle) :: particle
+    real(dp) :: total_impact
+
+    flux%enabled = .true.
+    flux%grid_shape = [1, 1, 2]
+    flux%nsize = 1
+    flux%lower = 0.0_dp
+    flux%upper = [1.0_dp, 1.0_dp, 2.0_dp]
+    flux%spacing = 1.0_dp
+    call allocate_flux_storage(flux, 2)
+    total_impact = 0.0_dp
+    particle%weight = 2.0_dp
+    particle%position = [0.5_dp, 0.5_dp, -epsilon(1.0_dp)]
+    call accumulate_grid_impact_cic(flux, particle%position, particle, total_impact)
+    particle%position(3) = nearest(2.0_dp, 1.0_dp)
+    call accumulate_grid_impact_cic(flux, particle%position, particle, total_impact)
+    particle%position(3) = -0.01_dp
+    call accumulate_grid_impact_cic(flux, particle%position, particle, total_impact)
+    call assert_close("lower edge impact", flux%impact_count(1), 2.0_dp)
+    call assert_close("upper edge impact", flux%impact_count(2), 2.0_dp)
+    call assert_close("total includes impacts outside the output grid", total_impact, 6.0_dp)
+  end subroutine test_impact_on_grid_boundary
 
   subroutine test_flux_segment_cic_midpoint()
     type(t_FluxAccumulator) :: flux

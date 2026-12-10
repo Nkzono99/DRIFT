@@ -93,6 +93,8 @@
       "type": "object",
       "description": "Dust charging model and lookup-table inputs.",
       "additionalProperties": false,
+      "if": { "required": ["relaxation_time_s"] },
+      "then": { "required": ["mode"], "properties": { "mode": { "const": "relaxation" } } },
       "properties": {
         "mode": {
           "type": "string",
@@ -102,6 +104,11 @@
         "charging_lut": {
           "type": "string",
           "description": "Path to canonical charging_lut.h5 for grid charging."
+        },
+        "relaxation_time_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Uniform e-folding time in seconds in relaxation mode. Overrides the LUT tau_Q at all positions and sizes."
         },
         "stochastic_max_mean_per_substep": {
           "type": "number",
@@ -903,6 +910,13 @@
       "additionalProperties": false,
       "description": "Prepare source declarations; level is informational.",
       "properties": {
+        "uniform_grid_shape": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"type": "integer", "minimum": 2},
+          "description": "Cell counts of the uniform-field domain. The lower surface has two triangles per horizontal cell."
+        },
         "release_config": {
           "type": "string",
           "minLength": 1,
@@ -945,6 +959,13 @@
       "type": "object",
       "additionalProperties": false,
       "description": "Analytical isotropised drifting-Maxwellian OML; all overrides are SI. With species tables use species_mode for auto/manual.",
+      "if": {
+        "required": ["species_mode"],
+        "properties": { "species_mode": { "const": "manual" } }
+      },
+      "then": {
+        "properties": { "species": { "items": { "required": ["name"] } } }
+      },
       "properties": {
         "species": {
           "oneOf": [
@@ -960,8 +981,9 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "name"
+                "anyOf": [
+                  { "required": ["name"] },
+                  { "required": ["species_index"] }
                 ],
                 "properties": {
                   "name": {

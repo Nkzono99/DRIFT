@@ -84,6 +84,7 @@ program test_config
   write (unit, "(A)") "density = 3000.0"
   write (unit, "(A)") "[charging]"
   write (unit, "(A)") "mode = ""relaxation"""
+  write (unit, "(A)") "relaxation_time_s = 2.5"
   write (unit, "(A)") "charging_lut = ""charging_lut.h5"""
   write (unit, "(A)") "[photoemission]"
   write (unit, "(A)") "current_density = 1.5"
@@ -120,6 +121,7 @@ program test_config
   call assert_close_vec("electric", config%electric_field, [1.0_dp, 2.0_dp, 3.0_dp])
   call assert_close("dust density", config%dust_density, 3000.0_dp)
   call assert_true("field snapshot path resolved", trim(config%field_snapshot) == "build/inputs/field_snapshot.h5")
+  call assert_close("charging time parsed in seconds", config%relaxation_time_s, 2.5_dp)
   call assert_true("charging mode parsed", trim(config%charging_mode) == "relaxation")
   call assert_true("charging lut path resolved", trim(config%charging_lut) == "build/charging_lut.h5")
   call assert_close("stochastic default threshold", config%stochastic_max_mean_per_substep, 0.25_dp)

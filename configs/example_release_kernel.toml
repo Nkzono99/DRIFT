@@ -15,7 +15,10 @@ radius_sampling = "bin_center"
 
 [source]
 flux = 1.0
-rate_model = "uniform" # uniform | cos_incidence | illuminated; flux is per m^2 per s
+rate_model = "uniform" # uniform | cos_incidence | illuminated | gaussian_xy
+# gaussian_xy uses flux as the peak per m^2 per s in each size bin:
+# center_xy = [0.0, 0.0]  # m
+# sigma_xy = [0.08, 0.12] # m
 # When build-release-kernels also receives --charging-lut, keep only
 # face/size bins satisfying Q_eq_release > Q_crit_mean.
 use_charging_lut_release_gate = false

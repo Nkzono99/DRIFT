@@ -12,6 +12,7 @@ program test_fields
   call test_electric_component_offsets()
   call test_electric_grid_coordinate_matches_si_position()
   call test_electric_ohhelp_layout()
+  call test_charge_relaxation_time()
   call test_charging_table_trilinear()
   call test_charging_grid_coordinate_matches_si_position()
   call test_charging_ohhelp_layout()
@@ -148,6 +149,31 @@ contains
 
     call assert_close_vec("OhHelp-layout electric interpolation", electric, [3.5_dp, 25.5_dp, 215.0_dp])
   end subroutine test_electric_ohhelp_layout
+
+  subroutine test_charge_relaxation_time()
+    type(t_ChargingTable) :: table
+    type(t_DustParticle) :: particle
+
+    table%enabled = .true.
+    table%shape = [2, 2, 2]
+    table%nsize = 1
+    table%lower = 0.0_dp
+    table%spacing = 1.0_dp
+    allocate (table%psi_eq(8), table%tau_q(8))
+    table%psi_eq = 0.0_dp
+    table%tau_q = 4.0_dp
+    particle%position = 0.5_dp
+    particle%charge = 1.0_dp
+    call update_particle_charge(particle, table, "relaxation", dt=1.0_dp, relaxation_time_s=2.0_dp)
+    call update_particle_charge(particle, table, "relaxation", dt=1.0_dp, relaxation_time_s=2.0_dp)
+    call assert_close("configured time supersedes table time", particle%charge, exp(-1.0_dp))
+    particle%charge = 1.0_dp
+    call update_particle_charge(particle, table, "relaxation", dt=1.0_dp)
+    call assert_close("omitted time uses table time", particle%charge, exp(-0.25_dp))
+    table%tau_q = 0.0_dp
+    call update_particle_charge(particle, table, "relaxation", dt=1.0_dp)
+    call assert_close("missing table time recovers equilibrium", particle%charge, 0.0_dp)
+  end subroutine test_charge_relaxation_time
 
   subroutine test_charging_table_trilinear()
     type(t_ChargingTable) :: table

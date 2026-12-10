@@ -8,7 +8,7 @@ ELEMENTARY_CHARGE = 1.602176634e-19
 def escape_probability(psi: np.ndarray, electron_volt_energy: float) -> np.ndarray:
     psi_array = np.asarray(psi, dtype=np.float64)
     energy = max(float(electron_volt_energy), np.finfo(np.float64).tiny)
-    return np.where(psi_array <= 0.0, 1.0, np.exp(-psi_array / energy))
+    return np.exp(-np.maximum(psi_array, 0.0) / energy)
 
 
 def photoemission_current(

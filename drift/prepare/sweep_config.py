@@ -65,7 +65,7 @@ def runtime_schema() -> dict:
 # are also accepted; tables themselves cannot be replaced by a sweep value.
 _RELEASE_KEYS = {
     "dust": "size_bins density radius_sampling radius_edges",
-    "source": "flux rate_model use_charging_lut_release_gate use_beach_charging_time",
+    "source": "flux rate_model center_xy sigma_xy use_charging_lut_release_gate use_beach_charging_time",
     "source_geometry": "method max_sources",
     "launch": "speed charge charge_model use_beach_q_crit_charge speed_distribution speed_bin_edges speed_pdf "
               "speed_mean speed_sigma_ln speed_std charge_distribution charge_bin_edges charge_pdf charge_mean "

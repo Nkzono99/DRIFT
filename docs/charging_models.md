@@ -168,7 +168,7 @@ OML 捕集電流は速度分布の形によらず ψ について単調で、脱
 surface の局所 phi は face centre における field phi、surface_phi は放出 species の基準に使う。
 既存 `ChargingLUT`、単位、dataset、schema を維持し、root attrs に model、target_kind、node_order、
 SI species と reference_phi を含む species_json、dust_photoemission、config_path を追加する。
-`tau_Q` は計算・保存しない。runtime の relaxation は緩和時間がない場合、従来どおり平衡値へ移る。
+`tau_Q` は計算・保存しない。runtime の relaxation は `charging.relaxation_time_s` も指定しない場合、従来どおり平衡値へ移る。
 
 ## 適用範囲と vdist LUT との違い
 
@@ -279,7 +279,7 @@ LUT 電流を積分する `current_balance` を物理計算の基本とする。
 
 - `fixed`: 飛翔中の電荷を固定する。
 - `equilibrium`: 補間した psi_eq から Q=C psi_eq を毎 step 設定する。既存挙動を維持する。
-- `relaxation`: `Q_eq+(Q-Q_eq) exp(-dt/tau_Q)`。tau_Q 不在/非正では平衡へ移る既存挙動。
+- `relaxation`: `Q_eq+(Q-Q_eq) exp(-dt/tau_Q)`。`charging.relaxation_time_s`（秒）を指定すると LUT の tau_Q に優先する。両方から正の値を得られない場合は平衡へ移る。
   後方互換用として残し、物理計算には電流の非線形性を含む current_balance を優先する。
 - `explicit`: 既存の予約モード。Fortran runner での電荷更新を追加しない。
 

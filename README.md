@@ -17,6 +17,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 - **帯電**: LUT の平衡電位を使う `equilibrium` に加え、LUT の電流を陰解法で積分する
   過渡モデル `current_balance` と、離散的な `stochastic` 帯電に対応します。
   粒径区間内で半径をサンプリングする場合も、各粒子の電荷を出力格子に集計します。
+  `[charging]` の `mode = "relaxation"` では、`relaxation_time_s`（秒）を指定して飛行中の帯電の遅れを調べられます。
 - **力・衝突**: Lorentz 力、重力、polarization、image force、ion drag、near-surface 補正、
   finbound による境界衝突。周期境界を越えた後の軌道も衝突判定します。
 - **Python workflow `drift`**: 場・帯電・放出の作り方を `[pipeline]` で宣言し、
@@ -47,14 +48,15 @@ camphor/gardenia では `make build` / `make test` が `hdf5/1.12.2_intel-2023.2
 
 ```bash
 python -m pip install -e .
-drift init case --level 1
+drift init case --level 1 --emses-dir /path/to/emses
 cd case
-# drift.toml の [fields] emses_output_directory に MPIEMSES3D の出力を指定する
 drift prepare
 drift run            # [jobs.sim] の設定で drift-sim を投入。直接なら drift-sim drift.toml
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
+`--emses-dir` には runops の run ディレクトリも指定できます。DRIFT は
+`input/plasma.toml` と `work/latest/` の保存場を見つけます。
 `drift init --level` で計算の段階を選びます。各 level の `drift.toml` の違いは
 `[pipeline]` の数行だけです。
 
@@ -64,6 +66,10 @@ drift analyze --input output/dust_output.h5 --output analysis/
 | 1 | MPIEMSES3D | 解析 OML | 数値モデル | EMSES のみ |
 | 2 | MPIEMSES3D | vdist | 数値モデル | EMSES + vdist |
 | 3 | MPIEMSES3D | vdist | BEACH | EMSES + vdist + BEACH |
+
+局所的な放出域からダストがどこへ戻るかを調べるには、level 0–2 の
+`release_kernel.toml` で `rate_model = "gaussian_xy"` を選び、中心と幅を m で与えます。
+月重力下の平面で放出分布と再着地分布を比較する例を[使用方法](docs/usage.md#局所放出から再着地分布を求める)に示します。
 
 外部計算が必要な level 2 と 3 では、`drift prepare` のあとに `drift submit` で
 ジョブを投入し、完了後に `drift build`（または再度 `drift prepare`）で product を作ります。

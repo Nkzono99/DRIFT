@@ -17,7 +17,7 @@ inputs, manages runs, and analyses and visualises results.
   `charging_lut.h5`, and `release_kernels.h5` directly.
 - **Charging**: `equilibrium` uses the LUT equilibrium potential; the transient
   `current_balance` mode integrates the LUT currents implicitly, and `stochastic`
-  adds discrete charging.
+  adds discrete charging. With `[charging] mode = "relaxation"`, set `relaxation_time_s` in seconds to model the charging lag in flight.
   Grid outputs account for each particle’s charge when radii are sampled within a size bin.
 - **Forces and collisions**: Lorentz force, gravity, polarization, image force,
   ion drag, near-surface correction, and finbound collisions along wrapped trajectories.
@@ -49,14 +49,15 @@ boundary priorities.
 
 ```bash
 python -m pip install -e .
-drift init case --level 1
+drift init case --level 1 --emses-dir /path/to/emses
 cd case
-# set [fields] emses_output_directory in drift.toml to the MPIEMSES3D output
 drift prepare
 drift run            # submits drift-sim via [jobs.sim]; or run drift-sim drift.toml directly
 drift analyze --input output/dust_output.h5 --output analysis/
 ```
 
+`--emses-dir` also accepts a runops run directory containing `input/plasma.toml` and
+field diagnostics under `work/latest/`.
 `drift init --level` selects the fidelity. The `drift.toml` files of different
 levels differ only in a few `[pipeline]` lines.
 
@@ -66,6 +67,11 @@ levels differ only in a few `[pipeline]` lines.
 | 1 | MPIEMSES3D | analytic OML | numerical model | EMSES only |
 | 2 | MPIEMSES3D | vdist | numerical model | EMSES + vdist |
 | 3 | MPIEMSES3D | vdist | BEACH | EMSES + vdist + BEACH |
+
+To trace dust from a localized source, select `rate_model = "gaussian_xy"` in
+`release_kernel.toml` and specify its center and widths in metres. Levels 0–2
+use the same source model. A [worked example](docs/usage.md#局所放出から再着地分布を求める)
+compares the release and landing footprints under lunar gravity.
 
 Levels 2 and 3 need external jobs: run `drift submit` after `drift prepare`, then
 `drift build` (or `drift prepare` again) once the jobs finish. `drift status`

@@ -41,6 +41,7 @@ module drift_config
     real(dp) :: near_surface_cutoff_distance = 0.0_dp
     real(dp) :: dust_density = 0.0_dp
     real(dp) :: stochastic_max_mean_per_substep = 0.25_dp
+    real(dp) :: relaxation_time_s = 0.0_dp  ! zero when the LUT supplies tau_Q
     character(len=256) :: charging_mode = "fixed"
     character(len=256) :: charging_lut = ""
     real(dp) :: source_scale = 1.0_dp
@@ -186,6 +187,10 @@ contains
       call parse_real(value, config%stochastic_max_mean_per_substep)
     case ("charging.mode")
       call parse_string(value, config%charging_mode)
+    case ("charging.relaxation_time_s")
+      call parse_real(value, config%relaxation_time_s)
+      if (.not. (config%relaxation_time_s > 0.0_dp .and. config%relaxation_time_s <= huge(1.0_dp))) &
+        error stop "charging.relaxation_time_s must be finite and positive"
     case ("charging.charging_lut")
       call parse_string(value, config%charging_lut)
     case ("source.scale")
@@ -239,6 +244,8 @@ contains
     if (.not. (config%stochastic_max_mean_per_substep > 0.0_dp) .or. &
         config%stochastic_max_mean_per_substep > huge(1.0_dp)) &
       error stop "charging.stochastic_max_mean_per_substep must be finite and positive"
+    if (config%relaxation_time_s > 0.0_dp .and. trim(config%charging_mode) /= "relaxation") &
+      error stop "charging.relaxation_time_s requires charging.mode=relaxation"
     if (trim(config%collision_mode) /= "stick") then
       error stop "collision.mode must be 'stick'"
     end if

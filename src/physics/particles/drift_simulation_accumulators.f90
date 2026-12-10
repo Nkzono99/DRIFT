@@ -237,6 +237,8 @@ contains
     real(dp) :: solid_volume
     real(dp) :: speed
 
+    ! An impact terminates the particle even outside the diagnostic grid.
+    total_impact_weight = total_impact_weight + weight
     if (.not. flux%enabled) return
     if (.not. allocated(flux%impact_count)) return
     call build_cic_stencil(flux, position, size_bin, slots, weights, stencil_count)
@@ -252,7 +254,6 @@ contains
       flux%impact_volume(slots(item)) = flux%impact_volume(slots(item)) + weights(item) * weight * solid_volume
       flux%impact_speed(slots(item)) = flux%impact_speed(slots(item)) + weights(item) * weight * speed
     end do
-    total_impact_weight = total_impact_weight + weight
   end subroutine accumulate_grid_impact_values
 
   subroutine accumulate_grid_cic(flux, position, particle, count_values, charge_values, volume_values)
@@ -511,12 +512,18 @@ contains
     real(dp) :: w101
     real(dp) :: w011
     real(dp) :: w111
+    real(dp) :: boundary_tolerance(3)
 
     slots = 0
     weights = 0.0_dp
     stencil_count = 0
     if (.not. flux%enabled) return
-    if (any(position < flux%lower) .or. any(position > flux%upper)) return
+    if (any(position < flux%lower) .or. any(position > flux%upper)) then
+      ! Interpolating a boundary hit and converting back to SI can place it
+      ! a few ulps outside. The CIC coordinate below clamps it to the edge.
+      boundary_tolerance = 8.0_dp * epsilon(1.0_dp) * max(abs(flux%lower), abs(flux%upper), flux%spacing)
+      if (any(position < flux%lower - boundary_tolerance) .or. any(position > flux%upper + boundary_tolerance)) return
+    end if
 
     do axis = 1, 3
       if (flux%grid_shape(axis) <= 1 .or. flux%spacing(axis) <= 0.0_dp) then

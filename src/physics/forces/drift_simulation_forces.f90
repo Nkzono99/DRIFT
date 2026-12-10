@@ -10,17 +10,18 @@ module drift_simulation_forces
   implicit none
   private
   public :: update_particle_charge, advance_particle_with_runtime_field
+  public :: relaxed_charge
 
 contains
 
   subroutine update_particle_charge( &
-      particle, charging_table, charging_mode, dt, max_mean &
+      particle, charging_table, charging_mode, dt, max_mean, relaxation_time_s &
   )
     type(t_DustParticle), intent(inout) :: particle
     type(t_ChargingTable), intent(in) :: charging_table
     character(len=*), intent(in) :: charging_mode
     real(dp), intent(in) :: dt
-    real(dp), intent(in), optional :: max_mean
+    real(dp), intent(in), optional :: max_mean, relaxation_time_s
     real(dp) :: threshold, evaluation_position(3)
     real(dp) :: q_eq
     real(dp) :: psi_eq
@@ -44,14 +45,22 @@ contains
         particle%charge = q_eq
       else if (mode == "relaxation") then
         call record_equilibrium_status(charging_status_at(charging_table, evaluation_position))
-        if (tau_q <= 0.0_dp) then
-          particle%charge = q_eq
-        else
-          particle%charge = q_eq + (particle%charge - q_eq) * exp(-max(0.0_dp, dt) / tau_q)
-        end if
+        particle%charge = relaxed_charge(particle%charge, q_eq, dt, tau_q, relaxation_time_s)
       end if
     end if
   end subroutine update_particle_charge
+
+  pure real(dp) function relaxed_charge(charge, q_eq, dt, table_tau, relaxation_time_s) result(q)
+    real(dp), intent(in) :: charge, q_eq, dt, table_tau
+    real(dp), intent(in), optional :: relaxation_time_s
+    real(dp) :: tau
+    tau = table_tau
+    if (present(relaxation_time_s)) then
+      if (relaxation_time_s > 0.0_dp) tau = relaxation_time_s
+    end if
+    q = q_eq
+    if (tau > 0.0_dp) q = q_eq + (charge - q_eq) * exp(-max(0.0_dp, dt) / tau)
+  end function relaxed_charge
 
   pure real(dp) function equilibrium_charge_for_radius(radius, psi_eq) result(charge)
     real(dp), intent(in) :: radius

@@ -102,8 +102,12 @@ resolver_mode = "local_executable"
 executable = "/path/to/drift-sim"
 ```
 
-`runo submit` refuses a run whose executable is the `drift` Python CLI (what `runo init drift`
-writes) or whose MPI ranks differ from the product of `[parallel] nodes`. drift-sim cannot
+With runops 2.14+, `runo init drift` writes this package, `resolver_mode = "local_executable"`
+and `executable = "drift-sim"` from the simulator index
+([runops-index](https://github.com/Nkzono99/runops-index)); set the executable to the path of
+your drift-sim build (or leave it if drift-sim is on `PATH`). `runo submit` refuses a run whose
+executable is the `drift` Python CLI (what `runo init drift` writes with runops 2.13) or whose
+MPI ranks differ from the product of `[parallel] nodes`. drift-sim cannot
 restart, so `runo new --continue` is not available. See
 [docs/usage.md](docs/usage.md#runops-で実行する) (Japanese) for the steps and what each
 adapter hook does.

@@ -61,8 +61,10 @@ Use this skill when a user wants to create, run, vary or check DRIFT runs in a r
 ## The executable
 
 - `pip install` of `drift-simulator` installs the Python side (this adapter, the `drift` CLI,
-  analysis); it does not build drift-sim. `runo init drift` writes `executable = "drift"`, which
-  resolves to that Python CLI: `runo submit` refuses runs made with it. Build drift-sim in a DRIFT checkout (`make build`; on
+  analysis); it does not build drift-sim. With runops 2.14+, `runo init drift` takes the package
+  and `executable = "drift-sim"` from the simulator index and writes
+  `resolver_mode = "local_executable"`; runops 2.13 writes `executable = "drift"`, which resolves
+  to that Python CLI: `runo submit` refuses runs made with it. Build drift-sim in a DRIFT checkout (`make build`; on
   KUDPC it loads the HDF5 and MPI modules) and register the binary, for example:
 
   ```toml

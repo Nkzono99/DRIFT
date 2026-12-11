@@ -95,8 +95,12 @@ resolver_mode = "local_executable"
 executable = "/path/to/drift-sim"
 ```
 
-`runo submit` は、executable が Python CLI の `drift` のとき（`runo init drift` の既定）と、
-`[parallel] nodes` の積が job の MPI rank 数と違うときに投入を拒否します。drift-sim は再開
+runops 2.14 以上の `runo init drift` は、simulator の索引
+（[runops-index](https://github.com/Nkzono99/runops-index)）からこの package と
+`resolver_mode = "local_executable"`、`executable = "drift-sim"` を書きます。executable を build
+した drift-sim の path に直します（drift-sim が `PATH` にあればそのままで動きます）。
+`runo submit` は、executable が Python CLI の `drift` のとき（runops 2.13 の `runo init drift` が
+書く値）と、`[parallel] nodes` の積が job の MPI rank 数と違うときに投入を拒否します。drift-sim は再開
 できないため `runo new --continue` は使えません。手順と adapter の動作は
 [docs/usage.md](docs/usage.md#runops-で実行する) にあります。
 

@@ -21,9 +21,10 @@ Run directory conventions (the job's working directory is the run directory):
   is complete when every rank has one.
 
 ``check_inputs`` (``runo submit`` refuses the run) catches a job that would start the
-``drift`` Python CLI instead of drift-sim (the executable ``runo init drift`` writes when
-nothing else is set) and a job whose MPI ranks differ from the product of
-``[parallel] nodes``; drift-sim stops on both only after the job has waited in the queue.
+``drift`` Python CLI instead of drift-sim (the executable ``runo init drift`` writes with
+runops 2.13; 2.14 writes ``drift-sim`` from the simulator index) and a job whose MPI ranks
+differ from the product of ``[parallel] nodes``; drift-sim stops on both only after the job
+has waited in the queue.
 
 drift-sim cannot resume, so the adapter has no ``extend_inputs``: runops refuses
 ``runo new --from RUN --continue``.

@@ -28,3 +28,6 @@ fpm.toml.lock
 _handoff/
 working/
 docs/superpowers/
+
+# Local VS Code settings (managed per user)
+.vscode/

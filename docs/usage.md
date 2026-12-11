@@ -338,7 +338,11 @@ finbound primitives を含む snapshot では runtime の衝突判定にそれ�
 
 1. project の `.venv` に Python 側を入れます。`runo init "drift=drift-simulator @ git+https://github.com/Nkzono99/DRIFT@v0.2.0"`
    で `runops.toml` に書かれます。
-2. drift-sim を build し、`runops.toml` で指定します。`runo init drift` が書く
+   runops 2.14 以上では `runo init drift` だけで、simulator の索引
+   （[runops-index](https://github.com/Nkzono99/runops-index)）からこの package と下の
+   `resolver_mode`、`executable = "drift-sim"` が書かれます。
+2. drift-sim を build し、`runops.toml` の `executable` をその path にします（drift-sim が
+   `PATH` にあれば `"drift-sim"` のままで動きます）。runops 2.13 の `runo init drift` が書く
    `executable = "drift"` は Python CLI を指すので、書き換えてください。
 
    ```bash

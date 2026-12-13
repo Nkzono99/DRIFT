@@ -6,7 +6,7 @@ usage() {
 Usage: run_mpi_test.sh <fpm-test-target> [ranks]
 
 Compile an MPI-enabled DRIFT fpm test target under tssrun, then launch the
-newest built executable with mpiexec inside a fresh tssrun allocation.
+newest built executable with srun (--mpi=pmi2) inside a fresh tssrun allocation.
 
 Environment:
   DRIFT_REPO_ROOT        Repository root. Defaults to git top-level.

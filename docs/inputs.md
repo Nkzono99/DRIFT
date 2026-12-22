@@ -70,6 +70,7 @@ configured runner は MPI/OhHelp-only で、`fields.field_snapshot` と
 | Key | 型 | 既定値 | 読み手 | 単位 | 説明 |
 |---|---|---:|---|---|---|
 | `[fields] electric` | real[3] | `[0,0,0]` | pipeline / Fortran | V/m | 一様電場。field snapshot がある場合も加算できる。 |
+| `[pipeline] uniform_grid_shape` | integer[3] | 未指定 | prepare | cells | 一様場での各軸のセル数（各 2 以上）。domain を等分し、下端平面の各水平セルを 2 三角形に分割。未指定なら従来の平面 2 面。 |
 | `[fields] magnetic` | real[3] | `[0,0,0]` | pipeline / Fortran | T | 一様磁場。 |
 | `[fields] field_snapshot` | path | `"inputs/field_snapshot.h5"` | Python prepare/pipeline / Fortran | - | canonical `field_snapshot.h5`。Fortran はこの明示パスが存在する場合に `/grid/x,y,z,Ex,Ey,Ez`、surface mesh、finbound primitives を読む。 |
 | `[fields] plasma_toml` | path | `"inputs/plasma.toml"` | prepare/pipeline | - | MPIEMSES3D `plasma.toml`。finbound と周期境界を読む。 |
@@ -95,6 +96,7 @@ MPIEMSES3D import では MPIEMSES grid の対応関係を保持しつつ、座�
 |---|---|---:|---|---|---|
 | `[charging] mode` | string | `"fixed"` Fortran | pipeline / Fortran | - | `"fixed"`, `"equilibrium"`, `"relaxation"`, `"explicit"`, `"current_balance"`, `"stochastic"`。後者 2 つと equilibrium/relaxation は loadable な `charging_lut`, `release_kernels`, `field_snapshot` が必須。 |
 | `[charging] stochastic_max_mean_per_substep` | real | `0.25` | pipeline / Fortran | 1 | stochastic の substep あたり合計期待到着数。有限かつ正。runtime 上限 1。 |
+| `[charging] relaxation_time_s` | float | LUT の `tau_Q` | prepare / Fortran | s | `mode="relaxation"` 専用。有限の正値を指定すると、全位置・全粒径でこの時定数を使う。 |
 | `[charging] charging_lut` | path | - | pipeline / Fortran | - | canonical `charging_lut.h5`。Fortran は psi_eq/tau_Q、新モードでは選択した電流配列も local row-block で読む。 |
 | `[charging] surface_charging_lut` | path | - | prepare/release | - | BEACH surface release gate 用 LUT。prepare/release builder で明示指定する。 |
 | `[photoemission] current_density` | real | `0` | prepare/pipeline | A/m2 | current-balance LUT に入れる dust-origin 光電子電流密度。EMSES boundary photoelectron species は vdist wrapper が別 species として解き、`j_e` に合算する。 |
@@ -315,7 +317,7 @@ score(face) = min_distance(face) * (0.25 + 0.75 priority_norm(face))
 | `[dust] size_bins` | real[] | `[1.0e-6]` | m | release kernel の size bin 代表半径。 |
 | `[dust] density` | real | `3000` | kg/m3 | release kernel launch particle mass の密度。 |
 | `[dust] radius_sampling`, `radius_edges` | string / real[] | `"bin_center"` / - | -, m | release kernel の半径 sampling。 |
-| `[source] flux` | real | `1` | relative or 1/s | release rate の全体 scale。 |
+| `[source] flux` | real | `1` | m⁻² s⁻¹ または相対値 | 各粒径ビンの基準放出フラックス。gaussian_xy ではピーク値。 |
 | `[source] use_beach_charging_time` | logical | `true` | - | BEACH history から charging time / release probability を使う。 |
 | `[source] use_charging_lut_release_gate` | logical | `false` | - | surface charging LUT を tool の `--charging-lut` または `[charging] surface_charging_lut` で明示したときに、surface face ID で `Q_eq_release` を引き、`Q_eq_release > Q_crit_mean` の bin だけを許可する。LUT には全 surface face の行が必要。 |
 | `[source_geometry] method` | string | `"area_stratified"` | - | release source geometry の選択。面積重みの代表点に粗視化する。 |
@@ -450,7 +452,8 @@ enabled = true
 |---|---|---|
 | `[launch] charge_model` | `fixed` / `distribution` / `beach_q_crit` / `surface_equilibrium` | 明示値が旧キーより優先。fixed は charge、distribution は既存 charge_distribution の代表値、beach_q_crit は既存 BEACH Q_crit。 |
 | `[launch] charge_model="surface_equilibrium"` | `charging.surface_charging_lut` 必須（tool は `--charging-lut`） | surface face 順 LUT から psi_eq(face) を読み、Q0=4 pi epsilon_0 a psi_eq。source face ごとに代表を作る。 |
-| `[source] rate_model` | `uniform`（既定）/ `cos_incidence` / `illuminated` | model-only の J_emit に係数 1 / max(cos(angle),0) / (illumination_flag==1) を掛ける。 |
+| `[source] rate_model` | `uniform`（既定）/ `cos_incidence` / `illuminated` / `gaussian_xy` | model-only の放出率。順に一様、入射角の余弦の正部分、照射面のみ、水平面内のガウス分布。 |
+| `[source] center_xy`, `sigma_xy` | 実数 2 要素ずつ [m] | `gaussian_xy` の中心座標と x, y 方向の標準偏差（正）。代表面中心の大域 SI 座標で評価する。同じ x, y の面には高さ・法線によらず同じ係数が掛かる。 |
 
 charge_model 未指定時は既存の use_beach_q_crit_charge（既定 true）、次に明示的な
 charge_distribution 等、最後に charge の順で推定する。BEACH 結果がなければ従来の
@@ -467,6 +470,8 @@ flux は **各 size bin の単位面積・単位時間当たり**の放出率で
 `J_emit=flux*rate_factor`、`source_weight=1`、総 rate は
 `sum_face,size(J_emit*source_weight*source_area)`。source_area は粗視化した代表面積を含む。
 cos_incidence の角度は radians。illuminated は flag が厳密に 1 の面だけを使う。
+gaussian_xy の係数は `exp(-0.5 * (((x-cx)/sx)^2 + ((y-cy)/sy)^2))`。
+狭い放出域を扱うときは面中心の間隔が幅を解像するよう mesh と `max_sources` を選ぶ。
 BEACH history と非 uniform rate_model の併用はこのフェーズではエラーとする。
 
 

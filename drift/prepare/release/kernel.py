@@ -308,12 +308,21 @@ def _source_rate_factor(source: dict, field: FieldSnapshot, faces: np.ndarray) -
         return np.ones(faces.size)
     if model == "illuminated":
         return (field.surface.illumination_flag[faces] == 1).astype(float)
+    if model == "gaussian_xy":
+        center = np.asarray(source.get("center_xy"), dtype=float)
+        sigma = np.asarray(source.get("sigma_xy"), dtype=float)
+        if center.shape != (2,) or not np.isfinite(center).all():
+            raise ValueError("gaussian_xy requires two finite center_xy coordinates in metres")
+        if sigma.shape != (2,) or not np.isfinite(sigma).all() or np.any(sigma <= 0):
+            raise ValueError("gaussian_xy requires two finite positive sigma_xy widths in metres")
+        delta = (field.surface.face_center[faces, :2] - center) / sigma
+        return np.exp(-0.5 * np.sum(delta**2, axis=1))
     if model == "cos_incidence":
         angles = field.surface.solar_incidence_angle[faces]
         if np.any(~np.isfinite(angles)):
             raise ValueError("cos_incidence rate_model requires finite solar incidence angles")
         return np.maximum(np.cos(angles), 0.0)
-    raise ValueError("source rate_model must be uniform, cos_incidence, or illuminated")
+    raise ValueError("source rate_model must be uniform, cos_incidence, illuminated, or gaussian_xy")
 
 
 __all__ = ["build_simple_release_kernel"]

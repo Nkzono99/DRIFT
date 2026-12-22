@@ -30,9 +30,16 @@ def init_workspace(
     release_config_template: str | Path | None = None,
     force: bool = False,
     level: int = 1,
+    emses_directory: str | Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> Path:
     root_path = Path(root).expanduser().resolve()
+    from drift.prepare.presets import workspace_templates
+
+    source = str(Path(emses_directory).expanduser().resolve()) if emses_directory is not None else None
+    config_text, release_text = workspace_templates(level, emses_directory=source)
+    if source is not None and config_template is not None:
+        raise ValueError("--emses-dir applies to the generated preset and conflicts with a config template")
     _report(progress, f"initializing workspace at {root_path}")
     root_path.mkdir(parents=True, exist_ok=True)
     directories = (
@@ -51,9 +58,6 @@ def init_workspace(
     _report(progress, f"ensuring {len(directories)} standard directories")
     for directory in directories:
         (root_path / directory).mkdir(parents=True, exist_ok=True)
-    from drift.prepare.presets import workspace_templates
-
-    config_text, release_text = workspace_templates(level)
     (root_path / "products").mkdir(exist_ok=True)
     config_status = _write_preset(root_path / CONFIG_FILE, config_text, config_template, force)
     _report(progress, f"{config_status} {root_path / CONFIG_FILE}")
@@ -95,6 +99,7 @@ def main(args: Any) -> int:
         config_template=getattr(args, "config_template", None),
         release_config_template=getattr(args, "release_config_template", None),
         level=getattr(args, "level", 1),
+        emses_directory=getattr(args, "emses_dir", None),
         force=args.force,
         progress=progress,
     )

@@ -242,6 +242,31 @@ curf=0.001
                     np.testing.assert_allclose(je + ji, np.sign(qm) * 2. * .002 * units.current_density)
 
 
+class VdistNamelistTests(unittest.TestCase):
+    def test_canonical_names_are_translated_in_the_private_view(self):
+        from drift.prepare.vdist.batch_workflow import stage_plasma_for_vdist
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plasma = root / "plasma.toml"
+            plasma.write_text("[digcon]\nfield_output_interval=5\n")
+            view = root / "private view"
+            view.mkdir()
+
+            def convert(command, **kwargs):
+                Path(command[-1]).write_text(
+                    "!!key dx=[0.5],to_c=[1000]\n&digcon\n field_output_interval=5\n/\n"
+                    "&system\n particle_boundary_mode(1:3,2)=2,0,2\n/\n")
+                return SimpleNamespace(returncode=0)
+
+            with patch("shutil.which", return_value="toml2inp"), patch("subprocess.run", side_effect=convert):
+                stage_plasma_for_vdist(plasma, view)
+            text = (view / "plasma.inp").read_text()
+            self.assertTrue(text.startswith("!!key dx=[0.5]"))
+            self.assertIn(" ifdiag=5", text)
+            self.assertIn(" npbnd(1:3,2)=2,0,2", text)
+            self.assertFalse(plasma.with_suffix(".inp").exists())
+
+
 @unittest.skipUnless(importlib.util.find_spec("vdsolverf") is not None, "optional vdsolverf is not importable")
 class VdistIntegrationTests(unittest.TestCase):
     def setUp(self):

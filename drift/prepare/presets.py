@@ -1,6 +1,8 @@
 """Workspace presets: one runtime base with source-specific fragments."""
 from __future__ import annotations
 
+import json
+
 BASE = '''#:schema https://raw.githubusercontent.com/Nkzono99/DRIFT/main/schemas/drift_config.schema.json
 
 [pipeline]
@@ -125,9 +127,11 @@ charge_model = "{charge_model}"
 '''
 
 
-def workspace_templates(level: int) -> tuple[str, str]:
+def workspace_templates(level: int, *, emses_directory: str | None = None) -> tuple[str, str]:
     if type(level) is not int or not 0 <= level <= 3:
         raise ValueError("level must be an integer from 0 to 3")
+    if level == 0 and emses_directory is not None:
+        raise ValueError("--emses-dir requires a level 1–3 MPIEMSES3D preset")
     fields = "uniform" if level == 0 else "mpiemses"
     charging = ("fixed", "oml_maxwell", "vdist", "vdist")[level]
     release = "beach" if level == 3 else "model"
@@ -135,7 +139,8 @@ def workspace_templates(level: int) -> tuple[str, str]:
         level=level, fields=fields, charging=charging, release=release,
         field_options='' if level == 0 else
         '# Set the finished MPIEMSES3D simulation root before drift prepare.\n'
-        'emses_output_directory = ""\nplasma_toml = "inputs/plasma.toml"\n',
+        f'emses_output_directory = {json.dumps(emses_directory or "", ensure_ascii=False)}\n'
+        'plasma_toml = "inputs/plasma.toml"\n',
         mode="fixed" if level == 0 else "current_balance",
         charging_paths='' if level == 0 else
         'charging_lut = "products/charging_lut.h5"\n'

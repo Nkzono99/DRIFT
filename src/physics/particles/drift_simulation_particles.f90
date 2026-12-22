@@ -19,6 +19,7 @@ module drift_simulation_particles
   type :: t_ParticleAdvanceOptions
     real(dp) :: gravity(3) = 0.0_dp
     real(dp) :: stochastic_max_mean_per_substep = 0.25_dp
+    real(dp) :: relaxation_time_s = 0.0_dp
     real(dp) :: dt = 0.0_dp
     logical :: particle_parallel = .true.
     logical :: electrostatic_enabled = .true.
@@ -262,7 +263,7 @@ contains
 
     old_position = particle%position
     call update_particle_charge(particle, charging_table, charging_mode, options%dt, &
-      options%stochastic_max_mean_per_substep)
+      options%stochastic_max_mean_per_substep, options%relaxation_time_s)
     call advance_particle_with_runtime_field( &
       particle, field, field_grid, surface_mesh, options%gravity, options%dt, &
       options%electrostatic_enabled, &

@@ -108,7 +108,7 @@ run 全体の summary です。
 | dataset | 単位 | 内容 |
 |---|---|---|
 | `total_emission_rate` | 1/s | 生成された dust weight の合計 rate。 |
-| `total_impact_rate` | 1/s | surface/domain へ impact した dust weight rate。 |
+| `total_impact_rate` | 1/s | 表面または固着境界に衝突した全粒子の重み。集計格子の外の衝突も含む。`grid_accumulation/impact_count` は格子内の分を数え、境界上の衝突は端のセルに配分する。 |
 | `total_escape_rate` | 1/s | 非周期境界から escape した dust weight rate。 |
 | `active_rate` | 1/s | 最終 step で active な dust weight rate。 |
 | `particle_conservation_error` | 1/s | emission - impact - escape - active。 |

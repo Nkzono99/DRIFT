@@ -28,7 +28,7 @@ def derive_steps(pipeline: PipelineDeclaration, release_config: dict, config: di
         action = "import_fields" if pipeline.fields == "mpiemses" else "validate_field"
         steps.append(Step("fields", "fields", action))
         field = ("fields",)
-    elif pipeline.release != "file" or pipeline.charging in {"oml_maxwell", "vdist"}:
+    elif pipeline.uniform_grid_shape is not None or pipeline.release != "file" or pipeline.charging in {"oml_maxwell", "vdist"}:
         steps.append(Step("uniform_surface", "fields", "uniform_surface"))
         field = ("uniform_surface",)
     surface = needs_surface_lut(release_config) and pipeline.release != "file"

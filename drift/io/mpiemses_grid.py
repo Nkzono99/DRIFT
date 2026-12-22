@@ -68,7 +68,7 @@ def discover_mpiemses_output_directory(root: Union[str, Path]) -> Path:
     root_path = Path(root).expanduser().resolve()
     if has_mpiemses_field_triplet(root_path):
         return root_path
-    for candidate_name in ("output", "outputs", "hdf5", "h5", "data"):
+    for candidate_name in ("output", "outputs", "hdf5", "h5", "data", "work/latest", "work/latest/output"):
         candidate = root_path / candidate_name
         if has_mpiemses_field_triplet(candidate):
             return candidate
@@ -81,32 +81,25 @@ def discover_mpiemses_output_directory(root: Union[str, Path]) -> Path:
 
 
 def discover_mpiemses_plasma_toml(root: Union[str, Path]) -> Path | None:
-    root_path = Path(root).expanduser().resolve()
-    direct_candidates = [
-        root_path / "plasma.toml",
-        root_path / "input" / "plasma.toml",
-        root_path / "inputs" / "plasma.toml",
-        root_path.parent / "plasma.toml",
-    ]
-    for candidate in direct_candidates:
-        if candidate.is_file():
-            return candidate
-    matches = sorted(root_path.rglob("plasma.toml")) if root_path.exists() else []
-    return matches[0] if matches else None
+    return _discover_plasma(root, "plasma.toml")
 
 
 def discover_mpiemses_plasma_inp(root: Union[str, Path]) -> Path | None:
+    return _discover_plasma(root, "plasma.inp")
+
+
+def _discover_plasma(root: Union[str, Path], name: str) -> Path | None:
     root_path = Path(root).expanduser().resolve()
-    direct_candidates = [
-        root_path / "plasma.inp",
-        root_path / "input" / "plasma.inp",
-        root_path / "inputs" / "plasma.inp",
-        root_path.parent / "plasma.inp",
-    ]
-    for candidate in direct_candidates:
+    directories = [root_path, root_path / "input", root_path / "inputs", root_path.parent]
+    for parent in (root_path, *root_path.parents):
+        if parent.name == "work" and (parent.parent / "manifest.toml").is_file():
+            directories.append(parent.parent / "input")
+            break
+    for directory in directories:
+        candidate = directory / name
         if candidate.is_file():
             return candidate
-    matches = sorted(root_path.rglob("plasma.inp")) if root_path.exists() else []
+    matches = sorted(root_path.rglob(name)) if root_path.exists() else []
     return matches[0] if matches else None
 
 

@@ -183,8 +183,10 @@ def resolve_plasma_species(mapping: dict, plasma_path: Path | None, field: Field
     else:
         rows = []
     for override in overrides:
-        if not isinstance(override, dict) or not override.get("name"):
-            raise ValueError("[[oml.species]] requires name")
+        if not isinstance(override, dict):
+            raise ValueError("[[oml.species]] entries must be tables")
+        if not override.get("name") and (mode != "auto" or "species_index" not in override or "name" in override):
+            raise ValueError("[[oml.species]] requires a name or an existing auto species_index")
         if "enabled" in override and not isinstance(override["enabled"], bool):
             raise ValueError("OML species enabled must be boolean")
         if "species_index" in override and (type(override["species_index"]) is not int or override["species_index"] < 0):
@@ -199,10 +201,12 @@ def resolve_plasma_species(mapping: dict, plasma_path: Path | None, field: Field
             row.get("species_index") == override["species_index"] if "species_index" in override
             else row["name"] == override["name"])]
         if len(matches) > 1:
-            raise ValueError(f"ambiguous OML species override {override['name']!r}; use species_index")
+            raise ValueError(f"ambiguous OML species override {override!r}; use a unique species_index")
         if matches:
             rows[matches[0]] = {**rows[matches[0]], **override}
         else:
+            if not override.get("name"):
+                raise ValueError(f"unknown EMSES species_index {override['species_index']}")
             rows.append(dict(override))
     result = []
     for row in rows:

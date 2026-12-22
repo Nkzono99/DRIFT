@@ -17,12 +17,64 @@ configured runner が snapshot を必要とするため、prepare は domain 下
 2×2×2 grid を持つ `inputs/field_snapshot.h5` を生成します。snapshot の格子 E/B はゼロで、
 runtime は `[fields] electric/magnetic` を加算します。電位は一様 E に対応する線形電位です。
 
+## 局所放出から再着地分布を求める
+
+月重力下の平面で、半径 1 µm の粒子を局所的に一度放出する例です。
+`drift init case0 --level 0` で作った 2 ファイルの該当する表に次のキーを設定します。
+放出後も 0.8 s まで追跡します。初速 0.55 m/s で鉛直に投げたときの往復時間は約 0.68 s です。
+
+```toml
+# drift.toml
+[pipeline]
+uniform_grid_shape = [40, 40, 4]
+
+[time]
+dt = 0.004
+max_time = 0.8
+max_steps = 200
+output_interval = 200
+
+[source]
+start_step = 1
+end_step = 1
+macro_particles_per_step = 4096
+```
+
+```toml
+# release_kernel.toml
+[source]
+rate_model = "gaussian_xy"
+flux = 100.0
+center_xy = [-0.20, 0.0]
+sigma_xy = [0.08, 0.12]
+
+[launch]
+speed = 0.55
+
+[launch.default.angle]
+distribution = "cosine_power"
+power = 1.0
+```
+
+`drift prepare`、`drift run`、`drift analyze --input output/dust_output.h5 --output analysis` を
+順に実行します。`analysis/generated_grid.csv` と `analysis/impact_grid.csv` の
+`generated_count` と `impact_count` をそれぞれ `(i,j)` ごとに合計すると、放出位置と
+着地位置の重み付き水平分布が得られます。物理座標は出力 HDF5 の `/grid/x,y` にあります。
+`summary.txt` の `total_emission_rate`、`total_impact_rate`、`total_escape_rate` と
+`active_rate` で粒子の収支を確認できます。
+上の条件で seed 12345、1 MPI rank の例では、セル中心で測った水平標準偏差
+`(σx, σy)` は放出時の (0.082, 0.120) m から再着地時の (0.138, 0.163) m に広がり、
+全放出粒子が下端に戻りました。
+
+同じ `[source]` と速度・角度分布を level 1、2 の `release_kernel.toml` でも使えます。
+その場合は preset の `[launch] charge_model = "surface_equilibrium"` を保持すると、
+初期電荷は表面 LUT、飛翔中の帯電は格子 LUT から計算します。
+
 ## 最短手順: level 1（MPIEMSES3D + 解析 OML）
 
 ```bash
-drift init case1 --level 1
+drift init case1 --level 1 --emses-dir /path/to/emses
 cd case1
-# drift.toml の [fields] emses_output_directory に計算済み MPIEMSES3D root を設定
 drift prepare
 drift status
 drift run             # [jobs.sim] を設定。計算ノード内では --local も可
@@ -140,9 +192,9 @@ tssrun の 1 つの PMI step を複数の MPI 実行で再利用すると、2 ca
 ## 最短手順: level 2（MPIEMSES3D + vdist）
 
 ```bash
-drift init case2 --level 2
+drift init case2 --level 2 --emses-dir /path/to/emses
 cd case2
-# drift.toml: emses_output_directory、[vdist.solver] executable、[jobs.vdist] launcher_template を設定
+# drift.toml の [vdist.solver] executable と [jobs.vdist] launcher_template を設定
 drift prepare
 drift status
 drift submit
@@ -156,6 +208,11 @@ drift analyze --input output/dust_output.h5 --output analysis/
 （vdist-solver-fortran >= 1.8）を使います。`vdsolverf-batch` は別途ビルドして PATH に置くか、
 `[vdist.solver] executable` に指定します。species は plasma.toml から自動解決し、
 SI の `psi_grid` と thermal box を EMSES 単位に変換します。
+現行の MPIEMSES3D と旧名を読む emout/vdist を組み合わせる場合、DRIFT は
+`toml2inp` を使い、帯電計算用の namelist を `prepare/vdist/source/` に生成します。
+元の run の HDF5 と入力はそのまま参照できます。解析 OML と vdist で同じ
+太陽風粒子種を選ぶには、auto モードの各 species 表にゼロ始まりの
+`species_index` と `enabled = false` を指定して対象外の種を除けます。
 1.8 は range batch と emission-patch 正規化修正を含む upstream リリースです。
 開発版は `16d341b` 以降のソースと、そのソースからビルドした共有ライブラリ・batch を使います。
 
@@ -270,7 +327,7 @@ release 設定の場所は `[pipeline] release_config`（既定 `release_kernel.
 
 | command | 用途 |
 |---|---|
-| `init [root] --level 0..3 [--force]` | preset と標準 directory を生成。既存設定は force 指定時だけ上書き。 |
+| `init [root] --level 0..3 [--emses-dir PATH] [--force]` | preset と標準 directory を生成。level 1–3 は MPIEMSES3D の root/output または runops の run を相対・絶対パスで指定できる。runops では `work/latest/` の場と同一 run の `input/plasma.toml` を追跡する。既存設定は force 指定時だけ上書き。 |
 | `prepare [--only fields\|charging\|release]` | 準備できる step を実行、job を生成、完了結果を収集。 |
 | `status [--json]` | 宣言、product の存在と鮮度、job 状態、次の command。読み取りのみ。 |
 | `submit [--only vdist\|beach] [--local] [--dry-run]` | 未投入・失敗・出力欠損 job を投入。submitted/done は再投入しない。 |

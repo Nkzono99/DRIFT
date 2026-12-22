@@ -107,12 +107,13 @@ def axis_rectangle_grid(
     w1: float,
     w2: float,
     target_length: float | None,
+    *,
+    segments: tuple[int, int] | None = None,
 ) -> SurfaceMesh:
     origin_array = np.asarray(origin, dtype=np.float64)
     if w1 < 0.0 or w2 < 0.0:
         raise ValueError("rectangle widths must be non-negative")
-    n1 = segment_count(w1, target_length)
-    n2 = segment_count(w2, target_length)
+    n1, n2 = segments if segments is not None else (segment_count(w1, target_length), segment_count(w2, target_length))
     vertices = []
     for i2 in range(n2 + 1):
         b = w2 * i2 / n2

@@ -99,6 +99,11 @@ class PipelineTests(unittest.TestCase):
 
 
 class OmlPhysicsTests(unittest.TestCase):
+    def test_photoelectron_escape_at_large_negative_potential(self):
+        with np.errstate(over="raise"):
+            actual = escape_probability(np.array([-1600., 0., 2.2]), 2.2)
+        np.testing.assert_allclose(actual, [1., 1., np.exp(-1.)])
+
     def test_isotropic_analytic_both_signs(self):
         chi = np.array([-12., -2., -0.1, 0., 0.1, 2., 12.])
         for charge, mass in [(-E, ME), (E, MI)]:
@@ -178,6 +183,11 @@ curf=0.001
             rows = resolve_oml_species({}, path, field)
             units = EmsesUnitSystem.from_toml_file(path)
             self.assertEqual(len(rows), 3)
+            selected = resolve_oml_species({"species": [{"species_index": 2, "enabled": False}]}, path, field)
+            self.assertEqual([row.name for row in selected], ["electron", "ion"])
+            with self.assertRaisesRegex(ValueError, "unknown EMSES species_index"):
+                resolve_oml_species({"species": [{"species_index": 9, "enabled": False}]}, path, field)
+            self.assertFalse(path.with_suffix(".inp").exists())
             self.assertEqual(rows[0].charge, -E)
             self.assertAlmostEqual(rows[1].mass / rows[0].mass, 1000.)
             self.assertAlmostEqual(rows[0].density / (EPSILON_0 * rows[0].mass * (.1 / units.time)**2 / E**2), 1.)
@@ -340,7 +350,7 @@ class RaycastBatchTests(unittest.TestCase):
 
 
 class ReleaseExtensionTests(unittest.TestCase):
-    def _build(self, root, *, charge_model='surface_equilibrium', rate_model="uniform", lut=True):
+    def _build(self, root, *, charge_model='surface_equilibrium', rate_model="uniform", source_options="", lut=True):
         field = field_fixture()
         field.write(root / "field.h5")
         ChargingLUT.from_arrays(psi_grid=[-5, 0, 5], j_e=[[-1, -2, -3]] * 2,
@@ -353,6 +363,7 @@ radius_sampling="log_uniform"
 [source]
 flux=7.0
 rate_model="{rate_model}"
+{source_options}
 [source_geometry]
 method="area_stratified"
 [launch]
@@ -415,6 +426,20 @@ charge_std=0.0
                 self.assertAlmostEqual(kernel.total_source_rate(), expected)
             with self.assertRaisesRegex(ValueError, "rate_model"):
                 self._build(Path(directory), rate_model="bad")
+
+    def test_gaussian_peak_widths_and_area_integral(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel = self._build(root, rate_model="gaussian_xy",
+                source_options="center_xy=[1.3333333333333333,0.6666666666666666]\nsigma_xy=[0.5,0.25]")
+            # First face is at the peak. The second is 2/3 m away on each axis.
+            factors = np.array([1., np.exp(-0.5 * ((2/3/.5)**2 + (2/3/.25)**2))])
+            np.testing.assert_allclose(kernel.j_emit, np.repeat((7 * factors)[:, None], 2, axis=1))
+            self.assertAlmostEqual(kernel.total_source_rate(), 7 * factors.sum() * 2 * 2)
+            for options, key in [("", "center_xy"), ("center_xy=[0,0]", "sigma_xy"),
+                                 ("center_xy=[0,0]\nsigma_xy=[0,1]", "sigma_xy")]:
+                with self.subTest(options=options), self.assertRaisesRegex(ValueError, key):
+                    self._build(root, rate_model="gaussian_xy", source_options=options)
 
 
 if __name__ == "__main__":

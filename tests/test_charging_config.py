@@ -25,6 +25,15 @@ class ChargingConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'mode'):
             validate_prepare_config({'charging': {'mode': 'current_balanc'}})
 
+    def test_relaxation_time_in_seconds(self):
+        for value in (1, 0.01):
+            validate_prepare_config({'charging': {'mode': 'relaxation', 'relaxation_time_s': value}})
+        for value in (0, -1, math.nan, math.inf, True, '1.0', None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'finite and positive'):
+                validate_prepare_config({'charging': {'mode': 'relaxation', 'relaxation_time_s': value}})
+        with self.assertRaisesRegex(ValueError, 'requires mode=relaxation'):
+            validate_prepare_config({'charging': {'mode': 'current_balance', 'relaxation_time_s': 1}})
+
     def test_threshold_validation(self):
         for value in (0, -0.2, math.nan, math.inf, True, '0.25', None):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'finite and positive'):

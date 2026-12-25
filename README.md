@@ -30,7 +30,7 @@ DRIFT は、帯電ダスト粒子の放出、飛翔、衝突を forward に追�
 
 ## 必要環境
 
-- `gfortran`
+- `gfortran` 9 以上（または Intel Fortran）
 - `make`
 - `fpm`
 - Python 3.11 以上

@@ -153,7 +153,7 @@ current_balance は LUT 電流を陰的に積分し、stochastic は species ご
 | `[parallel] particle_parallel` | logical | `true` | Fortran | OpenMP particle loop。 |
 | `[parallel] nodes` | integer[3] | `[1,1,1]` | Fortran | spatial OhHelp の Cartesian MPI process grid。MPI world size と一致させる。 |
 | `[parallel] ohhelp_maxfrac` | integer | `10` | Fortran | OhHelp の load-balance threshold percent。1-100。 |
-| `[parallel] ohhelp_capacity_percent` | integer | `10` | Fortran | OhHelp `pbuf` の rank-local 自動容量 headroom percent。`ohhelp_maxfrac` とは独立。0 以上。 |
+| `[parallel] ohhelp_capacity_percent` | integer | `10` | Fortran | OhHelp `pbuf` の rank-local 自動容量 headroom percent。`ohhelp_maxfrac` とは独立。0 以上。`transbound: local particle buffer overflow` で止まったら大きくする。 |
 | `[parallel] ohhelp_min_local_particles` | integer | `0` | Fortran | OhHelp `pbuf` の rank-local 最小容量。0 なら自動推定。bursty source injection の一時偏りを許すベンチでは明示的に増やす。 |
 
 ## vdist batch backend（level 2/3 の既定）

@@ -34,7 +34,7 @@ inputs, manages runs, and analyses and visualises results.
 
 ## Requirements
 
-- `gfortran`
+- `gfortran` 9 or newer (or Intel Fortran)
 - `make`
 - `fpm`
 - Python 3.11 or newer

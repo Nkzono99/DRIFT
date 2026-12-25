@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `ohhelp2` is pinned to v2.7.2 (was a commit just before v2.1.3). A transbound that gives a rank more
+  particles than its buffer holds now stops with `transbound: local particle buffer overflow` and the
+  numbers, before any particle moves. Before, it wrote past the end of the buffer, and DRIFT stopped
+  at the next particle count with `OhHelp particle count outside buffer` (or crashed). If a run stops
+  this way, raise `[parallel] ohhelp_capacity_percent` or `ohhelp_min_local_particles`.
+- Building with gfortran needs version 9 or newer, because `ohhelp2` uses `is_contiguous`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
